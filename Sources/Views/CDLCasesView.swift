@@ -336,7 +336,7 @@ struct CDLCasesView: View {
                     receivedCountInSession = 0
                 }
             } message: {
-                Text("You received \(receivedCountInSession) case\(receivedCountInSession == 1 ? "" : "s") this session. Create the one-email Bcc report for today's doctor updates?")
+                Text("You received \(receivedCountInSession) case\(receivedCountInSession == 1 ? "" : "s") this session. Create the one-email report with doctors Bcc'd and configured assistants CC'd?")
             }
             .alert("Cases", isPresented: Binding(
                 get: { listAlertMessage != nil },

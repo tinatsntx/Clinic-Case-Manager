@@ -431,7 +431,7 @@ struct DailySummaryView: View {
 
                 Section("Daily doctor reports") {
                     DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Create one polished doctor-indexed report, addressed to you and Bcc'd to eligible doctors.")
+                    Text("Create one polished doctor-indexed report, addressed to you, Bcc'd to eligible doctors, and CC'd to configured assistants.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Button("Send One Combined Morning Report") {

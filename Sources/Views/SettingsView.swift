@@ -646,7 +646,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else {
-                Text("Used as the preferred sender and the To-self address for combined Bcc doctor report drafts.")
+                Text("Used as the preferred sender and the To-self address for combined doctor report drafts. Doctor contacts' CC emails are included as CC recipients.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

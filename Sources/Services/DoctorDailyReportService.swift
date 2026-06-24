@@ -139,6 +139,10 @@ struct ConsolidatedDoctorDailyReport: Identifiable {
         DoctorDailyReportService.consolidatedBccRecipients(for: snapshots)
     }
 
+    var ccRecipients: [String] {
+        DoctorDailyReportService.consolidatedCcRecipients(for: snapshots)
+    }
+
     var receivedTodayCount: Int {
         snapshots.reduce(0) { $0 + $1.receivedToday.count }
     }
@@ -238,11 +242,27 @@ enum DoctorDailyReportService {
     }
 
     static func consolidatedBccRecipients(for snapshots: [DoctorDailyReportSnapshot]) -> [String] {
-        var seen: Set<String> = []
+        dedupedEmailRecipients(snapshots.flatMap(\.toRecipients))
+    }
+
+    static func consolidatedCcRecipients(for snapshots: [DoctorDailyReportSnapshot]) -> [String] {
+        let bccRecipientKeys = Set(consolidatedBccRecipients(for: snapshots).map(emailRecipientKey))
+        return dedupedEmailRecipients(snapshots.flatMap(\.ccRecipients), excluding: bccRecipientKeys)
+    }
+
+    static func emailRecipientKey(_ email: String) -> String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func dedupedEmailRecipients(
+        _ emails: [String],
+        excluding excludedKeys: Set<String> = []
+    ) -> [String] {
+        var seen = excludedKeys
         var recipients: [String] = []
 
-        for email in snapshots.flatMap(\.toRecipients) {
-            let key = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for email in emails {
+            let key = emailRecipientKey(email)
             guard !key.isEmpty, !seen.contains(key) else { continue }
             seen.insert(key)
             recipients.append(email)

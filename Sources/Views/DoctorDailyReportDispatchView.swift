@@ -140,7 +140,7 @@ struct DoctorDailyReportDispatchView: View {
                     }
 
                     if let previewableConsolidatedReport {
-                        Text("\(previewableConsolidatedReport.snapshots.count) doctor section\(previewableConsolidatedReport.snapshots.count == 1 ? "" : "s") available. \(previewableConsolidatedReport.bccRecipients.count) Bcc recipient\(previewableConsolidatedReport.bccRecipients.count == 1 ? "" : "s").")
+                        Text("\(previewableConsolidatedReport.snapshots.count) doctor section\(previewableConsolidatedReport.snapshots.count == 1 ? "" : "s") available. \(previewableConsolidatedReport.bccRecipients.count) Bcc recipient\(previewableConsolidatedReport.bccRecipients.count == 1 ? "" : "s") and \(previewableConsolidatedReport.ccRecipients.count) CC recipient\(previewableConsolidatedReport.ccRecipients.count == 1 ? "" : "s").")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
 
@@ -334,9 +334,9 @@ struct DoctorDailyReportDispatchView: View {
             return
         }
 
-        let selfRecipientKey = selfRecipient.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let selfRecipientKey = DoctorDailyReportService.emailRecipientKey(selfRecipient)
         let doctorBccRecipients = consolidatedReport.bccRecipients.filter {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != selfRecipientKey
+            DoctorDailyReportService.emailRecipientKey($0) != selfRecipientKey
         }
         guard !doctorBccRecipients.isEmpty else {
             dispatchMessageIsError = true
@@ -600,9 +600,17 @@ private struct ConsolidatedDoctorDailyReportMailComposeView: UIViewControllerRep
     let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
 
     private var bccRecipients: [String] {
-        let selfKey = selfRecipient.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let selfKey = DoctorDailyReportService.emailRecipientKey(selfRecipient)
         return report.bccRecipients.filter {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != selfKey
+            DoctorDailyReportService.emailRecipientKey($0) != selfKey
+        }
+    }
+
+    private var ccRecipients: [String] {
+        var usedRecipientKeys = Set(bccRecipients.map(DoctorDailyReportService.emailRecipientKey))
+        usedRecipientKeys.insert(DoctorDailyReportService.emailRecipientKey(selfRecipient))
+        return report.ccRecipients.filter {
+            !usedRecipientKeys.contains(DoctorDailyReportService.emailRecipientKey($0))
         }
     }
 
@@ -615,6 +623,9 @@ private struct ConsolidatedDoctorDailyReportMailComposeView: UIViewControllerRep
         controller.mailComposeDelegate = context.coordinator
         controller.setToRecipients([selfRecipient])
         controller.setBccRecipients(bccRecipients)
+        if !ccRecipients.isEmpty {
+            controller.setCcRecipients(ccRecipients)
+        }
         if preferredFromAddress.isLikelyEmail {
             controller.setPreferredSendingEmailAddress(preferredFromAddress)
         }

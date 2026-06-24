@@ -293,18 +293,19 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(DoctorDailyReportService.doctorIdentityKey(snapshots[0].doctor.name), "BV")
     }
 
-    func testConsolidatedReportBuildsDoctorIndexAndBccsOnlyDoctorToRecipients() {
+    func testConsolidatedReportBuildsDoctorIndexAndIncludesDoctorCcRecipients() {
         let timeZone = TimeZone(identifier: "America/Chicago")!
         let reportDate = makeDate(year: 2026, month: 5, day: 4, hour: 8, minute: 0, timeZone: timeZone)
         let drA = DoctorContact(
             name: "Dr Alpha",
             emailTo: "alpha@example.com, shared@example.com",
-            emailCC: "assistant@example.com",
+            emailCC: "assistant@example.com, shared@example.com",
             preferredTimezone: "America/Chicago"
         )
         let drB = DoctorContact(
             name: "Dr Beta",
             emailTo: "beta@example.com, SHARED@example.com",
+            emailCC: "assistant@example.com, beta-assistant@example.com",
             preferredTimezone: "America/Chicago"
         )
 
@@ -341,6 +342,7 @@ final class DoctorDailyReportServiceTests: XCTestCase {
 
         XCTAssertEqual(report?.bccRecipients, ["alpha@example.com", "shared@example.com", "beta@example.com"])
         XCTAssertFalse(report?.bccRecipients.contains("assistant@example.com") ?? true)
+        XCTAssertEqual(report?.ccRecipients, ["assistant@example.com", "beta-assistant@example.com"])
         XCTAssertEqual(report?.snapshots.map(\.doctor.name), ["Dr Alpha", "Dr Beta"])
         XCTAssertEqual(report?.htmlAttachmentFileName, "CCM-Morning-Doctor-Report-2026-05-04.html")
 

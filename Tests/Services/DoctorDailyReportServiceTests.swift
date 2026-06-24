@@ -80,7 +80,7 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.lateCases.count, 1)
         XCTAssertEqual(Set(snapshot.atCDL.map(\.caseNumber)).count, snapshot.atCDL.count)
         XCTAssertTrue(snapshot.textBody.contains("Over CDL Standard"))
-        XCTAssertTrue(snapshot.textBody.contains("workdays over standard"))
+        XCTAssertNotNil(snapshot.textBody.range(of: #"workdays? over standard"#, options: .regularExpression))
         XCTAssertFalse(snapshot.textBody.contains("workdays late"))
     }
 

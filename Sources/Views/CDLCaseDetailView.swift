@@ -83,53 +83,7 @@ struct CDLCaseDetailView: View {
                     Text("intake").tag("intake")
                 }
             }
-            Section("Dates") {
-                DatePicker("Sent to Lab", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
-                if row.receivedFromCdlAt != nil {
-                    DatePicker("Received from Lab", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
-                } else {
-                    Text("Received from Lab: not received yet")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if row.completedAt != nil {
-                    DatePicker("Completed at", selection: Binding($row.completedAt, default: Date()), displayedComponents: .date)
-                } else {
-                    Text("Completed at: not completed")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                DatePicker("Requested return", selection: Binding(get: { row.requestedReturnDate ?? Date() }, set: { row.requestedReturnDate = $0 }), displayedComponents: .date)
-                if let warning = requestedReturnWarning {
-                    Text(warning.message)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                }
-                if row.receivedFromCdlAt == nil || row.completedAt == nil {
-                    Button("Mark received + close now") {
-                        CDLCaseWorkflowService.applyReceive(
-                            to: row,
-                            disposition: .completed,
-                            receivedAt: row.receivedFromCdlAt ?? Date(),
-                            note: nil
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-                    if row.receivedFromCdlAt == nil {
-                        Button("Mark received + keep open") {
-                            CDLCaseWorkflowService.applyReceive(
-                                to: row,
-                                disposition: .returned,
-                                receivedAt: Date(),
-                                note: nil
-                            )
-                        }
-                    }
-                }
-                if let t = row.turnaroundDays {
-                    Text(String(format: "Turnaround: %.1f workdays", t)).font(.caption).foregroundStyle(.secondary)
-                }
-            }
+            datesSection
             Section("CDL follow-up") {
                 if let sentAt = row.cdlLastStatusRequestSentAt {
                     LabeledContent(
@@ -525,6 +479,66 @@ struct CDLCaseDetailView: View {
 
     private func refreshAuditEvents() {
         auditEvents = CDLCaseAuditService.events(for: row.id)
+    }
+
+    @ViewBuilder
+    private var datesSection: some View {
+        Section("Dates") {
+            DatePicker("Sent to Lab", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
+            if row.receivedFromCdlAt != nil {
+                DatePicker("Received from Lab", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+            } else {
+                Text("Received from Lab: not received yet")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if row.completedAt != nil {
+                DatePicker("Completed at", selection: Binding($row.completedAt, default: Date()), displayedComponents: .date)
+            } else {
+                Text("Completed at: not completed")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            DatePicker(
+                "Requested return",
+                selection: Binding(
+                    get: { row.requestedReturnDate ?? Date() },
+                    set: { row.requestedReturnDate = $0 }
+                ),
+                displayedComponents: .date
+            )
+            if let warningMessage = requestedReturnWarning?.message {
+                Text(warningMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            }
+            if row.receivedFromCdlAt == nil || row.completedAt == nil {
+                Button("Mark received + close now") {
+                    CDLCaseWorkflowService.applyReceive(
+                        to: row,
+                        disposition: .completed,
+                        receivedAt: row.receivedFromCdlAt ?? Date(),
+                        note: nil
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+                if row.receivedFromCdlAt == nil {
+                    Button("Mark received + keep open") {
+                        CDLCaseWorkflowService.applyReceive(
+                            to: row,
+                            disposition: .returned,
+                            receivedAt: Date(),
+                            note: nil
+                        )
+                    }
+                }
+            }
+            if let t = row.turnaroundDays {
+                Text(String(format: "Turnaround: %.1f workdays", t))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func presentCamera() {

@@ -25,6 +25,7 @@ import {
   summarizeCaseProofHumanReviewDecisions,
   summarizeCaseProofHumanReviewPreview
 } from "../domain/caseProofHumanReviewPreview";
+import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
   getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffCompletions,
@@ -146,7 +147,7 @@ import {
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
 import type { CaseRouteFilter } from "../routes/routes";
-import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
+import type { CaseProofAccountScope, CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
 
 function formatDate(value: string | null | undefined): string {
   if (!value) {
@@ -191,6 +192,28 @@ function focusQueueLabel(filter: CaseRouteFilter): string {
 function queueActionLabel(title: string): string {
   const normalized = title.toLowerCase();
   return normalized.endsWith("queue") || normalized.endsWith("cases") ? `Open all ${normalized}` : `Open all ${normalized} cases`;
+}
+
+function formatAccountKind(value: string): string {
+  const labels: Record<string, string> = {
+    dental_lab: "Dental lab",
+    doctor_office: "Doctor office",
+    platform_admin: "Platform admin",
+    va_clinic: "VA clinic"
+  };
+  if (labels[value]) {
+    return labels[value];
+  }
+  return value
+    .split(/[_-]+/u)
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
+function summarizeAccountScopeKinds(scopes: readonly CaseProofAccountScope[]): string {
+  const kinds = scopes.map((scope) => formatAccountKind(scope.accountKind));
+  return Array.from(new Set(kinds)).join(", ");
 }
 
 function MetricCard({
@@ -352,6 +375,7 @@ export function DashboardPage({
   turnaroundSettings,
   health,
   iphoneDashboardSnapshot,
+  caseProofAccountScopes,
   lastRefreshedAt,
   stale,
   onOpenCase,
@@ -365,6 +389,7 @@ export function DashboardPage({
   turnaroundSettings: CdlTurnaroundRuleSettings;
   health: HealthResponse | null;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
+  caseProofAccountScopes: CaseProofAccountScope[] | null;
   lastRefreshedAt: string | null;
   stale: boolean;
   onOpenCase: (id: string) => void;
@@ -386,6 +411,35 @@ export function DashboardPage({
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const caseProofDemoWorkflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
   const caseProofDemoWorkflowSummary = summarizeCaseProofDemoWorkflowPreview(caseProofDemoWorkflowPreview);
+  const caseProofAccountScopeGuard = selectCaseProofAccountScope(caseProofAccountScopes ?? [], null);
+  const caseProofAccountScopeFailedClosed =
+    caseProofAccountScopes !== null &&
+    (caseProofAccountScopeGuard.status === "ambiguous_scope" || caseProofAccountScopeGuard.status === "invalid_scope_list");
+  const caseProofAccountScopeVisible = caseProofAccountScopes !== null && !caseProofAccountScopeFailedClosed;
+  const caseProofAccountScopeSummary =
+    caseProofAccountScopes === null
+      ? {
+          label: "Not loaded",
+          detail: "No account-scope probe data is loaded on the Dashboard yet.",
+          tone: "neutral" as const
+        }
+      : caseProofAccountScopeFailedClosed
+        ? {
+            label: "Fail closed",
+            detail: "The account-scope list is duplicate or invalid, so Dashboard does not show an active scope.",
+            tone: "danger" as const
+          }
+        : caseProofAccountScopes.length === 0
+          ? {
+              label: "No scopes",
+              detail: "The read-only account-scope route responded, but no active memberships were returned.",
+              tone: "warn" as const
+            }
+          : {
+              label: "Available",
+              detail: `${caseProofAccountScopes.length} active scope${caseProofAccountScopes.length === 1 ? "" : "s"} visible: ${summarizeAccountScopeKinds(caseProofAccountScopes)}.`,
+              tone: "good" as const
+            };
   const caseProofHumanReviewPreview = getSyntheticCaseProofHumanReviewPreview();
   const caseProofHumanReviewSummary = summarizeCaseProofHumanReviewPreview(caseProofHumanReviewPreview);
   const caseProofHumanReviewDecisionSummary = summarizeCaseProofHumanReviewDecisions(
@@ -788,6 +842,46 @@ export function DashboardPage({
             selected={selectedFocus === "at-cdl"}
             onSelect={setSelectedFocus}
           />
+        </section>
+
+        <section className="content-band dashboard-cp-account-scope" aria-label="CaseProof dashboard account-scope snapshot">
+          <div className="section-heading">
+            <div>
+              <h2>CaseProof account scope</h2>
+              <span>Minimized active-scope inventory for local/dev visibility</span>
+            </div>
+            <StatusPill tone="neutral">Read-only</StatusPill>
+          </div>
+          <div className="dashboard-cp-account-scope-summary" role="group" aria-label="CaseProof account-scope dashboard status">
+            <div>
+              <span>Status</span>
+              <strong>{caseProofAccountScopeSummary.label}</strong>
+              <small>{caseProofAccountScopeSummary.detail}</small>
+            </div>
+            <StatusPill tone={caseProofAccountScopeSummary.tone}>
+              {caseProofAccountScopeFailedClosed ? "No active scope" : "Snapshot only"}
+            </StatusPill>
+          </div>
+          {caseProofAccountScopeVisible && caseProofAccountScopes.length > 0 ? (
+            <div className="dashboard-cp-account-scope-list" role="list" aria-label="CaseProof account-scope dashboard rows">
+              {caseProofAccountScopes.map((scope) => (
+                <div key={`${scope.accountId}:${scope.accountKind}:${scope.userId}:${scope.membershipRole}`} role="listitem" className="dashboard-cp-account-scope-item">
+                  <div>
+                    <strong>{scope.accountId}</strong>
+                    <small>
+                      {formatAccountKind(scope.accountKind)} - {scope.membershipRole}
+                    </small>
+                  </div>
+                  <StatusPill tone="neutral">{scope.userId}</StatusPill>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">{caseProofAccountScopeSummary.detail}</div>
+          )}
+          <p className="dashboard-cp-account-scope-note">
+            Read-only snapshot - this does not switch accounts, authorize access, filter cases, store choices, or change routing.
+          </p>
         </section>
 
         <section className="content-band dashboard-cp-demo-detail" aria-label="CaseProof demo workflow detail">

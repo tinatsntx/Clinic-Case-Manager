@@ -95,11 +95,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/api/client.ts",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
+      "web/src/pages/DashboardPage.tsx",
       "web/src/pages/SettingsPage.tsx",
       "web/src/types.ts"
     ]);
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/api/client.ts")).toContain('"/v1/caseproof/account-scopes"');
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('aria-label="CaseProof dashboard account-scope snapshot"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
   });
 

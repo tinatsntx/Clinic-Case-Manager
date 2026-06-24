@@ -2789,6 +2789,57 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryBadges).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryBadges).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryBadges).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryChips = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-chip preview summary"
+    });
+    expect(within(workflowRouteSummaryChips).getByText("Workflow route-summary-chip preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryChips).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryChips).getByRole("list", {
+        name: "CaseProof workflow route-summary-chip preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryChips).getByRole("list", {
+          name: "CaseProof workflow route-summary-chip preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryChips).getByText("Packet route-summary-chip preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).getByText("Staff note route-summary-chip preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).getByText("Delivery route-summary-chip preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).getByText("Exchange route-summary-chip preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).getByText("Production route-summary-chip preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryChips).getByText(
+        "Synthetic packet route-summary-chip context is visible for staff review; Settings does not send, assign, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryChips).getByText(
+        "Synthetic staff note remains the open route-summary-chip preview item."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryChips).getByText("Delivery route-summary-chip context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryChips).getByText("Exchange route-summary-chip context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryChips).getByText(
+        "Production route-summary-chip context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryChips).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

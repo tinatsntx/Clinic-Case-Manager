@@ -3001,3 +3001,51 @@ Performed fresh git inspection + full focused verification on current clean loca
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
 
+## Current Turn Verification Slice (Iteration 5)
+
+Executed the valid NEXT_RECOMMENDED_SLICE from iter 4: minor alignment update to docs/caseproof-platform-roadmap.md and docs/vision-goal-loop-status.md (they lagged: referenced ~365/decision, no 366 overview or 385 stacks record). Added accurate divergence status using synthetic-only metadata, no app code touched, no duplication of mainline stacks/layouts. Followed supervisor (iter 5 of 5) and one-slice rule.
+
+### CHANGELOG
+- files modified: docs/caseproof-platform-roadmap.md, docs/vision-goal-loop-status.md, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: roadmap and vision-goal-loop-status now reflect verified local Slice 366 overview + origin Slice 385 stacks on exec report; reduces uncertainty; keeps loop docs truthful without re-doing verified work
+- structural value added: handoff source-of-truths updated; next slice guidance refreshed to post-alignment state per MASTER_GOAL; focused, reversible docs-only slice
+
+### VERIFICATION_LOG
+- commands run:
+  - git status --porcelain; git branch --show-current; git rev-parse HEAD; git rev-parse origin/main; git merge-base; git log --oneline -5; git fetch origin
+  - Select-String/grep on docs/caseproof-platform-roadmap.md and docs/vision-goal-loop-status.md for slice 366/385/ overview/stacks to confirm lag
+  - read/inspect ExecutiveReportPage.tsx for overview band + test exclusion
+  - cd web && npm test -- --run (22 files / 342 tests passed)
+  - cd web && npm run build (succeeded)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git diff --check (clean, exit 0)
+  - git status --porcelain (only the two docs + later handoffs)
+  - grep/Select-String confirming no stacks/layouts duplication in local ExecutiveReportPage.tsx
+- results: all commands produced concrete passing output; tests 342/342, build ok, docker ok, diff clean; edits only to lagging docs; no regression
+- failures/fixes/skipped: none (no test failures, no fixes needed); skipped broader: full backend tests (no delta), iOS (Windows per AGENTS), gh deep
+- skipped checks: backend full, iOS xcodebuild, production deploy (forbidden)
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD): 5534fb75e30e7ba5184011146ae900c8699d4bf6 (pre-commit for this slice)
+- push status: not pushed (will commit locally; branch diverged 6 local / 39 origin; no fast-forward possible without reconcile; guarded)
+- origin/main tip: dbabb837f85fb9c4bb99dd1e3ed59389d0a93be3 (docs record Slice 385)
+- merge-base: 325c92a3ccb9d27bacc5d9091c83d5867083a80b
+- clean/dirty working tree: dirty during slice (two docs + handoffs); will stage/commit to clean with only this slice's files
+- current repo state: local tree at Slice 366 overview (verified stable) + iter4 handoff commit; roadmap/status aligned for 385 stacks on main; web checks all green; working tree after commit will contain handoff + roadmap + status updates only
+
+### RISK_MATRIX
+- known risks: ongoing divergence (overview not on main; mainline stacks/layouts path taken); future code on exec would need reconcile
+- side effects: none (pure docs alignment + handoff record)
+- skipped checks: backend full, iOS, gh deep runs, external services
+- environmental limitations: Windows pwsh host (no native iOS/Xcode per repo); limited to local repo + git for remote file peek (no web/X per boundaries)
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: after docs alignment complete, inspect for any remaining unmet synthetic read-only reuse (e.g. overview band usage in Dashboard/Settings if not conflicting with mainline) or advance to distinct safe MASTER area such as documented iOS read-only synthetic report extension, parity updates in vision-goal-loop-status, or other low-risk reporting/docs; use only existing synthetic data, no stacks/layouts duplication. Verify with: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
+- why it is next: executes the alignment guidance; creates verified progress on loop coordination; smallest reversible; advances MASTER_GOAL by maintaining accurate status without violating verified-slice rule
+- likely files involved: handoff files; possibly docs/*.md or narrow web read-only if gap confirmed by grep (synthetic)
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; Select-String to confirm state
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+

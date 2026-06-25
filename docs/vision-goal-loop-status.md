@@ -10,6 +10,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 
 ## Current CaseProof Platform Loop
 
+- 2026-06-25 Iteration 5 alignment: local HEAD 5534fb75 at verified Slice 366 (Executive Report CaseProof handoff route-summary overview preview stable on local tree; 342/342 web tests, build, docker, diff green; overview aggregates subs, report-only, excluded from preview textBody). origin/main at dbabb837 (Slice 385 stacks/layouts on exec report + prior). Roadmap and status docs updated for accurate divergence record. No code changes; no duplication of mainline verified features.
 - 2026-06-24 Slice 333 local status: hosted CI evidence for Slice 332 is recorded; Web Sync CI run `28120590167` passed for `e307038267428afa44fb431383b688b749d3551f`, and the docs-only Codex preference commit `c37145458a49088a131742ee7810e544fb702144` returned no workflow runs.
 - 2026-06-24 Slice 334 local status: Executive Report CaseProof status band is complete locally. The report now shows passive synthetic CaseProof readiness across packet readiness, account isolation, lab-directory posture, and external-exchange draft gates, with no controls, no CaseProof API calls, no export-content change, and no PHI behavior.
 - 2026-06-24 Slice 335 local status: hosted CI evidence for Slice 334 is recorded; Web Sync CI run `28122146751` passed for `a36421512f56ac5a1349ea729280f25eb91d3a06`.

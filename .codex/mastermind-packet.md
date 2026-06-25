@@ -14,6 +14,29 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
+Slice 370: Executive Report CaseProof handoff route-summary-escalation preview.
+
+Commit identity:
+
+```text
+Slice 370 local working tree in commit 8b9087755d562b2c27017a5c627b5bb491d5c2e0; base marker is 7c3cbcd on cursor/executive-report-attention-f6cf; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+```
+
+Commit message:
+
+```text
+feat: show CaseProof handoff route summary escalations on executive report
+```
+
+Observed results:
+
+- Added a passive Executive Report CaseProof handoff route-summary-escalation preview using the existing synthetic handoff-route-summary-escalations proof to show Packet route-summary-escalation preview, Staff note route-summary-escalation preview, Delivery route-summary-escalation preview, Exchange route-summary-escalation preview, and Production route-summary-escalation preview rows.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 122 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build; backend build; `git diff --check` clean; Docker compose config validation skipped (docker unavailable in cloud VM).
+- Previous visible app slice: Slice 369 added a passive Executive Report CaseProof handoff route-summary-attention preview using the existing synthetic handoff-route-summary-attentions proof.
+
+## Historical Latest Local-Verified Slice
+
 Slice 369: Executive Report CaseProof handoff route-summary-attention preview.
 
 Commit identity:

@@ -1269,10 +1269,10 @@ One-slice: added Executive Report CaseProof handoff route-summary-column preview
 
 ### CURRENT_STATE
 - branch: main
-- commit hash (pre commit): 0d918c6b ; post-slice commit will update
-- push status: not pushed (diverged from origin tables tip)
-- clean/dirty working tree: dirty during edits (will clean on commit)
-- current repo state: Slice 389 column band added to exec report; tests/build/docker green; synthetic only.
+- commit hash: 95370b6ea0a7cb6fe24005a358804f77c7126ecc
+- push status: committed locally (diverged from origin/main tables tip; guarded no push)
+- clean/dirty working tree: clean
+- current repo state: main at Slice 389 (exec report column band after rows); synthetic read-only; 22 files 342 tests + build + docker config green.
 
 ### RISK_MATRIX
 - known risks: divergence persists

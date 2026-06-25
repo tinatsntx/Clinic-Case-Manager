@@ -3260,10 +3260,10 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### CURRENT_STATE
 - branch: main
-- commit hash (local HEAD pre commit): 0d918c6b201d21555b7976fd9927bc5da91cccba
-- push status: not pushed (diverged from origin/main tables tip)
-- clean/dirty working tree: dirty pre-commit (3 code + handoffs)
-- current repo state: Slice 389 columns added locally; web suite 342/342, build ok; diverged tree.
+- commit hash: 95370b6ea0a7cb6fe24005a358804f77c7126ecc
+- push status: committed locally (diverged; no push)
+- clean/dirty working tree: clean
+- current repo state: local at Slice 389 column on exec report (after 388 rows); synthetic read-only; tests 342/build/docker green.
 
 ### RISK_MATRIX
 - known risks: divergence; future reconcile required for mainline sync.

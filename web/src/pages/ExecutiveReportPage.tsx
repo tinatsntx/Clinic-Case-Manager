@@ -1246,22 +1246,803 @@ export function ExecutiveReportPage({
         </p>
       </section>
 
-      <section className="content-band executive-caseproof-band" aria-label="Executive CaseProof handoff route summary">
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary staff reviews"
+      >
         <div className="section-heading">
           <div>
-            <h2>CaseProof Handoff Route Summary</h2>
-            <span>Synthetic overview of handoff route summary previews (decisions, verdicts, statuses, notes, details, cards). Report-only.</span>
+            <h2>CaseProof Handoff Route Summary Staff Reviews</h2>
+            <span>Handoff route summary staff review status review.</span>
           </div>
         </div>
-        <div className="executive-caseproof-summary" role="group" aria-label="Executive CaseProof handoff route summary overview">
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary staff reviews summary"
+        >
           <div>
-            <strong>Synthetic handoff route summary overview</strong>
-            <span>Preview only — detailed sub-previews for Packet, Staff note, Delivery, Exchange, Production route-summary areas above.</span>
+            <strong>{report.caseProofHandoffRouteSummaryStaffReview.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryStaffReview.summaryNote}</span>
           </div>
-          <StatusPill tone="neutral">Preview only</StatusPill>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryStaffReview.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary staff reviews rows"
+        >
+          {report.caseProofHandoffRouteSummaryStaffReview.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
         </div>
         <p className="muted-note executive-caseproof-note">
-          Report-only handoff route-summary overview preview - aggregates existing synthetic handoff-route-summary-* proofs and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.
+          {report.caseProofHandoffRouteSummaryStaffReview.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary follow ups"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Follow Ups</h2>
+            <span>Handoff route summary follow up status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary follow ups summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryFollowUp.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryFollowUp.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryFollowUp.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary follow ups rows"
+        >
+          {report.caseProofHandoffRouteSummaryFollowUp.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryFollowUp.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary watchlists"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Watchlists</h2>
+            <span>Handoff route summary watchlist status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary watchlists summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryWatchlist.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryWatchlist.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryWatchlist.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary watchlists rows"
+        >
+          {report.caseProofHandoffRouteSummaryWatchlist.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryWatchlist.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary attentions"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Attentions</h2>
+            <span>Handoff route summary attention status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary attentions summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryAttention.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryAttention.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryAttention.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary attentions rows"
+        >
+          {report.caseProofHandoffRouteSummaryAttention.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryAttention.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary escalations"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Escalations</h2>
+            <span>Handoff route summary escalation status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary escalations summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryEscalation.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryEscalation.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryEscalation.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary escalations rows"
+        >
+          {report.caseProofHandoffRouteSummaryEscalation.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryEscalation.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary resolutions"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Resolutions</h2>
+            <span>Handoff route summary resolution status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary resolutions summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryResolution.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryResolution.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryResolution.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary resolutions rows"
+        >
+          {report.caseProofHandoffRouteSummaryResolution.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryResolution.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary closures"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Closures</h2>
+            <span>Handoff route summary closure status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary closures summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryClosure.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryClosure.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryClosure.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary closures rows"
+        >
+          {report.caseProofHandoffRouteSummaryClosure.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryClosure.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary recaps"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Recaps</h2>
+            <span>Handoff route summary recap status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary recaps summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryRecap.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryRecap.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryRecap.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary recaps rows"
+        >
+          {report.caseProofHandoffRouteSummaryRecap.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryRecap.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary readouts"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Readouts</h2>
+            <span>Handoff route summary readout status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary readouts summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryReadout.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryReadout.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryReadout.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary readouts rows"
+        >
+          {report.caseProofHandoffRouteSummaryReadout.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryReadout.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary briefs"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Briefs</h2>
+            <span>Handoff route summary brief status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary briefs summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryBrief.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryBrief.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryBrief.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary briefs rows"
+        >
+          {report.caseProofHandoffRouteSummaryBrief.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryBrief.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary digests"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Digests</h2>
+            <span>Handoff route summary digest status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary digests summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryDigest.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryDigest.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryDigest.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary digests rows"
+        >
+          {report.caseProofHandoffRouteSummaryDigest.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryDigest.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary snapshots"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Snapshots</h2>
+            <span>Handoff route summary snapshot status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary snapshots summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummarySnapshot.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummarySnapshot.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummarySnapshot.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary snapshots rows"
+        >
+          {report.caseProofHandoffRouteSummarySnapshot.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummarySnapshot.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary overviews"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Overviews</h2>
+            <span>Handoff route summary overview status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary overviews summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryOverview.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryOverview.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryOverview.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary overviews rows"
+        >
+          {report.caseProofHandoffRouteSummaryOverview.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryOverview.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary states"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary States</h2>
+            <span>Handoff route summary state status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary states summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryState.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryState.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryState.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary states rows"
+        >
+          {report.caseProofHandoffRouteSummaryState.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryState.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary queues"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Queues</h2>
+            <span>Handoff route summary queue status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary queues summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryQueue.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryQueue.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryQueue.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary queues rows"
+        >
+          {report.caseProofHandoffRouteSummaryQueue.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryQueue.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary boards"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Boards</h2>
+            <span>Handoff route summary board status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary boards summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryBoard.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryBoard.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryBoard.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary boards rows"
+        >
+          {report.caseProofHandoffRouteSummaryBoard.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryBoard.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary grids"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Grids</h2>
+            <span>Handoff route summary grid status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary grids summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryGrid.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryGrid.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryGrid.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary grids rows"
+        >
+          {report.caseProofHandoffRouteSummaryGrid.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryGrid.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary panels"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Panels</h2>
+            <span>Handoff route summary panel status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary panels summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryPanel.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryPanel.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryPanel.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary panels rows"
+        >
+          {report.caseProofHandoffRouteSummaryPanel.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryPanel.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary layouts"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Layouts</h2>
+            <span>Handoff route summary layout status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary layouts summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryLayout.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryLayout.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryLayout.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary layouts rows"
+        >
+          {report.caseProofHandoffRouteSummaryLayout.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryLayout.safetyNote}
+        </p>
+      </section>
+
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary stacks"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Stacks</h2>
+            <span>Handoff route summary stack status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary stacks summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryStack.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryStack.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryStack.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary stacks rows"
+        >
+          {report.caseProofHandoffRouteSummaryStack.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryStack.safetyNote}
         </p>
       </section>
 

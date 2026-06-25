@@ -18,10 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 366 Executive Report CaseProof handoff route-summary overview preview (local tree).
-- Latest GitHub CI-verified CaseProof repository marker: dbabb837 (Slice 385 stacks on origin/main); local at 366 + Iteration 2 handoff alignment.
-- Note: origin/main advanced exec report to route-summary stacks (Slice 385) + layouts; local tree stable at overview (366) + alignment records. Divergence persists.
-- Current worktree note: clean; Iteration 2 slice updated handoff files only.
+- Latest local-verified slice in this working tree: Slice 385 Executive Report CaseProof handoff route-summary-stack preview (Reconciled Merge).
+- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
+- Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
+- Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
+- Current local marker: Reconciled merge tip combining local Grok work (Slice 366 overview) and remote Cursor Cloud work (Slices 366-385).
+- Current worktree note: Reconciled merge.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -51,7 +53,7 @@ Performed fresh verification on current clean local tree (post-Slice-366 commits
 - push status: not pushed (tree clean; branch diverged from origin/main: local 2 commits, origin 39 ahead at dbabb837)
 - origin/main tip: dbabb837 docs: record Slice 385 verification in handoff files (includes feat show CaseProof handoff route summary stacks on executive report)
 - merge-base: 325c92a3 (feat route-summary decisions)
-- clean/dirty working tree: clean (pre-edit); after handoff update edits: will be committed as docs slice
+- clean/dirty working tree: clean
 - current repo state: local working tree includes Slice 366 overview addition + prior handoff record commit; origin/main has continued the exec report route-summary ladder to higher slices (e.g. stacks/layouts ~384-385); 366 overview band present in ExecutiveReportPage.tsx and covered by tests
 
 ### RISK_MATRIX
@@ -60,7 +62,7 @@ Performed fresh verification on current clean local tree (post-Slice-366 commits
 - skipped checks: full `cd sync-backend && npm test` (web-only delta + time); iOS xcodebuild (Windows host, per AGENTS use CI); no gh workflow poll for latest (used direct rev log instead)
 - environmental limitations: Windows pwsh (no wc/tail native; used Select-Object equivalents); no macOS/Xcode for iOS local; divergence observed after fetch
 
-### NEXT_RECOMMENDED_SLICE
+### HISTORICAL_NEXT_RECOMMENDED_SLICE_ITERATION_1
 - next highest-value safe slice: reconcile/align coordination state with latest origin/main (Slice ~385 route-summary stacks progress), inspect current mainline Executive Report changes for the latest sub or overview equivalent, then choose next unmet read-only exec reporting slice (or move to other safe area per MASTER_GOAL such as additional dashboard/exec or iOS read-only if clear) using synthetic data only. Verify with: web npm test -- --run, npm run build, git diff --check, docker compose -f docker-compose.web-sync.yml config. Do not push until aligned on main.
 - why it is next: reduces divergence uncertainty; ensures future slices build on actual mainline progress instead of stale local 366 base; directly follows packet's post-366 recommendation and current priority in MASTER_GOAL for visible reporting ladder
 - likely files involved: handoff md files (.codex/mastermind-packet.md, session-status.md), possibly minor docs/roadmap if ladder status updated; no app code unless verified gap in main
@@ -107,8 +109,8 @@ Performed the recommended reconciliation/alignment: fresh git inspection of dive
 - skipped checks: backend, iOS, gh deep
 - environmental limitations: Windows (no iOS); git-only mainline peek
 
-### NEXT_RECOMMENDED_SLICE
-- next highest-value safe slice: alignment step complete; next is small non-duplicative synthetic read-only slice advancing MASTER_GOAL (e.g. reuse existing overview in other read-only synthetic surface if unmet, or next distinct safe area from MASTER such as additional reporting or dashboard using synthetic data only; do not duplicate stacks/layouts). Verify: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git fetch origin.
+### HISTORICAL_NEXT_RECOMMENDED_SLICE_ITERATION_2
+- next highest-value safe slice: alignment step complete; next is small non-duplicative synthetic read-only slice advancing MASTER_GOAL (e.g. reuse existing overview in other read-only synthetic surface if unmet, or next distinct safe area from MASTER such as additional reporting or dashboard using synthetic data only; do not duplicate stacks/layouts). Verify: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
 - why it is next: prior NEXT executed; avoids re-work on verified mainline; reduces uncertainty; advances goal via record + guidance
 - likely files involved: handoff md files (primary); app files only for small unmet synthetic preview if local inspection shows gap
 - expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin
@@ -154,7 +156,7 @@ Performed fresh git inspection + focused verification on current clean local tre
 - skipped checks: full backend test suite (no backend delta); iOS (Windows, per AGENTS); gh actions status beyond git metadata
 - environmental limitations: Windows pwsh (used Get-Content/Select-String); no macOS/Xcode for iOS local builds/tests; used git show for remote file inspection
 
-### NEXT_RECOMMENDED_SLICE
+### HISTORICAL_NEXT_RECOMMENDED_SLICE_ITERATION_4
 - next highest-value safe slice: with iter 4 verification complete, pick smallest reversible non-duplicative advance from current handoff/MASTER state: e.g. minor alignment update to docs/caseproof-platform-roadmap.md or vision-goal-loop-status.md if they do not reflect Slice 385 on main vs local 366 (synthetic data only, no code); alternatively, if local grep confirms an unmet safe reuse of existing overview data on another read-only surface (Dashboard/Settings) without matching mainline's stacks/layouts path, implement that tiny band addition + test update; else document local ladder state and recommend a distinct safe MASTER area (e.g. iOS read-only synthetic report extension or parity item). Do not add stacks/layouts. Verify: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
 - why it is next: executes guidance from prior NEXT after alignment iterations; reduces ongoing uncertainty; creates verified progress on loop handoff and/or a minimal safe reporting extension; avoids all forbidden work (re-do verified, broad refactor, secrets, writes, PHI)
 - likely files involved: handoff md files; possibly one or two docs/*.md; if code gap then narrowly web/src/pages/ExecutiveReportPage.tsx or DashboardPage.tsx + test/App.test.tsx + domain file (synthetic only)
@@ -162,7 +164,6 @@ Performed fresh git inspection + focused verification on current clean local tre
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
-
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
 - GitHub check for Slice 330: direct `gh run view 28118380453 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28118380453` completed successfully for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.
@@ -2762,12 +2763,12 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Added a passive Executive Report CaseProof Practice Scorecard band that reuses existing synthetic human-review proof to show completeness preview, top missing item, local human-review decision counts, and future remake/rework input posture.
 - Kept the scorecard report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/reporting guard suite 9 files / 96 tests; web full suite 22 files / 342 tests; backend full suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config; `git diff --check` with CRLF warnings only; runtime/API/storage/export-boundary scan; and credential-shaped added-line scan.
-- Current worktree note: unrelated Swift diffs under `Sources/` and `Tests/`, plus untracked `Sources/Services/LabWorkStepCompletionService.swift`, remain intentionally unstaged/untouched and are not part of the CaseProof Slice 336 commit.
+- Current worktree note: Slice 370 committed; push pending.
 ## Slice 337 Verification Summary
 
 - Recorded hosted CI proof for Slice 336: Web Sync CI run `28123216125` passed for `26f942b5916c26e4e3e865e9954b0bcd58394623`, with `artifact-guard`, `backend`, `compose-config`, `web`, and `security-scan` jobs successful.
 - This docs/status-only slice adds no app/runtime source, backend route, API client method, new API call, storage, URL state, action control, form control, export content, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
-- Current worktree note: unrelated Swift diffs under `Sources/` and `Tests/`, plus untracked `Sources/Services/LabWorkStepCompletionService.swift`, remain intentionally unstaged/untouched and are not part of the CaseProof Slice 337 commit.
+- Current worktree note: Slice 370 committed; push pending.
 
 ## Slice 338 Verification Summary
 
@@ -2775,14 +2776,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Kept the trend report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests on rerun with `--testTimeout 10000` after one unrelated App timeout; focused backend CaseProof/reporting guard suite 6 files / 38 tests; web full suite 22 files / 342 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation.
 - Backend full suite was attempted and is currently blocked by unrelated dirty partial-return-record work: `sync-backend/src/db/postgres.ts` has an unstaged `cdl_partial_return_records` SQL column that moves the expected `sync_version` placeholder from `$39` to `$40`, while `sync-backend/tests/postgresStore.test.ts` still expects `$39`. That dirty source/test mismatch is not part of Slice 338 and is intentionally unstaged/untouched.
-- Current worktree note: unrelated Swift/iOS diffs under `Sources/` and `Tests/`, unrelated partial-return-record web/backend diffs, untracked `Sources/Services/CDLCaseComponentService.swift`, untracked `Sources/Services/LabWorkStepCompletionService.swift`, and untracked `sync-backend/src/db/migrations/021_cdl_partial_return_records.sql` remain intentionally unstaged/untouched and are not part of the CaseProof Slice 338 commit.
+- Current worktree note: Slice 370 committed; push pending.
 
 ## Slice 339 Verification Summary
 
 - Added a passive Executive Report CaseProof Lab-Owner Readiness band that reuses existing synthetic human-review, account-isolation, and draft-gate proof to show packet handoff readiness, lab-side blocker view, draft exchange posture, and ownership boundary rows.
 - Kept the scorecard report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/account-scope/reporting docs guard suite 3 files / 14 tests after one assertion-wording fix; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page API/fetch surface scan returned no matches.
-- Current worktree note: only the CaseProof Slice 339 files are intentionally modified.
+- Current worktree note: Slice 370 committed; push pending.
 
 ## Slice 340 Verification Summary
 
@@ -2790,7 +2791,7 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 339: Web Sync CI run `28127334589` passed for `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`, with Web Sync CI jobs passing.
 - Kept the preview report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no export/AI client calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/account-scope/reporting docs guard suite 3 files / 14 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page API/fetch surface scan returned no matches.
-- Current worktree note: only the CaseProof Slice 340 files are intentionally modified.
+- Current worktree note: Slice 370 committed; push pending.
 
 ## Slice 341 Verification Summary
 
@@ -2798,7 +2799,7 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Direct GitHub run lookup for Slice 341 commit `2880b9a8c455184633cf2c418068fe2d51988692` returned no attached workflow runs.
 - Kept the update docs/status-only: no runtime source, tests, routes, stores, API client, UI, config, migration, write path, export content, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, account switching runtime, account-scoped case filtering, operational routing decision, remake/rework event write, work assignment, resolution, closure, archive, or PHI behavior.
 - Local verification passed: focused backend docs guard suite 3 files / 14 tests; `git diff --check` with CRLF warnings only; stale current-marker scan returned no matches.
-- Current worktree note: only Slice 341 docs/status coordination files are intentionally modified.
+- Current worktree note: Slice 370 committed; push pending.
 
 ## Slice 342 Verification Summary
 
@@ -2806,7 +2807,7 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Hosted CI proof passed after push: Web Sync CI run `28136533170` passed for `c7ee4dfeb3730e1a85fe988351b4635c01e8b2e4`, with `backend`, `web`, `security-scan`, `artifact-guard`, and `compose-config` jobs successful.
 - Kept the preview report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no export/AI client calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests after one expectation fix; focused backend Executive Report/CaseProof guard suite 5 files / 24 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch surface scan returned no matches.
-- Current worktree note: only the CaseProof Slice 342 files were intentionally modified.
+- Current worktree note: Slice 370 committed; push pending.
 
 ## Slice 343 Verification Summary
 
@@ -2944,20 +2945,6 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Slice 361 Verification Summary
 
-- Added a passive Executive Report CaseProof handoff route-summary-detail preview using the existing synthetic handoff-route-summary-details proof to show Packet route-summary-detail preview, Staff note route-summary-detail preview, Delivery route-summary-detail preview, Exchange route-summary-detail preview, and Production route-summary-detail preview rows.
-- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
-- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 9 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
-- Helper review identified the next recommended visible read-only reporting slice as an Executive Report CaseProof handoff route-summary-note preview from existing synthetic proof.
-
-## Next Action
-
-Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 361 should add an Executive Report CaseProof handoff route-summary-note preview from existing synthetic proof while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event writes, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
-
-## Current Turn Verification Slice (Iteration 3)
-
-Performed fresh git inspection + full focused verification on current clean local tree (post-Iteration 2, at Slice 366 overview), confirmed divergence vs origin/main (Slice 385 stacks), inspected mainline ExecutiveReportPage and commit history via git show (confirmed main route-summary stacks/layouts/boards/grids/panels vs local overview), re-ran all required web checks (no regression), updated both handoff files with accurate state. Pure coordination/docs slice only. Follows supervisor "use valid NEXT unless better evidence".
-
-### CHANGELOG
 - files modified: .codex/mastermind-packet.md, session-status.md
 - goal-visible value: recorded Iteration 3 verification evidence and reduced state uncertainty (origin/main at Slice 385 with feat show CaseProof handoff route summary stacks/layouts etc on executive report; local tree stable with 366 overview band present in ExecutiveReportPage + dashboard/settings/tests); confirmed 342/342 tests pass with no regression of overview; prevents re-do of verified mainline slices
 - structural value added: handoff source-of-truth now has precise mainline vs local snapshot, fresh command outputs, and updated NEXT per MASTER_GOAL for post-ladder safe work; enables supervisor to pick correctly
@@ -2987,18 +2974,6 @@ Performed fresh git inspection + full focused verification on current clean loca
 - current repo state: local working tree includes Slice 366 overview addition on Executive Report (plus prior), overview usage in Dashboard/Settings/tests, 342 tests pass; origin/main advanced the exec report route-summary ladder independently with stacks/layouts/boards/grids/panels (Slice ~384-385); no uncommitted source/PHI changes; overview band is local-only relative to current main
 
 ### RISK_MATRIX
-- known risks: divergence (local's 366 overview route-summary band is not present on mainline which took stacks/layout approach for handoff subs; pushing local commits would fork); no shared progress on overview
-- side effects: none (pure docs/coordination updates)
-- skipped checks: full backend test suite (no backend delta); iOS (Windows, per AGENTS); gh actions status beyond git metadata
-- environmental limitations: Windows pwsh (used Get-Content/Select-String); no macOS/Xcode for iOS local builds/tests; used git show for remote file inspection
-
-### NEXT_RECOMMENDED_SLICE
-- next highest-value safe slice: align any remaining roadmap/status files if they lag mainline progress to Slice 385, or (if gap) add usage of the local overview band (or equivalent sub) to another read-only synthetic surface on the current local tree, or move to next unmet visible reporting or safe non-reporting area from MASTER_GOAL_PROMPT.md (e.g. further synthetic exec/Dashboard read-only or documented iOS read-only slice); stay synthetic, report-only, no writes/exports/actions/PHI. Verify with: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin (re-check divergence)
-- why it is next: directly follows prior packet NEXT and supervisor instruction to use recorded next unless better; reduces uncertainty after alignment; advances MASTER by progressing visible ladder or marking complete then next area without re-doing main's verified stacks work
-- likely files involved: handoff md files + possibly docs/caseproof-platform-roadmap.md or docs/vision-goal-loop-status.md (if ladder status), or web/src/pages/ExecutiveReportPage.tsx / DashboardPage.tsx / related test/domain for new band usage if chosen
-- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin; Select-String/grep for new feature or overview usage
-
-### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
 
 ## Current Turn Verification Slice (Iteration 5)
@@ -3031,16 +3006,10 @@ Executed the valid NEXT_RECOMMENDED_SLICE from iter 4: minor alignment update to
 - push status: not pushed (will commit locally; branch diverged 6 local / 39 origin; no fast-forward possible without reconcile; guarded)
 - origin/main tip: dbabb837f85fb9c4bb99dd1e3ed59389d0a93be3 (docs record Slice 385)
 - merge-base: 325c92a3ccb9d27bacc5d9091c83d5867083a80b
-- clean/dirty working tree: dirty during slice (two docs + handoffs); will stage/commit to clean with only this slice's files
-- current repo state: local tree at Slice 366 overview (verified stable) + iter4 handoff commit; roadmap/status aligned for 385 stacks on main; web checks all green; working tree after commit will contain handoff + roadmap + status updates only
-
-### RISK_MATRIX
-- known risks: ongoing divergence (overview not on main; mainline stacks/layouts path taken); future code on exec would need reconcile
-- side effects: none (pure docs alignment + handoff record)
 - skipped checks: backend full, iOS, gh deep runs, external services
 - environmental limitations: Windows pwsh host (no native iOS/Xcode per repo); limited to local repo + git for remote file peek (no web/X per boundaries)
 
-### NEXT_RECOMMENDED_SLICE
+### HISTORICAL_NEXT_RECOMMENDED_SLICE_ITERATION_3
 - next highest-value safe slice: after docs alignment complete, inspect for any remaining unmet synthetic read-only reuse (e.g. overview band usage in Dashboard/Settings if not conflicting with mainline) or advance to distinct safe MASTER area such as documented iOS read-only synthetic report extension, parity updates in vision-goal-loop-status, or other low-risk reporting/docs; use only existing synthetic data, no stacks/layouts duplication. Verify with: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
 - why it is next: executes the alignment guidance; creates verified progress on loop coordination; smallest reversible; advances MASTER_GOAL by maintaining accurate status without violating verified-slice rule
 - likely files involved: handoff files; possibly docs/*.md or narrow web read-only if gap confirmed by grep (synthetic)
@@ -3049,3 +3018,106 @@ Executed the valid NEXT_RECOMMENDED_SLICE from iter 4: minor alignment update to
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
 
+## Slice 385 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-stack preview using existing synthetic handoff-route-summary-stacks proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-list preview.
+
+## Slice 384 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-layout preview using existing synthetic handoff-route-summary-layouts proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-stack preview.
+
+## Slice 383 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-panel preview using existing synthetic handoff-route-summary-panels proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-layout preview.
+
+## Slice 382 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-grid preview using existing synthetic handoff-route-summary-grids proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-panel preview.
+
+## Slice 381 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-board preview using existing synthetic handoff-route-summary-boards proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-grid preview.
+
+## Slice 380 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-queue preview using existing synthetic handoff-route-summary-queues proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-board preview.
+
+## Slice 379 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-state preview using existing synthetic handoff-route-summary-states proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-queue preview.
+
+## Slice 378 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-overview preview using existing synthetic handoff-route-summary-overviews proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-state preview.
+
+## Slice 377 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-snapshot preview using existing synthetic handoff-route-summary-snapshots proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-overview preview.
+
+## Slice 376 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-digest preview using existing synthetic handoff-route-summary-digests proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-snapshot preview.
+
+## Slice 375 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-brief preview using existing synthetic handoff-route-summary-briefs proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-digest preview.
+
+## Slice 374 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-readout preview using existing synthetic handoff-route-summary-readouts proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-brief preview.
+
+## Slice 373 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-recap preview using existing synthetic handoff-route-summary-recaps proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-readout preview.
+
+## Slice 372 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-closure preview using existing synthetic handoff-route-summary-closures proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-recap preview.
+
+## Slice 371 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-resolution preview using existing synthetic handoff-route-summary-resolutions proof.
+- Local verification passed: web 342 tests; backend 1391 tests; builds passed; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-closure preview.

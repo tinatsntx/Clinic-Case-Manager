@@ -59,6 +59,26 @@ describe("executive reporting parity docs", () => {
     expect(map).toContain("handoff route-summary-statuses");
     expect(map).toContain("handoff route-summary-verdicts");
     expect(map).toContain("handoff route-summary-decisions");
+    expect(map).toContain("handoff route-summary-staff-reviews");
+    expect(map).toContain("handoff route-summary-follow-ups");
+    expect(map).toContain("handoff route-summary-watchlists");
+    expect(map).toContain("handoff route-summary-attentions");
+    expect(map).toContain("handoff route-summary-escalations");
+    expect(map).toContain("handoff route-summary-resolutions");
+    expect(map).toContain("handoff route-summary-closures");
+    expect(map).toContain("handoff route-summary-recaps");
+    expect(map).toContain("handoff route-summary-readouts");
+    expect(map).toContain("handoff route-summary-briefs");
+    expect(map).toContain("handoff route-summary-digests");
+    expect(map).toContain("handoff route-summary-snapshots");
+    expect(map).toContain("handoff route-summary-overviews");
+    expect(map).toContain("handoff route-summary-states");
+    expect(map).toContain("handoff route-summary-queues");
+    expect(map).toContain("handoff route-summary-boards");
+    expect(map).toContain("handoff route-summary-grids");
+    expect(map).toContain("handoff route-summary-panels");
+    expect(map).toContain("handoff route-summary-layouts");
+    expect(map).toContain("handoff route-summary-stacks");
     expect(map).toContain("stay out of copy/download text");
 
     expect(map).toContain("read-only Executive Report route with period metrics");

@@ -4249,16 +4249,665 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryDecision).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryDecision).queryByRole("radio")).not.toBeInTheDocument();
 
-    // Slice 366 overview band
-    const caseProofHandoffRouteSummaryOverview = screen.getByRole("region", {
-      name: "Executive CaseProof handoff route summary"
+    const caseProofHandoffRouteSummaryStaffReview = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary staff reviews"
     });
-    expect(within(caseProofHandoffRouteSummaryOverview).getByRole("heading", { name: "CaseProof Handoff Route Summary" })).toBeInTheDocument();
-    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Synthetic handoff route summary overview")).toBeInTheDocument();
-    expect(within(caseProofHandoffRouteSummaryOverview).getByText(/Preview only — detailed sub-previews/)).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryStaffReview).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Staff Reviews"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryStaffReview).getByRole("group", {
+        name: "Executive CaseProof handoff route summary staff reviews summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Synthetic handoff route-summary-staff-reviews")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Packet route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Staff note route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Delivery route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Exchange route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Production route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Ready route-summary-staff-review")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getByText("Review route-summary-staff-review")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).getAllByText("Parked route-summary-staff-review")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryStaffReview).getByText(
+        "Report-only handoff route-summary-staff-reviews preview - uses synthetic handoff-route-summary-staff-reviews proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStaffReview).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryFollowUp = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary follow ups"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryFollowUp).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Follow Ups"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryFollowUp).getByRole("group", {
+        name: "Executive CaseProof handoff route summary follow ups summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Synthetic handoff route-summary-follow-ups")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Packet route-summary-follow-up preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Staff note route-summary-follow-up preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Delivery route-summary-follow-up preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Exchange route-summary-follow-up preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Production route-summary-follow-up preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Ready route-summary-follow-up")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getByText("Review route-summary-follow-up")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).getAllByText("Parked route-summary-follow-up")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryFollowUp).getByText(
+        "Report-only handoff route-summary-follow-ups preview - uses synthetic handoff-route-summary-follow-ups proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryFollowUp).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryWatchlist = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary watchlists"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryWatchlist).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Watchlists"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryWatchlist).getByRole("group", {
+        name: "Executive CaseProof handoff route summary watchlists summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Synthetic handoff route-summary-watchlists")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Packet route-summary-watchlist preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Staff note route-summary-watchlist preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Delivery route-summary-watchlist preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Exchange route-summary-watchlist preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Production route-summary-watchlist preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Ready route-summary-watchlist")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getByText("Review route-summary-watchlist")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).getAllByText("Parked route-summary-watchlist")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryWatchlist).getByText(
+        "Report-only handoff route-summary-watchlists preview - uses synthetic handoff-route-summary-watchlists proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryWatchlist).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryAttention = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary attentions"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryAttention).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Attentions"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryAttention).getByRole("group", {
+        name: "Executive CaseProof handoff route summary attentions summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Synthetic handoff route-summary-attentions")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Packet route-summary-attention preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Staff note route-summary-attention preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Delivery route-summary-attention preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Exchange route-summary-attention preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Production route-summary-attention preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Ready route-summary-attention")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getByText("Review route-summary-attention")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).getAllByText("Parked route-summary-attention")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryAttention).getByText(
+        "Report-only handoff route-summary-attentions preview - uses synthetic handoff-route-summary-attentions proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryAttention).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryEscalation = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary escalations"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryEscalation).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Escalations"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryEscalation).getByRole("group", {
+        name: "Executive CaseProof handoff route summary escalations summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Synthetic handoff route-summary-escalations")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Packet route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Staff note route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Delivery route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Exchange route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Production route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Ready route-summary-escalation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getByText("Review route-summary-escalation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).getAllByText("Parked route-summary-escalation")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryEscalation).getByText(
+        "Report-only handoff route-summary-escalations preview - uses synthetic handoff-route-summary-escalations proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryEscalation).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryResolution = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary resolutions"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryResolution).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Resolutions"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryResolution).getByRole("group", {
+        name: "Executive CaseProof handoff route summary resolutions summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Synthetic handoff route-summary-resolutions")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Packet route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Staff note route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Delivery route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Exchange route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Production route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Ready route-summary-resolution")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getByText("Review route-summary-resolution")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).getAllByText("Parked route-summary-resolution")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryResolution).getByText(
+        "Report-only handoff route-summary-resolutions preview - uses synthetic handoff-route-summary-resolutions proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryResolution).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryClosure = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary closures"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryClosure).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Closures"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryClosure).getByRole("group", {
+        name: "Executive CaseProof handoff route summary closures summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Synthetic handoff route-summary-closures")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Packet route-summary-closure preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Staff note route-summary-closure preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Delivery route-summary-closure preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Exchange route-summary-closure preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Production route-summary-closure preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Ready route-summary-closure")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getByText("Review route-summary-closure")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).getAllByText("Parked route-summary-closure")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryClosure).getByText(
+        "Report-only handoff route-summary-closures preview - uses synthetic handoff-route-summary-closures proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryClosure).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryRecap = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary recaps"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryRecap).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Recaps"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryRecap).getByRole("group", {
+        name: "Executive CaseProof handoff route summary recaps summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Synthetic handoff route-summary-recaps")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Packet route-summary-recap preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Staff note route-summary-recap preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Delivery route-summary-recap preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Exchange route-summary-recap preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Production route-summary-recap preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Ready route-summary-recap")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getByText("Review route-summary-recap")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).getAllByText("Parked route-summary-recap")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryRecap).getByText(
+        "Report-only handoff route-summary-recaps preview - uses synthetic handoff-route-summary-recaps proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryRecap).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryReadout = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary readouts"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryReadout).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Readouts"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryReadout).getByRole("group", {
+        name: "Executive CaseProof handoff route summary readouts summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Synthetic handoff route-summary-readouts")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Packet route-summary-readout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Staff note route-summary-readout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Delivery route-summary-readout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Exchange route-summary-readout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Production route-summary-readout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Ready route-summary-readout")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getByText("Review route-summary-readout")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).getAllByText("Parked route-summary-readout")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryReadout).getByText(
+        "Report-only handoff route-summary-readouts preview - uses synthetic handoff-route-summary-readouts proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryReadout).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryBrief = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary briefs"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryBrief).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Briefs"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryBrief).getByRole("group", {
+        name: "Executive CaseProof handoff route summary briefs summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Synthetic handoff route-summary-briefs")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Packet route-summary-brief preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Staff note route-summary-brief preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Delivery route-summary-brief preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Exchange route-summary-brief preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Production route-summary-brief preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Ready route-summary-brief")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getByText("Review route-summary-brief")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).getAllByText("Parked route-summary-brief")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryBrief).getByText(
+        "Report-only handoff route-summary-briefs preview - uses synthetic handoff-route-summary-briefs proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBrief).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryDigest = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary digests"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryDigest).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Digests"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryDigest).getByRole("group", {
+        name: "Executive CaseProof handoff route summary digests summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Synthetic handoff route-summary-digests")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Packet route-summary-digest preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Staff note route-summary-digest preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Delivery route-summary-digest preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Exchange route-summary-digest preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Production route-summary-digest preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Ready route-summary-digest")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getByText("Review route-summary-digest")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).getAllByText("Parked route-summary-digest")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryDigest).getByText(
+        "Report-only handoff route-summary-digests preview - uses synthetic handoff-route-summary-digests proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDigest).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummarySnapshot = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary snapshots"
+    });
+    expect(
+      within(caseProofHandoffRouteSummarySnapshot).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Snapshots"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummarySnapshot).getByRole("group", {
+        name: "Executive CaseProof handoff route summary snapshots summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Synthetic handoff route-summary-snapshots")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Packet route-summary-snapshot preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Staff note route-summary-snapshot preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Delivery route-summary-snapshot preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Exchange route-summary-snapshot preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Production route-summary-snapshot preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Ready route-summary-snapshot")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getByText("Review route-summary-snapshot")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).getAllByText("Parked route-summary-snapshot")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummarySnapshot).getByText(
+        "Report-only handoff route-summary-snapshots preview - uses synthetic handoff-route-summary-snapshots proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummarySnapshot).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryOverview = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary overviews"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryOverview).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Overviews"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryOverview).getByRole("group", {
+        name: "Executive CaseProof handoff route summary overviews summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Synthetic handoff route-summary-overviews")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Packet route-summary-overview preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Staff note route-summary-overview preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Delivery route-summary-overview preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Exchange route-summary-overview preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Production route-summary-overview preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Ready route-summary-overview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Review route-summary-overview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getAllByText("Parked route-summary-overview")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryOverview).getByText(
+        "Report-only handoff route-summary-overviews preview - uses synthetic handoff-route-summary-overviews proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("button")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("link")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryState = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary states"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryState).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary States"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryState).getByRole("group", {
+        name: "Executive CaseProof handoff route summary states summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Synthetic handoff route-summary-states")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Packet route-summary-state preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Staff note route-summary-state preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Delivery route-summary-state preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Exchange route-summary-state preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Production route-summary-state preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Ready route-summary-state")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getByText("Review route-summary-state")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).getAllByText("Parked route-summary-state")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryState).getByText(
+        "Report-only handoff route-summary-states preview - uses synthetic handoff-route-summary-states proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryState).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryQueue = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary queues"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryQueue).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Queues"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryQueue).getByRole("group", {
+        name: "Executive CaseProof handoff route summary queues summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Synthetic handoff route-summary-queues")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Packet route-summary-queue preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Staff note route-summary-queue preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Delivery route-summary-queue preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Exchange route-summary-queue preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Production route-summary-queue preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Ready route-summary-queue")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getByText("Review route-summary-queue")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).getAllByText("Parked route-summary-queue")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryQueue).getByText(
+        "Report-only handoff route-summary-queues preview - uses synthetic handoff-route-summary-queues proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryQueue).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryBoard = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary boards"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryBoard).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Boards"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryBoard).getByRole("group", {
+        name: "Executive CaseProof handoff route summary boards summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Synthetic handoff route-summary-boards")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Packet route-summary-board preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Staff note route-summary-board preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Delivery route-summary-board preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Exchange route-summary-board preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Production route-summary-board preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Ready route-summary-board")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getByText("Review route-summary-board")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).getAllByText("Parked route-summary-board")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryBoard).getByText(
+        "Report-only handoff route-summary-boards preview - uses synthetic handoff-route-summary-boards proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBoard).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryGrid = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary grids"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryGrid).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Grids"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryGrid).getByRole("group", {
+        name: "Executive CaseProof handoff route summary grids summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Synthetic handoff route-summary-grids")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Packet route-summary-grid preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Staff note route-summary-grid preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Delivery route-summary-grid preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Exchange route-summary-grid preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Production route-summary-grid preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Ready route-summary-grid")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getByText("Review route-summary-grid")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).getAllByText("Parked route-summary-grid")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryGrid).getByText(
+        "Report-only handoff route-summary-grids preview - uses synthetic handoff-route-summary-grids proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryGrid).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryPanel = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary panels"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryPanel).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Panels"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryPanel).getByRole("group", {
+        name: "Executive CaseProof handoff route summary panels summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Synthetic handoff route-summary-panels")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Packet route-summary-panel preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Staff note route-summary-panel preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Delivery route-summary-panel preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Exchange route-summary-panel preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Production route-summary-panel preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Ready route-summary-panel")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getByText("Review route-summary-panel")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).getAllByText("Parked route-summary-panel")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryPanel).getByText(
+        "Report-only handoff route-summary-panels preview - uses synthetic handoff-route-summary-panels proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPanel).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryLayout = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary layouts"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryLayout).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Layouts"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryLayout).getByRole("group", {
+        name: "Executive CaseProof handoff route summary layouts summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Synthetic handoff route-summary-layouts")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Packet route-summary-layout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Staff note route-summary-layout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Delivery route-summary-layout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Exchange route-summary-layout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Production route-summary-layout preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Ready route-summary-layout")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getByText("Review route-summary-layout")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).getAllByText("Parked route-summary-layout")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryLayout).getByText(
+        "Report-only handoff route-summary-layouts preview - uses synthetic handoff-route-summary-layouts proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLayout).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteSummaryStack = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary stacks"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryStack).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Stacks"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryStack).getByRole("group", {
+        name: "Executive CaseProof handoff route summary stacks summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Synthetic handoff route-summary-stacks")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Packet route-summary-stack preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Staff note route-summary-stack preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Delivery route-summary-stack preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Exchange route-summary-stack preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Production route-summary-stack preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Ready route-summary-stack")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getByText("Review route-summary-stack")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).getAllByText("Parked route-summary-stack")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryStack).getByText(
+        "Report-only handoff route-summary-stacks preview - uses synthetic handoff-route-summary-stacks proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryStack).queryByRole("radio")).not.toBeInTheDocument();
 
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
@@ -4303,6 +4952,26 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic handoff route-summary-statuses");
     expect(preview.value).not.toContain("Synthetic handoff route-summary-verdicts");
     expect(preview.value).not.toContain("Synthetic handoff route-summary-decisions");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-staff-reviews");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-follow-ups");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-watchlists");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-attentions");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-escalations");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-resolutions");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-closures");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-recaps");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-readouts");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-briefs");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-digests");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-snapshots");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-overviews");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-states");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-queues");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-boards");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-grids");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-panels");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-layouts");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-stacks");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     const copiedReport = writeText.mock.calls[0]?.[0] as string;
@@ -4323,6 +4992,26 @@ describe("Clinic Case Manager web app", () => {
     expect(copiedReport).not.toContain("Synthetic handoff route-summary-statuses");
     expect(copiedReport).not.toContain("Synthetic handoff route-summary-verdicts");
     expect(copiedReport).not.toContain("Synthetic handoff route-summary-decisions");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-staff-reviews");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-follow-ups");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-watchlists");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-attentions");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-escalations");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-resolutions");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-closures");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-recaps");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-readouts");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-briefs");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-digests");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-snapshots");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-overviews");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-states");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-queues");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-boards");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-grids");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-panels");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-layouts");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-stacks");
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();
   });
 

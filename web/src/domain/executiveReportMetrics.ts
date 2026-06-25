@@ -27,6 +27,26 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStatuses,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryEscalations,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryReadouts,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryBriefs,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryDigests,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummarySnapshots,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryOverviews,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
@@ -51,6 +71,26 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryStatuses,
   summarizeCaseProofDemoPacketHandoffRouteSummaryVerdicts,
   summarizeCaseProofDemoPacketHandoffRouteSummaryDecisions,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryFollowUps,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryWatchlists,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryAttentions,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryEscalations,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryResolutions,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryClosures,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryRecaps,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryReadouts,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryBriefs,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryDigests,
+  summarizeCaseProofDemoPacketHandoffRouteSummarySnapshots,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryOverviews,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryStates,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryGrids,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryPanels,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryLayouts,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryStacks,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "./caseProofDemoWorkflowPreview";
@@ -343,6 +383,166 @@ export interface ExecutiveReportCaseProofHandoffRouteSummaryDecision {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffRouteSummaryStaffReview {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryFollowUp {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryWatchlist {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryAttention {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryEscalation {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryResolution {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryClosure {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryRecap {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryReadout {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryBrief {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryDigest {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummarySnapshot {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryOverview {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryState {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryQueue {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryBoard {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryGrid {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryPanel {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryLayout {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
+export interface ExecutiveReportCaseProofHandoffRouteSummaryStack {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -380,6 +580,26 @@ export interface ExecutiveReport {
   caseProofHandoffRouteSummaryStatus: ExecutiveReportCaseProofHandoffRouteSummaryStatus;
   caseProofHandoffRouteSummaryVerdict: ExecutiveReportCaseProofHandoffRouteSummaryVerdict;
   caseProofHandoffRouteSummaryDecision: ExecutiveReportCaseProofHandoffRouteSummaryDecision;
+  caseProofHandoffRouteSummaryStaffReview: ExecutiveReportCaseProofHandoffRouteSummaryStaffReview;
+  caseProofHandoffRouteSummaryFollowUp: ExecutiveReportCaseProofHandoffRouteSummaryFollowUp;
+  caseProofHandoffRouteSummaryWatchlist: ExecutiveReportCaseProofHandoffRouteSummaryWatchlist;
+  caseProofHandoffRouteSummaryAttention: ExecutiveReportCaseProofHandoffRouteSummaryAttention;
+  caseProofHandoffRouteSummaryEscalation: ExecutiveReportCaseProofHandoffRouteSummaryEscalation;
+  caseProofHandoffRouteSummaryResolution: ExecutiveReportCaseProofHandoffRouteSummaryResolution;
+  caseProofHandoffRouteSummaryClosure: ExecutiveReportCaseProofHandoffRouteSummaryClosure;
+  caseProofHandoffRouteSummaryRecap: ExecutiveReportCaseProofHandoffRouteSummaryRecap;
+  caseProofHandoffRouteSummaryReadout: ExecutiveReportCaseProofHandoffRouteSummaryReadout;
+  caseProofHandoffRouteSummaryBrief: ExecutiveReportCaseProofHandoffRouteSummaryBrief;
+  caseProofHandoffRouteSummaryDigest: ExecutiveReportCaseProofHandoffRouteSummaryDigest;
+  caseProofHandoffRouteSummarySnapshot: ExecutiveReportCaseProofHandoffRouteSummarySnapshot;
+  caseProofHandoffRouteSummaryOverview: ExecutiveReportCaseProofHandoffRouteSummaryOverview;
+  caseProofHandoffRouteSummaryState: ExecutiveReportCaseProofHandoffRouteSummaryState;
+  caseProofHandoffRouteSummaryQueue: ExecutiveReportCaseProofHandoffRouteSummaryQueue;
+  caseProofHandoffRouteSummaryBoard: ExecutiveReportCaseProofHandoffRouteSummaryBoard;
+  caseProofHandoffRouteSummaryGrid: ExecutiveReportCaseProofHandoffRouteSummaryGrid;
+  caseProofHandoffRouteSummaryPanel: ExecutiveReportCaseProofHandoffRouteSummaryPanel;
+  caseProofHandoffRouteSummaryLayout: ExecutiveReportCaseProofHandoffRouteSummaryLayout;
+  caseProofHandoffRouteSummaryStack: ExecutiveReportCaseProofHandoffRouteSummaryStack;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -1477,6 +1697,567 @@ function buildCaseProofHandoffRouteSummaryDecision(): ExecutiveReportCaseProofHa
   };
 }
 
+function buildCaseProofHandoffRouteSummaryStaffReview(): ExecutiveReportCaseProofHandoffRouteSummaryStaffReview {
+  const staffReviews = getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews();
+  const staffReviewsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews(staffReviews);
+  const visibleLabel =
+    staffReviewsSummary.visible === 1 ? "route-summary-staff-review visible" : "route-summary-staff-reviews visible";
+  const parkedLabel =
+    staffReviewsSummary.parked === 1 ? "parked summary-staff-review" : "parked summary-staff-reviews";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-staff-reviews",
+    summaryValue: "Preview only",
+    summaryNote: `${staffReviewsSummary.visible} ${visibleLabel}; ${staffReviewsSummary.open} open item; ${staffReviewsSummary.parked} ${parkedLabel}; ${staffReviewsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-staff-reviews preview - uses synthetic handoff-route-summary-staff-reviews proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: staffReviews.map((item) => ({
+      label: item.routeSummaryStaffReviewArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-staff-review"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-staff-review"
+            : "Parked route-summary-staff-review",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryFollowUp(): ExecutiveReportCaseProofHandoffRouteSummaryFollowUp {
+  const followUps = getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps();
+  const followUpsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryFollowUps(followUps);
+  const visibleLabel =
+    followUpsSummary.visible === 1 ? "route-summary-follow-up visible" : "route-summary-follow-ups visible";
+  const parkedLabel = followUpsSummary.parked === 1 ? "parked summary-follow-up" : "parked summary-follow-ups";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-follow-ups",
+    summaryValue: "Preview only",
+    summaryNote: `${followUpsSummary.visible} ${visibleLabel}; ${followUpsSummary.open} open item; ${followUpsSummary.parked} ${parkedLabel}; ${followUpsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-follow-ups preview - uses synthetic handoff-route-summary-follow-ups proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: followUps.map((item) => ({
+      label: item.routeSummaryFollowUpArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-follow-up"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-follow-up"
+            : "Parked route-summary-follow-up",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryWatchlist(): ExecutiveReportCaseProofHandoffRouteSummaryWatchlist {
+  const watchlists = getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists();
+  const watchlistsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryWatchlists(watchlists);
+  const visibleLabel =
+    watchlistsSummary.visible === 1 ? "route-summary-watchlist visible" : "route-summary-watchlists visible";
+  const parkedLabel = watchlistsSummary.parked === 1 ? "parked summary-watchlist" : "parked summary-watchlists";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-watchlists",
+    summaryValue: "Preview only",
+    summaryNote: `${watchlistsSummary.visible} ${visibleLabel}; ${watchlistsSummary.open} open item; ${watchlistsSummary.parked} ${parkedLabel}; ${watchlistsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-watchlists preview - uses synthetic handoff-route-summary-watchlists proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: watchlists.map((item) => ({
+      label: item.routeSummaryWatchlistArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-watchlist"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-watchlist"
+            : "Parked route-summary-watchlist",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryAttention(): ExecutiveReportCaseProofHandoffRouteSummaryAttention {
+  const attentions = getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions();
+  const attentionsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryAttentions(attentions);
+  const visibleLabel =
+    attentionsSummary.visible === 1 ? "route-summary-attention visible" : "route-summary-attentions visible";
+  const parkedLabel = attentionsSummary.parked === 1 ? "parked summary-attention" : "parked summary-attentions";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-attentions",
+    summaryValue: "Preview only",
+    summaryNote: `${attentionsSummary.visible} ${visibleLabel}; ${attentionsSummary.open} open item; ${attentionsSummary.parked} ${parkedLabel}; ${attentionsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-attentions preview - uses synthetic handoff-route-summary-attentions proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: attentions.map((item) => ({
+      label: item.routeSummaryAttentionArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-attention"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-attention"
+            : "Parked route-summary-attention",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryEscalation(): ExecutiveReportCaseProofHandoffRouteSummaryEscalation {
+  const escalations = getSyntheticCaseProofDemoPacketHandoffRouteSummaryEscalations();
+  const escalationsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryEscalations(escalations);
+  const visibleLabel =
+    escalationsSummary.visible === 1 ? "route-summary-escalation visible" : "route-summary-escalations visible";
+  const parkedLabel = escalationsSummary.parked === 1 ? "parked summary-escalation" : "parked summary-escalations";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-escalations",
+    summaryValue: "Preview only",
+    summaryNote: `${escalationsSummary.visible} ${visibleLabel}; ${escalationsSummary.open} open item; ${escalationsSummary.parked} ${parkedLabel}; ${escalationsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-escalations preview - uses synthetic handoff-route-summary-escalations proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: escalations.map((item) => ({
+      label: item.routeSummaryEscalationArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-escalation"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-escalation"
+            : "Parked route-summary-escalation",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryResolution(): ExecutiveReportCaseProofHandoffRouteSummaryResolution {
+  const resolutions = getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions();
+  const resolutionsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryResolutions(resolutions);
+  const visibleLabel =
+    resolutionsSummary.visible === 1 ? "route-summary-resolution visible" : "route-summary-resolutions visible";
+  const parkedLabel = resolutionsSummary.parked === 1 ? "parked summary-resolution" : "parked summary-resolutions";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-resolutions",
+    summaryValue: "Preview only",
+    summaryNote: `${resolutionsSummary.visible} ${visibleLabel}; ${resolutionsSummary.open} open item; ${resolutionsSummary.parked} ${parkedLabel}; ${resolutionsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-resolutions preview - uses synthetic handoff-route-summary-resolutions proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: resolutions.map((item) => ({
+      label: item.routeSummaryResolutionArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-resolution"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-resolution"
+            : "Parked route-summary-resolution",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryClosure(): ExecutiveReportCaseProofHandoffRouteSummaryClosure {
+  const closures = getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures();
+  const closuresSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryClosures(closures);
+  const visibleLabel =
+    closuresSummary.visible === 1 ? "route-summary-closure visible" : "route-summary-closures visible";
+  const parkedLabel = closuresSummary.parked === 1 ? "parked summary-closure" : "parked summary-closures";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-closures",
+    summaryValue: "Preview only",
+    summaryNote: `${closuresSummary.visible} ${visibleLabel}; ${closuresSummary.open} open item; ${closuresSummary.parked} ${parkedLabel}; ${closuresSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-closures preview - uses synthetic handoff-route-summary-closures proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: closures.map((item) => ({
+      label: item.routeSummaryClosureArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-closure"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-closure"
+            : "Parked route-summary-closure",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryRecap(): ExecutiveReportCaseProofHandoffRouteSummaryRecap {
+  const recaps = getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps();
+  const recapsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryRecaps(recaps);
+  const visibleLabel =
+    recapsSummary.visible === 1 ? "route-summary-recap visible" : "route-summary-recaps visible";
+  const parkedLabel = recapsSummary.parked === 1 ? "parked summary-recap" : "parked summary-recaps";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-recaps",
+    summaryValue: "Preview only",
+    summaryNote: `${recapsSummary.visible} ${visibleLabel}; ${recapsSummary.open} open item; ${recapsSummary.parked} ${parkedLabel}; ${recapsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-recaps preview - uses synthetic handoff-route-summary-recaps proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: recaps.map((item) => ({
+      label: item.routeSummaryRecapArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-recap"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-recap"
+            : "Parked route-summary-recap",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryReadout(): ExecutiveReportCaseProofHandoffRouteSummaryReadout {
+  const readouts = getSyntheticCaseProofDemoPacketHandoffRouteSummaryReadouts();
+  const readoutsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryReadouts(readouts);
+  const visibleLabel =
+    readoutsSummary.visible === 1 ? "route-summary-readout visible" : "route-summary-readouts visible";
+  const parkedLabel = readoutsSummary.parked === 1 ? "parked summary-readout" : "parked summary-readouts";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-readouts",
+    summaryValue: "Preview only",
+    summaryNote: `${readoutsSummary.visible} ${visibleLabel}; ${readoutsSummary.open} open item; ${readoutsSummary.parked} ${parkedLabel}; ${readoutsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-readouts preview - uses synthetic handoff-route-summary-readouts proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: readouts.map((item) => ({
+      label: item.routeSummaryReadoutArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-readout"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-readout"
+            : "Parked route-summary-readout",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryBrief(): ExecutiveReportCaseProofHandoffRouteSummaryBrief {
+  const briefs = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBriefs();
+  const briefsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryBriefs(briefs);
+  const visibleLabel =
+    briefsSummary.visible === 1 ? "route-summary-brief visible" : "route-summary-briefs visible";
+  const parkedLabel = briefsSummary.parked === 1 ? "parked summary-brief" : "parked summary-briefs";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-briefs",
+    summaryValue: "Preview only",
+    summaryNote: `${briefsSummary.visible} ${visibleLabel}; ${briefsSummary.open} open item; ${briefsSummary.parked} ${parkedLabel}; ${briefsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-briefs preview - uses synthetic handoff-route-summary-briefs proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: briefs.map((item) => ({
+      label: item.routeSummaryBriefArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-brief"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-brief"
+            : "Parked route-summary-brief",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryDigest(): ExecutiveReportCaseProofHandoffRouteSummaryDigest {
+  const digests = getSyntheticCaseProofDemoPacketHandoffRouteSummaryDigests();
+  const digestsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryDigests(digests);
+  const visibleLabel =
+    digestsSummary.visible === 1 ? "route-summary-digest visible" : "route-summary-digests visible";
+  const parkedLabel = digestsSummary.parked === 1 ? "parked summary-digest" : "parked summary-digests";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-digests",
+    summaryValue: "Preview only",
+    summaryNote: `${digestsSummary.visible} ${visibleLabel}; ${digestsSummary.open} open item; ${digestsSummary.parked} ${parkedLabel}; ${digestsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-digests preview - uses synthetic handoff-route-summary-digests proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: digests.map((item) => ({
+      label: item.routeSummaryDigestArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-digest"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-digest"
+            : "Parked route-summary-digest",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummarySnapshot(): ExecutiveReportCaseProofHandoffRouteSummarySnapshot {
+  const snapshots = getSyntheticCaseProofDemoPacketHandoffRouteSummarySnapshots();
+  const snapshotsSummary = summarizeCaseProofDemoPacketHandoffRouteSummarySnapshots(snapshots);
+  const visibleLabel =
+    snapshotsSummary.visible === 1 ? "route-summary-snapshot visible" : "route-summary-snapshots visible";
+  const parkedLabel = snapshotsSummary.parked === 1 ? "parked summary-snapshot" : "parked summary-snapshots";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-snapshots",
+    summaryValue: "Preview only",
+    summaryNote: `${snapshotsSummary.visible} ${visibleLabel}; ${snapshotsSummary.open} open item; ${snapshotsSummary.parked} ${parkedLabel}; ${snapshotsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-snapshots preview - uses synthetic handoff-route-summary-snapshots proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: snapshots.map((item) => ({
+      label: item.routeSummarySnapshotArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-snapshot"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-snapshot"
+            : "Parked route-summary-snapshot",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryOverview(): ExecutiveReportCaseProofHandoffRouteSummaryOverview {
+  const overviews = getSyntheticCaseProofDemoPacketHandoffRouteSummaryOverviews();
+  const overviewsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryOverviews(overviews);
+  const visibleLabel =
+    overviewsSummary.visible === 1 ? "route-summary-overview visible" : "route-summary-overviews visible";
+  const parkedLabel = overviewsSummary.parked === 1 ? "parked summary-overview" : "parked summary-overviews";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-overviews",
+    summaryValue: "Preview only",
+    summaryNote: `${overviewsSummary.visible} ${visibleLabel}; ${overviewsSummary.open} open item; ${overviewsSummary.parked} ${parkedLabel}; ${overviewsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-overviews preview - uses synthetic handoff-route-summary-overviews proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: overviews.map((item) => ({
+      label: item.routeSummaryOverviewArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-overview"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-overview"
+            : "Parked route-summary-overview",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryState(): ExecutiveReportCaseProofHandoffRouteSummaryState {
+  const states = getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates();
+  const statesSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryStates(states);
+  const visibleLabel =
+    statesSummary.visible === 1 ? "route-summary-state visible" : "route-summary-states visible";
+  const parkedLabel = statesSummary.parked === 1 ? "parked summary-state" : "parked summary-states";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-states",
+    summaryValue: "Preview only",
+    summaryNote: `${statesSummary.visible} ${visibleLabel}; ${statesSummary.open} open item; ${statesSummary.parked} ${parkedLabel}; ${statesSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-states preview - uses synthetic handoff-route-summary-states proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: states.map((item) => ({
+      label: item.routeSummaryStateArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-state"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-state"
+            : "Parked route-summary-state",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryQueue(): ExecutiveReportCaseProofHandoffRouteSummaryQueue {
+  const queues = getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues();
+  const queuesSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryQueues(queues);
+  const visibleLabel =
+    queuesSummary.visible === 1 ? "route-summary-queue visible" : "route-summary-queues visible";
+  const parkedLabel = queuesSummary.parked === 1 ? "parked summary-queue" : "parked summary-queues";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-queues",
+    summaryValue: "Preview only",
+    summaryNote: `${queuesSummary.visible} ${visibleLabel}; ${queuesSummary.open} open item; ${queuesSummary.parked} ${parkedLabel}; ${queuesSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-queues preview - uses synthetic handoff-route-summary-queues proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: queues.map((item) => ({
+      label: item.routeSummaryQueueArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-queue"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-queue"
+            : "Parked route-summary-queue",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryBoard(): ExecutiveReportCaseProofHandoffRouteSummaryBoard {
+  const boards = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards();
+  const boardsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryBoards(boards);
+  const visibleLabel =
+    boardsSummary.visible === 1 ? "route-summary-board visible" : "route-summary-boards visible";
+  const parkedLabel = boardsSummary.parked === 1 ? "parked summary-board" : "parked summary-boards";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-boards",
+    summaryValue: "Preview only",
+    summaryNote: `${boardsSummary.visible} ${visibleLabel}; ${boardsSummary.open} open item; ${boardsSummary.parked} ${parkedLabel}; ${boardsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-boards preview - uses synthetic handoff-route-summary-boards proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: boards.map((item) => ({
+      label: item.routeSummaryBoardArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-board"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-board"
+            : "Parked route-summary-board",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryGrid(): ExecutiveReportCaseProofHandoffRouteSummaryGrid {
+  const grids = getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids();
+  const gridsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryGrids(grids);
+  const visibleLabel =
+    gridsSummary.visible === 1 ? "route-summary-grid visible" : "route-summary-grids visible";
+  const parkedLabel = gridsSummary.parked === 1 ? "parked summary-grid" : "parked summary-grids";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-grids",
+    summaryValue: "Preview only",
+    summaryNote: `${gridsSummary.visible} ${visibleLabel}; ${gridsSummary.open} open item; ${gridsSummary.parked} ${parkedLabel}; ${gridsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-grids preview - uses synthetic handoff-route-summary-grids proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: grids.map((item) => ({
+      label: item.routeSummaryGridArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-grid"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-grid"
+            : "Parked route-summary-grid",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryPanel(): ExecutiveReportCaseProofHandoffRouteSummaryPanel {
+  const panels = getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels();
+  const panelsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryPanels(panels);
+  const visibleLabel =
+    panelsSummary.visible === 1 ? "route-summary-panel visible" : "route-summary-panels visible";
+  const parkedLabel = panelsSummary.parked === 1 ? "parked summary-panel" : "parked summary-panels";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-panels",
+    summaryValue: "Preview only",
+    summaryNote: `${panelsSummary.visible} ${visibleLabel}; ${panelsSummary.open} open item; ${panelsSummary.parked} ${parkedLabel}; ${panelsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-panels preview - uses synthetic handoff-route-summary-panels proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: panels.map((item) => ({
+      label: item.routeSummaryPanelArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-panel"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-panel"
+            : "Parked route-summary-panel",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryLayout(): ExecutiveReportCaseProofHandoffRouteSummaryLayout {
+  const layouts = getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts();
+  const layoutsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryLayouts(layouts);
+  const visibleLabel =
+    layoutsSummary.visible === 1 ? "route-summary-layout visible" : "route-summary-layouts visible";
+  const parkedLabel = layoutsSummary.parked === 1 ? "parked summary-layout" : "parked summary-layouts";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-layouts",
+    summaryValue: "Preview only",
+    summaryNote: `${layoutsSummary.visible} ${visibleLabel}; ${layoutsSummary.open} open item; ${layoutsSummary.parked} ${parkedLabel}; ${layoutsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-layouts preview - uses synthetic handoff-route-summary-layouts proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: layouts.map((item) => ({
+      label: item.routeSummaryLayoutArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-layout"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-layout"
+            : "Parked route-summary-layout",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
+function buildCaseProofHandoffRouteSummaryStack(): ExecutiveReportCaseProofHandoffRouteSummaryStack {
+  const stacks = getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks();
+  const stacksSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryStacks(stacks);
+  const visibleLabel =
+    stacksSummary.visible === 1 ? "route-summary-stack visible" : "route-summary-stacks visible";
+  const parkedLabel = stacksSummary.parked === 1 ? "parked summary-stack" : "parked summary-stacks";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-stacks",
+    summaryValue: "Preview only",
+    summaryNote: `${stacksSummary.visible} ${visibleLabel}; ${stacksSummary.open} open item; ${stacksSummary.parked} ${parkedLabel}; ${stacksSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-stacks preview - uses synthetic handoff-route-summary-stacks proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: stacks.map((item) => ({
+      label: item.routeSummaryStackArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-stack"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-stack"
+            : "Parked route-summary-stack",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -1626,6 +2407,26 @@ export function buildExecutiveReport(
   const caseProofHandoffRouteSummaryStatus = buildCaseProofHandoffRouteSummaryStatus();
   const caseProofHandoffRouteSummaryVerdict = buildCaseProofHandoffRouteSummaryVerdict();
   const caseProofHandoffRouteSummaryDecision = buildCaseProofHandoffRouteSummaryDecision();
+  const caseProofHandoffRouteSummaryStaffReview = buildCaseProofHandoffRouteSummaryStaffReview();
+  const caseProofHandoffRouteSummaryFollowUp = buildCaseProofHandoffRouteSummaryFollowUp();
+  const caseProofHandoffRouteSummaryWatchlist = buildCaseProofHandoffRouteSummaryWatchlist();
+  const caseProofHandoffRouteSummaryAttention = buildCaseProofHandoffRouteSummaryAttention();
+  const caseProofHandoffRouteSummaryEscalation = buildCaseProofHandoffRouteSummaryEscalation();
+  const caseProofHandoffRouteSummaryResolution = buildCaseProofHandoffRouteSummaryResolution();
+  const caseProofHandoffRouteSummaryClosure = buildCaseProofHandoffRouteSummaryClosure();
+  const caseProofHandoffRouteSummaryRecap = buildCaseProofHandoffRouteSummaryRecap();
+  const caseProofHandoffRouteSummaryReadout = buildCaseProofHandoffRouteSummaryReadout();
+  const caseProofHandoffRouteSummaryBrief = buildCaseProofHandoffRouteSummaryBrief();
+  const caseProofHandoffRouteSummaryDigest = buildCaseProofHandoffRouteSummaryDigest();
+  const caseProofHandoffRouteSummarySnapshot = buildCaseProofHandoffRouteSummarySnapshot();
+  const caseProofHandoffRouteSummaryOverview = buildCaseProofHandoffRouteSummaryOverview();
+  const caseProofHandoffRouteSummaryState = buildCaseProofHandoffRouteSummaryState();
+  const caseProofHandoffRouteSummaryQueue = buildCaseProofHandoffRouteSummaryQueue();
+  const caseProofHandoffRouteSummaryBoard = buildCaseProofHandoffRouteSummaryBoard();
+  const caseProofHandoffRouteSummaryGrid = buildCaseProofHandoffRouteSummaryGrid();
+  const caseProofHandoffRouteSummaryPanel = buildCaseProofHandoffRouteSummaryPanel();
+  const caseProofHandoffRouteSummaryLayout = buildCaseProofHandoffRouteSummaryLayout();
+  const caseProofHandoffRouteSummaryStack = buildCaseProofHandoffRouteSummaryStack();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -1689,6 +2490,26 @@ export function buildExecutiveReport(
     caseProofHandoffRouteSummaryStatus,
     caseProofHandoffRouteSummaryVerdict,
     caseProofHandoffRouteSummaryDecision,
+    caseProofHandoffRouteSummaryStaffReview,
+    caseProofHandoffRouteSummaryFollowUp,
+    caseProofHandoffRouteSummaryWatchlist,
+    caseProofHandoffRouteSummaryAttention,
+    caseProofHandoffRouteSummaryEscalation,
+    caseProofHandoffRouteSummaryResolution,
+    caseProofHandoffRouteSummaryClosure,
+    caseProofHandoffRouteSummaryRecap,
+    caseProofHandoffRouteSummaryReadout,
+    caseProofHandoffRouteSummaryBrief,
+    caseProofHandoffRouteSummaryDigest,
+    caseProofHandoffRouteSummarySnapshot,
+    caseProofHandoffRouteSummaryOverview,
+    caseProofHandoffRouteSummaryState,
+    caseProofHandoffRouteSummaryQueue,
+    caseProofHandoffRouteSummaryBoard,
+    caseProofHandoffRouteSummaryGrid,
+    caseProofHandoffRouteSummaryPanel,
+    caseProofHandoffRouteSummaryLayout,
+    caseProofHandoffRouteSummaryStack,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

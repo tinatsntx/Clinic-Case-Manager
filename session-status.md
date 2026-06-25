@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 372 Executive Report CaseProof handoff route-summary-closure preview (on main).
+- Latest local-verified slice in this working tree: Slice 373 Executive Report CaseProof handoff route-summary-recap preview (on main).
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
@@ -2812,7 +2812,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Next candidate after Slice 372: Executive Report CaseProof handoff route-summary-recap preview from existing synthetic proof.
+Continue only in verified slices. Next candidate after Slice 373: Executive Report CaseProof handoff route-summary-readout preview from existing synthetic proof.
+
+## Slice 373 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-recap preview using existing synthetic handoff-route-summary-recaps proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-readout preview.
 
 ## Slice 372 Verification Summary
 

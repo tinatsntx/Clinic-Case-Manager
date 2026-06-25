@@ -1429,6 +1429,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryStack.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-stacks");
 
+    expect(report.caseProofHandoffRouteSummaryList.summaryLabel).toBe("Synthetic handoff route-summary-lists");
+    expect(report.caseProofHandoffRouteSummaryList.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryList.summaryNote).toContain("1 route-summary-list visible");
+    expect(report.caseProofHandoffRouteSummaryList.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryList.summaryNote).toContain("2 parked summary-lists");
+    expect(report.caseProofHandoffRouteSummaryList.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryList.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-list preview",
+      "Staff note route-summary-list preview",
+      "Delivery route-summary-list preview",
+      "Exchange route-summary-list preview",
+      "Production route-summary-list preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryList.rows.find(
+        (row) => row.label === "Staff note route-summary-list preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-list"
+    });
+    expect(
+      report.caseProofHandoffRouteSummaryList.rows.find(
+        (row) => row.label === "Exchange route-summary-list preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-list"
+    });
+    expect(report.caseProofHandoffRouteSummaryList.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryList.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-lists");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

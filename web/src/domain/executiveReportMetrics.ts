@@ -28,6 +28,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
@@ -53,6 +54,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryVerdicts,
   summarizeCaseProofDemoPacketHandoffRouteSummaryDecisions,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryFollowUps,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "./caseProofDemoWorkflowPreview";
@@ -353,6 +355,14 @@ export interface ExecutiveReportCaseProofHandoffRouteSummaryStaffReview {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffRouteSummaryFollowUp {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -391,6 +401,7 @@ export interface ExecutiveReport {
   caseProofHandoffRouteSummaryVerdict: ExecutiveReportCaseProofHandoffRouteSummaryVerdict;
   caseProofHandoffRouteSummaryDecision: ExecutiveReportCaseProofHandoffRouteSummaryDecision;
   caseProofHandoffRouteSummaryStaffReview: ExecutiveReportCaseProofHandoffRouteSummaryStaffReview;
+  caseProofHandoffRouteSummaryFollowUp: ExecutiveReportCaseProofHandoffRouteSummaryFollowUp;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -1517,6 +1528,34 @@ function buildCaseProofHandoffRouteSummaryStaffReview(): ExecutiveReportCaseProo
   };
 }
 
+function buildCaseProofHandoffRouteSummaryFollowUp(): ExecutiveReportCaseProofHandoffRouteSummaryFollowUp {
+  const followUps = getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps();
+  const followUpsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryFollowUps(followUps);
+  const visibleLabel =
+    followUpsSummary.visible === 1 ? "route-summary-follow-up visible" : "route-summary-follow-ups visible";
+  const parkedLabel = followUpsSummary.parked === 1 ? "parked summary-follow-up" : "parked summary-follow-ups";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-follow-ups",
+    summaryValue: "Preview only",
+    summaryNote: `${followUpsSummary.visible} ${visibleLabel}; ${followUpsSummary.open} open item; ${followUpsSummary.parked} ${parkedLabel}; ${followUpsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-follow-ups preview - uses synthetic handoff-route-summary-follow-ups proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: followUps.map((item) => ({
+      label: item.routeSummaryFollowUpArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-follow-up"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-follow-up"
+            : "Parked route-summary-follow-up",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -1667,6 +1706,7 @@ export function buildExecutiveReport(
   const caseProofHandoffRouteSummaryVerdict = buildCaseProofHandoffRouteSummaryVerdict();
   const caseProofHandoffRouteSummaryDecision = buildCaseProofHandoffRouteSummaryDecision();
   const caseProofHandoffRouteSummaryStaffReview = buildCaseProofHandoffRouteSummaryStaffReview();
+  const caseProofHandoffRouteSummaryFollowUp = buildCaseProofHandoffRouteSummaryFollowUp();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -1731,6 +1771,7 @@ export function buildExecutiveReport(
     caseProofHandoffRouteSummaryVerdict,
     caseProofHandoffRouteSummaryDecision,
     caseProofHandoffRouteSummaryStaffReview,
+    caseProofHandoffRouteSummaryFollowUp,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

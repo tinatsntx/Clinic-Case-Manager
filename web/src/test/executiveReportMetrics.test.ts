@@ -802,6 +802,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryStaffReview.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-staff-reviews");
 
+    expect(report.caseProofHandoffRouteSummaryFollowUp.summaryLabel).toBe("Synthetic handoff route-summary-follow-ups");
+    expect(report.caseProofHandoffRouteSummaryFollowUp.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryFollowUp.summaryNote).toContain("1 route-summary-follow-up visible");
+    expect(report.caseProofHandoffRouteSummaryFollowUp.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryFollowUp.summaryNote).toContain("2 parked summary-follow-ups");
+    expect(report.caseProofHandoffRouteSummaryFollowUp.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryFollowUp.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-follow-up preview",
+      "Staff note route-summary-follow-up preview",
+      "Delivery route-summary-follow-up preview",
+      "Exchange route-summary-follow-up preview",
+      "Production route-summary-follow-up preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryFollowUp.rows.find(
+        (row) => row.label === "Staff note route-summary-follow-up preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-follow-up"
+    });
+    expect(
+      report.caseProofHandoffRouteSummaryFollowUp.rows.find(
+        (row) => row.label === "Exchange route-summary-follow-up preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-follow-up"
+    });
+    expect(report.caseProofHandoffRouteSummaryFollowUp.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryFollowUp.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-follow-ups");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

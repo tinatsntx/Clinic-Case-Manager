@@ -19,6 +19,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 375 Executive Report CaseProof handoff route-summary-brief preview (on main).
+- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
+- Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
+- Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
 - Current local marker: `main` at `36966bb` with Slices 372-374 committed directly; PRs #120-#126 merged at `8f09862`/`25bb675`.
 - Current worktree note: all open executive-report PRs merged to `main`.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.

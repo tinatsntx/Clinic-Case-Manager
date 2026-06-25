@@ -19,6 +19,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `cursor/executive-report-resolution-f6cf`
 - Latest local-verified slice in this working tree: Slice 371 Executive Report CaseProof handoff route-summary-resolution preview.
+- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
+- Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
+- Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
 - Current local marker after Slice 371 verification: commit `635d6cf` on branch `cursor/executive-report-resolution-f6cf`; latest hosted CI-verified CaseProof marker is `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` with Web Sync CI run `28140921266` passed.
 - Current worktree note: Slice 371 pushed; PR #126 open.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
@@ -2809,11 +2812,10 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 370 should add an Executive Report CaseProof handoff route-summary-resolution preview from existing synthetic proof while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event writes, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices. Next candidate after Slice 371: Executive Report CaseProof handoff route-summary-closure preview from existing synthetic proof.
 
-## Slice 370 Verification Summary
+## Slice 371 Verification Summary
 
-- Added a passive Executive Report CaseProof handoff route-summary-escalation preview using the existing synthetic handoff-route-summary-escalations proof to show Packet route-summary-escalation preview, Staff note route-summary-escalation preview, Delivery route-summary-escalation preview, Exchange route-summary-escalation preview, and Production route-summary-escalation preview rows.
-- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
-- Local verification passed: focused web Executive Report suite 2 files / 122 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with existing large-chunk warning only; backend build; `git diff --check` clean; Docker compose config validation skipped (docker unavailable in cloud VM).
-- Helper review identified the next recommended visible read-only reporting slice as an Executive Report CaseProof handoff route-summary-resolution preview from existing synthetic proof.
+- Added passive Executive Report CaseProof handoff route-summary-resolution preview using existing synthetic handoff-route-summary-resolutions proof.
+- Local verification passed: web 342 tests; backend 1391 tests; builds passed; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-closure preview.

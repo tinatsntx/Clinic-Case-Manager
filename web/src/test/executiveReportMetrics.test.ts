@@ -1396,6 +1396,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryLayout.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-layouts");
 
+    expect(report.caseProofHandoffRouteSummaryStack.summaryLabel).toBe("Synthetic handoff route-summary-stacks");
+    expect(report.caseProofHandoffRouteSummaryStack.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryStack.summaryNote).toContain("1 route-summary-stack visible");
+    expect(report.caseProofHandoffRouteSummaryStack.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryStack.summaryNote).toContain("2 parked summary-stacks");
+    expect(report.caseProofHandoffRouteSummaryStack.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryStack.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-stack preview",
+      "Staff note route-summary-stack preview",
+      "Delivery route-summary-stack preview",
+      "Exchange route-summary-stack preview",
+      "Production route-summary-stack preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryStack.rows.find(
+        (row) => row.label === "Staff note route-summary-stack preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-stack"
+    });
+    expect(
+      report.caseProofHandoffRouteSummaryStack.rows.find(
+        (row) => row.label === "Exchange route-summary-stack preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-stack"
+    });
+    expect(report.caseProofHandoffRouteSummaryStack.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryStack.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-stacks");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

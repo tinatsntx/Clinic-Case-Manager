@@ -719,6 +719,31 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryStatus.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-statuses");
 
+    expect(report.caseProofHandoffRouteSummaryVerdict.summaryLabel).toBe("Synthetic handoff route-summary-verdicts");
+    expect(report.caseProofHandoffRouteSummaryVerdict.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryVerdict.summaryNote).toContain("1 route-summary-verdict visible");
+    expect(report.caseProofHandoffRouteSummaryVerdict.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryVerdict.summaryNote).toContain("2 parked summary-verdicts");
+    expect(report.caseProofHandoffRouteSummaryVerdict.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryVerdict.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-verdict preview",
+      "Staff note route-summary-verdict preview",
+      "Delivery route-summary-verdict preview",
+      "Exchange route-summary-verdict preview",
+      "Production route-summary-verdict preview"
+    ]);
+    expect(report.caseProofHandoffRouteSummaryVerdict.rows.find((row) => row.label === "Staff note route-summary-verdict preview")).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-verdict"
+    });
+    expect(report.caseProofHandoffRouteSummaryVerdict.rows.find((row) => row.label === "Exchange route-summary-verdict preview")).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-verdict"
+    });
+    expect(report.caseProofHandoffRouteSummaryVerdict.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryVerdict.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-verdicts");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

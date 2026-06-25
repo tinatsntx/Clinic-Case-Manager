@@ -18,8 +18,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 365 Executive Report CaseProof handoff route-summary-decision preview.
-- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
+- Latest local-verified slice in this working tree: Slice 366 Executive Report CaseProof handoff route-summary overview preview.
+- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` (pre-366; 366 is local addition on clean tree)
+- Slice 366 adds passive overview band for the completed handoff route-summary sub previews.
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
 - Current local marker after Slice 365 verification: local working tree is based on `12717f0f689477e269070981bbcad1f01ca49c36`; latest hosted CI-verified CaseProof marker is `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` with Web Sync CI run `28140921266` passed.

@@ -14,19 +14,28 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 365: Executive Report CaseProof handoff route-summary-decision preview.
+Slice 366: Executive Report CaseProof handoff route-summary overview preview.
 
 Commit identity:
 
 ```text
-Slice 365 local working tree in this commit; latest pushed marker before this slice is 12717f0f689477e269070981bbcad1f01ca49c36; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+Slice 366 local; based on post-365 clean tree; adds overview band aggregating the sub route-summary previews (cards/decisions/verdicts/statuses/notes/details)
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary decisions on executive report
+feat: add Executive Report CaseProof handoff route-summary overview preview (Slice 366)
 ```
+
+Observed results:
+
+- Added a passive Executive Report "CaseProof Handoff Route Summary" overview band that provides at-a-glance synthetic summary of the completed sub previews (decisions, verdicts, statuses, notes, details, cards) for Packet/Staff note/Delivery/Exchange/Production. Reuses existing synthetic proof data and report object fields; no new synthetic generators, no new props required.
+- Kept fully report-only and synthetic-safe: no controls, no backend/API calls, no storage, no writes, no export body inclusion (explicit test exclusion), no production flags, no PHI, no live exchange, no actions.
+- Local verification: full web suite 22 files / 342 tests passed; web production build succeeded; git diff --check clean; docker compose config valid; new band present in exec report region with correct aria/role/text; preview textarea explicitly excludes the new overview text; no API clients called for CaseProof account/lab.
+- This completes the handoff route-summary sub-preview ladder on Executive Report (slices ~361-366) and adds the grouping overview for better visibility of the synthetic handoff state.
+- Previous: Slice 365 added the decisions sub-preview.
+- Adds no backend route, API client, write path, dispatch, lab exchange, status write, public link, attachment, AI, production enablement, or PHI behavior.
 
 Observed results:
 

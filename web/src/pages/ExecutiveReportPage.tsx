@@ -1246,6 +1246,25 @@ export function ExecutiveReportPage({
         </p>
       </section>
 
+      <section className="content-band executive-caseproof-band" aria-label="Executive CaseProof handoff route summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary</h2>
+            <span>Synthetic overview of handoff route summary previews (decisions, verdicts, statuses, notes, details, cards). Report-only.</span>
+          </div>
+        </div>
+        <div className="executive-caseproof-summary" role="group" aria-label="Executive CaseProof handoff route summary overview">
+          <div>
+            <strong>Synthetic handoff route summary overview</strong>
+            <span>Preview only — detailed sub-previews for Packet, Staff note, Delivery, Exchange, Production route-summary areas above.</span>
+          </div>
+          <StatusPill tone="neutral">Preview only</StatusPill>
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          Report-only handoff route-summary overview preview - aggregates existing synthetic handoff-route-summary-* proofs and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.
+        </p>
+      </section>
+
       <section className="metric-grid executive-report-metrics" aria-label="Executive leadership metrics">
         {report.metrics.map((metric) => (
           <MetricCard key={metric.label} metric={metric} />

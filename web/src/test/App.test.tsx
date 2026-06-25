@@ -4249,6 +4249,17 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryDecision).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryDecision).queryByRole("radio")).not.toBeInTheDocument();
 
+    // Slice 366 overview band
+    const caseProofHandoffRouteSummaryOverview = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary"
+    });
+    expect(within(caseProofHandoffRouteSummaryOverview).getByRole("heading", { name: "CaseProof Handoff Route Summary" })).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText("Synthetic handoff route summary overview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).getByText(/Preview only — detailed sub-previews/)).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryOverview).queryByRole("textbox")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -4267,6 +4278,8 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic lab-owner readiness scorecard");
     expect(preview.value).not.toContain("Synthetic remake/rework readiness");
     expect(preview.value).not.toContain("Synthetic office readiness");
+    expect(preview.value).not.toContain("CaseProof Handoff Route Summary");
+    expect(preview.value).not.toContain("handoff route summary overview");
     expect(preview.value).not.toContain("Synthetic next setup actions");
     expect(preview.value).not.toContain("Synthetic handoff boundary");
     expect(preview.value).not.toContain("Synthetic handoff guardrails");

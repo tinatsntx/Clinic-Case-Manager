@@ -6,10 +6,12 @@ import {
 } from "./caseProofAccountIsolationSnapshot";
 import {
   getSyntheticCaseProofDemoPacketHandoffBoundary,
+  getSyntheticCaseProofDemoPacketHandoffBlockers,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
+  summarizeCaseProofDemoPacketHandoffBlockers,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
@@ -143,6 +145,14 @@ export interface ExecutiveReportCaseProofHandoffGuardrails {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffBlockers {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -160,6 +170,7 @@ export interface ExecutiveReport {
   caseProofNextSetupActions: ExecutiveReportCaseProofNextSetupActions;
   caseProofHandoffBoundary: ExecutiveReportCaseProofHandoffBoundary;
   caseProofHandoffGuardrails: ExecutiveReportCaseProofHandoffGuardrails;
+  caseProofHandoffBlockers: ExecutiveReportCaseProofHandoffBlockers;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -717,6 +728,33 @@ function buildCaseProofHandoffGuardrails(): ExecutiveReportCaseProofHandoffGuard
   };
 }
 
+function buildCaseProofHandoffBlockers(): ExecutiveReportCaseProofHandoffBlockers {
+  const handoffBlockers = getSyntheticCaseProofDemoPacketHandoffBlockers();
+  const blockerSummary = summarizeCaseProofDemoPacketHandoffBlockers(handoffBlockers);
+  const clearLabel = blockerSummary.clear === 1 ? "blocker" : "blockers";
+  const parkedLabel = blockerSummary.blocked === 1 ? "parked blocker" : "parked blockers";
+
+  return {
+    summaryLabel: "Synthetic handoff blockers",
+    summaryValue: "Preview only",
+    summaryNote: `${blockerSummary.clear} ${clearLabel} clear; ${blockerSummary.review} need review; ${blockerSummary.blocked} ${parkedLabel}.`,
+    safetyNote:
+      "Report-only handoff blocker preview - uses synthetic handoff-blocker proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, delivery action, external transfer, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: handoffBlockers.map((item) => ({
+      label: item.blocker,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Clear blocker"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review blocker"
+            : "Parked blocker",
+      note: item.reason,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -846,6 +884,7 @@ export function buildExecutiveReport(
   const caseProofNextSetupActions = buildCaseProofNextSetupActions();
   const caseProofHandoffBoundary = buildCaseProofHandoffBoundary();
   const caseProofHandoffGuardrails = buildCaseProofHandoffGuardrails();
+  const caseProofHandoffBlockers = buildCaseProofHandoffBlockers();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -889,6 +928,7 @@ export function buildExecutiveReport(
     caseProofNextSetupActions,
     caseProofHandoffBoundary,
     caseProofHandoffGuardrails,
+    caseProofHandoffBlockers,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

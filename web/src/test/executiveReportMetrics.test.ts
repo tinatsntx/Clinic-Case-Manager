@@ -283,6 +283,29 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofHandoffGuardrails.safetyNote).toContain("external transfer");
     expect(report.textBody).not.toContain("Synthetic handoff guardrails");
+    expect(report.caseProofHandoffBlockers.summaryLabel).toBe("Synthetic handoff blockers");
+    expect(report.caseProofHandoffBlockers.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffBlockers.summaryNote).toContain("1 blocker clear");
+    expect(report.caseProofHandoffBlockers.summaryNote).toContain("1 need review");
+    expect(report.caseProofHandoffBlockers.summaryNote).toContain("3 parked blockers");
+    expect(report.caseProofHandoffBlockers.rows.map((row) => row.label)).toEqual([
+      "Packet visible",
+      "Staff note open",
+      "Delivery disabled",
+      "Exchange disabled",
+      "Production locked"
+    ]);
+    expect(report.caseProofHandoffBlockers.rows.find((row) => row.label === "Staff note open")).toMatchObject({
+      value: "Needs review",
+      statusLabel: "Review blocker"
+    });
+    expect(report.caseProofHandoffBlockers.rows.find((row) => row.label === "Exchange disabled")).toMatchObject({
+      value: "Blocked",
+      statusLabel: "Parked blocker"
+    });
+    expect(report.caseProofHandoffBlockers.safetyNote).toContain("delivery action");
+    expect(report.caseProofHandoffBlockers.safetyNote).toContain("external transfer");
+    expect(report.textBody).not.toContain("Synthetic handoff blockers");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

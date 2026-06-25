@@ -14,13 +14,24 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
-Slice 371: Executive Report CaseProof handoff route-summary-resolution preview.
+Slice 372: Executive Report CaseProof handoff route-summary-closure preview.
 
-Commit identity:
+Commit message:
 
 ```text
-Slice 371 local working tree in commit 635d6cf; base marker is b940364 on cursor/executive-report-escalation-f6cf; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+feat: show CaseProof handoff route summary closures on executive report
 ```
+
+Observed results:
+
+- Added a passive Executive Report CaseProof handoff route-summary-closure preview using the existing synthetic handoff-route-summary-closures proof.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+
+Next active candidate after Slice 372 should add an Executive Report CaseProof handoff route-summary-recap preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+
+## Historical Latest Local-Verified Slice
+
+Slice 371: Executive Report CaseProof handoff route-summary-resolution preview.
 
 Commit message:
 
@@ -32,8 +43,6 @@ Observed results:
 
 - Added a passive Executive Report CaseProof handoff route-summary-resolution preview using the existing synthetic handoff-route-summary-resolutions proof.
 - Local verification passed: focused web Executive Report suite 2 files / 125 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
-
-Next active candidate after Slice 371 should add an Executive Report CaseProof handoff route-summary-closure preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Commit identity:
 

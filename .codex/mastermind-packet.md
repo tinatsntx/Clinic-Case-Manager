@@ -28,6 +28,29 @@ Commit message:
 feat: add Executive Report CaseProof handoff route-summary overview preview (Slice 366)
 ```
 
+### CHANGELOG (Slice 366)
+- files: web/src/pages/ExecutiveReportPage.tsx (+19), web/src/test/App.test.tsx (+13), handoff md files
+- goal-visible: Executive Report now has "CaseProof Handoff Route Summary" overview preview grouping the sub route-summary decisions/verdicts/etc previews using existing synthetic data. Read-only, report-only, synthetic only.
+- structural: completes the sub-preview ladder with grouping overview; adds test + export exclusion proof.
+
+### VERIFICATION_LOG
+- web: npm test -- --run (342/342 passed); npm run build (ok)
+- git diff --check clean
+- docker config ok
+- new band + test assertions + not-in-preview checks passed
+
+### CURRENT_STATE
+- branch main, commit 27d31ba4 (local)
+- clean tree
+- Executive Report handoff route summary visibility now includes subs + overview
+
+### RISK_MATRIX
+- low: pure addition of synthetic UI band + tests
+- no new surfaces for writes/PHI
+
+### NEXT_RECOMMENDED_SLICE
+- Add usage of the overview (or a new sub) in another read-only surface, or docs update marking ladder complete + next area from MASTER_GOAL (e.g. more exec reporting or safe iOS read-only). Verify with web test/build + git diff --check.
+
 Observed results:
 
 - Added a passive Executive Report "CaseProof Handoff Route Summary" overview band that provides at-a-glance synthetic summary of the completed sub previews (decisions, verdicts, statuses, notes, details, cards) for Packet/Staff note/Delivery/Exchange/Production. Reuses existing synthetic proof data and report object fields; no new synthetic generators, no new props required.

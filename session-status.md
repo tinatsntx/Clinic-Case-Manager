@@ -116,6 +116,53 @@ Performed the recommended reconciliation/alignment: fresh git inspection of dive
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
 
+## Current Turn Verification Slice (Iteration 4)
+
+Performed fresh git inspection + focused verification on current clean local tree (post-iter 3 at 974082db), re-ran all required checks (web test 342/342 pass, build ok, docker config valid, diff clean), confirmed overview band (Slice 366) stable with exclusion proof, absence of stacks/layouts in local ExecutiveReportPage, accurate divergence (5/39), and no uncommitted changes. Pure docs/coordination handoff update slice only. Used valid prior NEXT guidance (no duplication of verified mainline stacks/layouts).
+
+### CHANGELOG
+- files modified: .codex/mastermind-packet.md, session-status.md
+- goal-visible value: recorded Iteration 4 verification evidence and reduced state uncertainty (local Slice 366 overview stable and verified; origin/main at Slice 385 stacks/layouts on exec report); handoff files now reflect latest command outputs and prevent re-do of verified work; keeps loop aligned per supervisor metadata (iter 4 of 5)
+- structural value added: updated sections with precise iter4 CURRENT_STATE, VERIFICATION_LOG with concrete outputs, RISK, and NEXT; source-of-truth handoffs advance safely without touching app code
+
+### VERIFICATION_LOG
+- commands run:
+  - git status; git branch --show-current; git log --oneline -5; git fetch origin; git rev-parse HEAD; git rev-parse origin/main; git merge-base
+  - cd web && npm test -- --run (22 files / 342 tests passed)
+  - cd web && npm run build (succeeded with known chunk warning)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git diff --check (clean, exit 0)
+  - git status --porcelain (clean)
+  - grep / Select-String for handoff-route-summary-(stack|layout) in local ExecutiveReportPage.tsx (absent)
+  - grep for "CaseProof Handoff Route Summary" + "not.toContain" exclusion in App.test.tsx (present and protected)
+- results: all verification commands returned concrete passing output; no regression on 366 overview; local tree clean and stable; overview excluded from report textBody per test
+- failures/fixes/skipped: none (no failing tests or fixes needed; slice had zero app source changes)
+- skipped checks: full `cd sync-backend && npm test` (no backend delta); iOS xcodebuild (Windows host per AGENTS.md); deep gh workflow inspection (git + prior records used)
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD): 974082db849ac55885b9f9c7c05beefb02d1f574
+- push status: not pushed (docs-only handoff commit will be local; branch diverged 5 local / 39 origin; no ff possible without reconcile)
+- origin/main tip: dbabb837f85fb9c4bb99dd1e3ed59389d0a93be3 (docs record Slice 385)
+- merge-base: 325c92a3 (earlier feat)
+- clean/dirty working tree: clean (pre-edit); post-edit + commit will restore clean with only handoff updates
+- current repo state: local tree holds Slice 366 feat (Executive Report CaseProof handoff route-summary overview preview aggregating subs) + 3 prior docs alignment commits; all web checks green on 342 tests + build + docker; no stacks/layouts route-summary bands in local exec report; origin/main holds stacks/layouts etc up to 385; working tree contains only these two handoff md files after edit
+
+### RISK_MATRIX
+- known risks: divergence persists (overview band not on mainline; mainline chose different sub-preview structure for handoff subs); any future local source work on exec report would require manual reconcile before push
+- side effects: none (pure docs/coordination updates)
+- skipped checks: full backend test suite (no backend delta); iOS (Windows, per AGENTS); gh actions status beyond git metadata
+- environmental limitations: Windows pwsh (used Get-Content/Select-String); no macOS/Xcode for iOS local builds/tests; used git show for remote file inspection
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: with iter 4 verification complete, pick smallest reversible non-duplicative advance from current handoff/MASTER state: e.g. minor alignment update to docs/caseproof-platform-roadmap.md or vision-goal-loop-status.md if they do not reflect Slice 385 on main vs local 366 (synthetic data only, no code); alternatively, if local grep confirms an unmet safe reuse of existing overview data on another read-only surface (Dashboard/Settings) without matching mainline's stacks/layouts path, implement that tiny band addition + test update; else document local ladder state and recommend a distinct safe MASTER area (e.g. iOS read-only synthetic report extension or parity item). Do not add stacks/layouts. Verify: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
+- why it is next: executes guidance from prior NEXT after alignment iterations; reduces ongoing uncertainty; creates verified progress on loop handoff and/or a minimal safe reporting extension; avoids all forbidden work (re-do verified, broad refactor, secrets, writes, PHI)
+- likely files involved: handoff md files; possibly one or two docs/*.md; if code gap then narrowly web/src/pages/ExecutiveReportPage.tsx or DashboardPage.tsx + test/App.test.tsx + domain file (synthetic only)
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; Select-String/grep to confirm no duplication of mainline features
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
 - GitHub check for Slice 330: direct `gh run view 28118380453 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28118380453` completed successfully for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.

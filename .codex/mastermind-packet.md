@@ -14,25 +14,26 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 355: Executive Report CaseProof handoff route-review preview.
+Slice 356: Executive Report CaseProof handoff route-confirmation preview.
 
 Commit identity:
 
 ```text
-Slice 355 local working tree in this commit; latest pushed marker before this slice is a8f9a7ade7deff8bff8a18b302c6c28a5a8e6b7a; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+Slice 356 local working tree in this commit; latest pushed marker before this slice is 7d88d9da692994fbc265e0cb204deae7c76891eb; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route reviews on executive report
+feat: show CaseProof handoff route confirmations on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-review preview using the existing synthetic handoff-route-reviews proof to show packet route review, staff note route review, delivery route review, exchange route review, and production route review rows.
+- Added a passive Executive Report CaseProof handoff route-confirmation preview using the existing synthetic handoff-route-confirmations proof to show packet route confirmation, staff note route confirmation, delivery route confirmation, exchange route confirmation, and production route confirmation rows.
 - Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no lab exchange, no outcome action, no delivery action, no external transfer, no production outcome, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
-- Local verification passed: focused web Executive Report suite 2 files / 110 tests; focused backend docs/static guard suite 2 files / 11 tests; full web suite 22 files / 342 tests (to be rerun); full backend suite 153 files / 1391 tests; web production build; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 9 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Previous visible app slice: Slice 355 added a passive Executive Report CaseProof handoff route-review preview using the existing synthetic handoff-route-reviews proof to show packet route review, staff note route review, delivery route review, exchange route review, and production route review rows.
 - Previous visible app slice: Slice 354 added a passive Executive Report CaseProof Handoff Route-Choices band that reuses existing synthetic handoff-route-choices proof to show packet route choice, staff note route choice, delivery route choice, exchange route choice, and production route choice rows.
 - Previous visible app slice: Slice 353 added a passive Executive Report CaseProof Handoff Route-Blocker band that reuses existing synthetic handoff-route-blockers proof to show packet route blocker check, staff note route blocker, delivery route blocker, exchange route blocker, and production route blocker rows.
 - Previous visible app slice: Slice 352 added a passive Executive Report CaseProof Handoff Readiness-to-Route band that reuses existing synthetic handoff-readiness-to-route proof to show packet route readiness, staff note route readiness, delivery route readiness, exchange route readiness, and production route readiness rows.
@@ -467,6 +468,6 @@ Observed results:
 - Helper audits confirmed the slice stayed docs/static coordination-only.
 - After the three-minute wait, the single GitHub run check found Web Sync CI run `27888318133` completed successfully for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
 
-Next active candidate after Slice 355 should add an Executive Report CaseProof handoff route-confirmation preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 356 should add an Executive Report CaseProof handoff route-readiness preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -14,25 +14,26 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 361: Executive Report CaseProof handoff route-summary-detail preview.
+Slice 362: Executive Report CaseProof handoff route-summary-note preview.
 
 Commit identity:
 
 ```text
-Slice 361 local working tree in this commit; latest pushed marker before this slice is bb1f7c49f87c2fb8b8f2d5e236526beee058a5e8; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+Slice 362 local working tree in this commit; latest pushed marker before this slice is 3af4c861ef1a0bc175fa98bf49a0b168e8039d54; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary details on executive report
+feat: show CaseProof handoff route summary notes on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-detail preview using the existing synthetic handoff-route-summary-details proof to show Packet route-summary-detail preview, Staff note route-summary-detail preview, Delivery route-summary-detail preview, Exchange route-summary-detail preview, and Production route-summary-detail preview rows.
+- Added a passive Executive Report CaseProof handoff route-summary-note preview using the existing synthetic handoff-route-summary-notes proof to show Packet route-summary-note preview, Staff note route-summary-note preview, Delivery route-summary-note preview, Exchange route-summary-note preview, and Production route-summary-note preview rows.
 - Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 9 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Previous visible app slice: Slice 361 added a passive Executive Report CaseProof handoff route-summary-detail preview using the existing synthetic handoff-route-summary-details proof to show Packet route-summary-detail preview, Staff note route-summary-detail preview, Delivery route-summary-detail preview, Exchange route-summary-detail preview, and Production route-summary-detail preview rows.
 - Previous visible app slice: Slice 360 added a passive Executive Report CaseProof handoff route-summary-card preview using the existing synthetic handoff-route-summary-cards proof to show Packet route-summary-card preview, Staff note route-summary-card preview, Delivery route-summary-card preview, Exchange route-summary-card preview, and Production route-summary-card preview rows.
 - Previous visible app slice: Slice 359 added a passive Executive Report CaseProof handoff route final checks preview using the existing synthetic handoff-route-final-checks proof to show Packet route-final-check preview, Staff note route-final-check preview, Delivery route-final-check preview, Exchange route-final-check preview, and Production route-final-check preview rows.
 - Previous visible app slice: Slice 358 added a passive Executive Report CaseProof handoff route preflights preview using the existing synthetic handoff-route-preflights proof to show Packet route-preflight preview, Staff note route-preflight preview, Delivery route-preflight preview, Exchange route-preflight preview, and Production route-preflight preview rows.

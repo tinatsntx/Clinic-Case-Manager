@@ -14,24 +14,22 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
-Slice 387: Executive Report CaseProof handoff route-summary-table preview.
+Slice 388: Executive Report CaseProof handoff route-summary-row preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary tables on executive report
-```
-Pushed marker (origin/main): 81bab42a3e2b8e1075ee4d93166734d68b6f8ff6
+feat: show CaseProof handoff route summary rows on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-list preview using the existing synthetic handoff-route-summary-lists proof.
-- Reuses existing pure synthetic list data + scorecard pattern (no new generators).
-- Local verification passed: full web suite 22 files / 342 tests; web production build; `git diff --check` clean; push to origin/main succeeded.
-- Prior: Slice 385 stacks on exec report (reconciled).
+- Added a passive Executive Report CaseProof handoff route-summary-row preview using the existing synthetic handoff-route-summary-rows proof.
+- Reuses existing pure synthetic row data + scorecard pattern (no new generators).
+- Local verification passed: full web suite 22 files / 342 tests; web production build; `git diff --check` clean.
+- Prior: Slice 387 tables on exec report.
 
-Next active candidate after Slice 386 should add an Executive Report CaseProof handoff route-summary-table preview (Slice 387) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 387 should add an Executive Report CaseProof handoff route-summary-row preview (Slice 388) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 
@@ -1201,10 +1199,49 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - environmental limitations: Windows pwsh (no iOS/Xcode per AGENTS); used only local repo, terminal, existing npm scripts, git.
 
 ### NEXT_RECOMMENDED_SLICE
-- next highest-value safe slice: Executive Report CaseProof handoff route-summary-row preview (Slice 388) using existing synthetic handoff-route-summary-rows proof.
-- why it is next: continues exec reporting ladder directly (post table); coherent next vertical slice per packet/MASTER_GOAL; reduces uncertainty on reporting surfaces.
+- next highest-value safe slice: Executive Report CaseProof handoff route-summary-column preview (Slice 389) using existing synthetic handoff-route-summary-columns proof.
+- why it is next: continues exec reporting ladder directly (post row); coherent next vertical slice per packet/MASTER_GOAL; reduces uncertainty on reporting surfaces.
 - likely files involved: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/executiveReportMetrics.test.ts, web/src/test/App.test.tsx + handoffs.
 - expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Slice 388 - Grok Supervisor Iteration 3)
+
+Completed exactly one highest-value safe slice: Executive Report CaseProof handoff route-summary-row preview (Slice 388). Used valid NEXT from post-387 state. Reused existing synthetic rows proof + patterns. Pure read-only reporting addition. No duplication, no writes/PHI/etc. Followed AGENTS, one-slice, handoff update requirement.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now visibly includes passive synthetic CaseProof handoff route-summary-row preview (5 rows: Packet/Staff/Delivery/Exchange/Production with 1 visible, 1 open, 2 parked, 1 outside; report-only); advances visible local/dev CaseProof exec reporting ladder per MASTER_GOAL_PROMPT.
+- structural value added: completed coherent vertical slice reusing pure synthetic data + existing build/summarize/row patterns; added targeted tests + exclusions (no textBody leak, no controls); keeps all prior safeguards; source-of-truth handoffs updated for next.
+
+### VERIFICATION_LOG
+- commands run:
+  - read AGENTS.md, MASTER_GOAL_PROMPT.md chunks, .codex/mastermind-packet.md, session-status.md
+  - git status; git branch --show-current; git log --oneline -5; git fetch origin; git rev-parse HEAD/origin/main
+  - grep/Select-String + read_file on ExecutiveReportPage, metrics, preview for row patterns and exclusions
+  - cd web && npm test -- --run (22 files / 342 tests passed, including new row assertions)
+  - cd web && npm run build (succeeded)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - git diff --check (clean)
+  - git status --porcelain; git diff --stat
+- results: all commands returned concrete passing output; 342/342; build clean; docker ok; diff clean.
+- failures/fixes/skipped: none.
+- skipped checks: full sync-backend npm test (web-only); iOS (Windows per AGENTS).
+
+### CURRENT_STATE
+- branch: main
+- commit hash: 76b40781d94a4b3930f525c163552e62e9a9b8fa
+- push status: committed locally (diverged from origin/main; no push executed)
+- clean/dirty working tree: clean
+- current repo state: main at Slice 388 (exec report row band after 387 table); synthetic read-only; full web suite green.
+
+### RISK_MATRIX
+- known risks: divergence (tables+388 local; no push yet if unsafe)
+- side effects: none (additive synthetic UI)
+- skipped checks: backend full, iOS, docker runtime
+- environmental limitations: Windows (no iOS)
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

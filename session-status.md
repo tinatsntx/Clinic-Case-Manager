@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 387 Executive Report CaseProof handoff route-summary-table preview (pushed 81bab42a).
+- Latest local-verified slice in this working tree: Slice 388 Executive Report CaseProof handoff route-summary-row preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
@@ -3194,10 +3194,46 @@ One-slice execution per prompt: added Executive Report CaseProof handoff route-s
 - environmental limitations: Windows (no iOS); local-only.
 
 ### NEXT_RECOMMENDED_SLICE
-- next highest-value safe slice: Executive Report CaseProof handoff route-summary-row preview (Slice 388) using existing synthetic rows proof.
+- next highest-value safe slice: Executive Report CaseProof handoff route-summary-column preview (Slice 389) using existing synthetic columns proof.
 - why it is next: continues the exec reporting ladder per current handoff/MASTER_GOAL.
 - likely files involved: web domain metrics/page + tests + handoffs.
 - expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 3)
+
+Completed one highest-value safe slice: Executive Report CaseProof handoff route-summary-row preview (Slice 388) using existing synthetic rows proof. Followed NEXT. Tests/build/docker/diff all green. Updated both handoff files.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now shows the passive synthetic route-summary-row band (advances visible reporting ladder after 387 tables).
+- structural value added: narrow, tested, synthetic-safe addition following exact existing patterns; handoff files updated per requirement.
+
+### VERIFICATION_LOG
+- commands run:
+  - git status; git branch --show-current; git log --oneline -5; git fetch origin; git rev-parse
+  - cd web && npm test -- --run (22/22 files, 342/342 passed)
+  - cd web && npm run build (ok)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - git diff --check (clean); git status --porcelain (4 source + 2 handoffs)
+- results: all checks produced concrete passing output; no regression.
+- failures/fixes/skipped: none.
+- skipped checks: backend full test; iOS (Windows per AGENTS).
+
+### CURRENT_STATE
+- branch: main
+- commit hash: 76b40781d94a4b3930f525c163552e62e9a9b8fa
+- push status: committed locally (diverged; guarded push not executed this slice)
+- clean/dirty working tree: clean
+- current repo state: local at Slice 388 row on exec report (after tables); synthetic read-only; tests 342/build/docker green.
+
+### RISK_MATRIX
+- known risks: divergence (local advance vs origin)
+- side effects: none
+- skipped checks: backend full, iOS
+- environmental limitations: Windows (no iOS)
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

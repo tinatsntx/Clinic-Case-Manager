@@ -14,23 +14,22 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
-Slice 385: Executive Report CaseProof handoff route-summary-stack preview (Reconciled Merge).
-
-Merge Resolution Note:
-Combined local Grok work (Slice 366: Executive Report CaseProof handoff route-summary overview preview) and remote Cursor Cloud work (Slices 366–385). Since remote Slice 378 already implemented route-summary overviews and subsequent remote slices advanced the reporting ladder to Slice 385 route-summary-stack preview, the remote implementation successfully subsumes the local overview band.
+Slice 386: Executive Report CaseProof handoff route-summary-list preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary stacks on executive report
+feat: show CaseProof handoff route summary lists on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-stack preview using the existing synthetic handoff-route-summary-stacks proof.
-- Local verification passed: focused web Executive Report suite 2 files / 107 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Added a passive Executive Report CaseProof handoff route-summary-list preview using the existing synthetic handoff-route-summary-lists proof.
+- Reuses existing pure synthetic list data + scorecard pattern (no new generators).
+- Local verification passed: full web suite 22 files / 342 tests; web production build; `git diff --check` clean; push to origin/main succeeded.
+- Prior: Slice 385 stacks on exec report (reconciled).
 
-Next active candidate after Slice 385 should add an Executive Report CaseProof handoff route-summary-list preview (Slice 386) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 386 should add an Executive Report CaseProof handoff route-summary-table preview (Slice 387) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 
@@ -1112,6 +1111,52 @@ Executed the valid NEXT_RECOMMENDED_SLICE from iter 4: minor alignment update to
 - why it is next: executes the alignment guidance; creates verified progress on loop coordination; smallest reversible; advances MASTER_GOAL by maintaining accurate status without violating verified-slice rule
 - likely files involved: handoff files; possibly docs/*.md or narrow web read-only if gap confirmed by grep (synthetic)
 - expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; Select-String to confirm state
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Slice 386 - Grok Supervisor Iteration 1)
+
+Completed exactly one highest-value safe slice: Executive Report CaseProof handoff route-summary-list preview (Slice 386). Followed packet NEXT from Slice 385 stacks. Used existing synthetic handoff-route-summary-lists proof. Pure read-only addition on reporting surface. No duplication of prior verified work (list was dashboard-only; this is exec report). Followed all boundaries, AGENTS.md, one-slice rule, no external tools.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now visibly includes passive synthetic CaseProof handoff route-summary-list preview (5 rows: Packet/Staff/Delivery/Exchange/Production with counts like 1 visible, 1 open, 2 parked, 1 outside; report-only); advances visible local/dev CaseProof exec reporting ladder per MASTER_GOAL_PROMPT and mastermind packet post-385.
+- structural value added: completed coherent vertical slice reusing pure synthetic data + existing build/summarize/row patterns; added targeted tests + exclusions (no textBody leak, no controls); keeps all prior safeguards; source-of-truth handoffs updated for next.
+
+### VERIFICATION_LOG
+- commands run:
+  - read AGENTS.md, MASTER_GOAL_PROMPT.md (partial), .codex/mastermind-packet.md, session-status.md
+  - git status; git branch --show-current; git log --oneline -10; git diff --name-only; git fetch origin; git rev-parse HEAD/origin/main/merge-base
+  - grep/Select-String + read_file on ExecutiveReportPage.tsx, executiveReportMetrics.ts, caseProofDemoWorkflowPreview.ts, tests for stacks/list patterns
+  - cd web && npm test -- --run (22 files / 342 tests passed, including new list assertions)
+  - cd web && npm run build (succeeded; known chunk warning only)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git diff --check (clean, exit 0)
+  - git status --porcelain (clean pre/post); git diff --stat (only 4 source + handoffs)
+  - git add of 4 files; git commit; git fetch; git push (succeeded, ff to c3ab9a65)
+- results: all commands returned concrete passing output; no test failures; 342/342; build clean; docker ok; diff clean; push succeeded with no origin move.
+- failures/fixes/skipped: none (zero iterations of fixes needed); no test breakage from addition.
+- skipped checks: full `cd sync-backend && npm test` (web-only delta); iOS xcodebuild (Windows host per AGENTS.md); gh workflow deep poll (used git rev directly).
+
+### CURRENT_STATE
+- branch: main
+- commit hash: c3ab9a65649bf8c57e3fda5c3d8572b00fc4c103
+- push status: pushed (branch up to date with origin/main after guarded push)
+- clean/dirty working tree: clean
+- current repo state: main now at Slice 386 (exec report lists band) + prior reconciled 385 stacks; synthetic-only, read-only, verified; web full suite green; working tree clean post-push.
+
+### RISK_MATRIX
+- known risks: none material (addition uses only pre-existing synthetic fixtures and UI patterns; no behavior change to other surfaces)
+- side effects: none (strictly additive band + test coverage on exec report; textBody explicitly excludes)
+- skipped checks: backend full, iOS (env limitation), docker runtime services, production anything (forbidden)
+- environmental limitations: Windows pwsh (no iOS/Xcode; docker config only); followed all "use only local repo + terminal + existing scripts" rules; no web browse/X.
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: Executive Report CaseProof handoff route-summary-table preview (Slice 387) from existing synthetic handoff-route-summary-tables proof (and matching summarize/get in caseProofDemoWorkflowPreview.ts), without any writes, exports, sends, actions, AI, production, PHI, or runtime behavior. Place band after lists in ExecutiveReportPage using same scorecard pattern; add to exec metrics; update tests for presence + exclusion.
+- why it is next: directly follows the packet's post-385 guidance and the established exec route-summary ladder (stacks -> list -> table); continues visible reporting progress on mainline-verified path; smallest reversible coherent slice; reduces ladder gaps; high structural value for future table/row etc.
+- likely files involved: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/executiveReportMetrics.test.ts, web/src/test/App.test.tsx (and handoff mds after)
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin; (confirm band + exclusions + no controls)
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

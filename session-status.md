@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 385 Executive Report CaseProof handoff route-summary-stack preview (Reconciled Merge).
+- Latest local-verified slice in this working tree: Slice 386 Executive Report CaseProof handoff route-summary-list preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
@@ -3121,3 +3121,40 @@ LOOP_STATUS: CONTINUE
 - Added passive Executive Report CaseProof handoff route-summary-resolution preview using existing synthetic handoff-route-summary-resolutions proof.
 - Local verification passed: web 342 tests; backend 1391 tests; builds passed; `git diff --check` clean.
 - Next recommended slice: Executive Report CaseProof handoff route-summary-closure preview.
+
+## Current Turn Verification Slice (Slice 386 - Grok Supervisor Iteration 1)
+
+One-slice execution per prompt: added Executive Report CaseProof handoff route-summary-list preview (Slice 386) using existing synthetic lists proof. Verified, committed, pushed guarded. Current HEAD now reflects 386 on main.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now shows the passive synthetic route-summary-list band (advances visible reporting ladder after 385 stacks).
+- structural value added: narrow, tested, synthetic-safe addition following exact existing patterns; handoff files updated.
+
+### VERIFICATION_LOG
+- commands run: (see detailed in .codex/mastermind-packet.md) git inspections, cd web && npm test -- --run (342/342 passed), cd web && npm run build (ok), docker compose config (ok), git diff --check (clean), git fetch/status, git add/commit/push.
+- results: all focused checks passed with concrete output; no failures.
+- failures/fixes/skipped: none.
+- skipped: backend full, iOS (per AGENTS on Windows).
+
+### CURRENT_STATE
+- branch: main
+- commit hash: c3ab9a65649bf8c57e3fda5c3d8572b00fc4c103
+- push status: pushed (up to date with origin/main)
+- clean/dirty working tree: clean
+- current repo state: main at Slice 386 list band on exec report (post 385 stacks reconcile); synthetic read-only; tests/build green.
+
+### RISK_MATRIX
+- known risks: low (additive only)
+- side effects: none
+- skipped checks: backend full suite, iOS, runtime docker services
+- environmental limitations: Windows (no iOS); local-only per rules.
+
+### NEXT_RECOMMENDED_SLICE
+- next: Executive Report CaseProof handoff route-summary-table preview (Slice 387) using existing synthetic tables proof.
+- why: continues exec reporting ladder directly from packet guidance for post-list.
+- likely files: same web domain/page + tests.
+- expected: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE

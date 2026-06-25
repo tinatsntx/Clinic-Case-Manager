@@ -18,11 +18,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 364 Executive Report CaseProof handoff route-summary-verdict preview.
+- Latest local-verified slice in this working tree: Slice 365 Executive Report CaseProof handoff route-summary-decision preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
-- Current local marker after Slice 364 verification: local working tree is based on `2b1bda36b7ab478fcf70a30b65f7c327299a9a3b`; latest hosted CI-verified CaseProof marker is `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` with Web Sync CI run `28140921266` passed.
+- Current local marker after Slice 365 verification: local working tree is based on `12717f0f689477e269070981bbcad1f01ca49c36`; latest hosted CI-verified CaseProof marker is `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` with Web Sync CI run `28140921266` passed.
 - Current worktree note: working tree is clean.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.

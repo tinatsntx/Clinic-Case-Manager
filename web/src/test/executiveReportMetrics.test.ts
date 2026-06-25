@@ -744,6 +744,31 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryVerdict.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-verdicts");
 
+    expect(report.caseProofHandoffRouteSummaryDecision.summaryLabel).toBe("Synthetic handoff route-summary-decisions");
+    expect(report.caseProofHandoffRouteSummaryDecision.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryDecision.summaryNote).toContain("1 route-summary-decision visible");
+    expect(report.caseProofHandoffRouteSummaryDecision.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryDecision.summaryNote).toContain("2 parked summary-decisions");
+    expect(report.caseProofHandoffRouteSummaryDecision.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryDecision.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-decision preview",
+      "Staff note route-summary-decision preview",
+      "Delivery route-summary-decision preview",
+      "Exchange route-summary-decision preview",
+      "Production route-summary-decision preview"
+    ]);
+    expect(report.caseProofHandoffRouteSummaryDecision.rows.find((row) => row.label === "Staff note route-summary-decision preview")).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-decision"
+    });
+    expect(report.caseProofHandoffRouteSummaryDecision.rows.find((row) => row.label === "Exchange route-summary-decision preview")).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-decision"
+    });
+    expect(report.caseProofHandoffRouteSummaryDecision.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryDecision.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-decisions");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

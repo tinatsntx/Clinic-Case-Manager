@@ -14,25 +14,26 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 364: Executive Report CaseProof handoff route-summary-verdict preview.
+Slice 365: Executive Report CaseProof handoff route-summary-decision preview.
 
 Commit identity:
 
 ```text
-Slice 364 local working tree in this commit; latest pushed marker before this slice is 3af4c861ef1a0bc175fa98bf49a0b168e8039d54; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+Slice 365 local working tree in this commit; latest pushed marker before this slice is 12717f0f689477e269070981bbcad1f01ca49c36; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary verdicts on executive report
+feat: show CaseProof handoff route summary decisions on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-verdict preview using the existing synthetic handoff-route-summary-verdicts proof to show Packet route-summary-verdict preview, Staff note route-summary-verdict preview, Delivery route-summary-verdict preview, Exchange route-summary-verdict preview, and Production route-summary-verdict preview rows.
+- Added a passive Executive Report CaseProof handoff route-summary-decision preview using the existing synthetic handoff-route-summary-decisions proof to show Packet route-summary-decision preview, Staff note route-summary-decision preview, Delivery route-summary-decision preview, Exchange route-summary-decision preview, and Production route-summary-decision preview rows.
 - Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
-- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 9 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Local verification passed: focused web Executive Report suite 2 files / 109 tests; focused backend docs/static guard suite 2 files / 9 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Previous visible app slice: Slice 364 added a passive Executive Report CaseProof handoff route-summary-verdict preview using the existing synthetic handoff-route-summary-verdicts proof to show Packet route-summary-verdict preview, Staff note route-summary-verdict preview, Delivery route-summary-verdict preview, Exchange route-summary-verdict preview, and Production route-summary-verdict preview rows.
 - Previous visible app slice: Slice 363 added a passive Executive Report CaseProof handoff route-summary-status preview using the existing synthetic handoff-route-summary-statuses proof to show Packet route-summary-status preview, Staff note route-summary-status preview, Delivery route-summary-status preview, Exchange route-summary-status preview, and Production route-summary-status preview rows.
 - Previous visible app slice: Slice 362 added a passive Executive Report CaseProof handoff route-summary-note preview using the existing synthetic handoff-route-summary-notes proof to show Packet route-summary-note preview, Staff note route-summary-note preview, Delivery route-summary-note preview, Exchange route-summary-note preview, and Production route-summary-note preview rows.
 - Previous visible app slice: Slice 361 added a passive Executive Report CaseProof handoff route-summary-detail preview using the existing synthetic handoff-route-summary-details proof to show Packet route-summary-detail preview, Staff note route-summary-detail preview, Delivery route-summary-detail preview, Exchange route-summary-detail preview, and Production route-summary-detail preview rows.

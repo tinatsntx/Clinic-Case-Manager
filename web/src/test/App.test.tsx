@@ -3942,6 +3942,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteReview).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteReview).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteConfirmation = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route confirmations"
+    });
+    expect(
+      within(caseProofHandoffRouteConfirmation).getByRole("heading", { name: "CaseProof Handoff Route Confirmations" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteConfirmation).getByRole("group", {
+        name: "Executive CaseProof handoff route confirmations summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Synthetic handoff route confirmations")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Packet route confirmation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Staff note route confirmation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Delivery route confirmation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Exchange route confirmation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Production route confirmation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Clear route confirmation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getByText("Review route confirmation")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).getAllByText("Parked route confirmation")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteConfirmation).getByText(
+        "Report-only handoff route-confirmations preview - uses synthetic handoff-route-confirmations proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteConfirmation).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();

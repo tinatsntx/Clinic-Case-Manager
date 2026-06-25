@@ -570,6 +570,30 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteReadinessReview.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-readiness reviews");
 
+    expect(report.caseProofHandoffRoutePreflight.summaryLabel).toBe("Synthetic handoff route preflights");
+    expect(report.caseProofHandoffRoutePreflight.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRoutePreflight.summaryNote).toContain("1 route-preflight ready");
+    expect(report.caseProofHandoffRoutePreflight.summaryNote).toContain("1 need review");
+    expect(report.caseProofHandoffRoutePreflight.summaryNote).toContain("3 parked preflights");
+    expect(report.caseProofHandoffRoutePreflight.rows.map((row) => row.label)).toEqual([
+      "Packet route-preflight preview",
+      "Staff note route-preflight preview",
+      "Delivery route-preflight preview",
+      "Exchange route-preflight preview",
+      "Production route-preflight preview"
+    ]);
+    expect(report.caseProofHandoffRoutePreflight.rows.find((row) => row.label === "Staff note route-preflight preview")).toMatchObject({
+      value: "Review needed",
+      statusLabel: "Review route-preflight"
+    });
+    expect(report.caseProofHandoffRoutePreflight.rows.find((row) => row.label === "Exchange route-preflight preview")).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-preflight"
+    });
+    expect(report.caseProofHandoffRoutePreflight.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRoutePreflight.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route preflights");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

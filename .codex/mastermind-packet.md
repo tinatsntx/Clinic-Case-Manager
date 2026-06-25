@@ -1232,7 +1232,7 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### CURRENT_STATE
 - branch: main
-- commit hash: 1adf132f (row feat); tip 275ab487 (handoff hash correction)
+- commit hash: c2bd3fc7 (final tip after Slice 388 + correction); row feat at 1adf132f
 - push status: committed locally (diverged from origin/main; no push executed)
 - clean/dirty working tree: clean
 - current repo state: main at Slice 388 (exec report row band after 387 table); synthetic read-only; full web suite green.

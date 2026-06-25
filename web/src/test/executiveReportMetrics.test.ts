@@ -354,6 +354,30 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffReviewState.safetyNote).toContain("external transfer");
     expect(report.caseProofHandoffReviewState.safetyNote).toContain("production review");
     expect(report.textBody).not.toContain("Synthetic handoff review-state");
+    expect(report.caseProofHandoffExceptions.summaryLabel).toBe("Synthetic handoff exceptions");
+    expect(report.caseProofHandoffExceptions.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffExceptions.summaryNote).toContain("1 exception area clear");
+    expect(report.caseProofHandoffExceptions.summaryNote).toContain("1 need review");
+    expect(report.caseProofHandoffExceptions.summaryNote).toContain("3 parked exception areas");
+    expect(report.caseProofHandoffExceptions.rows.map((row) => row.label)).toEqual([
+      "Packet exception check",
+      "Staff note exception",
+      "Delivery exception",
+      "Exchange exception",
+      "Production exception"
+    ]);
+    expect(report.caseProofHandoffExceptions.rows.find((row) => row.label === "Staff note exception")).toMatchObject({
+      value: "Needs review",
+      statusLabel: "Review exception"
+    });
+    expect(report.caseProofHandoffExceptions.rows.find((row) => row.label === "Exchange exception")).toMatchObject({
+      value: "Blocked",
+      statusLabel: "Parked exception"
+    });
+    expect(report.caseProofHandoffExceptions.safetyNote).toContain("exception action");
+    expect(report.caseProofHandoffExceptions.safetyNote).toContain("external transfer");
+    expect(report.caseProofHandoffExceptions.safetyNote).toContain("production exception");
+    expect(report.textBody).not.toContain("Synthetic handoff exceptions");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

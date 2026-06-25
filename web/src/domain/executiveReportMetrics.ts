@@ -8,6 +8,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketHandoffBlockers,
   getSyntheticCaseProofDemoPacketHandoffDependencies,
+  getSyntheticCaseProofDemoPacketHandoffExceptions,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoWorkflowChecklist,
@@ -15,6 +16,7 @@ import {
   summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketHandoffBlockers,
   summarizeCaseProofDemoPacketHandoffDependencies,
+  summarizeCaseProofDemoPacketHandoffExceptions,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -173,6 +175,14 @@ export interface ExecutiveReportCaseProofHandoffReviewState {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffExceptions {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -193,6 +203,7 @@ export interface ExecutiveReport {
   caseProofHandoffBlockers: ExecutiveReportCaseProofHandoffBlockers;
   caseProofHandoffDependencies: ExecutiveReportCaseProofHandoffDependencies;
   caseProofHandoffReviewState: ExecutiveReportCaseProofHandoffReviewState;
+  caseProofHandoffExceptions: ExecutiveReportCaseProofHandoffExceptions;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -831,6 +842,33 @@ function buildCaseProofHandoffReviewState(): ExecutiveReportCaseProofHandoffRevi
   };
 }
 
+function buildCaseProofHandoffExceptions(): ExecutiveReportCaseProofHandoffExceptions {
+  const handoffExceptions = getSyntheticCaseProofDemoPacketHandoffExceptions();
+  const exceptionSummary = summarizeCaseProofDemoPacketHandoffExceptions(handoffExceptions);
+  const clearLabel = exceptionSummary.clear === 1 ? "exception area" : "exception areas";
+  const parkedLabel = exceptionSummary.blocked === 1 ? "parked exception area" : "parked exception areas";
+
+  return {
+    summaryLabel: "Synthetic handoff exceptions",
+    summaryValue: "Preview only",
+    summaryNote: `${exceptionSummary.clear} ${clearLabel} clear; ${exceptionSummary.review} need review; ${exceptionSummary.blocked} ${parkedLabel}.`,
+    safetyNote:
+      "Report-only handoff exception preview - uses synthetic handoff-exception proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, exception action, delivery action, external transfer, production exception, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: handoffExceptions.map((item) => ({
+      label: item.exceptionArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Clear exception"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review exception"
+            : "Parked exception",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -963,6 +1001,7 @@ export function buildExecutiveReport(
   const caseProofHandoffBlockers = buildCaseProofHandoffBlockers();
   const caseProofHandoffDependencies = buildCaseProofHandoffDependencies();
   const caseProofHandoffReviewState = buildCaseProofHandoffReviewState();
+  const caseProofHandoffExceptions = buildCaseProofHandoffExceptions();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -1009,6 +1048,7 @@ export function buildExecutiveReport(
     caseProofHandoffBlockers,
     caseProofHandoffDependencies,
     caseProofHandoffReviewState,
+    caseProofHandoffExceptions,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

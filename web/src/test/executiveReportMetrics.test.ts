@@ -242,6 +242,25 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofNextSetupActions.safetyNote).toContain("follow-up");
     expect(report.textBody).not.toContain("Synthetic next setup actions");
+    expect(report.caseProofHandoffBoundary.summaryLabel).toBe("Synthetic handoff boundary");
+    expect(report.caseProofHandoffBoundary.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffBoundary.summaryNote).toContain("1 clear boundary");
+    expect(report.caseProofHandoffBoundary.rows.map((row) => row.label)).toEqual([
+      "Packet snapshot",
+      "Review note",
+      "Delivery channel",
+      "Operational handoff"
+    ]);
+    expect(report.caseProofHandoffBoundary.rows.find((row) => row.label === "Review note")).toMatchObject({
+      value: "Needs review",
+      statusLabel: "Review boundary"
+    });
+    expect(report.caseProofHandoffBoundary.rows.find((row) => row.label === "Delivery channel")).toMatchObject({
+      value: "Blocked",
+      statusLabel: "Parked boundary"
+    });
+    expect(report.caseProofHandoffBoundary.safetyNote).toContain("public links");
+    expect(report.textBody).not.toContain("Synthetic handoff boundary");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

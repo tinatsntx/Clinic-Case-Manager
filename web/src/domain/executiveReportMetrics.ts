@@ -5,8 +5,10 @@ import {
   summarizeCaseProofAccountIsolationSnapshot
 } from "./caseProofAccountIsolationSnapshot";
 import {
+  getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "./caseProofDemoWorkflowPreview";
@@ -123,6 +125,14 @@ export interface ExecutiveReportCaseProofNextSetupActions {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffBoundary {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -138,6 +148,7 @@ export interface ExecutiveReport {
   caseProofRemakeReworkReadiness: ExecutiveReportCaseProofRemakeReworkReadiness;
   caseProofOfficeReadiness: ExecutiveReportCaseProofOfficeReadiness;
   caseProofNextSetupActions: ExecutiveReportCaseProofNextSetupActions;
+  caseProofHandoffBoundary: ExecutiveReportCaseProofHandoffBoundary;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -645,6 +656,29 @@ function buildCaseProofNextSetupActions(): ExecutiveReportCaseProofNextSetupActi
   };
 }
 
+function buildCaseProofHandoffBoundary(): ExecutiveReportCaseProofHandoffBoundary {
+  const handoffBoundary = getSyntheticCaseProofDemoPacketHandoffBoundary();
+  const boundarySummary = summarizeCaseProofDemoPacketHandoffBoundary(handoffBoundary);
+  const reviewLabel = boundarySummary.review === 1 ? "review item" : "review items";
+  const blockedLabel = boundarySummary.blocked === 1 ? "blocked boundary" : "blocked boundaries";
+
+  return {
+    summaryLabel: "Synthetic handoff boundary",
+    summaryValue: "Preview only",
+    summaryNote: `${boundarySummary.clear} clear boundary; ${boundarySummary.review} ${reviewLabel}; ${boundarySummary.blocked} ${blockedLabel}.`,
+    safetyNote:
+      "Report-only handoff boundary preview - uses synthetic handoff-boundary proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: handoffBoundary.map((item) => ({
+      label: item.boundary,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good" ? "Ready boundary" : item.tone === "warn" ? "Review boundary" : "Parked boundary",
+      note: item.guardrail,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -772,6 +806,7 @@ export function buildExecutiveReport(
   const caseProofRemakeReworkReadiness = buildCaseProofRemakeReworkReadiness();
   const caseProofOfficeReadiness = buildCaseProofOfficeReadiness();
   const caseProofNextSetupActions = buildCaseProofNextSetupActions();
+  const caseProofHandoffBoundary = buildCaseProofHandoffBoundary();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -813,6 +848,7 @@ export function buildExecutiveReport(
     caseProofRemakeReworkReadiness,
     caseProofOfficeReadiness,
     caseProofNextSetupActions,
+    caseProofHandoffBoundary,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

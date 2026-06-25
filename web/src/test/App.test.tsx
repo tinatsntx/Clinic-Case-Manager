@@ -3879,6 +3879,38 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteBlocker).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteBlocker).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteBlocker).queryByRole("radio")).not.toBeInTheDocument();
+
+    const caseProofHandoffRouteChoice = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route choices"
+    });
+    expect(
+      within(caseProofHandoffRouteChoice).getByRole("heading", { name: "CaseProof Handoff Route Choices" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteChoice).getByRole("group", {
+        name: "Executive CaseProof handoff route choices summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Synthetic handoff route choices")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Packet route choice")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Staff note route choice")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Delivery route choice")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Exchange route choice")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Production route choice")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Clear route choice")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getByText("Review route choice")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).getAllByText("Parked route choice")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteChoice).getByText(
+        "Report-only handoff route-choices preview - uses synthetic handoff-route-choices proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteChoice).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -3908,6 +3940,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic handoff outcome");
     expect(preview.value).not.toContain("Synthetic handoff readiness-to-route");
     expect(preview.value).not.toContain("Synthetic handoff route blockers");
+    expect(preview.value).not.toContain("Synthetic handoff route choices");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     const copiedReport = writeText.mock.calls[0]?.[0] as string;
@@ -3916,6 +3949,7 @@ describe("Clinic Case Manager web app", () => {
     expect(copiedReport).not.toContain("Synthetic handoff outcome");
     expect(copiedReport).not.toContain("Synthetic handoff readiness-to-route");
     expect(copiedReport).not.toContain("Synthetic handoff route blockers");
+    expect(copiedReport).not.toContain("Synthetic handoff route choices");
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();
   });
 

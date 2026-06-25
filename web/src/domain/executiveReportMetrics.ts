@@ -6,9 +6,11 @@ import {
 } from "./caseProofAccountIsolationSnapshot";
 import {
   getSyntheticCaseProofDemoPacketHandoffBoundary,
+  getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
+  summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "./caseProofDemoWorkflowPreview";
@@ -133,6 +135,14 @@ export interface ExecutiveReportCaseProofHandoffBoundary {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffGuardrails {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -149,6 +159,7 @@ export interface ExecutiveReport {
   caseProofOfficeReadiness: ExecutiveReportCaseProofOfficeReadiness;
   caseProofNextSetupActions: ExecutiveReportCaseProofNextSetupActions;
   caseProofHandoffBoundary: ExecutiveReportCaseProofHandoffBoundary;
+  caseProofHandoffGuardrails: ExecutiveReportCaseProofHandoffGuardrails;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -679,6 +690,33 @@ function buildCaseProofHandoffBoundary(): ExecutiveReportCaseProofHandoffBoundar
   };
 }
 
+function buildCaseProofHandoffGuardrails(): ExecutiveReportCaseProofHandoffGuardrails {
+  const handoffGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails();
+  const guardrailSummary = summarizeCaseProofDemoPacketHandoffGuardrails(handoffGuardrails);
+  const clearLabel = guardrailSummary.clear === 1 ? "guardrail" : "guardrails";
+  const blockedLabel = guardrailSummary.blocked === 1 ? "blocked guardrail" : "blocked guardrails";
+
+  return {
+    summaryLabel: "Synthetic handoff guardrails",
+    summaryValue: "Preview only",
+    summaryNote: `${guardrailSummary.clear} ${clearLabel} clear; ${guardrailSummary.review} need review; ${guardrailSummary.blocked} ${blockedLabel}.`,
+    safetyNote:
+      "Report-only handoff guardrail preview - uses synthetic handoff-guardrail proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, external transfer, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: handoffGuardrails.map((item) => ({
+      label: item.guardrail,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Clear guardrail"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review guardrail"
+            : "Parked guardrail",
+      note: item.evidence,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -807,6 +845,7 @@ export function buildExecutiveReport(
   const caseProofOfficeReadiness = buildCaseProofOfficeReadiness();
   const caseProofNextSetupActions = buildCaseProofNextSetupActions();
   const caseProofHandoffBoundary = buildCaseProofHandoffBoundary();
+  const caseProofHandoffGuardrails = buildCaseProofHandoffGuardrails();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -849,6 +888,7 @@ export function buildExecutiveReport(
     caseProofOfficeReadiness,
     caseProofNextSetupActions,
     caseProofHandoffBoundary,
+    caseProofHandoffGuardrails,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

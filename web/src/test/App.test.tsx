@@ -3608,6 +3608,36 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffBoundary).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffBoundary).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffBoundary).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofHandoffGuardrails = screen.getByRole("region", {
+      name: "Executive CaseProof handoff guardrails"
+    });
+    expect(
+      within(caseProofHandoffGuardrails).getByRole("heading", { name: "CaseProof Handoff Guardrails" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffGuardrails).getByRole("group", {
+        name: "Executive CaseProof handoff guardrails summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getByText("Synthetic handoff guardrails")).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getByText("Synthetic/demo-safe only")).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getByText("Read-only")).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getByText("Route creation")).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getByText("Write path")).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getByText("External transfer")).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getByText("Runtime expansion")).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).getAllByText("Clear guardrail")).toHaveLength(2);
+    expect(within(caseProofHandoffGuardrails).getAllByText("Parked guardrail")).toHaveLength(4);
+    expect(
+      within(caseProofHandoffGuardrails).getByText(
+        "Report-only handoff guardrail preview - uses synthetic handoff-guardrail proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, external transfer, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffGuardrails).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -3628,6 +3658,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic office readiness");
     expect(preview.value).not.toContain("Synthetic next setup actions");
     expect(preview.value).not.toContain("Synthetic handoff boundary");
+    expect(preview.value).not.toContain("Synthetic handoff guardrails");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

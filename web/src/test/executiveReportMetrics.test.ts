@@ -261,6 +261,28 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofHandoffBoundary.safetyNote).toContain("public links");
     expect(report.textBody).not.toContain("Synthetic handoff boundary");
+    expect(report.caseProofHandoffGuardrails.summaryLabel).toBe("Synthetic handoff guardrails");
+    expect(report.caseProofHandoffGuardrails.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffGuardrails.summaryNote).toContain("2 guardrails clear");
+    expect(report.caseProofHandoffGuardrails.summaryNote).toContain("4 blocked guardrails");
+    expect(report.caseProofHandoffGuardrails.rows.map((row) => row.label)).toEqual([
+      "Synthetic/demo-safe only",
+      "Read-only",
+      "Route creation",
+      "Write path",
+      "External transfer",
+      "Runtime expansion"
+    ]);
+    expect(report.caseProofHandoffGuardrails.rows.find((row) => row.label === "Read-only")).toMatchObject({
+      value: "Clear",
+      statusLabel: "Clear guardrail"
+    });
+    expect(report.caseProofHandoffGuardrails.rows.find((row) => row.label === "External transfer")).toMatchObject({
+      value: "Blocked",
+      statusLabel: "Parked guardrail"
+    });
+    expect(report.caseProofHandoffGuardrails.safetyNote).toContain("external transfer");
+    expect(report.textBody).not.toContain("Synthetic handoff guardrails");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

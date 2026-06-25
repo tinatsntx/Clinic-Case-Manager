@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 386 Executive Report CaseProof handoff route-summary-list preview.
+- Latest local-verified slice in this working tree: Slice 387 Executive Report CaseProof handoff route-summary-table preview (pushed 81bab42a).
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
@@ -3155,6 +3155,49 @@ One-slice execution per prompt: added Executive Report CaseProof handoff route-s
 - why: continues exec reporting ladder directly from packet guidance for post-list.
 - likely files: same web domain/page + tests.
 - expected: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 2)
+
+One-slice execution per prompt: added Executive Report CaseProof handoff route-summary-table preview (Slice 387) using existing synthetic tables proof. Verified, committed, pushed guarded.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now shows the passive synthetic route-summary-table band (advances visible reporting ladder after 386 lists).
+- structural value added: narrow, tested, synthetic-safe addition following exact existing patterns; handoff files updated.
+
+### VERIFICATION_LOG
+- commands run:
+  - read AGENTS.md, MASTER_GOAL_PROMPT.md (chunks), .codex/mastermind-packet.md, session-status.md
+  - git status; git branch --show-current; git log --oneline -15; git diff --name-only; git fetch; git rev-parse
+  - cd web && npm test -- --run (22/22 files, 342/342 passed)
+  - cd web && npm run build (ok)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - git diff --check (clean); git status --porcelain (4 source + handoffs)
+- results: all checks produced concrete passing output; no regression.
+- failures/fixes/skipped: none.
+- skipped checks: backend full test; iOS (Windows per AGENTS).
+
+### CURRENT_STATE
+- branch: main
+- commit hash: 81bab42a3e2b8e1075ee4d93166734d68b6f8ff6 (origin/main pushed)
+- push status: pushed (guarded)
+- clean/dirty working tree: clean
+- current repo state: main at Slice 387 table on exec report (post 386 lists); synthetic read-only; tests 342/build/docker green.
+
+### RISK_MATRIX
+- known risks: low (additive only)
+- side effects: none
+- skipped checks: backend full, iOS
+- environmental limitations: Windows (no iOS); local-only.
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: Executive Report CaseProof handoff route-summary-row preview (Slice 388) using existing synthetic rows proof.
+- why it is next: continues the exec reporting ladder per current handoff/MASTER_GOAL.
+- likely files involved: web domain metrics/page + tests + handoffs.
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

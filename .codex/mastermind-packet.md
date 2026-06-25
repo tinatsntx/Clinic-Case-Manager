@@ -19,7 +19,7 @@ Slice 371: Executive Report CaseProof handoff route-summary-resolution preview.
 Commit identity:
 
 ```text
-Slice 371 local working tree pending push; base marker is b940364 on cursor/executive-report-escalation-f6cf; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+Slice 371 local working tree in commit 635d6cf; base marker is b940364 on cursor/executive-report-escalation-f6cf; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
 ```
 
 Commit message:

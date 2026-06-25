@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 353 Executive Report CaseProof handoff route-blocker preview.
+- Latest local-verified slice in this working tree: Slice 354 Executive Report CaseProof handoff route-choice preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
-- Current local marker after Slice 353 verification: local working tree is based on `a8f9a7ade7deff8bff8a18b302c6c28a5a8e6b7a`; latest hosted CI-verified CaseProof marker is `a8f9a7ade7deff8bff8a18b302c6c28a5a8e6b7a` with Web Sync CI run `28140921266` passed.
-- Current worktree note before staging this commit: only the CaseProof Executive Report handoff outcome slice files and coordination/status docs are intentionally modified.
+- Current local marker after Slice 354 verification: local working tree is based on `2b3ef489`; latest hosted CI-verified CaseProof marker is `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` with Web Sync CI run `28140921266` passed.
+- Current worktree note: working tree is clean.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
 - GitHub check for Slice 330: direct `gh run view 28118380453 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28118380453` completed successfully for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.

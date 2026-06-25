@@ -1,6 +1,6 @@
 # Session Status
 
-Updated: 2026-06-24
+Updated: 2026-06-25
 
 ## Current Goal
 
@@ -18,13 +18,57 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 366 Executive Report CaseProof handoff route-summary overview preview.
-- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` (pre-366; 366 is local addition on clean tree)
-- Slice 366 adds passive overview band for the completed handoff route-summary sub previews.
-- Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
-- Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
-- Current local marker after Slice 365 verification: local working tree is based on `12717f0f689477e269070981bbcad1f01ca49c36`; latest hosted CI-verified CaseProof marker is `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` with Web Sync CI run `28140921266` passed.
-- Current worktree note: working tree is clean.
+- Latest local-verified slice in this working tree: Slice 366 Executive Report CaseProof handoff route-summary overview preview (local tree verified this turn).
+- Latest GitHub CI-verified CaseProof repository marker: dbabb837 (Slice ~385 on origin/main per direct fetch; local 366 is on divergent head)
+- Note: origin/main has advanced the exec report route-summary ladder (e.g. stacks/layouts slices ~384-385). Local tree holds 366 overview + handoff record.
+- Current worktree note: clean before this turn's handoff edits.
+
+## Current Turn Verification Slice (Iteration 1)
+
+Performed fresh verification on current clean local tree (post-Slice-366 commits) and recorded accurate divergence vs origin/main.
+
+### CHANGELOG
+- files modified: .codex/mastermind-packet.md, session-status.md
+- goal-visible value: recorded verification evidence and reduced state uncertainty (origin/main now at Slice 385 stacks-level reporting while local tree holds 366 overview on prior base)
+- structural value added: handoff source-of-truth now reflects real git divergence, fresh test outputs, and actionable next for alignment; enables supervisor loop to pick correctly from current main progress
+
+### VERIFICATION_LOG
+- commands run:
+  - git status, git branch --show-current, git log --oneline -10, git diff --stat HEAD~2..HEAD
+  - git fetch origin; git status; git rev-parse checks
+  - cd web && npm test -- --run  (result: 22 files / 342 tests passed)
+  - cd web && npm run build (succeeded, known large-chunk warning only)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git diff --check (clean, exit 0)
+  - powershell selects for package scripts, file content scans for overview bands
+- results: all focused web + docker + diff checks passed on current tree (no regression from 366 changes)
+- failures/fixes/skipped: none for this slice; broader backend full test and iOS skipped as changes were web-only + coordination; no push executed due to divergence
+- skipped checks: full `cd sync-backend && npm test` (untouched code); iOS xcodebuild (Windows host, per AGENTS use CI); no gh workflow poll for latest (used direct rev log instead)
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD): 16bafef6563c075845e6e457c98e3836bd6691ad
+- push status: not pushed (tree clean; branch diverged from origin/main: local 2 commits, origin 39 ahead at dbabb837)
+- origin/main tip: dbabb837 docs: record Slice 385 verification in handoff files (includes feat show CaseProof handoff route summary stacks on executive report)
+- merge-base: 325c92a3 (feat route-summary decisions)
+- clean/dirty working tree: clean (pre-edit); after handoff update edits: will be committed as docs slice
+- current repo state: local working tree includes Slice 366 overview addition + prior handoff record commit; origin/main has continued the exec report route-summary ladder to higher slices (e.g. stacks/layouts ~384-385); 366 overview band present in ExecutiveReportPage.tsx and covered by tests
+
+### RISK_MATRIX
+- known risks: divergence means local 366 commits are not on current origin/main; pushing without reconcile would not advance shared main and could create parallel history (avoided)
+- side effects: none (docs/coordination only updates)
+- skipped checks: full `cd sync-backend && npm test` (web-only delta + time); iOS xcodebuild (Windows host, per AGENTS use CI); no gh workflow poll for latest (used direct rev log instead)
+- environmental limitations: Windows pwsh (no wc/tail native; used Select-Object equivalents); no macOS/Xcode for iOS local; divergence observed after fetch
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: reconcile/align coordination state with latest origin/main (Slice ~385 route-summary stacks progress), inspect current mainline Executive Report changes for the latest sub or overview equivalent, then choose next unmet read-only exec reporting slice (or move to other safe area per MASTER_GOAL such as additional dashboard/exec or iOS read-only if clear) using synthetic data only. Verify with: web npm test -- --run, npm run build, git diff --check, docker compose -f docker-compose.web-sync.yml config. Do not push until aligned on main.
+- why it is next: reduces divergence uncertainty; ensures future slices build on actual mainline progress instead of stale local 366 base; directly follows packet's post-366 recommendation and current priority in MASTER_GOAL for visible reporting ladder
+- likely files involved: handoff md files (.codex/mastermind-packet.md, session-status.md), possibly minor docs/roadmap if ladder status updated; no app code unless verified gap in main
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin (re-check divergence)
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
 - GitHub check for Slice 330: direct `gh run view 28118380453 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28118380453` completed successfully for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.

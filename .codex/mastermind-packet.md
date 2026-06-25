@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-06-24
+Updated: 2026-06-25
 
 ## Coordination Mode
 
@@ -14,7 +14,7 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 366: Executive Report CaseProof handoff route-summary overview preview.
+Slice 366: Executive Report CaseProof handoff route-summary overview preview (local tree).
 
 Commit identity:
 
@@ -50,6 +50,53 @@ feat: add Executive Report CaseProof handoff route-summary overview preview (Sli
 
 ### NEXT_RECOMMENDED_SLICE
 - Add usage of the overview (or a new sub) in another read-only surface, or docs update marking ladder complete + next area from MASTER_GOAL (e.g. more exec reporting or safe iOS read-only). Verify with web test/build + git diff --check.
+
+## Current Turn Verification Slice (Iteration 1)
+
+Performed fresh verification on current clean local tree (post-Slice-366 commits) and recorded accurate divergence vs origin/main.
+
+### CHANGELOG
+- files modified: .codex/mastermind-packet.md, session-status.md
+- goal-visible value: recorded verification evidence and reduced state uncertainty (origin/main now at Slice 385 stacks-level reporting while local tree holds 366 overview on prior base)
+- structural value added: handoff source-of-truth now reflects real git divergence, fresh test outputs, and actionable next for alignment; enables supervisor loop to pick correctly from current main progress
+
+### VERIFICATION_LOG
+- commands run:
+  - git status, git branch --show-current, git log --oneline -10, git diff --stat HEAD~2..HEAD
+  - git fetch origin; git status; git rev-parse checks
+  - cd web && npm test -- --run  (result: 22 files / 342 tests passed)
+  - cd web && npm run build (succeeded, known large-chunk warning only)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git diff --check (clean, exit 0)
+  - powershell selects for package scripts, file content scans for overview bands
+- results: all focused web + docker + diff checks passed on current tree (no regression from 366 changes)
+- failures/fixes/skipped: none for this slice; broader backend full test and iOS skipped as changes were web-only + coordination; no push executed due to divergence
+- skipped checks: full backend test (untouched code), gh run checks for latest (used direct rev log instead)
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD): 16bafef6563c075845e6e457c98e3836bd6691ad
+- push status: not pushed (tree clean; branch diverged from origin/main: local 2 commits, origin 39 ahead at dbabb837)
+- origin/main tip: dbabb837 docs: record Slice 385 verification in handoff files (includes feat show CaseProof handoff route summary stacks on executive report)
+- merge-base: 325c92a3 (feat route-summary decisions)
+- clean/dirty working tree: clean
+- current repo state: local working tree includes Slice 366 overview addition + prior handoff record commit; origin/main has continued the exec report route-summary ladder to higher slices (e.g. stacks/layouts ~384-385); no uncommitted changes; 366 overview band present in ExecutiveReportPage.tsx and covered by tests
+
+### RISK_MATRIX
+- known risks: divergence means local 366 commits are not on current origin/main; pushing without reconcile would not advance shared main and could create parallel history (avoided)
+- side effects: none (docs/coordination only updates)
+- skipped checks: full `cd sync-backend && npm test` (web-only delta + time); iOS xcodebuild (Windows host, per AGENTS use CI); no gh workflow poll for latest origin marker beyond log inspection
+- environmental limitations: Windows pwsh (no wc/tail native; used Select-Object equivalents); no macOS/Xcode for iOS local; divergence observed after fetch
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: reconcile/align coordination state with latest origin/main (Slice ~385 route-summary stacks progress), inspect current mainline Executive Report changes for the latest sub or overview equivalent, then choose next unmet read-only exec reporting slice (or move to other safe area per MASTER_GOAL such as additional dashboard/exec or iOS read-only if clear) using synthetic data only. Verify with: web npm test -- --run, npm run build, git diff --check, docker compose -f docker-compose.web-sync.yml config. Do not push until aligned on main.
+- why it is next: reduces divergence uncertainty; ensures future slices build on actual mainline progress instead of stale local 366 base; directly follows packet's post-366 recommendation and current priority in MASTER_GOAL for visible reporting ladder
+- likely files involved: handoff md files (.codex/mastermind-packet.md, session-status.md), possibly minor docs/roadmap if ladder status updated; no app code unless verified gap in main
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin (re-check divergence)
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
 
 Observed results:
 

@@ -701,6 +701,44 @@ export function ExecutiveReportPage({
         </p>
       </section>
 
+      <section className="content-band executive-caseproof-band" aria-label="Executive CaseProof handoff readiness-to-route">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Readiness-to-Route</h2>
+            <span>Synthetic readiness-to-route preview without public links, account switching, or exchange.</span>
+          </div>
+          <ShieldCheck size={22} />
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff readiness-to-route summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffReadinessToRoute.summaryLabel}</strong>
+            <span>{report.caseProofHandoffReadinessToRoute.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffReadinessToRoute.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff readiness-to-route rows"
+        >
+          {report.caseProofHandoffReadinessToRoute.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffReadinessToRoute.safetyNote}
+        </p>
+      </section>
+
       <section className="metric-grid executive-report-metrics" aria-label="Executive leadership metrics">
         {report.metrics.map((metric) => (
           <MetricCard key={metric.label} metric={metric} />

@@ -13,6 +13,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketHandoffOutcomes,
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
+  getSyntheticCaseProofDemoPacketHandoffReadinessToRoute,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
@@ -23,6 +24,7 @@ import {
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketHandoffOutcomes,
   summarizeCaseProofDemoPacketHandoffReviewStates,
+  summarizeCaseProofDemoPacketHandoffReadinessToRoute,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "./caseProofDemoWorkflowPreview";
@@ -203,6 +205,14 @@ export interface ExecutiveReportCaseProofHandoffOutcome {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffReadinessToRoute {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -226,6 +236,7 @@ export interface ExecutiveReport {
   caseProofHandoffExceptions: ExecutiveReportCaseProofHandoffExceptions;
   caseProofHandoffCompletion: ExecutiveReportCaseProofHandoffCompletion;
   caseProofHandoffOutcome: ExecutiveReportCaseProofHandoffOutcome;
+  caseProofHandoffReadinessToRoute: ExecutiveReportCaseProofHandoffReadinessToRoute;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -945,6 +956,33 @@ function buildCaseProofHandoffOutcome(): ExecutiveReportCaseProofHandoffOutcome 
   };
 }
 
+function buildCaseProofHandoffReadinessToRoute(): ExecutiveReportCaseProofHandoffReadinessToRoute {
+  const readiness = getSyntheticCaseProofDemoPacketHandoffReadinessToRoute();
+  const readinessSummary = summarizeCaseProofDemoPacketHandoffReadinessToRoute(readiness);
+  const clearLabel = readinessSummary.clear === 1 ? "readiness item" : "readiness items";
+  const parkedLabel = readinessSummary.blocked === 1 ? "parked item" : "parked items";
+
+  return {
+    summaryLabel: "Synthetic handoff readiness-to-route",
+    summaryValue: "Preview only",
+    summaryNote: `${readinessSummary.clear} ${clearLabel} clear; ${readinessSummary.review} need review; ${readinessSummary.blocked} ${parkedLabel}.`,
+    safetyNote:
+      "Report-only handoff readiness-to-route preview - uses synthetic handoff-readiness-to-route proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: readiness.map((item) => ({
+      label: item.readinessArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Clear readiness"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review readiness"
+            : "Parked readiness",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -1080,6 +1118,7 @@ export function buildExecutiveReport(
   const caseProofHandoffExceptions = buildCaseProofHandoffExceptions();
   const caseProofHandoffCompletion = buildCaseProofHandoffCompletion();
   const caseProofHandoffOutcome = buildCaseProofHandoffOutcome();
+  const caseProofHandoffReadinessToRoute = buildCaseProofHandoffReadinessToRoute();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -1129,6 +1168,7 @@ export function buildExecutiveReport(
     caseProofHandoffExceptions,
     caseProofHandoffCompletion,
     caseProofHandoffOutcome,
+    caseProofHandoffReadinessToRoute,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

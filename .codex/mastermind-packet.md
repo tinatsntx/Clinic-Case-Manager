@@ -14,26 +14,26 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 351: Executive Report CaseProof handoff outcome preview.
+Slice 352: Executive Report CaseProof handoff readiness-to-route preview.
 
 Commit identity:
 
 ```text
-Slice 351 local working tree in this commit; latest pushed marker before this slice is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+Slice 352 local working tree in this commit; latest pushed marker before this slice is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff outcome on executive report
+feat: show CaseProof handoff readiness-to-route on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof Handoff Outcome band that reuses existing synthetic handoff-outcome proof to show packet outcome check, staff note outcome, delivery outcome, exchange outcome, and production outcome rows.
-- Recorded hosted CI proof for Slice 350: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`, with `security-scan`, `web`, `backend`, `artifact-guard`, and `compose-config` jobs successful.
-- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API call, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notification, no escalation action, no alerts, no lab exchange, no outcome action, no delivery action, no external transfer, no production outcome, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
-- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 8 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Added a passive Executive Report CaseProof Handoff Readiness-to-Route band that reuses existing synthetic handoff-readiness-to-route proof to show packet route readiness, staff note route readiness, delivery route readiness, exchange route readiness, and production route readiness rows.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API call, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notification, no escalation action, no alerts, no lab exchange, no outcome action, no delivery action, no external transfer, no production outcome, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 108 tests; focused backend docs/static guard suite 2 files / 9 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Previous visible app slice: Slice 351 added a passive Executive Report CaseProof Handoff Outcome band that reuses existing synthetic handoff-outcome proof to show packet outcome check, staff note outcome, delivery outcome, exchange outcome, and production outcome rows.
 - Previous visible app slice: Slice 350 added a passive Executive Report CaseProof Handoff Completion band that reuses existing synthetic handoff-completion proof to show packet completion check, staff note completion, delivery completion, exchange completion, and production completion rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof handoff completion content added to the report copy/download/export body.
 - Previous visible app slice: Slice 349 added a passive Executive Report CaseProof Handoff Exceptions band that reuses existing synthetic handoff-exception proof to show packet exception check, staff note exception, delivery exception, exchange exception, and production exception rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof handoff exceptions content added to the report copy/download/export body.
 - Previous visible app slice: Slice 348 added a passive Executive Report CaseProof Handoff Review-State band that reuses existing synthetic handoff-review-state proof to show packet review, staff note review, delivery review, exchange review, and production review rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof handoff review-state content added to the report copy/download/export body.

@@ -3818,6 +3818,36 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffOutcome).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffOutcome).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffOutcome).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofHandoffReadinessToRoute = screen.getByRole("region", {
+      name: "Executive CaseProof handoff readiness-to-route"
+    });
+    expect(
+      within(caseProofHandoffReadinessToRoute).getByRole("heading", { name: "CaseProof Handoff Readiness-to-Route" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffReadinessToRoute).getByRole("group", {
+        name: "Executive CaseProof handoff readiness-to-route summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Synthetic handoff readiness-to-route")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Packet route readiness")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Staff note route readiness")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Delivery route readiness")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Exchange route readiness")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Production route readiness")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Clear readiness")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getByText("Review readiness")).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).getAllByText("Parked readiness")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffReadinessToRoute).getByText(
+        "Report-only handoff readiness-to-route preview - uses synthetic handoff-readiness-to-route proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffReadinessToRoute).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -3845,12 +3875,14 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic handoff exceptions");
     expect(preview.value).not.toContain("Synthetic handoff completion");
     expect(preview.value).not.toContain("Synthetic handoff outcome");
+    expect(preview.value).not.toContain("Synthetic handoff readiness-to-route");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     const copiedReport = writeText.mock.calls[0]?.[0] as string;
     expect(copiedReport).not.toContain("Synthetic handoff exceptions");
     expect(copiedReport).not.toContain("Synthetic handoff completion");
     expect(copiedReport).not.toContain("Synthetic handoff outcome");
+    expect(copiedReport).not.toContain("Synthetic handoff readiness-to-route");
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();
   });
 

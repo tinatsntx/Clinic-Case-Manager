@@ -3224,7 +3224,7 @@ Completed one highest-value safe slice: Executive Report CaseProof handoff route
 
 ### CURRENT_STATE
 - branch: main
-- commit hash: b75e2e54 (final after row slice + states)
+- commit hash: 7660ffeb (post states); diverged, not pushed
 - push status: committed locally (diverged; guarded push not executed this slice)
 - clean/dirty working tree: clean
 - current repo state: local at Slice 388 row on exec report (after tables); synthetic read-only; tests 342/build/docker green.

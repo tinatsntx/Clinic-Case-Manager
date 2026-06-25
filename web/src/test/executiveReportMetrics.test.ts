@@ -1165,6 +1165,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummarySnapshot.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-snapshots");
 
+    expect(report.caseProofHandoffRouteSummaryOverview.summaryLabel).toBe("Synthetic handoff route-summary-overviews");
+    expect(report.caseProofHandoffRouteSummaryOverview.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryOverview.summaryNote).toContain("1 route-summary-overview visible");
+    expect(report.caseProofHandoffRouteSummaryOverview.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryOverview.summaryNote).toContain("2 parked summary-overviews");
+    expect(report.caseProofHandoffRouteSummaryOverview.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryOverview.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-overview preview",
+      "Staff note route-summary-overview preview",
+      "Delivery route-summary-overview preview",
+      "Exchange route-summary-overview preview",
+      "Production route-summary-overview preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryOverview.rows.find(
+        (row) => row.label === "Staff note route-summary-overview preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-overview"
+    });
+    expect(
+      report.caseProofHandoffRouteSummaryOverview.rows.find(
+        (row) => row.label === "Exchange route-summary-overview preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-overview"
+    });
+    expect(report.caseProofHandoffRouteSummaryOverview.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryOverview.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-overviews");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

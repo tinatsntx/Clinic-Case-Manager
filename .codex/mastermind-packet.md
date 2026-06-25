@@ -97,7 +97,56 @@ Performed fresh verification on current clean local tree (post-Slice-366 commits
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
 
+## Current Turn Verification Slice (Iteration 2)
 
+Performed the recommended reconciliation/alignment: fresh git inspection of divergence vs origin/main (Slice 385 stacks/layouts), re-ran verification commands on current local tree (post-366), inspected mainline changes via git show to confirm verified features without reimplementation, and recorded updated state. Pure coordination/docs slice, no source changes. Follows supervisor instruction to use valid NEXT_RECOMMENDED_SLICE.
+
+### CHANGELOG
+- files modified: .codex/mastermind-packet.md, session-status.md
+- goal-visible value: recorded alignment evidence and reduced uncertainty; confirmed mainline verified "CaseProof handoff route summary stacks" (4fbb1c1e) and "layouts" (49207904) on Executive Report using report.caseProofHandoffRouteSummary* fields; local tree at 366 overview confirmed stable (342/342 pass, no regression); prevents selecting re-do of verified mainline slices
+- structural value added: handoff now precisely documents verified mainline progress (up to Slice 385), exact local commit 1f25ba92, divergence counts (3 local/39 origin), mainline feature presence via direct git inspection; supervisor can select correct next non-duplicative work
+
+### VERIFICATION_LOG
+- commands run:
+  - git status; git branch --show-current; git log --oneline -10; git rev-parse HEAD; git rev-parse origin/main; git merge-base HEAD origin/main
+  - git fetch origin; git log origin/main --oneline -5
+  - git show origin/main:web/src/pages/ExecutiveReportPage.tsx | Select-String for stacks/layouts/sections (confirmed presence of layouts and stacks bands)
+  - grep for handoff-route-summary-(stack|layout) across web (found only in DashboardPage.tsx + css; absent from ExecutiveReportPage.tsx and executiveReportMetrics.ts in local tree)
+  - cd web && npm test -- --run (22 files / 342 tests passed)
+  - cd web && npm run build (succeeded with known large-chunk warning)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git diff --check (clean)
+  - git status --porcelain (clean pre-edit)
+- results: focused web tests/build/docker/diff all passed with concrete output; no regression from 366; stacks/layouts confirmed on origin only (via git show)
+- failures/fixes/skipped: none for this slice; zero code changes made (safely avoided duplicating mainline verified 384-385); no test failures to fix
+- skipped checks: full `cd sync-backend && npm test` (untouched); iOS xcodebuild (Windows host, follow AGENTS.md use CI); deep gh workflow inspection (used git log for origin markers only)
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD): 1f25ba92002a06e895ef11f7d5c7ce0763c4aefe
+- push status: not pushed (working tree clean pre-edit; this slice is docs-only handoff alignment commit; will remain local-only due to divergence)
+- origin/main tip: dbabb837f85fb9c4bb99dd1e3ed59389d0a93be3 (docs: record Slice 385 verification)
+- recent origin commits on main: 4fbb1c1e feat: show CaseProof handoff route summary stacks on executive report; 49207904 feat: show CaseProof handoff route summary layouts on executive report; dbabb837 docs record
+- merge-base: 325c92a3ccb9d27bacc5d9091c83d5867083a80b (feat route-summary decisions)
+- clean/dirty working tree: clean before edits; after will contain only changes to two handoff md files
+- current repo state: local tree includes Slice 366 overview band + route sub-previews (cards/decision/etc) in ExecutiveReportPage and covered by tests + domain/executiveReportMetrics; stacks + layouts route-summary previews are mainline on origin (verified) and not present locally; overview aggregates subs as designed; all web checks green; 3 local commits ahead of origin
+
+### RISK_MATRIX
+- known risks: divergence from origin/main (stacks/layouts landed on main after local 366 base); future code work on local risks non-integratable without rebase/merge; pushing would not ff origin/main
+- side effects: none (only handoff files updated)
+- skipped checks: backend full, iOS, external services (none required); no risk introduced
+- environmental limitations: Windows pwsh (no iOS); git used for remote branch file inspection (no web tools per boundaries)
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: with alignment complete (inspection + record + fresh verification), choose a small non-duplicative read-only synthetic slice that advances MASTER_GOAL (reporting ladder now at stacks on main). Inspect for any remaining sub-preview or aggregation usage of existing synthetic data (e.g. reuse of overview) in another read-only surface such as Dashboard or Settings if unmet; otherwise move to next distinct area from MASTER_GOAL (synthetic read-only exec/dashboard extension below current mainline level, or other safe vertical). Do not add stacks/layouts (already verified on main). Verify with: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
+- why it is next: executes prior packet NEXT; ensures work builds on actual mainline; creates verified progress record; smallest reversible (docs first, then targeted if gap found via local grep/read)
+- likely files involved: primarily handoff md files for status; if code gap: web/src/pages/ExecutiveReportPage.tsx or domain/executiveReportMetrics.ts + corresponding test/App.test.tsx (synthetic only); avoid unrelated
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin; (grep/ read of target files to confirm unmet)
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+Observed results:
 Observed results:
 
 - Added a passive Executive Report "CaseProof Handoff Route Summary" overview band that provides at-a-glance synthetic summary of the completed sub previews (decisions, verdicts, statuses, notes, details, cards) for Packet/Staff note/Delivery/Exchange/Production. Reuses existing synthetic proof data and report object fields; no new synthetic generators, no new props required.

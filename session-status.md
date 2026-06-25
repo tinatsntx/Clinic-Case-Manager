@@ -18,10 +18,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 366 Executive Report CaseProof handoff route-summary overview preview (local tree verified this turn).
-- Latest GitHub CI-verified CaseProof repository marker: dbabb837 (Slice ~385 on origin/main per direct fetch; local 366 is on divergent head)
-- Note: origin/main has advanced the exec report route-summary ladder (e.g. stacks/layouts slices ~384-385). Local tree holds 366 overview + handoff record.
-- Current worktree note: clean before this turn's handoff edits.
+- Latest local-verified slice in this working tree: Slice 366 Executive Report CaseProof handoff route-summary overview preview (local tree).
+- Latest GitHub CI-verified CaseProof repository marker: dbabb837 (Slice 385 stacks on origin/main); local at 366 + Iteration 2 handoff alignment.
+- Note: origin/main advanced exec report to route-summary stacks (Slice 385) + layouts; local tree stable at overview (366) + alignment records. Divergence persists.
+- Current worktree note: clean; Iteration 2 slice updated handoff files only.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -65,6 +65,53 @@ Performed fresh verification on current clean local tree (post-Slice-366 commits
 - why it is next: reduces divergence uncertainty; ensures future slices build on actual mainline progress instead of stale local 366 base; directly follows packet's post-366 recommendation and current priority in MASTER_GOAL for visible reporting ladder
 - likely files involved: handoff md files (.codex/mastermind-packet.md, session-status.md), possibly minor docs/roadmap if ladder status updated; no app code unless verified gap in main
 - expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin (re-check divergence)
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 2)
+
+Performed the recommended reconciliation/alignment: fresh git inspection of divergence vs origin/main (Slice 385 stacks/layouts), re-ran verification commands on current local tree (post-366), inspected mainline changes via git show to confirm verified features without reimplementation, and recorded updated state. Pure coordination/docs slice, no source changes. Follows supervisor instruction to use valid NEXT_RECOMMENDED_SLICE.
+
+### CHANGELOG
+- files modified: .codex/mastermind-packet.md, session-status.md
+- goal-visible value: recorded alignment evidence and reduced uncertainty; confirmed mainline verified "CaseProof handoff route summary stacks" (4fbb1c1e) and "layouts" (49207904) on Executive Report; local tree at 366 overview confirmed stable (342/342 pass, no regression); prevents re-do of verified mainline slices
+- structural value added: handoff source-of-truth now reflects precise mainline progress (Slice 385), local HEAD 1f25ba92, divergence 3/39, and inspection evidence; enables correct next slice selection
+
+### VERIFICATION_LOG
+- commands run:
+  - git status; git branch --show-current; git log --oneline -10; git rev-parse checks; git fetch origin
+  - git log origin/main --oneline -5; git rev-parse origin/main; git merge-base
+  - git show origin/main:web/src/pages/ExecutiveReportPage.tsx | Select-String stacks/layouts (confirmed)
+  - grep handoff-route-summary-(stack|layout) (only dashboard in local)
+  - cd web && npm test -- --run (22/22 files, 342/342 passed)
+  - cd web && npm run build (ok)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - git diff --check (clean); git status --porcelain (clean)
+- results: all checks produced concrete passing output; no regression; mainline features identified
+- failures/fixes/skipped: none; no code changes (safe); broader checks skipped per scope
+- skipped checks: backend full test; iOS build; gh workflow deep queries
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD): 1f25ba92002a06e895ef11f7d5c7ce0763c4aefe
+- push status: not pushed (divergence; docs alignment will commit locally only)
+- origin/main tip: dbabb837f85fb9c4bb99dd1e3ed59389d0a93be3 (Slice 385 record)
+- merge-base: 325c92a3ccb9d27bacc5d9091c83d5867083a80b
+- clean/dirty working tree: clean pre-edit
+- current repo state: local at 366 overview verified; origin at stacks/layouts 384-385 on exec report; handoff updated for iteration 2
+
+### RISK_MATRIX
+- known risks: divergence (no push); potential future rebase needed
+- side effects: none (handoff md only)
+- skipped checks: backend, iOS, gh deep
+- environmental limitations: Windows (no iOS); git-only mainline peek
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: alignment step complete; next is small non-duplicative synthetic read-only slice advancing MASTER_GOAL (e.g. reuse existing overview in other read-only synthetic surface if unmet, or next distinct safe area from MASTER such as additional reporting or dashboard using synthetic data only; do not duplicate stacks/layouts). Verify: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git fetch origin.
+- why it is next: prior NEXT executed; avoids re-work on verified mainline; reduces uncertainty; advances goal via record + guidance
+- likely files involved: handoff md files (primary); app files only for small unmet synthetic preview if local inspection shows gap
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

@@ -18,11 +18,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 374 Executive Report CaseProof handoff route-summary-readout preview (on main).
-- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
-- Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
-- Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
-- Current local marker: `main` at `43a05c3` after merging PRs #121-#126 and #120.
+- Latest local-verified slice in this working tree: Slice 375 Executive Report CaseProof handoff route-summary-brief preview (on main).
+- Current local marker: `main` at `36966bb` with Slices 372-374 committed directly; PRs #120-#126 merged at `8f09862`/`25bb675`.
 - Current worktree note: all open executive-report PRs merged to `main`.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
@@ -2812,7 +2809,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Next candidate after Slice 374: Executive Report CaseProof handoff route-summary-brief preview from existing synthetic proof.
+Continue only in verified slices. Next candidate after Slice 375: Executive Report CaseProof handoff route-summary-digest preview from existing synthetic proof.
+
+## Slice 375 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-brief preview using existing synthetic handoff-route-summary-briefs proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-digest preview.
 
 ## Slice 374 Verification Summary
 

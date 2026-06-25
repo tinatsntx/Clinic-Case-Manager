@@ -608,3 +608,52 @@ Observed results:
 Next active candidate after Slice 364 should add an Executive Report CaseProof handoff route-summary-decision preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.
+
+## Current Turn Verification Slice (Iteration 3)
+
+Performed fresh git inspection + full focused verification on current clean local tree (post-Iteration 2, at Slice 366 overview), confirmed divergence vs origin/main (Slice 385 stacks), inspected mainline ExecutiveReportPage and commit history via git show (confirmed main route-summary stacks/layouts/boards/grids/panels vs local overview), re-ran all required web checks (no regression), updated both handoff files with accurate state. Pure coordination/docs slice only. Follows supervisor "use valid NEXT unless better evidence".
+
+### CHANGELOG
+- files modified: .codex/mastermind-packet.md, session-status.md
+- goal-visible value: recorded Iteration 3 verification evidence and reduced state uncertainty (origin/main at Slice 385 with feat show CaseProof handoff route summary stacks/layouts etc on executive report; local tree stable with 366 overview band present in ExecutiveReportPage + dashboard/settings/tests); confirmed 342/342 tests pass with no regression of overview; prevents re-do of verified mainline slices
+- structural value added: handoff source-of-truth now has precise mainline vs local snapshot, fresh command outputs, and updated NEXT per MASTER_GOAL for post-ladder safe work; enables supervisor to pick correctly
+
+### VERIFICATION_LOG
+- commands run:
+  - git status; git branch --show-current; git log --oneline -10; git fetch origin; git rev-parse HEAD; git rev-parse origin/main; git merge-base HEAD origin/main
+  - git log origin/main --oneline -5 -- web/src/pages/ExecutiveReportPage.tsx
+  - git show origin/main:web/src/pages/ExecutiveReportPage.tsx | Select-String -Pattern 'route-summary|handoff|CaseProof|overview|stack|layout'
+  - git show HEAD:web/src/pages/ExecutiveReportPage.tsx | Select-String -Pattern 'route-summary|handoff|CaseProof'
+  - cd web && npm test -- --run (result: 22 files / 342 tests passed)
+  - cd web && npm run build (succeeded, known large-chunk warning only)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git diff --check (clean, exit 0)
+  - grep/Select-String across web/src for overview presence and main vs local comparison
+- results: all checks produced concrete passing output; overview band confirmed in local ExecutiveReportPage (Slice 366) + supporting files; mainline uses stacks etc (no overview in inspected main tip); tests/build/docker/diff all green on local tree
+- failures/fixes/skipped: none; this slice had no app source changes; broader backend full test and iOS xcodebuild skipped (untouched + Windows host per AGENTS.md use CI for iOS); no gh workflow poll
+- skipped checks: full `cd sync-backend && npm test`; iOS builds; deep gh run list (used git log/show)
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD): 014f91fe2c7462c7b7ee29d684325f5e232dfe51
+- push status: not pushed (tree will be clean after this docs commit; branch diverged: local ahead 4, origin 39 ahead at Slice 385)
+- origin/main tip: dbabb837f85fb9c4bb99dd1e3ed59389d0a93be3 (Slice 385 record)
+- merge-base: 325c92a3ccb9d27bacc5d9091c83d5867083a80b
+- clean/dirty working tree: clean (pre-edit); handoff edits committed as docs-only slice
+- current repo state: local working tree includes Slice 366 overview addition on Executive Report (plus prior), overview usage in Dashboard/Settings/tests, 342 tests pass; origin/main advanced the exec report route-summary ladder independently with stacks/layouts/boards/grids/panels (Slice ~384-385); no uncommitted source/PHI changes; overview band is local-only relative to current main
+
+### RISK_MATRIX
+- known risks: divergence (local's 366 overview route-summary band is not present on mainline which took stacks/layout approach for handoff subs; pushing local commits would fork); no shared progress on overview
+- side effects: none (pure docs/coordination updates)
+- skipped checks: full backend test suite (no backend delta); iOS (Windows, per AGENTS); gh actions status beyond git metadata
+- environmental limitations: Windows pwsh (used Get-Content/Select-String); no macOS/Xcode for iOS local builds/tests; used git show for remote file inspection
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: align any remaining roadmap/status files if they lag mainline progress to Slice 385, or (if gap) add usage of the local overview band (or equivalent sub) to another read-only synthetic surface on the current local tree, or move to next unmet visible reporting or safe non-reporting area from MASTER_GOAL_PROMPT.md (e.g. further synthetic exec/Dashboard read-only or documented iOS read-only slice); stay synthetic, report-only, no writes/exports/actions/PHI. Verify with: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin (re-check divergence)
+- why it is next: directly follows prior packet NEXT and supervisor instruction to use recorded next unless better; reduces uncertainty after alignment; advances MASTER by progressing visible ladder or marking complete then next area without re-doing main's verified stacks work
+- likely files involved: handoff md files + possibly docs/caseproof-platform-roadmap.md or docs/vision-goal-loop-status.md (if ladder status), or web/src/pages/ExecutiveReportPage.tsx / DashboardPage.tsx / related test/domain for new band usage if chosen
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin; Select-String/grep for new feature or overview usage
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+

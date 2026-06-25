@@ -694,6 +694,31 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryNote.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-notes");
 
+    expect(report.caseProofHandoffRouteSummaryStatus.summaryLabel).toBe("Synthetic handoff route-summary-statuses");
+    expect(report.caseProofHandoffRouteSummaryStatus.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryStatus.summaryNote).toContain("1 route-summary-status visible");
+    expect(report.caseProofHandoffRouteSummaryStatus.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryStatus.summaryNote).toContain("2 parked summary-statuses");
+    expect(report.caseProofHandoffRouteSummaryStatus.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryStatus.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-status preview",
+      "Staff note route-summary-status preview",
+      "Delivery route-summary-status preview",
+      "Exchange route-summary-status preview",
+      "Production route-summary-status preview"
+    ]);
+    expect(report.caseProofHandoffRouteSummaryStatus.rows.find((row) => row.label === "Staff note route-summary-status preview")).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-status"
+    });
+    expect(report.caseProofHandoffRouteSummaryStatus.rows.find((row) => row.label === "Exchange route-summary-status preview")).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-status"
+    });
+    expect(report.caseProofHandoffRouteSummaryStatus.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryStatus.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-statuses");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

@@ -3668,6 +3668,36 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffBlockers).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffBlockers).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffBlockers).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofHandoffDependencies = screen.getByRole("region", {
+      name: "Executive CaseProof handoff dependencies"
+    });
+    expect(
+      within(caseProofHandoffDependencies).getByRole("heading", { name: "CaseProof Handoff Dependencies" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffDependencies).getByRole("group", {
+        name: "Executive CaseProof handoff dependencies summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Synthetic handoff dependencies")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Packet preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Staff review")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Delivery control")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Exchange path")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Production release")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Clear dependency")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getByText("Review dependency")).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).getAllByText("Parked dependency")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffDependencies).getByText(
+        "Report-only handoff dependency preview - uses synthetic handoff-dependency proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, dependency action, delivery action, external transfer, production release, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffDependencies).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -3690,6 +3720,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic handoff boundary");
     expect(preview.value).not.toContain("Synthetic handoff guardrails");
     expect(preview.value).not.toContain("Synthetic handoff blockers");
+    expect(preview.value).not.toContain("Synthetic handoff dependencies");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

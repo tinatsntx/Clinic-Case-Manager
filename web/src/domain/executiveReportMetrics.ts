@@ -7,11 +7,13 @@ import {
 import {
   getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketHandoffBlockers,
+  getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketHandoffBlockers,
+  summarizeCaseProofDemoPacketHandoffDependencies,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
@@ -153,6 +155,14 @@ export interface ExecutiveReportCaseProofHandoffBlockers {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffDependencies {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -171,6 +181,7 @@ export interface ExecutiveReport {
   caseProofHandoffBoundary: ExecutiveReportCaseProofHandoffBoundary;
   caseProofHandoffGuardrails: ExecutiveReportCaseProofHandoffGuardrails;
   caseProofHandoffBlockers: ExecutiveReportCaseProofHandoffBlockers;
+  caseProofHandoffDependencies: ExecutiveReportCaseProofHandoffDependencies;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -755,6 +766,33 @@ function buildCaseProofHandoffBlockers(): ExecutiveReportCaseProofHandoffBlocker
   };
 }
 
+function buildCaseProofHandoffDependencies(): ExecutiveReportCaseProofHandoffDependencies {
+  const handoffDependencies = getSyntheticCaseProofDemoPacketHandoffDependencies();
+  const dependencySummary = summarizeCaseProofDemoPacketHandoffDependencies(handoffDependencies);
+  const clearLabel = dependencySummary.clear === 1 ? "dependency" : "dependencies";
+  const parkedLabel = dependencySummary.blocked === 1 ? "parked dependency" : "parked dependencies";
+
+  return {
+    summaryLabel: "Synthetic handoff dependencies",
+    summaryValue: "Preview only",
+    summaryNote: `${dependencySummary.clear} ${clearLabel} clear; ${dependencySummary.review} need review; ${dependencySummary.blocked} ${parkedLabel}.`,
+    safetyNote:
+      "Report-only handoff dependency preview - uses synthetic handoff-dependency proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, dependency action, delivery action, external transfer, production release, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: handoffDependencies.map((item) => ({
+      label: item.dependency,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Clear dependency"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review dependency"
+            : "Parked dependency",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -885,6 +923,7 @@ export function buildExecutiveReport(
   const caseProofHandoffBoundary = buildCaseProofHandoffBoundary();
   const caseProofHandoffGuardrails = buildCaseProofHandoffGuardrails();
   const caseProofHandoffBlockers = buildCaseProofHandoffBlockers();
+  const caseProofHandoffDependencies = buildCaseProofHandoffDependencies();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -929,6 +968,7 @@ export function buildExecutiveReport(
     caseProofHandoffBoundary,
     caseProofHandoffGuardrails,
     caseProofHandoffBlockers,
+    caseProofHandoffDependencies,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

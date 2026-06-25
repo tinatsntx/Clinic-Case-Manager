@@ -306,6 +306,30 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffBlockers.safetyNote).toContain("delivery action");
     expect(report.caseProofHandoffBlockers.safetyNote).toContain("external transfer");
     expect(report.textBody).not.toContain("Synthetic handoff blockers");
+    expect(report.caseProofHandoffDependencies.summaryLabel).toBe("Synthetic handoff dependencies");
+    expect(report.caseProofHandoffDependencies.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffDependencies.summaryNote).toContain("1 dependency clear");
+    expect(report.caseProofHandoffDependencies.summaryNote).toContain("1 need review");
+    expect(report.caseProofHandoffDependencies.summaryNote).toContain("3 parked dependencies");
+    expect(report.caseProofHandoffDependencies.rows.map((row) => row.label)).toEqual([
+      "Packet preview",
+      "Staff review",
+      "Delivery control",
+      "Exchange path",
+      "Production release"
+    ]);
+    expect(report.caseProofHandoffDependencies.rows.find((row) => row.label === "Staff review")).toMatchObject({
+      value: "Needs review",
+      statusLabel: "Review dependency"
+    });
+    expect(report.caseProofHandoffDependencies.rows.find((row) => row.label === "Exchange path")).toMatchObject({
+      value: "Blocked",
+      statusLabel: "Parked dependency"
+    });
+    expect(report.caseProofHandoffDependencies.safetyNote).toContain("delivery action");
+    expect(report.caseProofHandoffDependencies.safetyNote).toContain("external transfer");
+    expect(report.caseProofHandoffDependencies.safetyNote).toContain("production release");
+    expect(report.textBody).not.toContain("Synthetic handoff dependencies");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

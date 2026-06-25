@@ -14,26 +14,27 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 346: Executive Report CaseProof handoff blockers preview.
+Slice 347: Executive Report CaseProof handoff dependencies preview.
 
 Commit identity:
 
 ```text
-Slice 346 local working tree in this commit; latest pushed marker before this slice is eae49aa922c81aa220c788f697a516233bb7cf91; latest CI-verified CaseProof repository marker is eae49aa922c81aa220c788f697a516233bb7cf91
+Slice 347 local working tree in this commit; latest pushed marker before this slice is ed3983bd71d792a1f1aee80ecf3bca815d29cb56; latest CI-verified CaseProof repository marker is ed3983bd71d792a1f1aee80ecf3bca815d29cb56
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff blockers on executive report
+feat: show CaseProof handoff dependencies on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof Handoff Blockers band that reuses existing synthetic handoff-blocker proof to show packet visible, staff note open, delivery disabled, exchange disabled, and production locked blocker rows.
-- Recorded hosted CI proof for Slice 345: Web Sync CI run `28138352120` passed for `eae49aa922c81aa220c788f697a516233bb7cf91`, with `compose-config`, `web`, `backend`, `security-scan`, and `artifact-guard` jobs successful.
-- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API call, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notification, no escalation action, no alerts, no lab exchange, no delivery action, no external transfer, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Added a passive Executive Report CaseProof Handoff Dependencies band that reuses existing synthetic handoff-dependency proof to show packet preview, staff review, delivery control, exchange path, and production release dependency rows.
+- Recorded hosted CI proof for Slice 346: Web Sync CI run `28138846391` passed for `ed3983bd71d792a1f1aee80ecf3bca815d29cb56`, with `security-scan`, `backend`, `artifact-guard`, `compose-config`, and `web` jobs successful.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API call, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notification, no escalation action, no alerts, no lab exchange, no dependency action, no delivery action, no external transfer, no production release, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 8 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Previous visible app slice: Slice 346 added a passive Executive Report CaseProof Handoff Blockers band that reuses existing synthetic handoff-blocker proof to show packet visible, staff note open, delivery disabled, exchange disabled, and production locked blocker rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof handoff blockers content added to the report copy/download/export body.
 - Previous visible app slice: Slice 345 added a passive Executive Report CaseProof Handoff Guardrails band that reuses existing synthetic handoff-guardrail proof to show synthetic/demo-safe, read-only, route-creation, write-path, external-transfer, and runtime-expansion guardrail rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof handoff guardrails content added to the report copy/download/export body.
 - Previous visible app slice: Slice 344 added a passive Executive Report CaseProof Handoff Boundary band that reuses existing synthetic handoff-boundary proof to show packet snapshot, review note, delivery channel, and operational handoff rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof handoff boundary content added to the report copy/download/export body.
 - Previous visible app slice: Slice 343 added a passive Executive Report CaseProof Next Setup Actions band that reuses existing synthetic checklist, human-review, account-isolation, and draft-gate proof to show the next setup action, packet action posture, exchange action posture, and account action posture rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof next setup actions content added to the report copy/download/export body.
@@ -381,32 +382,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-eae49aa922c81aa220c788f697a516233bb7cf91
+ed3983bd71d792a1f1aee80ecf3bca815d29cb56
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `28138352120` completed successfully. Slice 345 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `28138846391` completed successfully. Slice 346 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 345: Executive Report CaseProof handoff guardrails preview.
+Slice 346: Executive Report CaseProof handoff blockers preview.
 
 Commit pushed to `origin/main`:
 
 ```text
-eae49aa922c81aa220c788f697a516233bb7cf91
+ed3983bd71d792a1f1aee80ecf3bca815d29cb56
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff guardrails on executive report
+feat: show CaseProof handoff blockers on executive report
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `28138352120` passed for `eae49aa922c81aa220c788f697a516233bb7cf91`, with `compose-config`, `web`, `backend`, `security-scan`, and `artifact-guard` jobs successful.
-- Slice 345 local verification before push passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 8 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
-- This proves the Slice 345 Executive Report CaseProof handoff guardrails preview on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, action control, form control, export content, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, status-event write, external transfer, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, remake/rework event creation, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `28138846391` passed for `ed3983bd71d792a1f1aee80ecf3bca815d29cb56`, with `security-scan`, `backend`, `artifact-guard`, `compose-config`, and `web` jobs successful.
+- Slice 346 local verification before push passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 8 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- This proves the Slice 346 Executive Report CaseProof handoff blockers preview on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, action control, form control, export content, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, delivery action, external transfer, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, remake/rework event creation, or PHI behavior.
 ## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.
@@ -461,6 +462,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 346 should add an Executive Report CaseProof handoff dependency preview from existing synthetic handoff-dependency proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 347 should add an Executive Report CaseProof handoff review-state preview from existing synthetic handoff-review-state proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

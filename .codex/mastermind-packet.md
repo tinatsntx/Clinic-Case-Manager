@@ -14,6 +14,23 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
+Slice 374: Executive Report CaseProof handoff route-summary-readout preview.
+
+Commit message:
+
+```text
+feat: show CaseProof handoff route summary readouts on executive report
+```
+
+Observed results:
+
+- Added a passive Executive Report CaseProof handoff route-summary-readout preview using the existing synthetic handoff-route-summary-readouts proof.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+
+Next active candidate after Slice 374 should add an Executive Report CaseProof handoff route-summary-brief preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+
+## Historical Latest Local-Verified Slice
+
 Slice 373: Executive Report CaseProof handoff route-summary-recap preview.
 
 Commit message:

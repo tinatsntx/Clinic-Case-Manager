@@ -14,7 +14,26 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
-Slice 370: Executive Report CaseProof handoff route-summary-escalation preview.
+Slice 371: Executive Report CaseProof handoff route-summary-resolution preview.
+
+Commit identity:
+
+```text
+Slice 371 local working tree in commit 635d6cf; base marker is b940364 on cursor/executive-report-escalation-f6cf; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+```
+
+Commit message:
+
+```text
+feat: show CaseProof handoff route summary resolutions on executive report
+```
+
+Observed results:
+
+- Added a passive Executive Report CaseProof handoff route-summary-resolution preview using the existing synthetic handoff-route-summary-resolutions proof.
+- Local verification passed: focused web Executive Report suite 2 files / 125 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+
+Next active candidate after Slice 371 should add an Executive Report CaseProof handoff route-summary-closure preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Commit identity:
 
@@ -589,6 +608,6 @@ Observed results:
 - Helper audits confirmed the slice stayed docs/static coordination-only.
 - After the three-minute wait, the single GitHub run check found Web Sync CI run `27888318133` completed successfully for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
 
-Next active candidate after Slice 369 should add an Executive Report CaseProof handoff route-summary-escalation preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 370 should add an Executive Report CaseProof handoff route-summary-resolution preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

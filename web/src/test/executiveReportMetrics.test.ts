@@ -1198,6 +1198,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryOverview.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-overviews");
 
+    expect(report.caseProofHandoffRouteSummaryState.summaryLabel).toBe("Synthetic handoff route-summary-states");
+    expect(report.caseProofHandoffRouteSummaryState.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryState.summaryNote).toContain("1 route-summary-state visible");
+    expect(report.caseProofHandoffRouteSummaryState.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryState.summaryNote).toContain("2 parked summary-states");
+    expect(report.caseProofHandoffRouteSummaryState.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryState.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-state preview",
+      "Staff note route-summary-state preview",
+      "Delivery route-summary-state preview",
+      "Exchange route-summary-state preview",
+      "Production route-summary-state preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryState.rows.find(
+        (row) => row.label === "Staff note route-summary-state preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-state"
+    });
+    expect(
+      report.caseProofHandoffRouteSummaryState.rows.find(
+        (row) => row.label === "Exchange route-summary-state preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-state"
+    });
+    expect(report.caseProofHandoffRouteSummaryState.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryState.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-states");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

@@ -402,6 +402,30 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffCompletion.safetyNote).toContain("external transfer");
     expect(report.caseProofHandoffCompletion.safetyNote).toContain("production completion");
     expect(report.textBody).not.toContain("Synthetic handoff completion");
+    expect(report.caseProofHandoffOutcome.summaryLabel).toBe("Synthetic handoff outcome");
+    expect(report.caseProofHandoffOutcome.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffOutcome.summaryNote).toContain("1 outcome area clear");
+    expect(report.caseProofHandoffOutcome.summaryNote).toContain("1 need review");
+    expect(report.caseProofHandoffOutcome.summaryNote).toContain("3 parked outcome areas");
+    expect(report.caseProofHandoffOutcome.rows.map((row) => row.label)).toEqual([
+      "Packet outcome check",
+      "Staff note outcome",
+      "Delivery outcome",
+      "Exchange outcome",
+      "Production outcome"
+    ]);
+    expect(report.caseProofHandoffOutcome.rows.find((row) => row.label === "Staff note outcome")).toMatchObject({
+      value: "Needs review",
+      statusLabel: "Review outcome"
+    });
+    expect(report.caseProofHandoffOutcome.rows.find((row) => row.label === "Exchange outcome")).toMatchObject({
+      value: "Blocked",
+      statusLabel: "Parked outcome"
+    });
+    expect(report.caseProofHandoffOutcome.safetyNote).toContain("outcome action");
+    expect(report.caseProofHandoffOutcome.safetyNote).toContain("external transfer");
+    expect(report.caseProofHandoffOutcome.safetyNote).toContain("production outcome");
+    expect(report.textBody).not.toContain("Synthetic handoff outcome");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

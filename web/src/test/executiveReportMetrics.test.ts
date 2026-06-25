@@ -1363,6 +1363,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryPanel.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-panels");
 
+    expect(report.caseProofHandoffRouteSummaryLayout.summaryLabel).toBe("Synthetic handoff route-summary-layouts");
+    expect(report.caseProofHandoffRouteSummaryLayout.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryLayout.summaryNote).toContain("1 route-summary-layout visible");
+    expect(report.caseProofHandoffRouteSummaryLayout.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryLayout.summaryNote).toContain("2 parked summary-layouts");
+    expect(report.caseProofHandoffRouteSummaryLayout.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryLayout.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-layout preview",
+      "Staff note route-summary-layout preview",
+      "Delivery route-summary-layout preview",
+      "Exchange route-summary-layout preview",
+      "Production route-summary-layout preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryLayout.rows.find(
+        (row) => row.label === "Staff note route-summary-layout preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-layout"
+    });
+    expect(
+      report.caseProofHandoffRouteSummaryLayout.rows.find(
+        (row) => row.label === "Exchange route-summary-layout preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-layout"
+    });
+    expect(report.caseProofHandoffRouteSummaryLayout.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryLayout.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-layouts");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

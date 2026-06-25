@@ -868,6 +868,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryWatchlist.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-watchlists");
 
+    expect(report.caseProofHandoffRouteSummaryAttention.summaryLabel).toBe("Synthetic handoff route-summary-attentions");
+    expect(report.caseProofHandoffRouteSummaryAttention.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryAttention.summaryNote).toContain("1 route-summary-attention visible");
+    expect(report.caseProofHandoffRouteSummaryAttention.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryAttention.summaryNote).toContain("2 parked summary-attentions");
+    expect(report.caseProofHandoffRouteSummaryAttention.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryAttention.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-attention preview",
+      "Staff note route-summary-attention preview",
+      "Delivery route-summary-attention preview",
+      "Exchange route-summary-attention preview",
+      "Production route-summary-attention preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryAttention.rows.find(
+        (row) => row.label === "Staff note route-summary-attention preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-attention"
+    });
+    expect(
+      report.caseProofHandoffRouteSummaryAttention.rows.find(
+        (row) => row.label === "Exchange route-summary-attention preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-attention"
+    });
+    expect(report.caseProofHandoffRouteSummaryAttention.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryAttention.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-attentions");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

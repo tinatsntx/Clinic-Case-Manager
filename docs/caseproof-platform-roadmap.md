@@ -691,8 +691,14 @@ Runtime gate ladder status:
 268. Executive Report CaseProof handoff route-choice preview.
 269. Executive Report CaseProof handoff route-review preview.
 270. Executive Report CaseProof handoff route-confirmation preview.
+271. Executive Report CaseProof handoff route-readiness review preview.
+272. Executive Report CaseProof handoff route preflight preview.
+273. Executive Report CaseProof handoff route final check preview.
+274. Executive Report CaseProof handoff route-summary-card preview.
+275. Executive Report CaseProof handoff route-summary-detail preview.
+276. Executive Report CaseProof handoff route-summary-note preview.
 
-Current next slice: after Slice 361, the Executive Report CaseProof handoff route-summary-detail preview is complete locally. Add an Executive Report CaseProof handoff route-summary-note preview from existing synthetic proof without bundling production routing decisions, exports, send path, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, remake/rework event writes, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
+Current next slice: after Slice 362, the Executive Report CaseProof handoff route-summary-note preview is complete locally. Add an Executive Report CaseProof handoff route-summary-status preview from existing synthetic proof without bundling production routing decisions, exports, send path, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, remake/rework event writes, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

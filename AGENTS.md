@@ -113,3 +113,13 @@
 5. Validate GitHub Actions run `Build iOS IPA (unsigned)` succeeds on branch before merge.
 6. If AI fallback is enabled, run one import where parser misses a key field and verify AI enhancement applies editable values.
 
+## Cursor Cloud specific instructions
+The Cloud VM is Linux, so the iOS app (`xcodegen`/`xcodebuild`) cannot be built or run here. Cloud work targets the three Node services only: `ai-proxy/` (port 8787), `sync-backend/` (port 8788, needs Postgres), and `web/` (Vite dev server on port 5173, bound to `0.0.0.0`). Standard install/lint(typecheck)/test/build commands are in the `Standard Checks` section above; the startup update script runs `npm install` (ai-proxy) and `npm ci` (sync-backend, web) automatically.
+
+- No Docker on the VM, so `docker-compose.web-sync.yml` is not usable; run Postgres natively instead. Postgres 16 is preinstalled in the snapshot with an initialized cluster at `/var/lib/postgresql/ccm_data` (role `ccm_sync` / password `ccm_sync_dev`, db `ccm_sync`), configured on port **5433** to match `sync-backend/.env.example`.
+- Postgres is NOT auto-started. Start it before running sync-backend: `sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/ccm_data -o "-p 5433" -l /var/lib/postgresql/ccm.log start` (check with `pg_isready -p 5433`). If the cluster is ever missing, recreate it with `initdb` and `CREATE USER ccm_sync ... / CREATE DATABASE ccm_sync OWNER ccm_sync`.
+- Create env files once per service from the templates: `cp .env.example .env` in `sync-backend/`, `web/`, and `ai-proxy/`. The defaults (`DEV_AUTH_ENABLED=true`, `AUTH_MODE=token`, synthetic seed) work for local E2E with no secrets.
+- After Postgres is up, seed/run the backend: `cd sync-backend && npm run migrate && npm run seed && npm run dev`. `migrate`/`seed` are idempotent and load 3 synthetic CDL cases. Then `cd web && npm run dev`.
+- Web dev-auth login: on the login screen enter any User and pick a Role (`operator` or `admin` to create/edit cases; `viewer` is read-only), then "Enter dashboard". The browser sends `X-Dev-*` headers the backend trusts in dev mode.
+- `ai-proxy` is standalone/optional for the web stack; its `node --test` suite runs without keys, but live `/v1/cdl/extract-fields` needs `OPENAI_API_KEY`.
+

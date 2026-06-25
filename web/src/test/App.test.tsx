@@ -4094,6 +4094,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryCard).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryCard).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteSummaryDetail = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary details"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryDetail).getByRole("heading", { name: "CaseProof Handoff Route Summary Details" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryDetail).getByRole("group", {
+        name: "Executive CaseProof handoff route summary details summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Synthetic handoff route-summary-details")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Packet route-summary-detail preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Staff note route-summary-detail preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Delivery route-summary-detail preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Exchange route-summary-detail preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Production route-summary-detail preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Ready route-summary-detail")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getByText("Review route-summary-detail")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).getAllByText("Parked route-summary-detail")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryDetail).getByText(
+        "Report-only handoff route-summary-details preview - uses synthetic handoff-route-summary-details proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryDetail).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -4130,6 +4161,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic handoff route preflights");
     expect(preview.value).not.toContain("Synthetic handoff route final checks");
     expect(preview.value).not.toContain("Synthetic handoff route summary cards");
+    expect(preview.value).not.toContain("Synthetic handoff route-summary-details");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     const copiedReport = writeText.mock.calls[0]?.[0] as string;
@@ -4145,6 +4177,7 @@ describe("Clinic Case Manager web app", () => {
     expect(copiedReport).not.toContain("Synthetic handoff route preflights");
     expect(copiedReport).not.toContain("Synthetic handoff route final checks");
     expect(copiedReport).not.toContain("Synthetic handoff route summary cards");
+    expect(copiedReport).not.toContain("Synthetic handoff route-summary-details");
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();
   });
 

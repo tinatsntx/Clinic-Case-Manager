@@ -644,6 +644,31 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryCard.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route summary cards");
 
+    expect(report.caseProofHandoffRouteSummaryDetail.summaryLabel).toBe("Synthetic handoff route-summary-details");
+    expect(report.caseProofHandoffRouteSummaryDetail.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryDetail.summaryNote).toContain("1 route-summary-detail visible");
+    expect(report.caseProofHandoffRouteSummaryDetail.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryDetail.summaryNote).toContain("2 parked summary-details");
+    expect(report.caseProofHandoffRouteSummaryDetail.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryDetail.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-detail preview",
+      "Staff note route-summary-detail preview",
+      "Delivery route-summary-detail preview",
+      "Exchange route-summary-detail preview",
+      "Production route-summary-detail preview"
+    ]);
+    expect(report.caseProofHandoffRouteSummaryDetail.rows.find((row) => row.label === "Staff note route-summary-detail preview")).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-detail"
+    });
+    expect(report.caseProofHandoffRouteSummaryDetail.rows.find((row) => row.label === "Exchange route-summary-detail preview")).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-detail"
+    });
+    expect(report.caseProofHandoffRouteSummaryDetail.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummaryDetail.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-details");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

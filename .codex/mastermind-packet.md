@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-06-24
+Updated: 2026-06-25
 
 ## Coordination Mode
 
@@ -13,6 +13,29 @@ Updated: 2026-06-24
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
 ## Latest Local-Verified Slice
+
+Slice 366: Executive Report CaseProof handoff route-summary-staff-review preview.
+
+Commit identity:
+
+```text
+Slice 366 local working tree in commit 386ccdcc412ab6f25f50d59e431693acb18fffdf; base marker is 325c92a3ccb9d27bacc5d9091c83d5867083a80b; latest CI-verified CaseProof repository marker is f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+```
+
+Commit message:
+
+```text
+feat: show CaseProof handoff route summary staff reviews on executive report
+```
+
+Observed results:
+
+- Added a passive Executive Report CaseProof handoff route-summary-staff-review preview using the existing synthetic handoff-route-summary-staff-reviews proof to show Packet route-summary-staff-review preview, Staff note route-summary-staff-review preview, Delivery route-summary-staff-review preview, Exchange route-summary-staff-review preview, and Production route-summary-staff-review preview rows.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 110 tests; focused backend docs/static guard suite 1 file / 1 test; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build; backend build; `git diff --check` clean; Docker compose config validation skipped (docker unavailable in cloud VM).
+- Previous visible app slice: Slice 365 added a passive Executive Report CaseProof handoff route-summary-decision preview using the existing synthetic handoff-route-summary-decisions proof to show Packet route-summary-decision preview, Staff note route-summary-decision preview, Delivery route-summary-decision preview, Exchange route-summary-decision preview, and Production route-summary-decision preview rows.
+
+## Historical Latest Local-Verified Slice
 
 Slice 365: Executive Report CaseProof handoff route-summary-decision preview.
 
@@ -477,6 +500,6 @@ Observed results:
 - Helper audits confirmed the slice stayed docs/static coordination-only.
 - After the three-minute wait, the single GitHub run check found Web Sync CI run `27888318133` completed successfully for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
 
-Next active candidate after Slice 364 should add an Executive Report CaseProof handoff route-summary-decision preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 366 should add an Executive Report CaseProof handoff route-summary-follow-up preview from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

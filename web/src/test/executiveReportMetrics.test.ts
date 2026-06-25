@@ -1132,6 +1132,39 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryDigest.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-digests");
 
+    expect(report.caseProofHandoffRouteSummarySnapshot.summaryLabel).toBe("Synthetic handoff route-summary-snapshots");
+    expect(report.caseProofHandoffRouteSummarySnapshot.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummarySnapshot.summaryNote).toContain("1 route-summary-snapshot visible");
+    expect(report.caseProofHandoffRouteSummarySnapshot.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummarySnapshot.summaryNote).toContain("2 parked summary-snapshots");
+    expect(report.caseProofHandoffRouteSummarySnapshot.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummarySnapshot.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-snapshot preview",
+      "Staff note route-summary-snapshot preview",
+      "Delivery route-summary-snapshot preview",
+      "Exchange route-summary-snapshot preview",
+      "Production route-summary-snapshot preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummarySnapshot.rows.find(
+        (row) => row.label === "Staff note route-summary-snapshot preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-snapshot"
+    });
+    expect(
+      report.caseProofHandoffRouteSummarySnapshot.rows.find(
+        (row) => row.label === "Exchange route-summary-snapshot preview"
+      )
+    ).toMatchObject({
+      value: "Parked",
+      statusLabel: "Parked route-summary-snapshot"
+    });
+    expect(report.caseProofHandoffRouteSummarySnapshot.safetyNote).toContain("public links");
+    expect(report.caseProofHandoffRouteSummarySnapshot.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-snapshots");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

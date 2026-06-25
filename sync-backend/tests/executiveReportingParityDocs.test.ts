@@ -70,6 +70,7 @@ describe("executive reporting parity docs", () => {
     expect(map).toContain("handoff route-summary-readouts");
     expect(map).toContain("handoff route-summary-briefs");
     expect(map).toContain("handoff route-summary-digests");
+    expect(map).toContain("handoff route-summary-snapshots");
     expect(map).toContain("stay out of copy/download text");
 
     expect(map).toContain("read-only Executive Report route with period metrics");

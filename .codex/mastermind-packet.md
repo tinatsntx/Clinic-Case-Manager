@@ -14,22 +14,22 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
-Slice 388: Executive Report CaseProof handoff route-summary-row preview.
+Slice 389: Executive Report CaseProof handoff route-summary-column preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary rows on executive report
+feat: show CaseProof handoff route summary columns on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-row preview using the existing synthetic handoff-route-summary-rows proof.
-- Reuses existing pure synthetic row data + scorecard pattern (no new generators).
-- Local verification passed: full web suite 22 files / 342 tests; web production build; `git diff --check` clean.
-- Prior: Slice 387 tables on exec report.
+- Added a passive Executive Report CaseProof handoff route-summary-column preview using the existing synthetic handoff-route-summary-columns proof (already present in caseProofDemoWorkflowPreview.ts + summarize + used in dashboard/settings).
+- Reuses existing pure synthetic column data + scorecard pattern (modeled exactly on rows/tables, no new generators).
+- Local verification passed: full web suite 22 files / 342 tests (incl new column presence + exclusion); web production build; git diff --check clean; docker compose config valid.
+- Prior: Slice 388 rows on exec report (local); mainline at tables.
 
-Next active candidate after Slice 387 should add an Executive Report CaseProof handoff route-summary-row preview (Slice 388) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 388 should add an Executive Report CaseProof handoff route-summary-column preview (Slice 389) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 
@@ -1242,6 +1242,49 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - side effects: none (additive synthetic UI)
 - skipped checks: backend full, iOS, docker runtime
 - environmental limitations: Windows (no iOS)
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 4 - column 389)
+
+One-slice: added Executive Report CaseProof handoff route-summary-column preview (Slice 389) using existing synthetic columns proof. Followed handoff NEXT after rows 388. All verification green. Cohesive, no forbidden work.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now shows passive synthetic "CaseProof Handoff Route Summary Columns" band (5 items + safety note); advances visible CaseProof reporting per MASTER_GOAL.
+- structural value added: wires pre-existing columns synthetic (get/summarize already in domain, used in other read-only surfaces); follows identical pattern to rows/tables; adds targeted test coverage for presence/exclusion; pure additive read-only.
+
+### VERIFICATION_LOG
+- commands run:
+  - git status; git branch --show-current; git log --oneline -15; git fetch origin; git rev-parse; git status --porcelain; git diff --stat; git diff --check (0)
+  - read/grep on page, metrics, preview.ts for patterns and column proof existence
+  - cd web && npm test -- --run (22/22 files, 342/342 passed)
+  - cd web && npm run build (ok)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - post-edit git checks (3 source files + handoffs only)
+- results: all concrete green; no test failures; diff clean; column band + metrics + exclusions present and protected.
+- failures/fixes/skipped: 0 failures; no fixes needed; skipped: backend full, iOS, gh.
+- skipped checks: none that block this slice.
+
+### CURRENT_STATE
+- branch: main
+- commit hash (pre commit): 0d918c6b ; post-slice commit will update
+- push status: not pushed (diverged from origin tables tip)
+- clean/dirty working tree: dirty during edits (will clean on commit)
+- current repo state: Slice 389 column band added to exec report; tests/build/docker green; synthetic only.
+
+### RISK_MATRIX
+- known risks: divergence persists
+- side effects: none
+- skipped checks: backend/iOS
+- environmental limitations: Windows host
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: inspect mainline progress (after tables) for next unmet exec handoff sub (if any like cell) or other safe synthetic read-only advance from MASTER/roadmap; otherwise alignment update to roadmap/status docs reflecting 389. Verify with web test/build, diff-check, fetch, status.
+- why it is next: completes the documented column NEXT; keeps loop progressing the reporting ladder without re-work or risk.
+- likely files involved: handoff mds; minimal if any code.
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git fetch origin; git status.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

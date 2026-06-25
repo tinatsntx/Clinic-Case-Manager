@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 388 Executive Report CaseProof handoff route-summary-row preview.
+- Latest local-verified slice in this working tree: Slice 389 Executive Report CaseProof handoff route-summary-column preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
@@ -3234,6 +3234,48 @@ Completed one highest-value safe slice: Executive Report CaseProof handoff route
 - side effects: none
 - skipped checks: backend full, iOS
 - environmental limitations: Windows (no iOS)
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 4 - column)
+
+Completed exactly one highest-value safe slice: Executive Report CaseProof handoff route-summary-column preview (Slice 389) using existing synthetic columns proof. Followed valid NEXT from handoff. No re-do of verified. All focused checks passed. Updated both handoff files.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: added visible passive columns band on Executive Report advancing CaseProof reporting ladder.
+- structural value added: domain wiring + UI section + test coverage for new band using pre-existing synthetic column proof; maintains exclusion from report textBody.
+
+### VERIFICATION_LOG
+- commands run:
+  - git status; git branch --show-current; git log -15; git fetch origin; git rev-parse; git status --porcelain; git diff --stat HEAD; git diff --check (0)
+  - cd web && npm test -- --run (22 files / 342 tests passed)
+  - cd web && npm run build (succeeded)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - git diff --check (clean)
+- results: concrete passing outputs; 342 tests green; only expected files changed.
+- failures/fixes/skipped: none.
+- skipped checks: full backend (no change), iOS.
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD pre commit): 0d918c6b201d21555b7976fd9927bc5da91cccba
+- push status: not pushed (diverged from origin/main tables tip)
+- clean/dirty working tree: dirty pre-commit (3 code + handoffs)
+- current repo state: Slice 389 columns added locally; web suite 342/342, build ok; diverged tree.
+
+### RISK_MATRIX
+- known risks: divergence; future reconcile required for mainline sync.
+- side effects: none.
+- skipped checks: backend/iOS.
+- environmental limitations: Windows, no docker runtime assumed for full.
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: next unmet synthetic read-only exec or dashboard CaseProof preview from ladder (e.g. any cell if defined unmet), or docs alignment; verify web test/build/diff/fetch/status.
+- why it is next: executes documented post-388 NEXT; reduces ladder gaps; safe.
+- likely files involved: handoffs primarily; possibly page/metrics/test if next sub.
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

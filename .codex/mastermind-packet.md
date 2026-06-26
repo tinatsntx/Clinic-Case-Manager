@@ -1357,10 +1357,10 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### CURRENT_STATE
 - branch: main
-- commit hash (local HEAD pre-commit): 329efa59 (prior cells) + field edits
-- push status: committed locally after (diverged; guarded)
-- clean/dirty working tree: clean post-commit
-- current repo state: local at Slice 391 field on exec report; origin/main at tables; tests/build/docker green; synthetic read-only.
+- commit hash: 9111ab12 (feat: show CaseProof handoff route summary fields on executive report)
+- push status: committed locally (diverged 15+/1 from origin/main at 77af8be0 tables; guarded; no force-push)
+- clean/dirty working tree: clean
+- current repo state: local main at Slice 391 field on exec report (after 390 cells); synthetic read-only; 342 tests + build + docker green; handoff records updated; no push executed.
 
 ### RISK_MATRIX
 - known risks: divergence; additive only so safe.

@@ -5437,6 +5437,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryLabel).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryLabel).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteSummaryPill = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary pills"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryPill).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Pills"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryPill).getByRole("group", {
+        name: "Executive CaseProof handoff route summary pills summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Synthetic handoff route-summary-pills")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Packet route-summary-pill preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Staff note route-summary-pill preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Delivery route-summary-pill preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Exchange route-summary-pill preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Production route-summary-pill preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Ready route-summary-pill")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getByText("Review route-summary-pill")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).getAllByText("Parked route-summary-pill")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryPill).getByText(
+        "Report-only handoff route-summary-pills preview - uses synthetic handoff-route-summary-pills proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryPill).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();

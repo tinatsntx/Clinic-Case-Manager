@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 401 Executive Report CaseProof handoff route-summary-label preview.
+- Latest local-verified slice in this working tree: Slice 402 Executive Report CaseProof handoff route-summary-pill preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
@@ -3691,10 +3691,33 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - environmental limitations: Windows pwsh (no Xcode/iOS per AGENTS).
 
 ### NEXT_RECOMMENDED_SLICE
-- next highest-value safe slice: next unmet granular handoff route-summary on exec report (e.g. tag if synthetic present and not yet wired) OR docs alignment update to docs/caseproof-platform-roadmap.md and docs/vision-goal-loop-status.md (and packet top if needed).
-- why it is next: executes documented NEXT pattern from prior; continues the visible local/dev CaseProof exec reporting ladder safely; smallest coherent advance after token.
-- likely files involved: web/src/domain/executiveReportMetrics.ts (if tag), web/src/pages/ExecutiveReportPage.tsx, test files + handoff mds; or only docs + handoffs for alignment.
-- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin; git status.
+- next highest-value safe slice: Executive Report CaseProof handoff route-summary-pill preview.
+
+### Slice 402 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-pill preview using existing synthetic handoff-route-summary-pills proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Pilot Readiness BAA/vendor posture checklist planning, or similar pilot readiness checkpoint (Slice 403).
+
+### CURRENT_STATE
+- branch: main
+- commit hash: <will be generated on commit>
+- push status: committed locally
+- clean/dirty working tree: clean post commit
+- current repo state: local main at Slice 402 pill preview on exec report (after 401 label); synthetic read-only; 342 tests + build + docker config green; handoff source-of-truths updated; no secrets, tokens, PHI, behavior changes, or unrelated files.
+
+### RISK_MATRIX
+- known risks: none.
+- side effects: none (strictly additive passive band + coverage + handoff records; reuses existing synthetic).
+- skipped checks: iOS (impossible on Windows).
+- environmental limitations: Windows pwsh (no Xcode/iOS per AGENTS).
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: Pilot Readiness BAA/vendor posture checklist planning, or similar pilot readiness checkpoint (Slice 403).
+- why it is next: executes documented NEXT pattern from Phase 9 strategic sequence; smallest coherent advance after pill preview.
+- likely files involved: docs/caseproof-platform-roadmap.md, docs/vision-goal-loop-status.md, session-status.md, and .codex/mastermind-packet.md.
+- expected verification commands: git status, git diff, git diff --check.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

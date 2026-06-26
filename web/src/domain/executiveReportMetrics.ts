@@ -63,6 +63,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryTokens,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryTags,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryLabels,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryPills,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
@@ -123,6 +124,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryTokens,
   summarizeCaseProofDemoPacketHandoffRouteSummaryTags,
   summarizeCaseProofDemoPacketHandoffRouteSummaryLabels,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryPills,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "./caseProofDemoWorkflowPreview";
@@ -703,6 +705,14 @@ export interface ExecutiveReportCaseProofHandoffRouteSummaryLabel {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofHandoffRouteSummaryPill {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -776,6 +786,7 @@ export interface ExecutiveReport {
   caseProofHandoffRouteSummaryToken: ExecutiveReportCaseProofHandoffRouteSummaryToken;
   caseProofHandoffRouteSummaryTag: ExecutiveReportCaseProofHandoffRouteSummaryTag;
   caseProofHandoffRouteSummaryLabel: ExecutiveReportCaseProofHandoffRouteSummaryLabel;
+  caseProofHandoffRouteSummaryPill: ExecutiveReportCaseProofHandoffRouteSummaryPill;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -2882,6 +2893,34 @@ function buildCaseProofHandoffRouteSummaryLabel(): ExecutiveReportCaseProofHando
   };
 }
 
+function buildCaseProofHandoffRouteSummaryPill(): ExecutiveReportCaseProofHandoffRouteSummaryPill {
+  const pills = getSyntheticCaseProofDemoPacketHandoffRouteSummaryPills();
+  const pillsSummary = summarizeCaseProofDemoPacketHandoffRouteSummaryPills(pills);
+  const visibleLabel =
+    pillsSummary.visible === 1 ? "route-summary-pill visible" : "route-summary-pills visible";
+  const parkedLabel = pillsSummary.parked === 1 ? "parked summary-pill" : "parked summary-pills";
+
+  return {
+    summaryLabel: "Synthetic handoff route-summary-pills",
+    summaryValue: "Preview only",
+    summaryNote: `${pillsSummary.visible} ${visibleLabel}; ${pillsSummary.open} open item; ${pillsSummary.parked} ${parkedLabel}; ${pillsSummary.outsideDemo} outside demo.`,
+    safetyNote:
+      "Report-only handoff route-summary-pills preview - uses synthetic handoff-route-summary-pills proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior.",
+    rows: pills.map((item) => ({
+      label: item.routeSummaryPillArea,
+      value: item.statusLabel,
+      statusLabel:
+        item.tone === "good"
+          ? "Ready route-summary-pill"
+          : item.tone === "warn" || item.tone === "danger"
+            ? "Review route-summary-pill"
+            : "Parked route-summary-pill",
+      note: item.detail,
+      tone: item.tone
+    }))
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -3067,6 +3106,7 @@ export function buildExecutiveReport(
   const caseProofHandoffRouteSummaryToken = buildCaseProofHandoffRouteSummaryToken();
   const caseProofHandoffRouteSummaryTag = buildCaseProofHandoffRouteSummaryTag();
   const caseProofHandoffRouteSummaryLabel = buildCaseProofHandoffRouteSummaryLabel();
+  const caseProofHandoffRouteSummaryPill = buildCaseProofHandoffRouteSummaryPill();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -3166,6 +3206,7 @@ export function buildExecutiveReport(
     caseProofHandoffRouteSummaryToken,
     caseProofHandoffRouteSummaryTag,
     caseProofHandoffRouteSummaryLabel,
+    caseProofHandoffRouteSummaryPill,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

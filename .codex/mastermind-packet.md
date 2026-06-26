@@ -14,20 +14,20 @@ Updated: 2026-06-26
 
 #### Latest Local-Verified Slice
 
-Slice 401: Executive Report CaseProof handoff route-summary-label preview.
+Slice 402: Executive Report CaseProof handoff route-summary-pill preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary labels on executive report
+feat: show CaseProof handoff route summary pills on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-label preview using the existing synthetic handoff-route-summary-labels proof.
+- Added a passive Executive Report CaseProof handoff route-summary-pill preview using the existing synthetic handoff-route-summary-pills proof.
 - Local verification passed: full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
 
-Next active candidate after Slice 401 should add an Executive Report CaseProof handoff route-summary-pill preview (Slice 402) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 402 should be Slice 403: Pilot Readiness BAA/vendor posture checklist planning, or similar pilot readiness checkpoint, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 

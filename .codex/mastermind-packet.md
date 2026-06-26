@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-06-25
+Updated: 2026-06-26
 
 ## Coordination Mode
 
@@ -14,20 +14,20 @@ Updated: 2026-06-25
 
 ### Latest Local-Verified Slice
 
-Slice 399: Executive Report CaseProof handoff route-summary-token preview.
+Slice 400: Executive Report CaseProof handoff route-summary-tag preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary tokens on executive report
+feat: show CaseProof handoff route summary tags on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-token preview using the existing synthetic handoff-route-summary-tokens proof.
+- Added a passive Executive Report CaseProof handoff route-summary-tag preview using the existing synthetic handoff-route-summary-tags proof.
 - Local verification passed: full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
 
-Next active candidate after Slice 399 should add an Executive Report CaseProof handoff route-summary-tag preview (Slice 400) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 400 should add an Executive Report CaseProof handoff route-summary-label preview (Slice 401) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 

@@ -1,6 +1,6 @@
 # Session Status
 
-Updated: 2026-06-25
+Updated: 2026-06-26
 
 ## Current Goal
 
@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 399 Executive Report CaseProof handoff route-summary-token preview.
+- Latest local-verified slice in this working tree: Slice 400 Executive Report CaseProof handoff route-summary-tag preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.

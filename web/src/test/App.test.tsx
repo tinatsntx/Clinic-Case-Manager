@@ -5371,6 +5371,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryToken).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryToken).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteSummaryTag = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary tags"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryTag).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Tags"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryTag).getByRole("group", {
+        name: "Executive CaseProof handoff route summary tags summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Synthetic handoff route-summary-tags")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Packet route-summary-tag preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Staff note route-summary-tag preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Delivery route-summary-tag preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Exchange route-summary-tag preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Production route-summary-tag preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Ready route-summary-tag")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getByText("Review route-summary-tag")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).getAllByText("Parked route-summary-tag")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryTag).getByText(
+        "Report-only handoff route-summary-tags preview - uses synthetic handoff-route-summary-tags proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryTag).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();

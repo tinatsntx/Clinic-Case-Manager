@@ -1687,6 +1687,30 @@ describe("executive report metrics", () => {
     expect(report.caseProofHandoffRouteSummaryMarker.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic handoff route-summary-markers");
 
+    expect(report.caseProofHandoffRouteSummaryBadge.summaryLabel).toBe("Synthetic handoff route-summary-badges");
+    expect(report.caseProofHandoffRouteSummaryBadge.summaryValue).toBe("Preview only");
+    expect(report.caseProofHandoffRouteSummaryBadge.summaryNote).toContain("1 route-summary-badge visible");
+    expect(report.caseProofHandoffRouteSummaryBadge.summaryNote).toContain("1 open item");
+    expect(report.caseProofHandoffRouteSummaryBadge.summaryNote).toContain("2 parked summary-badges");
+    expect(report.caseProofHandoffRouteSummaryBadge.summaryNote).toContain("1 outside demo");
+    expect(report.caseProofHandoffRouteSummaryBadge.rows.map((row) => row.label)).toEqual([
+      "Packet route-summary-badge preview",
+      "Staff note route-summary-badge preview",
+      "Delivery route-summary-badge preview",
+      "Exchange route-summary-badge preview",
+      "Production route-summary-badge preview"
+    ]);
+    expect(
+      report.caseProofHandoffRouteSummaryBadge.rows.find(
+        (row) => row.label === "Staff note route-summary-badge preview"
+      )
+    ).toMatchObject({
+      value: "Open item",
+      statusLabel: "Review route-summary-badge"
+    });
+    expect(report.caseProofHandoffRouteSummaryBadge.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic handoff route-summary-badges");
+
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

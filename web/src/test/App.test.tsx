@@ -5272,6 +5272,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryMarker).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryMarker).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteSummaryBadge = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary badges"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryBadge).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Badges"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryBadge).getByRole("group", {
+        name: "Executive CaseProof handoff route summary badges summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Synthetic handoff route-summary-badges")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Packet route-summary-badge preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Staff note route-summary-badge preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Delivery route-summary-badge preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Exchange route-summary-badge preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Production route-summary-badge preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Ready route-summary-badge")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getByText("Review route-summary-badge")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).getAllByText("Parked route-summary-badge")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryBadge).getByText(
+        "Report-only handoff route-summary-badges preview - uses synthetic handoff-route-summary-badges proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryBadge).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();

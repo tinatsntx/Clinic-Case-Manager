@@ -1269,7 +1269,7 @@ One-slice: added Executive Report CaseProof handoff route-summary-column preview
 
 ### CURRENT_STATE
 - branch: main
-- commit hash: a18c21520d60b1b3a010f29f35366d81c923496d (feat 95370b6e + finalize docs)
+- commit hash: 7fb0e8a613a37bc279540d1ca111ccd23e66b6a2 (feat at 95370b6e)
 - push status: committed locally (diverged from origin/main tables tip; guarded no push)
 - clean/dirty working tree: clean
 - current repo state: main at Slice 389 (exec report column band after rows); synthetic read-only; 22 files 342 tests + build + docker config green.

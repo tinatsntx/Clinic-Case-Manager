@@ -14,22 +14,22 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
-Slice 391: Executive Report CaseProof handoff route-summary-field preview.
+Slice 393: Executive Report CaseProof handoff route-summary-metric preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary fields on executive report
+feat: show CaseProof handoff route summary metrics on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-field preview using the existing synthetic handoff-route-summary-fields proof (get/summarize in caseProofDemoWorkflowPreview.ts; already exercised in dashboard and Settings).
-- Reuses exact existing pure synthetic field data + scorecard pattern (modeled exactly on prior cells/columns/rows).
-- Local verification passed: full web suite 22 files / 342 tests (incl new field presence + exclusion in App.test + metrics.test); web production build; git diff --check clean; docker compose config valid.
-- Prior: Slice 390 cells on exec report (local); continues the handoff route-summary granular ladder on reporting surface.
+- Added a passive Executive Report CaseProof handoff route-summary-metric preview using the existing synthetic handoff-route-summary-metrics proof (get/summarize in caseProofDemoWorkflowPreview.ts; already exercised in dashboard and Settings).
+- Reuses exact existing pure synthetic metric data + scorecard pattern (modeled exactly on prior values/fields/cells).
+- Local verification passed: full web suite 22 files / 342 tests (incl new metric presence + exclusion in App.test + metrics.test); web production build; git diff --check clean; docker compose config valid.
+- Prior: Slice 392 values on exec report (local); continues the handoff route-summary granular ladder on reporting surface.
 
-Next active candidate after Slice 390 should add an Executive Report CaseProof handoff route-summary-field preview (Slice 391) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 392 should add an Executive Report CaseProof handoff route-summary-metric preview (Slice 393) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 

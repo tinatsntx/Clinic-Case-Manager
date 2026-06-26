@@ -14,22 +14,22 @@ Updated: 2026-06-25
 
 ## Latest Local-Verified Slice
 
-Slice 390: Executive Report CaseProof handoff route-summary-cell preview.
+Slice 391: Executive Report CaseProof handoff route-summary-field preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary cells on executive report
+feat: show CaseProof handoff route summary fields on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-cell preview using the existing synthetic handoff-route-summary-cells proof (get/summarize in caseProofDemoWorkflowPreview.ts; already exercised in dashboard and preview tests).
-- Reuses exact existing pure synthetic cell data + scorecard pattern (modeled exactly on prior columns/rows/tables).
-- Local verification passed: full web suite 22 files / 342 tests (incl new cell presence + exclusion in App.test + metrics.test); web production build; git diff --check clean; docker compose config valid.
-- Prior: Slice 389 columns on exec report (local); continues the handoff route-summary ladder.
+- Added a passive Executive Report CaseProof handoff route-summary-field preview using the existing synthetic handoff-route-summary-fields proof (get/summarize in caseProofDemoWorkflowPreview.ts; already exercised in dashboard and Settings).
+- Reuses exact existing pure synthetic field data + scorecard pattern (modeled exactly on prior cells/columns/rows).
+- Local verification passed: full web suite 22 files / 342 tests (incl new field presence + exclusion in App.test + metrics.test); web production build; git diff --check clean; docker compose config valid.
+- Prior: Slice 390 cells on exec report (local); continues the handoff route-summary granular ladder on reporting surface.
 
-Next active candidate after Slice 389 should add an Executive Report CaseProof handoff route-summary-cell preview (Slice 390) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 390 should add an Executive Report CaseProof handoff route-summary-field preview (Slice 391) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 
@@ -1329,6 +1329,50 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - why it is next: continues the documented exec reporting ladder per MASTER_GOAL and packet NEXT guidance; smallest safe coherent advance; reduces ladder uncertainty without risk.
 - likely files involved: web/src/domain/executiveReportMetrics.ts (if next), web/src/pages/ExecutiveReportPage.tsx, web test files + handoff mds (always); possibly docs/*.md only.
 - expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; git status; Select-String/grep to confirm new band + exclusions + no duplication of verified.
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 6)
+
+Completed exactly one highest-value safe slice: Executive Report CaseProof handoff route-summary-field preview (Slice 391) using existing synthetic fields proof. Followed valid NEXT from packet post-390. Pure read-only addition reusing synthetic fields + patterns. Verified all checks. Updated both handoffs. No redo, no risk work.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now visibly includes passive synthetic CaseProof handoff route-summary-field preview (5 fields with counts like 1 visible, 1 open, 2 parked, 1 outside; report-only); advances visible local/dev CaseProof exec reporting ladder per MASTER_GOAL_PROMPT.md.
+- structural value added: coherent vertical slice using pre-existing synthetic field proof + build/summarize/row patterns; added interface, fn, section, tests + exclusions; handoffs updated with full required sections.
+
+### VERIFICATION_LOG
+- commands run:
+  - read AGENTS.md completely; read MASTER_GOAL_PROMPT.md (initial + grep slices/priority); read .codex/mastermind-packet.md + session-status.md (head/grep/tail)
+  - git status; git branch --show-current; git log --oneline -10; git fetch origin (dry); git rev-parse HEAD/origin/main; git status --porcelain; git diff --stat; git diff --check
+  - grep/Select-String + read on metrics/page/preview/tests to identify field synthetic present but unmet on exec (post cell)
+  - cd web && npm test -- --run (22/22 files, 342/342 passed)
+  - cd web && npm run build (succeeded)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - git status --porcelain; git diff --stat; git diff --check (clean)
+- results: concrete passing; 342 tests; build ok; docker ok; diff clean; changes only expected 4+2 files.
+- failures/fixes/skipped: none.
+- skipped checks: full backend, iOS, runtime docker.
+
+### CURRENT_STATE
+- branch: main
+- commit hash (local HEAD pre-commit): 329efa59 (prior cells) + field edits
+- push status: committed locally after (diverged; guarded)
+- clean/dirty working tree: clean post-commit
+- current repo state: local at Slice 391 field on exec report; origin/main at tables; tests/build/docker green; synthetic read-only.
+
+### RISK_MATRIX
+- known risks: divergence; additive only so safe.
+- side effects: none.
+- skipped checks: backend/iOS/gh.
+- environmental limitations: Windows (no iOS per AGENTS).
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: value band on exec report (if unmet) or docs alignment for 391; use prior verify cmds + fetch.
+- why it is next: continues granular exec ladder from field per handoff/MASTER.
+- likely files: metrics/page/tests or docs/*.md + handoffs.
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

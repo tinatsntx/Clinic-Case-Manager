@@ -18,7 +18,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 394 Executive Report CaseProof handoff route-summary-indicator preview.
+- Latest local-verified slice in this working tree: Slice 399 Executive Report CaseProof handoff route-summary-token preview.
 - Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
 - Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
@@ -3667,11 +3667,34 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - skipped checks: full backend suite, iOS (impossible on Windows), runtime docker, deep gh poll (git rev used).
 - environmental limitations: Windows pwsh (no Xcode/iOS per AGENTS; docker config only, no live services needed).
 
+### HISTORICAL_NEXT_RECOMMENDED_SLICE_ITERATION_6
+- next highest-value safe slice: Executive Report CaseProof handoff route-summary-token preview.
+
+### Slice 399 Verification Summary
+
+- Added passive Executive Report CaseProof handoff route-summary-token preview using existing synthetic handoff-route-summary-tokens proof.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching runtime, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notifications, no escalation action, no alerts, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
+- Next recommended slice: Executive Report CaseProof handoff route-summary-tag preview (Slice 400).
+
+### CURRENT_STATE
+- branch: main
+- commit hash: cf5cab4df35e1673e4b09e2da025e1dfc28eb380
+- push status: pushed (guarded)
+- clean/dirty working tree: clean post commit
+- current repo state: local main at Slice 399 token preview on exec report (after 398 chip); synthetic read-only; 342 tests + build + docker config green; handoff source-of-truths updated; no secrets, tokens, PHI, behavior changes, or unrelated files.
+
+### RISK_MATRIX
+- known risks: none. Divergence reconciled and pushed.
+- side effects: none (strictly additive passive band + coverage + handoff records; reuses existing synthetic).
+- skipped checks: iOS (impossible on Windows).
+- environmental limitations: Windows pwsh (no Xcode/iOS per AGENTS).
+
 ### NEXT_RECOMMENDED_SLICE
-- next highest-value safe slice: next unmet granular handoff route-summary on exec report (e.g. token if synthetic present and not yet wired) OR docs alignment update to docs/caseproof-platform-roadmap.md and docs/vision-goal-loop-status.md (and packet top if needed) to record local 398 vs mainline; or inspect for other safe MASTER_GOAL visible reporting or synthetic read-only. Verify: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; git status; grep/Select for band presence + exclusions.
-- why it is next: executes documented NEXT pattern from prior; continues the visible local/dev CaseProof exec reporting ladder safely; smallest coherent advance after chip; reduces uncertainty without re-doing verified work or touching forbidden areas.
-- likely files involved: web/src/domain/executiveReportMetrics.ts (if token), web/src/pages/ExecutiveReportPage.tsx, test files + handoff mds; or only docs + handoffs for alignment.
-- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; git status; Select-String/grep to confirm new band + no duplication of verified mainline work.
+- next highest-value safe slice: next unmet granular handoff route-summary on exec report (e.g. tag if synthetic present and not yet wired) OR docs alignment update to docs/caseproof-platform-roadmap.md and docs/vision-goal-loop-status.md (and packet top if needed).
+- why it is next: executes documented NEXT pattern from prior; continues the visible local/dev CaseProof exec reporting ladder safely; smallest coherent advance after token.
+- likely files involved: web/src/domain/executiveReportMetrics.ts (if tag), web/src/pages/ExecutiveReportPage.tsx, test files + handoff mds; or only docs + handoffs for alignment.
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin; git status.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

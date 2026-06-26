@@ -5338,6 +5338,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryChip).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryChip).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteSummaryToken = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary tokens"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryToken).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Tokens"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryToken).getByRole("group", {
+        name: "Executive CaseProof handoff route summary tokens summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Synthetic handoff route-summary-tokens")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Packet route-summary-token preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Staff note route-summary-token preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Delivery route-summary-token preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Exchange route-summary-token preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Production route-summary-token preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Ready route-summary-token")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getByText("Review route-summary-token")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).getAllByText("Parked route-summary-token")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryToken).getByText(
+        "Report-only handoff route-summary-tokens preview - uses synthetic handoff-route-summary-tokens proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryToken).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();

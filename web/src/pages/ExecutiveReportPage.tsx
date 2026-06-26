@@ -2566,6 +2566,46 @@ export function ExecutiveReportPage({
         </p>
       </section>
 
+      <section
+        className="content-band"
+        aria-label="Executive CaseProof handoff route summary tokens"
+      >
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Handoff Route Summary Tokens</h2>
+            <span>Handoff route summary token status review.</span>
+          </div>
+        </div>
+        <div
+          className="executive-caseproof-summary"
+          role="group"
+          aria-label="Executive CaseProof handoff route summary tokens summary"
+        >
+          <div>
+            <strong>{report.caseProofHandoffRouteSummaryToken.summaryLabel}</strong>
+            <span>{report.caseProofHandoffRouteSummaryToken.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofHandoffRouteSummaryToken.summaryValue}</StatusPill>
+        </div>
+        <div
+          className="executive-caseproof-grid executive-caseproof-scorecard-grid"
+          role="list"
+          aria-label="Executive CaseProof handoff route summary tokens rows"
+        >
+          {report.caseProofHandoffRouteSummaryToken.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">
+          {report.caseProofHandoffRouteSummaryToken.safetyNote}
+        </p>
+      </section>
+
       <section className="metric-grid executive-report-metrics" aria-label="Executive leadership metrics">
         {report.metrics.map((metric) => (
           <MetricCard key={metric.label} metric={metric} />

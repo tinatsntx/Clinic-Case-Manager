@@ -5404,6 +5404,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryTag).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryTag).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteSummaryLabel = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary labels"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryLabel).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Labels"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryLabel).getByRole("group", {
+        name: "Executive CaseProof handoff route summary labels summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Synthetic handoff route-summary-labels")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Packet route-summary-label preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Staff note route-summary-label preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Delivery route-summary-label preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Exchange route-summary-label preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Production route-summary-label preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Ready route-summary-label")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getByText("Review route-summary-label")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).getAllByText("Parked route-summary-label")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryLabel).getByText(
+        "Report-only handoff route-summary-labels preview - uses synthetic handoff-route-summary-labels proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryLabel).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();

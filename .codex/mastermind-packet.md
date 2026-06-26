@@ -12,22 +12,22 @@ Updated: 2026-06-26
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-### Latest Local-Verified Slice
+#### Latest Local-Verified Slice
 
-Slice 400: Executive Report CaseProof handoff route-summary-tag preview.
+Slice 401: Executive Report CaseProof handoff route-summary-label preview.
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff route summary tags on executive report
+feat: show CaseProof handoff route summary labels on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof handoff route-summary-tag preview using the existing synthetic handoff-route-summary-tags proof.
+- Added a passive Executive Report CaseProof handoff route-summary-label preview using the existing synthetic handoff-route-summary-labels proof.
 - Local verification passed: full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; `git diff --check` clean.
 
-Next active candidate after Slice 400 should add an Executive Report CaseProof handoff route-summary-label preview (Slice 401) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 401 should add an Executive Report CaseProof handoff route-summary-pill preview (Slice 402) from existing synthetic proof, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 

@@ -3538,3 +3538,48 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 11)
+
+Completed exactly one highest-value safe slice: Executive Report CaseProof handoff route-summary-marker preview (Slice 396) using existing synthetic markers proof. Followed valid NEXT_RECOMMENDED_SLICE from post-signal (395) state in packet. Reused getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers + summarize + exact prior build/render/test patterns from signals/indicators. Pure read-only synthetic reporting addition on exec report. No re-do of any verified slices (signal/metric/... present on exec). No writes, no API calls, no controls, no textBody leak, no forbidden surfaces. Followed AGENTS.md, one-slice rule, handoff update requirement, boundaries exactly. All checks concrete green.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now shows passive synthetic "CaseProof Handoff Route Summary Markers" band (5 markers: Packet/Staff/Delivery/Exchange/Production with 1 visible, 1 open, 2 parked, 1 outside demo; report-only; safety note); advances visible local/dev CaseProof exec reporting ladder per MASTER_GOAL_PROMPT.md.
+- structural value added: completed coherent vertical slice reusing pre-existing synthetic marker data + build/summarize/row patterns (item.routeSummaryMarkerArea); added interface, build fn, UI section after signals, targeted test assertions for presence + exclusions + textBody guard; source-of-truth handoffs updated; smallest reversible safe progress on reporting.
+
+### VERIFICATION_LOG
+- commands run:
+  - read AGENTS.md completely; read MASTER_GOAL_PROMPT.md (chunks/grep for priority/slices); read .codex/mastermind-packet.md (head/tail/grep for NEXT); read session-status.md (head/tail/grep)
+  - git status; git branch --show-current; git log --oneline -10; git fetch origin; git rev-parse HEAD; git rev-parse origin/main; git status --porcelain; git diff --stat; git diff --check
+  - targeted grep/Select-String + read on executiveReportMetrics.ts, ExecutiveReportPage.tsx, caseProofDemoWorkflowPreview.ts, App.test.tsx, executiveReportMetrics.test.ts to confirm markers synthetic present (get/summarize) but unmet on exec report; inspected synthetic items (5 areas, statuses)
+  - cd web && npm test -- --run (22 files / 342 tests passed, including new marker presence/exclusion + all prior signal/metric assertions)
+  - cd web && npm run build (succeeded)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git status --porcelain; git diff --stat; git diff --check (clean)
+  - post-edit re-verify: cd web && npm test -- --run (342/342); npm run build; docker compose ... config; git diff --check (0); git status --porcelain (6 files: 4 source + 2 handoff)
+- results: all commands returned concrete passing output; 342/342 green first pass (no fix needed); build ok; docker valid; diff clean; only expected files; no controls, no textBody leak for marker content.
+- failures/fixes/skipped: 0 failures; 0 fixes (tests passed immediately); no transient asserts.
+- skipped checks: cd sync-backend && npm test (web-only delta); iOS xcodebuild (Windows per AGENTS.md); runtime docker services; gh workflow; no production/PHI paths.
+
+### CURRENT_STATE
+- branch: main
+- commit hash: 24cb9e2f (pre marker+final handoff; working marker addition on top of Slice 395 record)
+- push status: not pushed (diverged; local exec ladder now to markers; origin/main at tables 77af8be0; guarded; no push executed; no force)
+- clean/dirty working tree: dirty pre handoff commit (4 source + 2 handoffs); post will be clean after commit
+- current repo state: local main at Slice 396 marker preview on exec report (after 395 signal); synthetic read-only; 342 tests + build + docker config green; handoff source-of-truths updated; no secrets, tokens, PHI, behavior changes, or unrelated files.
+
+### RISK_MATRIX
+- known risks: ongoing divergence (local exec ladder advanced past mainline tables; low impact as additive read-only synthetic preview using shared proof; future reconcile may pick mainline structure).
+- side effects: none (strictly additive passive band + coverage + handoff records; reuses existing synthetic).
+- skipped checks: full backend suite, iOS (impossible on Windows), runtime docker, deep gh poll (git rev used).
+- environmental limitations: Windows pwsh (no Xcode/iOS per AGENTS; docker config only, no live services needed).
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: next unmet granular handoff route-summary on exec report (e.g. badge if synthetic present and not yet wired) OR docs alignment update to docs/caseproof-platform-roadmap.md and docs/vision-goal-loop-status.md (and packet top if needed) to record local 396 vs mainline; or inspect for other safe MASTER_GOAL visible reporting or synthetic read-only. Verify: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; git status; grep/Select for band presence + exclusions.
+- why it is next: executes documented NEXT pattern from prior; continues the visible local/dev CaseProof exec reporting ladder safely; smallest coherent advance after marker; reduces uncertainty without re-doing verified work or touching forbidden areas.
+- likely files involved: web/src/domain/executiveReportMetrics.ts (if badge), web/src/pages/ExecutiveReportPage.tsx, test files + handoff mds; or only docs + handoffs for alignment.
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; git status; Select-String/grep to confirm new band + no duplication of verified mainline work.
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE

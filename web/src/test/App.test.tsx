@@ -5041,6 +5041,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofHandoffRouteSummaryColumn).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofHandoffRouteSummaryColumn).queryByRole("radio")).not.toBeInTheDocument();
 
+    const caseProofHandoffRouteSummaryCell = screen.getByRole("region", {
+      name: "Executive CaseProof handoff route summary cells"
+    });
+    expect(
+      within(caseProofHandoffRouteSummaryCell).getByRole("heading", {
+        name: "CaseProof Handoff Route Summary Cells"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofHandoffRouteSummaryCell).getByRole("group", {
+        name: "Executive CaseProof handoff route summary cells summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Synthetic handoff route-summary-cells")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Packet route-summary-cell preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Staff note route-summary-cell preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Delivery route-summary-cell preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Exchange route-summary-cell preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Production route-summary-cell preview")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Ready route-summary-cell")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getByText("Review route-summary-cell")).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).getAllByText("Parked route-summary-cell")).toHaveLength(3);
+    expect(
+      within(caseProofHandoffRouteSummaryCell).getByText(
+        "Report-only handoff route-summary-cells preview - uses synthetic handoff-route-summary-cells proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, public links, account switching, operational routing, follow-up, reminders, notifications, escalation action, alerts, work assignment, resolution, closure, archive, remake/rework event writes, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofHandoffRouteSummaryCell).queryByRole("radio")).not.toBeInTheDocument();
+
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -5061,6 +5094,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic office readiness");
     expect(preview.value).not.toContain("CaseProof Handoff Route Summary");
     expect(preview.value).not.toContain("handoff route summary overview");
+    expect(preview.value).not.toContain("CaseProof Handoff Route Summary Cells");
     expect(preview.value).not.toContain("Synthetic next setup actions");
     expect(preview.value).not.toContain("Synthetic handoff boundary");
     expect(preview.value).not.toContain("Synthetic handoff guardrails");

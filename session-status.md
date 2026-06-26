@@ -3279,3 +3279,41 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 5)
+
+Completed exactly one highest-value safe slice: Executive Report CaseProof handoff route-summary-cell preview (Slice 390). Followed valid NEXT. Reused synthetic cells + exact prior patterns. Verified, cohesive. Updated both handoffs.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now shows passive synthetic CaseProof handoff route-summary-cell band advancing the visible reporting ladder.
+- structural value added: domain + page + test coverage using pre-existing synthetic; textBody exclusion; no behavior change.
+
+### VERIFICATION_LOG
+- commands run:
+  - read AGENTS.md completely, MASTER_GOAL_PROMPT.md, .codex/mastermind-packet.md, session-status.md
+  - git status; git branch; git log; git fetch origin; git rev-parse; git diff --check; git diff --stat; git status --porcelain
+  - targeted grep/read on metrics, page, preview, tests for cell wiring
+  - cd web && npm test -- --run (22/22 files, 342/342 passed)
+  - cd web && npm run build (succeeded)
+  - docker compose -f docker-compose.web-sync.yml config (valid)
+  - git diff --check (clean)
+- results: concrete passing outputs; 342 tests; build ok; docker ok; diff clean.
+- failures/fixes/skipped: none.
+- skipped checks: backend full, iOS.
+
+### CURRENT_STATE
+- branch: main
+- commit hash: 23863697 (pre final commit for slice 390)
+- push status: edits ready for commit (diverged; guarded)
+- clean/dirty working tree: will commit to clean
+- current repo state: local at Slice 390 cell on exec report (after 389 column); synthetic read-only; 342 tests + build + docker green.
+
+### RISK_MATRIX
+- known risks: divergence.
+- side effects: none.
+- skipped checks: backend, iOS.
+- environmental limitations: Windows (no iOS).
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE

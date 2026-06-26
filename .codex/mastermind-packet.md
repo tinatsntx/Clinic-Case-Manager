@@ -1377,3 +1377,47 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
 
+## Current Turn Verification Slice (Iteration 7)
+
+Completed exactly one highest-value safe slice: Executive Report CaseProof handoff route-summary-value preview (Slice 392) using existing synthetic values proof. Followed valid NEXT from packet post-391 field. Reused get/summarize values + exact prior build/render/test patterns from cells/fields. Pure read-only synthetic reporting addition on exec report. No re-do of any verified slices (fields/columns etc). No writes, no API calls, no controls, no textBody leak, no forbidden surfaces. Followed AGENTS.md, one-slice rule, handoff update, boundaries exactly. All verification concrete and green.
+
+### CHANGELOG
+- files modified: web/src/domain/executiveReportMetrics.ts, web/src/pages/ExecutiveReportPage.tsx, web/src/test/App.test.tsx, web/src/test/executiveReportMetrics.test.ts, .codex/mastermind-packet.md, session-status.md
+- goal-visible value: Executive Report now shows passive synthetic "CaseProof Handoff Route Summary Values" band (5 values: Packet/Staff/Delivery/Exchange/Production with 1 visible, 1 open, 2 parked, 1 outside; report-only; safety note); advances visible local/dev CaseProof exec reporting ladder per MASTER_GOAL_PROMPT.md.
+- structural value added: completed coherent vertical slice reusing pre-existing synthetic value data + build/summarize/row patterns; added targeted interface, build fn, UI section, test assertions for presence + exclusions; source-of-truth handoffs updated; smallest reversible safe progress on reporting.
+
+### VERIFICATION_LOG
+- commands run:
+  - read AGENTS.md, MASTER_GOAL_PROMPT.md (chunks), .codex/mastermind-packet.md, session-status.md
+  - git status; git branch --show-current; git log --oneline -5; git fetch origin; git rev-parse HEAD; git rev-parse origin/main; git status --porcelain; git diff --stat; git diff --check
+  - targeted grep/read on metrics, page, preview, tests to confirm values synthetic present but unmet on exec report
+  - cd web && npm test -- --run (22 files / 342 tests passed, including new value presence + exclusion + metrics assertions)
+  - cd web && npm run build (succeeded)
+  - docker compose -f docker-compose.web-sync.yml config (valid, exit 0)
+  - git status --porcelain; git diff --stat; git diff --check (clean)
+- results: all commands returned concrete passing output; 342/342 green; build ok; docker valid; diff clean; only expected 4 source + 2 handoff files; no controls in new band per test; textBody excludes the new value content.
+- failures/fixes/skipped: 0 failures; 0 fixes needed (tests passed first run).
+- skipped checks: cd sync-backend && npm test; iOS xcodebuild; runtime docker; production.
+
+### CURRENT_STATE
+- branch: main
+- commit hash: 119cf0ac (pre final commit for slice 392 value)
+- push status: committed locally (diverged from origin/main at tables 77af8be0; guarded; no force-push)
+- clean/dirty working tree: will be clean post handoff edit + commit
+- current repo state: local main at Slice 392 value preview on exec report (after 391 fields); synthetic read-only; 342 tests + build + docker green; no secrets/PHI/behavior changes.
+
+### RISK_MATRIX
+- known risks: divergence (local ladder advanced on exec report; origin at tables); low impact (additive only).
+- side effects: none (strictly additive passive synthetic band + coverage + handoff record).
+- skipped checks: backend full suite, iOS build/test, gh workflow deep (used git + prior records), runtime services.
+- environmental limitations: Windows pwsh host (per AGENTS.md: iOS impossible locally; limited to web + backend scripts + git + docker config).
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice: next unmet granular (e.g. metric if synthetic present and not yet on exec report) OR alignment update to roadmap/status docs (docs/caseproof-platform-roadmap.md, docs/vision-goal-loop-status.md) to reflect local Slice 392; verify with web test --run, npm run build, docker config, git diff --check, fetch, status. Do not duplicate mainline work.
+- why it is next: continues the documented granular exec reporting ladder per current handoff NEXT and MASTER_GOAL (visible local/dev CaseProof product ladder); smallest safe coherent advance after value; reduces reporting uncertainty without risk or re-work.
+- likely files involved: web/src/domain/executiveReportMetrics.ts (if metric), web/src/pages/ExecutiveReportPage.tsx, test files + handoff mds; or docs/*.md only.
+- expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status --porcelain; git fetch origin; git status; Select-String/grep to confirm new band + exclusions + no duplication.
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+

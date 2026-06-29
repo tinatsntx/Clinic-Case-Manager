@@ -14,7 +14,7 @@ The public custom domains `https://www.cliniccasemanager.app` and `https://api.c
 
 The owner cannot sign `GO` until the clean PHI production stack, custom-domain cutover, preflight, smoke, restore/log posture, BAA/HIPAA/vendor posture, role/MFA roster, rollback owner, and pilot scope are reviewed and accepted.
 
-Use `docs/web-sync/phi-production-runbook.md`, `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md`, `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`, and `deploy/render/web-sync-phi-production.yaml` for the clean PHI production package. The prod-rehearsal Blueprint and database must not be reused for PHI.
+Use `docs/web-sync/phi-production-runbook.md`, `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md`, `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`, `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md`, and `deploy/render/web-sync-phi-production.yaml` for the clean PHI production package. The prod-rehearsal Blueprint and database must not be reused for PHI.
 
 ## Required Clean PHI Production Stack
 
@@ -171,6 +171,8 @@ Complete each line before the owner approves PHI entry:
 - Backup/restore owner assigned.
 - Log retention/access owner assigned.
 - Log access scope and review cadence approved.
+- Support/on-call owner assigned.
+- Support coverage window, escalation owner, stop-entry authority, rollback authority, and resume authority approved.
 - MFA policy approved and documented.
 - User/role roster approved for `viewer`, `operator`, and `admin`.
 - Staff onboarding/offboarding owner assigned.

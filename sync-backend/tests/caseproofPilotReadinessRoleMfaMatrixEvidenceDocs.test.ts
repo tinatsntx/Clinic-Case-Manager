@@ -251,7 +251,7 @@ describe("CaseProof pilot readiness role/MFA matrix checklist", () => {
 
     expect(roadmap).toContain("Pilot Readiness role/MFA matrix evidence checklist planning");
     expect(roadmap).toContain(checklistPath);
-    expect(status).toContain("Slice 405 current local status");
+    expect(status).toContain("Slice 405 previous local status");
     expect(status).toContain("role/MFA matrix evidence checklist planning");
   });
 });

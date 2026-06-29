@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 405 Pilot Readiness role/MFA matrix evidence checklist planning.
+- Latest local-verified slice in this working tree: Slice 406 Pilot Readiness support/on-call ownership evidence checklist planning.
 - Latest GitHub CI-verified CaseProof repository marker: `413b28e6e663f4e58c2ea6474cf076e9c9de633c`
 - Latest GitHub CI evidence: Web Sync CI run `28376655399` passed for `413b28e6e663f4e58c2ea6474cf076e9c9de633c`; previous Slice 404 Web Sync CI run `28375732305` passed for `c323f7ae085f7de73f88cb9ed565fece93c272fc`.
 - Latest audited repository marker: `413b28e6e663f4e58c2ea6474cf076e9c9de633c`; Web Sync CI run `28376655399` passed for that Slice 405 feature commit.
-- Current local marker: Slice 405 docs/static pilot-readiness role/MFA matrix evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
-- Current worktree note: only coordination/status docs are intentionally modified to record Slice 405 CI evidence.
+- Current local marker: Slice 406 docs/static pilot-readiness support/on-call ownership evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
+- Current worktree note: Slice 406 docs/static checklist, static guard coverage, and coordination/status docs are intentionally modified and ready for commit.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3815,6 +3815,27 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### RISK_MATRIX
 - known risks: none known for Slice 405; feature commit has local and hosted proof.
+- side effects: none expected; docs/static planning guard and static tests only.
+- skipped checks: iOS (Windows host per AGENTS.md).
+- environmental limitations: Windows pwsh; local Docker service startup not required for compose config.
+
+### Slice 406 Verification Summary
+
+- Added docs/static CaseProof Pilot Readiness support/on-call ownership evidence checklist planning in `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md`.
+- Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessSupportOnCallOwnershipEvidenceDocs.test.ts` and refreshed the current handoff guard in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
+- Kept Slice 406 planning-only and synthetic-safe: no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no support ticket or incident record creation, no paid/destructive/vendor action, and no PHI behavior.
+- Local verification passed: focused backend guard suite 7 files / 50 tests; full backend suite 157 files / 1421 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; changed-file sensitive-token scan.
+- Next recommended slice: docs/static Pilot Readiness limited-pilot one-case scope evidence checklist.
+
+### CURRENT_STATE
+- branch: main
+- feature commit hash: local Slice 406 commit pending
+- push status: ready for guarded commit and push
+- clean/dirty working tree: dirty with intended Slice 406 docs/static and guard-test changes
+- current repo state: local main at Slice 406 pilot-readiness support/on-call ownership evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
+
+### RISK_MATRIX
+- known risks: none known for Slice 406; local verification is green.
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: iOS (Windows host per AGENTS.md).
 - environmental limitations: Windows pwsh; local Docker service startup not required for compose config.

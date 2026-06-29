@@ -157,4 +157,4 @@ This checklist does not approve:
 
 ## Next Gate
 
-After this checklist, the next safe pilot-readiness slice should stay docs/static and can plan support/on-call ownership, incident escalation ownership, or limited-pilot one-case scope evidence. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, or operational routing.
+After this checklist, the next safe pilot-readiness slice should stay docs/static. The support/on-call ownership checkpoint is now complete as a docs/static planning guard, and further safe work can plan limited-pilot one-case scope evidence. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, or operational routing.

@@ -14,6 +14,25 @@ Updated: 2026-06-29
 
 #### Latest Local-Verified Slice
 
+Slice 406: Pilot Readiness support/on-call ownership evidence checklist planning.
+
+Commit message:
+
+```text
+docs: add CaseProof pilot support on-call checklist
+```
+
+Observed results:
+
+- Added `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md` as a docs/static pilot-readiness planning guard for support, on-call, escalation, communication, pause, rollback, resume, and evidence ownership before any future PHI pilot owner GO.
+- Added `sync-backend/tests/caseproofPilotReadinessSupportOnCallOwnershipEvidenceDocs.test.ts` to pin support/on-call evidence fields, metadata-only support matrix rows, fail-closed readiness conditions, non-approval boundaries, links to existing PHI/pilot/security artifacts, and no runtime/config/route/client/deploy/native adoption.
+- Local verification passed: focused backend guard suite 7 files / 50 tests; full backend suite 157 files / 1421 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; changed-file sensitive-token scan. Latest hosted CI evidence remains Web Sync CI run `28376655399` for Slice 405 feature commit `413b28e6e663f4e58c2ea6474cf076e9c9de633c`.
+- Kept the Slice 406 planning guard docs/static only: no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no support ticket or incident record creation, no paid/destructive/vendor action, and no PHI behavior.
+
+Next active candidate after Slice 406 should be a docs/static Pilot Readiness limited-pilot one-case scope evidence checklist, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, auth integration changes, role/MFA enforcement changes, user provisioning, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, pilot start, paid/destructive/vendor action, or PHI behavior.
+
+## Historical Latest Local-Verified Slice
+
 Slice 405: Pilot Readiness role/MFA matrix evidence checklist planning.
 
 Commit message:
@@ -29,8 +48,6 @@ Observed results:
 - Local verification passed: focused backend guard suite 6 files / 42 tests; full backend suite 156 files / 1413 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; changed-file sensitive-token scan.
 - Web Sync CI run `28376655399` passed for Slice 405 feature commit `413b28e6e663f4e58c2ea6474cf076e9c9de633c`.
 - Kept the Slice 405 planning guard docs/static only: no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no paid/destructive/vendor action, and no PHI behavior.
-
-Next active candidate after Slice 405 should be a docs/static Pilot Readiness support/on-call ownership evidence checklist, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, auth integration changes, role/MFA enforcement changes, user provisioning, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, pilot start, paid/destructive/vendor action, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 

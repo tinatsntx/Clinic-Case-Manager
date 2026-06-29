@@ -39,6 +39,7 @@ This checklist must be satisfied before any production web app, backend, or sync
 - Avoid logging full PHI values, raw notes, raw OCR, tokens, secrets, or attachment contents.
 - Protect audit logs from tampering and unauthorized deletion.
 - Make audit retention and review responsibilities explicit before two-way editing.
+- Make support/on-call, escalation, and evidence review responsibilities explicit before pilot entry.
 
 ## Encryption
 

@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 411 Pilot Readiness rehearsal findings triage evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `b991b0221a7fd72f53725232c9fac91f160d8de9`
-- Latest GitHub CI evidence: Web Sync CI run `28382177787` passed for `b991b0221a7fd72f53725232c9fac91f160d8de9`; previous Slice 409 Web Sync CI run `28381090363` passed for `1d9d0395fd2cdaa596748ba31ea26e603fb2539b`.
-- Latest audited repository marker: `b991b0221a7fd72f53725232c9fac91f160d8de9`; Web Sync CI run `28382177787` passed for that Slice 410 feature commit.
-- Current local marker: Slice 411 docs/static pilot-readiness rehearsal findings triage evidence checklist planning is complete locally on top of clean `main`; hosted CI evidence still points to Slice 410 until Slice 411 is pushed and checked.
-- Current worktree note: Slice 411 docs/static checklist and static guard coverage are complete locally; hosted CI evidence points to Slice 410 feature commit `b991b0221a7fd72f53725232c9fac91f160d8de9` with Web Sync CI run `28382177787` passed until Slice 411 is pushed and checked.
+- Latest GitHub CI-verified CaseProof repository marker: `06827941ac044cbc418d3264662fc3f46dcb382a`
+- Latest GitHub CI evidence: Web Sync CI run `28383408427` passed for `06827941ac044cbc418d3264662fc3f46dcb382a`; previous Slice 410 Web Sync CI run `28382177787` passed for `b991b0221a7fd72f53725232c9fac91f160d8de9`.
+- Latest audited repository marker: `06827941ac044cbc418d3264662fc3f46dcb382a`; Web Sync CI run `28383408427` passed for that Slice 411 feature commit.
+- Current local marker: Slice 411 docs/static pilot-readiness rehearsal findings triage evidence checklist planning is complete and hosted-CI verified on top of clean `main`.
+- Current worktree note: Slice 411 docs/static checklist and static guard coverage are committed, pushed, and CI-verified; next safe work should stay docs/static and add the Pilot Readiness rehearsal findings remediation scope evidence checklist.
 
 ## Current Turn Verification Slice (Iteration 1)
 

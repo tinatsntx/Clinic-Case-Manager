@@ -9,8 +9,8 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Current branch for active work: `main`, tracking `origin/main`.
 - Latest local-verified CaseProof slice before the next coordination update: Slice 411 Pilot Readiness rehearsal findings triage evidence checklist planning.
 - Most recent CI-verified coordination marker before Slice 404: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
-- Latest CI-verified CaseProof feature slice: Slice 410 at `b991b0221a7fd72f53725232c9fac91f160d8de9`, with Web Sync CI run `28382177787` passed.
-- Current marker after Slice 411 implementation: rehearsal findings triage evidence checklist planning is docs/static only; local verification passed for focused backend docs/static guards, full backend, backend build, and whitespace hygiene. Hosted Web Sync CI run `28382177787` passed for Slice 410 feature commit `b991b0221a7fd72f53725232c9fac91f160d8de9`; Slice 411 hosted evidence will be recorded after push and GitHub check.
+- Latest CI-verified CaseProof feature slice: Slice 411 at `06827941ac044cbc418d3264662fc3f46dcb382a`, with Web Sync CI run `28383408427` passed.
+- Current marker after Slice 411 implementation: rehearsal findings triage evidence checklist planning is docs/static only; local verification passed for focused backend docs/static guards, full backend, backend build, and whitespace hygiene. Hosted Web Sync CI run `28383408427` passed for Slice 411 feature commit `06827941ac044cbc418d3264662fc3f46dcb382a`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: Slice 411 docs/static rehearsal findings triage checklist and static guard coverage are complete locally; worktree should be clean after the coordination marker commit.

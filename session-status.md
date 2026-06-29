@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 413 Pilot Readiness rehearsal findings remediation verification evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `0f3a8cbc0073e1516d22437652932d0ecedf0497`
-- Latest GitHub CI evidence: Web Sync CI run `28384900692` passed for `0f3a8cbc0073e1516d22437652932d0ecedf0497`; previous Slice 411 Web Sync CI run `28383408427` passed for `06827941ac044cbc418d3264662fc3f46dcb382a`.
-- Latest audited repository marker: `0f3a8cbc0073e1516d22437652932d0ecedf0497`; Web Sync CI run `28384900692` passed for that Slice 412 feature commit.
-- Current local marker: Slice 413 docs/static pilot-readiness rehearsal findings remediation verification evidence checklist planning is complete and locally verified on top of clean `main`; hosted CI evidence is still current through Slice 412 until this slice is pushed and checked.
-- Current worktree note: Slice 413 docs/static checklist and static guard coverage are locally verified; next safe work should stay docs/static and add an unresolved rehearsal findings final entry-blocker reconciliation evidence checklist.
+- Latest GitHub CI-verified CaseProof repository marker: `23f910a0d8172676130873c967c328c33af4420a`
+- Latest GitHub CI evidence: Web Sync CI run `28385890613` passed for `23f910a0d8172676130873c967c328c33af4420a`; previous Slice 412 Web Sync CI run `28384900692` passed for `0f3a8cbc0073e1516d22437652932d0ecedf0497`.
+- Latest audited repository marker: `23f910a0d8172676130873c967c328c33af4420a`; Web Sync CI run `28385890613` passed for that Slice 413 feature commit.
+- Current local marker: Slice 413 docs/static pilot-readiness rehearsal findings remediation verification evidence checklist planning is complete, locally verified, pushed to `origin/main`, and hosted-CI verified.
+- Current worktree note: Slice 413 docs/static checklist and static guard coverage are committed, pushed, and hosted-CI verified; next safe work should stay docs/static and add an unresolved rehearsal findings final entry-blocker reconciliation evidence checklist.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3952,17 +3952,18 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessRehearsalFindingsRemediationVerificationEvidenceDocs.test.ts` and refreshed adjacent remediation scope, PHI pilot, PHI runbook, security checklist, roadmap, status, and current handoff guards.
 - Kept Slice 413 planning-only and synthetic-safe: no verification execution, no remediation implementation, no real PHI triage, no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
 - Local verification passed: focused backend guard suite 3 files / 25 tests; full backend suite 164 files / 1484 tests; backend build; `git diff --check` with CRLF warnings only; unstaged diff secret-shaped value scan returned no matches.
+- Hosted CI verification passed: Web Sync CI run `28385890613` passed for Slice 413 feature commit `23f910a0d8172676130873c967c328c33af4420a`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Next recommended slice: docs/static unresolved rehearsal findings final entry-blocker reconciliation evidence checklist.
 
 ### CURRENT_STATE
 - branch: main
-- feature commit hash: pending until Slice 413 feature commit is created
-- push status: not pushed yet; hosted CI evidence still points to Slice 412 feature commit `0f3a8cbc0073e1516d22437652932d0ecedf0497` with Web Sync CI run `28384900692`
-- clean/dirty working tree: dirty with only Slice 413 docs/static planning guard, tests, and coordination/status docs intended
-- current repo state: local main at Slice 413 pilot-readiness rehearsal findings remediation verification evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files intended.
+- feature commit hash: `23f910a0d8172676130873c967c328c33af4420a`
+- push status: pushed to `origin/main`; Web Sync CI run `28385890613` passed for the Slice 413 feature commit
+- clean/dirty working tree: clean after the Slice 413 feature commit; this follow-up evidence marker is docs/status-only
+- current repo state: `main`/`origin/main` at Slice 413 pilot-readiness rehearsal findings remediation verification evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files intended.
 
 ### RISK_MATRIX
-- known risks: none known for Slice 413; local backend verification is green.
+- known risks: none known for Slice 413; local backend verification and hosted Web Sync CI are green.
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: none decided yet; web/UI/iOS remain unchanged by this slice.
 - environmental limitations: Windows pwsh; local Docker service startup not required for docs/static slice.

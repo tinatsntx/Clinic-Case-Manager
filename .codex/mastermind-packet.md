@@ -27,7 +27,7 @@ Observed results:
 - Added `docs/caseproof-pilot-readiness-rehearsal-findings-remediation-verification-evidence-checklist.md` as a docs/static pilot-readiness planning guard for remediation verification labels, verification coordinator, owner/clinical/technical/security/support reviewer roles, source triage and remediation-scope artifact labels, source finding labels, exact remediation slice labels, local verification, hosted CI verification, reviewer verification, rollback/backout verification, no-regression labels, remaining blocker labels, no-write/no-send and no-PHI-in-repo labels, owner-held evidence storage labels, metadata-only matrix rows, stop-entry, rollback, resume, follow-up slice labels, and fail-closed conditions before any future PHI pilot owner GO.
 - Added `sync-backend/tests/caseproofPilotReadinessRehearsalFindingsRemediationVerificationEvidenceDocs.test.ts` to pin the remediation verification fields, metadata-only matrix rows, fail-closed readiness conditions, non-approval boundaries, links to existing PHI/pilot/security artifacts, and no runtime/config/route/client/deploy/native adoption.
 - Local verification passed: focused backend guard suite 3 files / 25 tests; full backend suite 164 files / 1484 tests; backend build; `git diff --check` with CRLF warnings only; unstaged diff secret-shaped value scan returned no matches.
-- Hosted Web Sync CI evidence remains current through Slice 412 until Slice 413 is pushed and checked: run `28384900692` passed for feature commit `0f3a8cbc0073e1516d22437652932d0ecedf0497`.
+- Hosted Web Sync CI run `28385890613` passed for Slice 413 feature commit `23f910a0d8172676130873c967c328c33af4420a`.
 - Kept the Slice 413 planning guard docs/static only: no verification execution, no remediation implementation, no real PHI triage, no PHI entry approval, no pilot start, no final owner GO, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
 
 Next active candidate after Slice 413 should be a docs/static unresolved rehearsal findings final entry-blocker reconciliation evidence checklist, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, finding closure, finding archive, remake/rework event writes, uploads/storage, AI/model calls, production flag enablement, auth integration changes, role/MFA enforcement changes, user provisioning, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, pilot start, paid/destructive/vendor action, or PHI behavior.
@@ -1104,25 +1104,25 @@ Direct GitHub run lookup for that marker returned Web Sync CI run `28140921266` 
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 350: Executive Report CaseProof handoff completion preview.
+Slice 413: Pilot Readiness rehearsal findings remediation verification evidence checklist planning.
 
 Commit pushed to `origin/main`:
 
 ```text
-f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e
+23f910a0d8172676130873c967c328c33af4420a
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof handoff completion on executive report
+docs: add CaseProof pilot remediation verification checklist
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`, with `security-scan`, `web`, `backend`, `artifact-guard`, and `compose-config` jobs successful.
-- Slice 350 local verification before push passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 2 files / 8 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
-- This proves the Slice 350 Executive Report CaseProof handoff completion preview on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, action control, form control, export content, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, completion action, delivery action, external transfer, production completion, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, remake/rework event creation, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `28385890613` passed for `23f910a0d8172676130873c967c328c33af4420a`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
+- Slice 413 local verification before push passed: focused backend guard suite 3 files / 25 tests; full backend suite 164 files / 1484 tests; backend build; `git diff --check` with CRLF warnings only; unstaged diff secret-shaped value scan returned no matches.
+- This proves the Slice 413 Pilot Readiness rehearsal findings remediation verification evidence checklist planning on hosted Web Sync CI; it adds no runtime source, route, config, UI, auth integration change, role/MFA enforcement change, user provisioning, write, send, export, upload/storage, AI/model call, lab exchange, public link, backup job, restore job, log export, notification send, runtime alert, follow-up scheduling, escalation action, work assignment, ticket creation, incident record creation, resolution action, closure action, archive action, finding closure, finding archive, remake/rework event write, support ticket creation, pilot start, production flag enablement, paid/destructive/vendor action, or PHI behavior.
 ## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.

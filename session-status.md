@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 404 Pilot Readiness backup/restore and log-review ownership checklist planning.
+- Latest local-verified slice in this working tree: Slice 405 Pilot Readiness role/MFA matrix evidence checklist planning.
 - Latest GitHub CI-verified CaseProof repository marker: `c323f7ae085f7de73f88cb9ed565fece93c272fc`
 - Latest GitHub CI evidence: Web Sync CI run `28375732305` passed for `c323f7ae085f7de73f88cb9ed565fece93c272fc`; previous Slice 403 Web Sync CI run `28374431105` passed for `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`.
 - Latest audited repository marker: `c323f7ae085f7de73f88cb9ed565fece93c272fc`; Web Sync CI run `28375732305` passed for that Slice 404 feature commit.
-- Current local marker: Slice 404 docs/static pilot-readiness backup/restore and log-review ownership checklist planning is complete locally and local verification has passed on top of clean `main`.
-- Current worktree note: only Slice 404 docs/static checklist, static guard test, and coordination/status docs are intentionally modified before commit/push.
+- Current local marker: Slice 405 docs/static pilot-readiness role/MFA matrix evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
+- Current worktree note: only Slice 405 docs/static checklist, static guard test, and coordination/status docs are intentionally modified before commit/push.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3789,11 +3789,32 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - branch: main
 - feature commit hash: `c323f7ae085f7de73f88cb9ed565fece93c272fc`
 - push status: pushed and CI-verified with Web Sync CI run `28375732305`
-- clean/dirty working tree: expected Slice 404 docs/static files and coordination/status docs pending commit
+- clean/dirty working tree: clean after coordination marker commit
 - current repo state: local main at Slice 404 pilot-readiness backup/restore and log-review ownership checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
 
 ### RISK_MATRIX
 - known risks: none known for Slice 404; feature commit has local and hosted proof.
+- side effects: none expected; docs/static planning guard and static tests only.
+- skipped checks: iOS (Windows host per AGENTS.md).
+- environmental limitations: Windows pwsh; local Docker service startup not required for compose config.
+
+### Slice 405 Verification Summary
+
+- Added docs/static CaseProof Pilot Readiness role/MFA matrix evidence checklist planning in `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`.
+- Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessRoleMfaMatrixEvidenceDocs.test.ts` and refreshed the current handoff guard in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
+- Kept Slice 405 planning-only and synthetic-safe: no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no paid/destructive/vendor action, and no PHI behavior.
+- Local verification passed: focused backend guard suite 6 files / 42 tests; full backend suite 156 files / 1413 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; changed-file sensitive-token scan.
+- Next recommended slice: docs/static Pilot Readiness support/on-call ownership evidence checklist.
+
+### CURRENT_STATE
+- branch: main
+- commit hash: pending guarded commit
+- push status: pending guarded push
+- clean/dirty working tree: expected Slice 405 docs/static files and coordination/status docs pending commit
+- current repo state: local main at Slice 405 pilot-readiness role/MFA matrix evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
+
+### RISK_MATRIX
+- known risks: hosted proof is still pending for Slice 405 until commit, push, and GitHub checks complete.
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: iOS (Windows host per AGENTS.md).
 - environmental limitations: Windows pwsh; local Docker service startup not required for compose config.

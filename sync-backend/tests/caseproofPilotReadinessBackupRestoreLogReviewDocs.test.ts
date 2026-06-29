@@ -61,7 +61,7 @@ describe("CaseProof pilot readiness backup/restore and log-review checklist", ()
       "The checklist is not a runtime source of truth",
       "Standing implementation approval is not PHI owner GO",
       "A green local test, a green CI run, a backup artifact, or this checklist alone cannot approve PHI entry",
-      "After this checklist, the next safe pilot-readiness slice should stay docs/static"
+      "Further safe pilot-readiness slices should stay docs/static"
     ]) {
       expect(checklist).toContain(phrase);
     }
@@ -251,7 +251,7 @@ describe("CaseProof pilot readiness backup/restore and log-review checklist", ()
 
     expect(roadmap).toContain("Pilot Readiness backup/restore and log-review ownership checklist planning");
     expect(roadmap).toContain(checklistPath);
-    expect(status).toContain("Slice 404 current local status");
+    expect(status).toContain("Slice 404 previous local status");
     expect(status).toContain("backup/restore and log-review ownership checklist planning");
   });
 });

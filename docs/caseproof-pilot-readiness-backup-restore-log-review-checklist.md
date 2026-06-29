@@ -144,4 +144,4 @@ This checklist does not approve:
 
 ## Next Gate
 
-After this checklist, the next safe pilot-readiness slice should stay docs/static and can plan role/MFA matrix evidence, support/on-call ownership, or limited-pilot one-case scope evidence. It must not enable production flags, PHI entry, pilot start, writes, sends, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, or operational routing.
+After this checklist, the role/MFA matrix evidence checklist is the next completed pilot-readiness planning guard. Further safe pilot-readiness slices should stay docs/static and can plan support/on-call ownership, incident escalation ownership, or limited-pilot one-case scope evidence. They must not enable production flags, PHI entry, pilot start, writes, sends, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, auth changes, user provisioning, or operational routing.

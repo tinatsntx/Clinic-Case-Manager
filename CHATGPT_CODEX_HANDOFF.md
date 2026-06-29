@@ -9,11 +9,11 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Current branch for active work: `main`, tracking `origin/main`.
 - Latest local-verified CaseProof slice before the next coordination update: Slice 405 Pilot Readiness role/MFA matrix evidence checklist planning.
 - Most recent CI-verified coordination marker before Slice 404: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
-- Latest CI-verified CaseProof feature slice: Slice 404 at `c323f7ae085f7de73f88cb9ed565fece93c272fc`, with Web Sync CI run `28375732305` passed.
-- Current local marker after Slice 405 implementation: role/MFA matrix evidence checklist planning is docs/static only; local verification passed before commit/push; latest hosted CI evidence remains Slice 404 Web Sync CI run `28375732305`.
+- Latest CI-verified CaseProof feature slice: Slice 405 at `413b28e6e663f4e58c2ea6474cf076e9c9de633c`, with Web Sync CI run `28376655399` passed.
+- Current local marker after Slice 405 implementation: role/MFA matrix evidence checklist planning is docs/static only; local verification passed and hosted Web Sync CI run `28376655399` passed for `413b28e6e663f4e58c2ea6474cf076e9c9de633c`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
-- Current local note: only the CaseProof Slice 405 pilot-readiness role/MFA matrix evidence checklist, static guard tests, and coordination/status docs are intentionally modified before commit/push.
+- Current local note: only coordination/status docs are intentionally modified to record Slice 405 CI evidence.
 - Slice 119 direct GitHub check: `gh run list --commit 183377cff735dd4b96e3e338950e7cbcc5d3e20d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 118 direct GitHub check: `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 120 direct GitHub check: `gh run view 27909104586 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27909104586` completed successfully for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`.

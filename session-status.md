@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 405 Pilot Readiness role/MFA matrix evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `c323f7ae085f7de73f88cb9ed565fece93c272fc`
-- Latest GitHub CI evidence: Web Sync CI run `28375732305` passed for `c323f7ae085f7de73f88cb9ed565fece93c272fc`; previous Slice 403 Web Sync CI run `28374431105` passed for `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`.
-- Latest audited repository marker: `c323f7ae085f7de73f88cb9ed565fece93c272fc`; Web Sync CI run `28375732305` passed for that Slice 404 feature commit.
+- Latest GitHub CI-verified CaseProof repository marker: `413b28e6e663f4e58c2ea6474cf076e9c9de633c`
+- Latest GitHub CI evidence: Web Sync CI run `28376655399` passed for `413b28e6e663f4e58c2ea6474cf076e9c9de633c`; previous Slice 404 Web Sync CI run `28375732305` passed for `c323f7ae085f7de73f88cb9ed565fece93c272fc`.
+- Latest audited repository marker: `413b28e6e663f4e58c2ea6474cf076e9c9de633c`; Web Sync CI run `28376655399` passed for that Slice 405 feature commit.
 - Current local marker: Slice 405 docs/static pilot-readiness role/MFA matrix evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
-- Current worktree note: only Slice 405 docs/static checklist, static guard test, and coordination/status docs are intentionally modified before commit/push.
+- Current worktree note: only coordination/status docs are intentionally modified to record Slice 405 CI evidence.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3808,13 +3808,13 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### CURRENT_STATE
 - branch: main
-- commit hash: pending guarded commit
-- push status: pending guarded push
-- clean/dirty working tree: expected Slice 405 docs/static files and coordination/status docs pending commit
+- feature commit hash: `413b28e6e663f4e58c2ea6474cf076e9c9de633c`
+- push status: pushed and CI-verified with Web Sync CI run `28376655399`
+- clean/dirty working tree: clean after feature commit, with coordination marker pending
 - current repo state: local main at Slice 405 pilot-readiness role/MFA matrix evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
 
 ### RISK_MATRIX
-- known risks: hosted proof is still pending for Slice 405 until commit, push, and GitHub checks complete.
+- known risks: none known for Slice 405; feature commit has local and hosted proof.
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: iOS (Windows host per AGENTS.md).
 - environmental limitations: Windows pwsh; local Docker service startup not required for compose config.

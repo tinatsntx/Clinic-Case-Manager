@@ -62,7 +62,7 @@ describe("CaseProof pilot readiness limited-pilot one-case scope checklist", () 
       "owner-reviewed one-case scope evidence",
       "Standing implementation approval is not PHI owner GO",
       "A green local test, a green CI run, or this checklist alone cannot approve PHI entry",
-      "After this checklist, the next safe pilot-readiness slice should stay docs/static"
+      "After this checklist, the pilot owner go/no-go packet evidence checklist is now complete as a docs/static planning guard"
     ]) {
       expect(checklist).toContain(phrase);
     }
@@ -76,6 +76,7 @@ describe("CaseProof pilot readiness limited-pilot one-case scope checklist", () 
       "docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md",
       "docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md",
       "docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md",
+      "docs/caseproof-pilot-readiness-owner-go-no-go-packet-evidence-checklist.md",
       "docs/caseproof-limited-pilot-gate.md",
       "docs/caseproof-limited-pilot-owner-review.md",
       "docs/web-sync/phi-pilot-go-no-go.md",

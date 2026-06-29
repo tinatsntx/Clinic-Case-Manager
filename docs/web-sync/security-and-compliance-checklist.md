@@ -41,6 +41,7 @@ This checklist must be satisfied before any production web app, backend, or sync
 - Make audit retention and review responsibilities explicit before two-way editing.
 - Make support/on-call, escalation, and evidence review responsibilities explicit before pilot entry.
 - Keep limited pilots scoped to one owner-approved case until go/no-go evidence is complete.
+- Review the owner go/no-go packet as metadata-only evidence before any pilot entry; do not commit signatures, raw logs, patient identifiers, contact rosters, credentialed links, or PHI.
 
 ## Encryption
 

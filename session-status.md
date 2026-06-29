@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 408 Pilot Readiness owner go/no-go packet evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`
-- Latest GitHub CI evidence: Web Sync CI run `28378770325` passed for `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`; previous Slice 406 Web Sync CI run `28377696982` passed for `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`.
-- Latest audited repository marker: `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`; Web Sync CI run `28378770325` passed for that Slice 407 feature commit.
+- Latest GitHub CI-verified CaseProof repository marker: `a0fac535eb76138c7de972c3275555f9dd3bc472`
+- Latest GitHub CI evidence: Web Sync CI run `28379802895` passed for `a0fac535eb76138c7de972c3275555f9dd3bc472`; previous Slice 407 Web Sync CI run `28378770325` passed for `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`.
+- Latest audited repository marker: `a0fac535eb76138c7de972c3275555f9dd3bc472`; Web Sync CI run `28379802895` passed for that Slice 408 feature commit.
 - Current local marker: Slice 408 docs/static pilot-readiness owner go/no-go packet evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
-- Current worktree note: Slice 408 docs/static checklist and static guard coverage are recorded locally; hosted CI evidence remains Slice 407 until the Slice 408 feature commit is pushed and checked.
+- Current worktree note: Slice 408 docs/static checklist, static guard coverage, and CI evidence are recorded; worktree should be clean after the coordination marker commit.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3871,9 +3871,9 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### CURRENT_STATE
 - branch: main
-- feature commit hash: pending commit
-- push status: not pushed yet
-- clean/dirty working tree: dirty intentionally for Slice 408 docs/static files
+- feature commit hash: `a0fac535eb76138c7de972c3275555f9dd3bc472`
+- push status: pushed and CI-verified with Web Sync CI run `28379802895`
+- clean/dirty working tree: dirty only for CI evidence coordination marker updates
 - current repo state: local main at Slice 408 pilot-readiness owner go/no-go packet evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files intended.
 
 ### RISK_MATRIX

@@ -9,8 +9,8 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Current branch for active work: `main`, tracking `origin/main`.
 - Latest local-verified CaseProof slice before the next coordination update: Slice 408 Pilot Readiness owner go/no-go packet evidence checklist planning.
 - Most recent CI-verified coordination marker before Slice 404: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
-- Latest CI-verified CaseProof feature slice: Slice 407 at `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`, with Web Sync CI run `28378770325` passed.
-- Current local marker after Slice 408 implementation: owner go/no-go packet evidence checklist planning is docs/static only; local verification passed. Latest hosted CaseProof CI evidence remains Slice 407 with Web Sync CI run `28378770325` passed for `daf3f92eb836ce7817e53b431e6c98787f2d9bc6` until the Slice 408 feature commit is pushed and checked.
+- Latest CI-verified CaseProof feature slice: Slice 408 at `a0fac535eb76138c7de972c3275555f9dd3bc472`, with Web Sync CI run `28379802895` passed.
+- Current local marker after Slice 408 implementation: owner go/no-go packet evidence checklist planning is docs/static only; local verification passed and hosted Web Sync CI run `28379802895` passed for `a0fac535eb76138c7de972c3275555f9dd3bc472`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: Slice 408 docs/static owner go/no-go packet checklist and static guard coverage are complete locally; worktree should be clean after the coordination marker commit.

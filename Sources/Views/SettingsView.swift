@@ -639,6 +639,10 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
+
+            Text("Use clear labels like Metal, Red, Pink, Purple, Blue, Yellow, Black, White, or Green so Quick Log can match the photo.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 

@@ -13,6 +13,7 @@ This checklist defines the metadata-only evidence required before an owner can m
 - `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`;
 - `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md`;
 - `docs/caseproof-pilot-readiness-limited-pilot-one-case-scope-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-final-pre-entry-packet-handoff-evidence-checklist.md`;
 - `docs/caseproof-limited-pilot-gate.md`;
 - `docs/caseproof-limited-pilot-owner-review.md`;
 - `docs/web-sync/phi-pilot-go-no-go.md`;
@@ -174,4 +175,4 @@ This checklist does not approve:
 
 ## Next Gate
 
-After this checklist, the next safe pilot-readiness slice should stay docs/static and can plan a final pre-entry packet handoff evidence checklist. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, exports, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, resolution action, closure action, archive action, operational routing, or any runtime behavior.
+After this checklist, the final pre-entry packet handoff evidence checklist is now complete as a docs/static planning guard in `docs/caseproof-pilot-readiness-final-pre-entry-packet-handoff-evidence-checklist.md`. The next safe pilot-readiness slice should stay docs/static and can plan a pre-entry dry-run rehearsal evidence checklist. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, exports, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, resolution action, closure action, archive action, operational routing, or any runtime behavior.

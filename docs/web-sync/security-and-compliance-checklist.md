@@ -42,6 +42,7 @@ This checklist must be satisfied before any production web app, backend, or sync
 - Make support/on-call, escalation, and evidence review responsibilities explicit before pilot entry.
 - Keep limited pilots scoped to one owner-approved case until go/no-go evidence is complete.
 - Review the owner go/no-go packet as metadata-only evidence before any pilot entry; do not commit signatures, raw logs, patient identifiers, contact rosters, credentialed links, or PHI.
+- Review the final pre-entry packet handoff evidence as metadata-only proof before any pilot entry; do not commit owner-held packets, signatures, raw logs, patient identifiers, contact rosters, production env files, backups, exports, credentialed links, or PHI.
 
 ## Encryption
 

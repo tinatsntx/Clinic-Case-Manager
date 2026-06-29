@@ -62,7 +62,7 @@ describe("CaseProof pilot readiness owner go/no-go packet checklist", () => {
       "owner-reviewed go/no-go packet evidence",
       "Standing implementation approval is not PHI owner GO",
       "A green local test, a green CI run, this checklist, or an owner go/no-go packet template alone cannot approve PHI entry",
-      "After this checklist, the next safe pilot-readiness slice should stay docs/static"
+      "After this checklist, the final pre-entry packet handoff evidence checklist is now complete as a docs/static planning guard"
     ]) {
       expect(checklist).toContain(phrase);
     }
@@ -77,6 +77,7 @@ describe("CaseProof pilot readiness owner go/no-go packet checklist", () => {
       "docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md",
       "docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md",
       "docs/caseproof-pilot-readiness-limited-pilot-one-case-scope-evidence-checklist.md",
+      "docs/caseproof-pilot-readiness-final-pre-entry-packet-handoff-evidence-checklist.md",
       "docs/caseproof-limited-pilot-gate.md",
       "docs/caseproof-limited-pilot-owner-review.md",
       "docs/web-sync/phi-pilot-go-no-go.md",
@@ -89,6 +90,9 @@ describe("CaseProof pilot readiness owner go/no-go packet checklist", () => {
     }
 
     expect(readRepoFile("docs/caseproof-pilot-readiness-limited-pilot-one-case-scope-evidence-checklist.md")).toContain(
+      checklistPath
+    );
+    expect(readRepoFile("docs/caseproof-pilot-readiness-final-pre-entry-packet-handoff-evidence-checklist.md")).toContain(
       checklistPath
     );
     expect(readRepoFile("docs/web-sync/phi-pilot-go-no-go.md")).toContain(checklistPath);

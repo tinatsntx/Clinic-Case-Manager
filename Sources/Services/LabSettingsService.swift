@@ -113,11 +113,64 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
     }
 }
 
+struct LabDoctorPanColorMapping: Identifiable, Codable, Hashable {
+    var id: UUID
+    var doctorName: String
+    var panColorName: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case doctorName
+        case panColorName
+    }
+
+    init(id: UUID = UUID(), doctorName: String = "", panColorName: String = "") {
+        self.id = id
+        self.doctorName = doctorName
+        self.panColorName = panColorName
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        doctorName = try container.decode(String.self, forKey: .doctorName)
+        panColorName = try container.decode(String.self, forKey: .panColorName)
+    }
+
+    var sanitized: LabDoctorPanColorMapping? {
+        let trimmedDoctor = Self.trimmedDisplayValue(doctorName)
+        let trimmedColor = Self.trimmedDisplayValue(panColorName)
+        guard !trimmedDoctor.isEmpty, !trimmedColor.isEmpty else { return nil }
+        return LabDoctorPanColorMapping(id: id, doctorName: trimmedDoctor, panColorName: trimmedColor)
+    }
+
+    var doctorKey: String {
+        DoctorDailyReportService.doctorIdentityKey(doctorName)
+    }
+
+    var panColorKey: String {
+        Self.panColorKey(panColorName)
+    }
+
+    static func panColorKey(_ value: String) -> String {
+        trimmedDisplayValue(value)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            .lowercased()
+    }
+
+    static func trimmedDisplayValue(_ value: String) -> String {
+        value
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    }
+}
+
 final class LabSettingsService: ObservableObject {
     static let shared = LabSettingsService()
 
     private enum Keys {
         static let doctorPresets = "LabDoctorPresets"
+        static let doctorPanColorMappings = "LabDoctorPanColorMappings"
         static let defaultTechnicianName = "LabDefaultTechnicianName"
         static let combinedSectionsEnabled = "LabCombinedSectionsEnabled"
         static let labExportEnabled = "LabExportEnabled"
@@ -129,6 +182,7 @@ final class LabSettingsService: ObservableObject {
     }
 
     @Published var doctorPresetsText: String
+    @Published var doctorPanColorMappings: [LabDoctorPanColorMapping]
     @Published var defaultTechnicianName: String
     @Published var combinedSectionsEnabled: Bool
     @Published var labExportEnabled: Bool
@@ -140,6 +194,7 @@ final class LabSettingsService: ObservableObject {
 
     private init() {
         doctorPresetsText = UserDefaults.standard.string(forKey: Keys.doctorPresets) ?? ""
+        doctorPanColorMappings = Self.loadDoctorPanColorMappings()
         defaultTechnicianName = UserDefaults.standard.string(forKey: Keys.defaultTechnicianName) ?? ""
         if UserDefaults.standard.object(forKey: Keys.combinedSectionsEnabled) == nil {
             combinedSectionsEnabled = true
@@ -187,6 +242,10 @@ final class LabSettingsService: ObservableObject {
             .components(separatedBy: CharacterSet(charactersIn: ",\n"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+    }
+
+    var casePanColorOptions: [String] {
+        Self.panColorOptions(from: doctorPanColorMappings)
     }
 
     var taskDisplayNames: [String] {
@@ -281,10 +340,47 @@ final class LabSettingsService: ObservableObject {
         taskCatalog.append(.custom())
     }
 
+    func panColor(forDoctorName doctorName: String) -> String? {
+        let key = DoctorDailyReportService.doctorIdentityKey(doctorName)
+        guard !key.isEmpty else { return nil }
+        return doctorPanColorMappings.first { $0.doctorKey == key }?.panColorName
+    }
+
+    func setPanColor(_ panColorName: String, forDoctorName doctorName: String) {
+        let trimmedDoctor = LabDoctorPanColorMapping.trimmedDisplayValue(doctorName)
+        let doctorKey = DoctorDailyReportService.doctorIdentityKey(trimmedDoctor)
+        guard !trimmedDoctor.isEmpty, !doctorKey.isEmpty else { return }
+
+        let trimmedColor = LabDoctorPanColorMapping.trimmedDisplayValue(panColorName)
+        var next = doctorPanColorMappings
+        if let existingIndex = next.firstIndex(where: { $0.doctorKey == doctorKey }) {
+            if trimmedColor.isEmpty {
+                next.remove(at: existingIndex)
+            } else {
+                next[existingIndex].doctorName = trimmedDoctor
+                next[existingIndex].panColorName = trimmedColor
+            }
+        } else if !trimmedColor.isEmpty {
+            next.append(LabDoctorPanColorMapping(doctorName: trimmedDoctor, panColorName: trimmedColor))
+        }
+
+        doctorPanColorMappings = Self.sanitizedDoctorPanColorMappings(next)
+    }
+
+    func doctorNames(forPanColorName panColorName: String) -> [String] {
+        Self.doctorNames(forPanColorName: panColorName, in: doctorPanColorMappings)
+    }
+
+    func doctorName(forPanColorName panColorName: String) -> String? {
+        let matches = doctorNames(forPanColorName: panColorName)
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     func saveSettings() {
         doctorPresetsText = doctorPresetsText.trimmingCharacters(in: .whitespacesAndNewlines)
         defaultTechnicianName = defaultTechnicianName.trimmingCharacters(in: .whitespacesAndNewlines)
         taskCatalog = Self.mergedTaskCatalog(with: taskCatalog)
+        doctorPanColorMappings = Self.sanitizedDoctorPanColorMappings(doctorPanColorMappings)
 
         UserDefaults.standard.set(doctorPresetsText, forKey: Keys.doctorPresets)
         UserDefaults.standard.set(defaultTechnicianName, forKey: Keys.defaultTechnicianName)
@@ -303,6 +399,9 @@ final class LabSettingsService: ObservableObject {
 
         if let data = try? JSONEncoder().encode(taskCatalog) {
             UserDefaults.standard.set(data, forKey: Keys.taskCatalog)
+        }
+        if let data = try? JSONEncoder().encode(doctorPanColorMappings) {
+            UserDefaults.standard.set(data, forKey: Keys.doctorPanColorMappings)
         }
     }
 
@@ -351,6 +450,53 @@ final class LabSettingsService: ObservableObject {
 
         let builtIns = builtInOrder.compactMap { builtInsByKey[$0] }
         return builtIns + customTasks
+    }
+
+    private static func loadDoctorPanColorMappings() -> [LabDoctorPanColorMapping] {
+        guard let data = UserDefaults.standard.data(forKey: Keys.doctorPanColorMappings),
+              let stored = try? JSONDecoder().decode([LabDoctorPanColorMapping].self, from: data) else {
+            return []
+        }
+        return sanitizedDoctorPanColorMappings(stored)
+    }
+
+    static func sanitizedDoctorPanColorMappings(_ stored: [LabDoctorPanColorMapping]) -> [LabDoctorPanColorMapping] {
+        var mappingsByDoctorKey: [String: LabDoctorPanColorMapping] = [:]
+        var doctorKeyOrder: [String] = []
+
+        for item in stored {
+            guard let sanitized = item.sanitized else { continue }
+            let key = sanitized.doctorKey
+            guard !key.isEmpty else { continue }
+            if mappingsByDoctorKey[key] == nil {
+                doctorKeyOrder.append(key)
+            }
+            mappingsByDoctorKey[key] = sanitized
+        }
+
+        return doctorKeyOrder.compactMap { mappingsByDoctorKey[$0] }
+    }
+
+    static func panColorOptions(from mappings: [LabDoctorPanColorMapping]) -> [String] {
+        var colorsByKey: [String: String] = [:]
+        for item in sanitizedDoctorPanColorMappings(mappings) {
+            let key = item.panColorKey
+            guard !key.isEmpty, colorsByKey[key] == nil else { continue }
+            colorsByKey[key] = item.panColorName
+        }
+        return colorsByKey.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    static func doctorNames(
+        forPanColorName panColorName: String,
+        in mappings: [LabDoctorPanColorMapping]
+    ) -> [String] {
+        let colorKey = LabDoctorPanColorMapping.panColorKey(panColorName)
+        guard !colorKey.isEmpty else { return [] }
+        return sanitizedDoctorPanColorMappings(mappings)
+            .filter { $0.panColorKey == colorKey }
+            .map(\.doctorName)
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private static func normalizedCutoffMinutes(_ value: Int) -> Int {

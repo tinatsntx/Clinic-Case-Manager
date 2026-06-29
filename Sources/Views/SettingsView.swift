@@ -147,6 +147,23 @@ struct SettingsView: View {
         )
     }
 
+    private var labDoctorNamesForPanColors: [String] {
+        var namesByKey: [String: String] = [:]
+
+        func noteDoctor(_ value: String) {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = DoctorDailyReportService.doctorIdentityKey(trimmed)
+            guard !trimmed.isEmpty, !key.isEmpty else { return }
+            namesByKey[key] = trimmed
+        }
+
+        doctorContacts.map(\.name).forEach(noteDoctor)
+        labSettings.doctorPresets.forEach(noteDoctor)
+        labSettings.doctorPanColorMappings.map(\.doctorName).forEach(noteDoctor)
+
+        return namesByKey.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
     private var webhookValidationMessage: String? {
         let trimmed = sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -516,6 +533,7 @@ struct SettingsView: View {
         Section("In-House Lab Workflow") {
             TextField("Doctor presets (comma or newline separated)", text: $labSettings.doctorPresetsText, axis: .vertical)
             TextField("Default technician name", text: $labSettings.defaultTechnicianName)
+            labDoctorPanColorEditor
             Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
             Toggle("Include lab quick logs in webhook export", isOn: $labSettings.labExportEnabled)
             Toggle("Notify when open lab cases run longer than expected", isOn: $labSettings.queueAgingReminderEnabled)
@@ -591,6 +609,36 @@ struct SettingsView: View {
             Text("Task changes update the Lab quick-log picker, workload labels, and lab turnaround reference after you save.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var labDoctorPanColorEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Case pan colors")
+                .font(.caption2.weight(.semibold))
+
+            if labDoctorNamesForPanColors.isEmpty {
+                Text("Add doctor contacts or doctor presets first.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(labDoctorNamesForPanColors, id: \.self) { doctorName in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(doctorName)
+                            .font(.caption.weight(.semibold))
+                        TextField("Case pan color", text: panColorBinding(for: doctorName))
+                            .textInputAutocapitalization(.words)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            let duplicateColors = duplicateCasePanColorNames
+            if !duplicateColors.isEmpty {
+                Text("These colors are assigned to more than one doctor: \(duplicateColors.joined(separator: ", ")). Quick Log will ask you to choose the doctor manually for those colors.")
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            }
         }
     }
 
@@ -1296,6 +1344,30 @@ struct SettingsView: View {
     private func addCustomLabTaskType() {
         labSettings.addCustomTask()
         AppHaptics.selection()
+    }
+
+    private func panColorBinding(for doctorName: String) -> Binding<String> {
+        Binding(
+            get: { labSettings.panColor(forDoctorName: doctorName) ?? "" },
+            set: { labSettings.setPanColor($0, forDoctorName: doctorName) }
+        )
+    }
+
+    private var duplicateCasePanColorNames: [String] {
+        var doctorKeysByColorKey: [String: Set<String>] = [:]
+        var displayNameByColorKey: [String: String] = [:]
+
+        for mapping in LabSettingsService.sanitizedDoctorPanColorMappings(labSettings.doctorPanColorMappings) {
+            let colorKey = mapping.panColorKey
+            guard !colorKey.isEmpty else { continue }
+            doctorKeysByColorKey[colorKey, default: []].insert(mapping.doctorKey)
+            displayNameByColorKey[colorKey] = mapping.panColorName
+        }
+
+        return doctorKeysByColorKey
+            .filter { $0.value.count > 1 }
+            .compactMap { displayNameByColorKey[$0.key] }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private func saveLabWorkflowSettings() {

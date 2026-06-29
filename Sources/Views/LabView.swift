@@ -478,6 +478,7 @@ private struct QuickLogSection: View {
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @StateObject private var labSettings = LabSettingsService.shared
     @State private var doctorName: String = ""
+    @State private var selectedPanColorName: String = ""
     @State private var patientDisplayKey: String = ""
     @State private var selectedTaskKeys: Set<String> = []
     @State private var primaryTaskKey: String?
@@ -590,6 +591,28 @@ private struct QuickLogSection: View {
                 .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
             }
 
+            if !labSettings.casePanColorOptions.isEmpty {
+                Picker("Case pan color", selection: $selectedPanColorName) {
+                    Text("None").tag("")
+                    ForEach(labSettings.casePanColorOptions, id: \.self) { colorName in
+                        Text(colorName).tag(colorName)
+                    }
+                }
+
+                if !selectedPanColorName.isEmpty {
+                    let mappedDoctors = labSettings.doctorNames(forPanColorName: selectedPanColorName)
+                    if mappedDoctors.count == 1 {
+                        Text("Pan color maps to \(mappedDoctors[0]).")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    } else if mappedDoctors.count > 1 {
+                        Text("This pan color is assigned to more than one doctor. Choose the doctor manually.")
+                            .font(.caption2)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    }
+                }
+            }
+
             TextField("Doctor", text: $doctorName)
             TextField("Patient ID", text: $patientDisplayKey)
                 .textInputAutocapitalization(.characters)
@@ -684,6 +707,9 @@ private struct QuickLogSection: View {
         }
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
+        }
+        .onChange(of: selectedPanColorName) { _, newValue in
+            applyDoctorForPanColor(newValue)
         }
         .onChange(of: selectedTaskKeys) { _, _ in
             syncPrimaryTaskSelection()
@@ -852,6 +878,12 @@ private struct QuickLogSection: View {
     private func syncSuggestedDueDateIfNeeded() {
         guard includeDueDate, usesSuggestedDueDate, let suggestedDueDateForSelection else { return }
         dueDate = suggestedDueDateForSelection
+    }
+
+    private func applyDoctorForPanColor(_ panColorName: String) {
+        guard let mappedDoctor = labSettings.doctorName(forPanColorName: panColorName) else { return }
+        doctorName = mappedDoctor
+        AppHaptics.selection()
     }
 
     @MainActor

@@ -57,10 +57,10 @@ Completed evidence:
 
 Remaining before PHI entry:
 
-- Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, support/on-call ownership, one-case limited pilot scope, owner go/no-go packet evidence, final pre-entry packet handoff evidence, pre-entry dry-run rehearsal evidence, rollback owner, and owner GO.
+- Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, support/on-call ownership, one-case limited pilot scope, owner go/no-go packet evidence, final pre-entry packet handoff evidence, pre-entry dry-run rehearsal evidence, rehearsal findings triage evidence, rollback owner, and owner GO.
 - Run `npm run preflight:phi-production` with the untracked owner-approved gate env file only after the evidence package is reviewed.
 
-Use `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md`, `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`, `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md`, `docs/caseproof-pilot-readiness-limited-pilot-one-case-scope-evidence-checklist.md`, `docs/caseproof-pilot-readiness-owner-go-no-go-packet-evidence-checklist.md`, `docs/caseproof-pilot-readiness-final-pre-entry-packet-handoff-evidence-checklist.md`, and `docs/caseproof-pilot-readiness-pre-entry-dry-run-rehearsal-evidence-checklist.md` as CaseProof-specific planning checklists for the BAA/vendor, backup/restore, log-review, role roster, MFA evidence, support/on-call ownership, one-case limited pilot scope, owner go/no-go packet evidence, final pre-entry packet handoff evidence, and pre-entry dry-run rehearsal evidence. They are docs/static planning guards only and do not approve PHI entry or pilot start.
+Use `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md`, `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`, `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md`, `docs/caseproof-pilot-readiness-limited-pilot-one-case-scope-evidence-checklist.md`, `docs/caseproof-pilot-readiness-owner-go-no-go-packet-evidence-checklist.md`, `docs/caseproof-pilot-readiness-final-pre-entry-packet-handoff-evidence-checklist.md`, `docs/caseproof-pilot-readiness-pre-entry-dry-run-rehearsal-evidence-checklist.md`, and `docs/caseproof-pilot-readiness-rehearsal-findings-triage-evidence-checklist.md` as CaseProof-specific planning checklists for the BAA/vendor, backup/restore, log-review, role roster, MFA evidence, support/on-call ownership, one-case limited pilot scope, owner go/no-go packet evidence, final pre-entry packet handoff evidence, pre-entry dry-run rehearsal evidence, and rehearsal findings triage evidence. They are docs/static planning guards only and do not approve PHI entry or pilot start.
 
 Do not enter PHI until the remaining items pass and the owner records GO.
 
@@ -220,6 +220,7 @@ Owner should not authorize the final gate run until:
 - Owner go/no-go packet evidence is reviewed as metadata-only proof, with no real identifiers, PHI, signatures, raw logs, raw payloads, or credentialed links committed.
 - Final pre-entry packet handoff evidence is reviewed as metadata-only proof, with no real identifiers, PHI, signatures, raw logs, raw payloads, production env files, backups, exports, or credentialed links committed.
 - Pre-entry dry-run rehearsal evidence is reviewed as metadata-only proof, with no real identifiers, PHI, screenshots, raw logs, raw payloads, production env files, backups, exports, or credentialed links committed.
+- Rehearsal findings triage evidence is reviewed as metadata-only proof, with no real identifiers, PHI, screenshots, raw logs, raw payloads, production env files, backups, exports, remediation notes with real identifiers, or credentialed links committed.
 - Rollback owner is named.
 - iPhone sync remains disabled with `IPHONE_SYNC_ENABLED=false` and `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` unless a separate iOS sync PR and owner approval exist.
 

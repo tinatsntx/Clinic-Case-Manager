@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 412 Pilot Readiness rehearsal findings remediation scope evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `06827941ac044cbc418d3264662fc3f46dcb382a`
-- Latest GitHub CI evidence: Web Sync CI run `28383408427` passed for `06827941ac044cbc418d3264662fc3f46dcb382a`; previous Slice 410 Web Sync CI run `28382177787` passed for `b991b0221a7fd72f53725232c9fac91f160d8de9`.
-- Latest audited repository marker: `06827941ac044cbc418d3264662fc3f46dcb382a`; Web Sync CI run `28383408427` passed for that Slice 411 feature commit.
-- Current local marker: Slice 412 docs/static pilot-readiness rehearsal findings remediation scope evidence checklist planning is complete and locally verified on top of clean `main`; hosted CI evidence is still current through Slice 411 until this slice is pushed and checked.
-- Current worktree note: Slice 412 docs/static checklist and static guard coverage are locally verified; next safe work should stay docs/static and add the Pilot Readiness rehearsal findings remediation verification evidence checklist.
+- Latest GitHub CI-verified CaseProof repository marker: `0f3a8cbc0073e1516d22437652932d0ecedf0497`
+- Latest GitHub CI evidence: Web Sync CI run `28384900692` passed for `0f3a8cbc0073e1516d22437652932d0ecedf0497`; previous Slice 411 Web Sync CI run `28383408427` passed for `06827941ac044cbc418d3264662fc3f46dcb382a`.
+- Latest audited repository marker: `0f3a8cbc0073e1516d22437652932d0ecedf0497`; Web Sync CI run `28384900692` passed for that Slice 412 feature commit.
+- Current local marker: Slice 412 docs/static pilot-readiness rehearsal findings remediation scope evidence checklist planning is complete, locally verified, and hosted-CI verified on top of clean `main`.
+- Current worktree note: Slice 412 docs/static checklist and static guard coverage are committed, pushed, and CI-verified; next safe work should stay docs/static and add the Pilot Readiness rehearsal findings remediation verification evidence checklist.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3936,7 +3936,7 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 ### CURRENT_STATE
 - branch: main
 - feature commit hash: pending until Slice 412 feature commit is created
-- push status: not pushed yet; hosted CI evidence still points to Slice 411 feature commit `06827941ac044cbc418d3264662fc3f46dcb382a` with Web Sync CI run `28383408427`
+- push status: pushed; hosted CI evidence points to Slice 412 feature commit `0f3a8cbc0073e1516d22437652932d0ecedf0497` with Web Sync CI run `28384900692`
 - clean/dirty working tree: dirty with only Slice 412 docs/static planning guard, tests, and coordination/status docs intended
 - current repo state: local main at Slice 412 pilot-readiness rehearsal findings remediation scope evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files intended.
 

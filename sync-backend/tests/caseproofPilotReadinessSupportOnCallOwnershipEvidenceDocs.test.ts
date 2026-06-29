@@ -62,7 +62,7 @@ describe("CaseProof pilot readiness support/on-call ownership checklist", () => 
       "owner-reviewed support evidence",
       "Standing implementation approval is not PHI owner GO",
       "A green local test, a green CI run, a named support owner, a support window, or this checklist alone cannot approve PHI entry",
-      "After this checklist, the next safe pilot-readiness slice should stay docs/static"
+      "After this checklist, the limited-pilot one-case scope evidence checkpoint is now complete as a docs/static planning guard"
     ]) {
       expect(checklist).toContain(phrase);
     }
@@ -252,13 +252,13 @@ describe("CaseProof pilot readiness support/on-call ownership checklist", () => 
     ).toEqual([]);
   });
 
-  it("records the Slice 406 planning marker in roadmap and status docs", () => {
+  it("records the Slice 406 historical planning marker in roadmap and status docs", () => {
     const roadmap = readRepoFile("docs/caseproof-platform-roadmap.md");
     const status = readRepoFile("docs/vision-goal-loop-status.md");
 
     expect(roadmap).toContain("Pilot Readiness support/on-call ownership evidence checklist planning");
     expect(roadmap).toContain(checklistPath);
-    expect(status).toContain("Slice 406 current local status");
+    expect(status).toContain("Slice 406 previous local status");
     expect(status).toContain("support/on-call ownership evidence checklist planning");
   });
 });

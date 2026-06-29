@@ -57,10 +57,10 @@ Completed evidence:
 
 Remaining before PHI entry:
 
-- Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, support/on-call ownership, pilot scope, rollback owner, and owner GO.
+- Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, support/on-call ownership, one-case limited pilot scope, rollback owner, and owner GO.
 - Run `npm run preflight:phi-production` with the untracked owner-approved gate env file only after the evidence package is reviewed.
 
-Use `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md`, `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`, and `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md` as CaseProof-specific planning checklists for the BAA/vendor, backup/restore, log-review, role roster, MFA evidence, and support/on-call ownership. They are docs/static planning guards only and do not approve PHI entry or pilot start.
+Use `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md`, `docs/caseproof-pilot-readiness-role-mfa-matrix-evidence-checklist.md`, `docs/caseproof-pilot-readiness-support-on-call-ownership-evidence-checklist.md`, and `docs/caseproof-pilot-readiness-limited-pilot-one-case-scope-evidence-checklist.md` as CaseProof-specific planning checklists for the BAA/vendor, backup/restore, log-review, role roster, MFA evidence, support/on-call ownership, and one-case limited pilot scope. They are docs/static planning guards only and do not approve PHI entry or pilot start.
 
 Do not enter PHI until the remaining items pass and the owner records GO.
 
@@ -216,7 +216,7 @@ Owner should not authorize the final gate run until:
 - Production smoke passes.
 - Restore path is approved and evidenced.
 - Log review passes.
-- Pilot scope is written down.
+- One-case limited pilot scope is written down.
 - Rollback owner is named.
 - iPhone sync remains disabled with `IPHONE_SYNC_ENABLED=false` and `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` unless a separate iOS sync PR and owner approval exist.
 

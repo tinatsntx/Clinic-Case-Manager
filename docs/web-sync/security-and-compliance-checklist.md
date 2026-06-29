@@ -40,6 +40,7 @@ This checklist must be satisfied before any production web app, backend, or sync
 - Protect audit logs from tampering and unauthorized deletion.
 - Make audit retention and review responsibilities explicit before two-way editing.
 - Make support/on-call, escalation, and evidence review responsibilities explicit before pilot entry.
+- Keep limited pilots scoped to one owner-approved case until go/no-go evidence is complete.
 
 ## Encryption
 
@@ -103,4 +104,4 @@ Before production:
 - Backup/restore and rollback tested.
 - Manual QA checklist passes on the iPhone app.
 - GitHub Actions build passes.
-- Owner approves production pilot scope and timing.
+- Owner approves production one-case pilot scope and timing.

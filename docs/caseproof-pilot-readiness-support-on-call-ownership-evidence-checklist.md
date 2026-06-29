@@ -154,4 +154,4 @@ This checklist does not approve:
 
 ## Next Gate
 
-After this checklist, the next safe pilot-readiness slice should stay docs/static and can plan limited-pilot one-case scope evidence. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, or operational routing.
+After this checklist, the limited-pilot one-case scope evidence checkpoint is now complete as a docs/static planning guard. Further safe pilot-readiness slices should stay docs/static and can plan a pilot owner go/no-go packet evidence checklist. They must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, or operational routing.

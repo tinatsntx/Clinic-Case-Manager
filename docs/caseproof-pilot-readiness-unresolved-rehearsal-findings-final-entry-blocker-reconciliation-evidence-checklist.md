@@ -19,6 +19,7 @@ This unresolved rehearsal findings final entry-blocker reconciliation evidence c
 - `docs/caseproof-pilot-readiness-rehearsal-findings-triage-evidence-checklist.md`;
 - `docs/caseproof-pilot-readiness-rehearsal-findings-remediation-scope-evidence-checklist.md`;
 - `docs/caseproof-pilot-readiness-rehearsal-findings-remediation-verification-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-final-owner-phi-entry-go-no-go-recertification-evidence-checklist.md`;
 - `docs/caseproof-limited-pilot-gate.md`;
 - `docs/caseproof-limited-pilot-owner-review.md`;
 - `docs/web-sync/phi-pilot-go-no-go.md`;
@@ -219,4 +220,4 @@ This checklist does not approve:
 
 ## Next Gate
 
-After this checklist, the next safe pilot-readiness slice should stay docs/static and can plan a final owner PHI-entry go/no-go recertification evidence checklist. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, exports, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, resolution action, closure action, archive action, finding closure, finding archive, operational routing, live lookup, lab onboarding, lab acceptance, or any runtime behavior.
+After this checklist, the final owner PHI-entry go/no-go recertification evidence checklist is now complete as a docs/static planning guard in `docs/caseproof-pilot-readiness-final-owner-phi-entry-go-no-go-recertification-evidence-checklist.md`. After this checklist, the next safe pilot-readiness slice should stay docs/static and can plan a limited pilot first-case entry freeze evidence checklist. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, exports, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, resolution action, closure action, archive action, finding closure, finding archive, operational routing, live lookup, lab onboarding, lab acceptance, or any runtime behavior.

@@ -25,6 +25,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Current repository head before this CaseProof slice: `782ef11d` (`feat: detect lab pan colors from photos`) is an unrelated iOS lab pan-color feature with GitHub iOS Tests run `28387730273` and Build iOS IPA run `28387730267` passed; it does not change the latest CaseProof Web Sync CI marker.
 - Current local marker: Slice 415 docs/static pilot-readiness final owner PHI-entry go/no-go recertification evidence checklist planning is complete, pushed to `origin/main`, and hosted-CI verified.
 - Current worktree note: Slice 415 docs/static checklist and static guard coverage are implemented; next safe work should stay docs/static and add a limited pilot first-case entry freeze evidence checklist.
+- Branch cleanup marker: after Tina asked for Cursor branch consolidation and a single main branch, `gh pr list` returned no open PRs; all seven remote `origin/cursor/*` branches were verified already absorbed into `main` by empty `main..branch`, empty `git cherry`, and empty diff checks before deletion. GitHub branch API now returns only `main`, local branch list now returns only `main`, and `git worktree list --porcelain` shows only the primary `main` worktree.
 
 ### Slice 415 Verification Summary
 

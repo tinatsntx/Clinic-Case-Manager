@@ -14,7 +14,7 @@ The public custom domains `https://www.cliniccasemanager.app` and `https://api.c
 
 The owner cannot sign `GO` until the clean PHI production stack, custom-domain cutover, preflight, smoke, restore/log posture, BAA/HIPAA/vendor posture, role/MFA roster, rollback owner, and pilot scope are reviewed and accepted.
 
-Use `docs/web-sync/phi-production-runbook.md` and `deploy/render/web-sync-phi-production.yaml` for the clean PHI production package. The prod-rehearsal Blueprint and database must not be reused for PHI.
+Use `docs/web-sync/phi-production-runbook.md`, `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md`, and `deploy/render/web-sync-phi-production.yaml` for the clean PHI production package. The prod-rehearsal Blueprint and database must not be reused for PHI.
 
 ## Required Clean PHI Production Stack
 

@@ -225,6 +225,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     ]);
     expect(filesContaining(restoreDrillFiles, /caseproof_lab_directory_entries/iu)).toEqual([
       "scripts/web-sync-db-restore-drill.mjs",
+      "sync-backend/tests/caseproofPilotReadinessBackupRestoreLogReviewDocs.test.ts",
       "sync-backend/tests/dbRestoreDrill.test.ts"
     ]);
     expect(filesContaining(dbFiles, /caseproof_lab_directory_entries|LabDirectoryStore|labDirectoryStore|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory/iu)).toEqual([]);

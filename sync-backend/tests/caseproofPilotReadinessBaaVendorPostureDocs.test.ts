@@ -187,7 +187,7 @@ describe("CaseProof pilot readiness BAA/vendor posture checklist", () => {
 
     expect(roadmap).toContain("Pilot Readiness BAA/vendor posture checklist planning");
     expect(roadmap).toContain(postureDocPath);
-    expect(status).toContain("Slice 403 current local status");
+    expect(status).toContain("Slice 403 previous local status");
     expect(status).toContain("BAA/vendor posture checklist planning");
   });
 });

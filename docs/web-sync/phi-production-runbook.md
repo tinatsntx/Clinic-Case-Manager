@@ -60,6 +60,8 @@ Remaining before PHI entry:
 - Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, pilot scope, rollback owner, and owner GO.
 - Run `npm run preflight:phi-production` with the untracked owner-approved gate env file only after the evidence package is reviewed.
 
+Use `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md` and `docs/caseproof-pilot-readiness-backup-restore-log-review-checklist.md` as CaseProof-specific planning checklists for the BAA/vendor, backup/restore, and log-review ownership evidence. They are docs/static planning guards only and do not approve PHI entry or pilot start.
+
 Do not enter PHI until the remaining items pass and the owner records GO.
 
 ## Required Sequence

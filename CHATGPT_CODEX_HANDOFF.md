@@ -9,8 +9,8 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Current branch for active work: `main`, tracking `origin/main`.
 - Latest local-verified CaseProof slice before the next coordination update: Slice 404 Pilot Readiness backup/restore and log-review ownership checklist planning.
 - Most recent CI-verified coordination marker before Slice 404: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
-- Latest CI-verified CaseProof feature slice: Slice 403 at `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`, with Web Sync CI run `28374431105` passed.
-- Current local marker after Slice 404 implementation: backup/restore and log-review ownership checklist planning is docs/static only; local verification passed before commit/push; latest hosted CI evidence remains Slice 403 Web Sync CI run `28374431105`.
+- Latest CI-verified CaseProof feature slice: Slice 404 at `c323f7ae085f7de73f88cb9ed565fece93c272fc`, with Web Sync CI run `28375732305` passed.
+- Current local marker after Slice 404 implementation: backup/restore and log-review ownership checklist planning is docs/static only; local verification passed and hosted Web Sync CI run `28375732305` passed for `c323f7ae085f7de73f88cb9ed565fece93c272fc`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: only the CaseProof Slice 404 pilot-readiness backup/restore/log-review checklist, static guard tests, and coordination/status docs are intentionally modified before commit/push.

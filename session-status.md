@@ -19,9 +19,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 404 Pilot Readiness backup/restore and log-review ownership checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`
-- Latest GitHub CI evidence: Web Sync CI run `28374431105` passed for `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; earlier docs-only marker `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5` returned no workflow runs.
-- Latest audited repository marker: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
+- Latest GitHub CI-verified CaseProof repository marker: `c323f7ae085f7de73f88cb9ed565fece93c272fc`
+- Latest GitHub CI evidence: Web Sync CI run `28375732305` passed for `c323f7ae085f7de73f88cb9ed565fece93c272fc`; previous Slice 403 Web Sync CI run `28374431105` passed for `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`.
+- Latest audited repository marker: `c323f7ae085f7de73f88cb9ed565fece93c272fc`; Web Sync CI run `28375732305` passed for that Slice 404 feature commit.
 - Current local marker: Slice 404 docs/static pilot-readiness backup/restore and log-review ownership checklist planning is complete locally and local verification has passed on top of clean `main`.
 - Current worktree note: only Slice 404 docs/static checklist, static guard test, and coordination/status docs are intentionally modified before commit/push.
 
@@ -3787,13 +3787,13 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### CURRENT_STATE
 - branch: main
-- commit hash: pending guarded commit
-- push status: pending guarded push
+- feature commit hash: `c323f7ae085f7de73f88cb9ed565fece93c272fc`
+- push status: pushed and CI-verified with Web Sync CI run `28375732305`
 - clean/dirty working tree: expected Slice 404 docs/static files and coordination/status docs pending commit
 - current repo state: local main at Slice 404 pilot-readiness backup/restore and log-review ownership checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
 
 ### RISK_MATRIX
-- known risks: hosted proof is still pending for Slice 404 until commit, push, and GitHub checks complete.
+- known risks: none known for Slice 404; feature commit has local and hosted proof.
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: iOS (Windows host per AGENTS.md).
 - environmental limitations: Windows pwsh; local Docker service startup not required for compose config.

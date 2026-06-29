@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 415 Pilot Readiness final owner PHI-entry go/no-go recertification evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `4d41f46a94a1dcc8aac751bf725d516845fc3eff`
-- Latest GitHub CI evidence: Web Sync CI run `28387156984` passed for `4d41f46a94a1dcc8aac751bf725d516845fc3eff`; previous Slice 413 Web Sync CI run `28385890613` passed for `23f910a0d8172676130873c967c328c33af4420a`.
-- Latest audited repository marker: `4d41f46a94a1dcc8aac751bf725d516845fc3eff`; Web Sync CI run `28387156984` passed for that Slice 414 feature commit.
+- Latest GitHub CI-verified CaseProof repository marker: `e83876740745ee40cd47651fc7223e83d33cd436`
+- Latest GitHub CI evidence: Web Sync CI run `28388937365` passed for `e83876740745ee40cd47651fc7223e83d33cd436`; previous Slice 414 Web Sync CI run `28387156984` passed for `4d41f46a94a1dcc8aac751bf725d516845fc3eff`.
+- Latest audited repository marker: `e83876740745ee40cd47651fc7223e83d33cd436`; Web Sync CI run `28388937365` passed for that Slice 415 feature commit.
 - Current repository head before this CaseProof slice: `782ef11d` (`feat: detect lab pan colors from photos`) is an unrelated iOS lab pan-color feature with GitHub iOS Tests run `28387730273` and Build iOS IPA run `28387730267` passed; it does not change the latest CaseProof Web Sync CI marker.
-- Current local marker: Slice 415 docs/static pilot-readiness final owner PHI-entry go/no-go recertification evidence checklist planning is complete locally; hosted Web Sync CI evidence will be recorded after push.
+- Current local marker: Slice 415 docs/static pilot-readiness final owner PHI-entry go/no-go recertification evidence checklist planning is complete, pushed to `origin/main`, and hosted-CI verified.
 - Current worktree note: Slice 415 docs/static checklist and static guard coverage are implemented; next safe work should stay docs/static and add a limited pilot first-case entry freeze evidence checklist.
 
 ### Slice 415 Verification Summary
@@ -31,7 +31,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Added `docs/caseproof-pilot-readiness-final-owner-phi-entry-go-no-go-recertification-evidence-checklist.md` as a docs/static final owner recertification planning guard, with metadata-only fields for recertification labels, owner decision authority, owner/clinical/technical/security/support reviewer roles, source owner go/no-go/final pre-entry/dry-run/findings/remediation/final reconciliation artifacts, exact feature commit/CI evidence, exact PHI production gate labels, exactly-one scope, no-write/no-send proof, no-PHI-in-repo proof, owner-held storage, fail-closed conditions, and non-approval boundaries before any future PHI pilot owner GO.
 - Added `sync-backend/tests/caseproofPilotReadinessFinalOwnerPhiEntryGoNoGoRecertificationEvidenceDocs.test.ts` and updated adjacent PHI/pilot/security docs plus the runtime handoff guard to pin the Slice 415 docs/static boundary and next safe first-case entry freeze target.
 - Local verification passed: focused backend guard suite 3 files / 25 tests; full backend suite 166 files / 1502 tests; backend build; `git diff --check` with CRLF warnings only; changed-file secret-shaped value scan returned no matches.
-- Hosted CI verification pending until this Slice 415 commit is pushed; latest CaseProof hosted Web Sync CI remains run `28387156984` for Slice 414 feature commit `4d41f46a94a1dcc8aac751bf725d516845fc3eff`.
+- Hosted CI verification passed: Web Sync CI run `28388937365` passed for Slice 415 feature commit `e83876740745ee40cd47651fc7223e83d33cd436`, with `backend`, `web`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Kept Slice 415 planning-only and synthetic-safe: no real PHI recertification, PHI entry approval, pilot start, production flag, route, UI, auth integration change, role/MFA enforcement change, user provisioning, write, send, export, upload/storage, AI/model call, lab exchange, public link, operational routing, backup job, restore job, log export, notification send, runtime alert, follow-up scheduling, escalation action, work assignment, ticket creation, incident record creation, resolution action, closure action, archive action, finding closure, finding archive, remake/rework event write, paid/destructive/vendor action, or PHI behavior.
 - Next recommended slice: docs/static limited pilot first-case entry freeze evidence checklist.
 

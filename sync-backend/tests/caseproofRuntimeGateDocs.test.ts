@@ -281,7 +281,7 @@ describe("CaseProof runtime gate planning docs", () => {
     const expectedActionSlice = latestLocalMatch?.groups?.slice ?? latestCiParts?.slice;
     expect(expectedActionSlice).toBeDefined();
     expect(currentNote).toContain(`Current action: continue Phase 9 pilot-readiness planning after Slice ${expectedActionSlice}`);
-    expect(currentNote).toContain("docs/static unresolved rehearsal findings final entry-blocker reconciliation evidence checklist");
+    expect(currentNote).toContain("docs/static final owner PHI-entry go/no-go recertification evidence checklist");
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("test-only synthetic lab-directory acceptance smoke checks are complete");

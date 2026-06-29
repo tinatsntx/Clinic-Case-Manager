@@ -9,11 +9,11 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Current branch for active work: `main`, tracking `origin/main`.
 - Latest local-verified CaseProof slice before the next coordination update: Slice 407 Pilot Readiness limited-pilot one-case scope evidence checklist planning.
 - Most recent CI-verified coordination marker before Slice 404: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
-- Latest CI-verified CaseProof feature slice: Slice 406 at `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`, with Web Sync CI run `28377696982` passed.
-- Current local marker after Slice 407 implementation: limited-pilot one-case scope evidence checklist planning is docs/static only; local verification passed and hosted Web Sync CI run `28377696982` remains the latest passed feature evidence for Slice 406 at `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`.
+- Latest CI-verified CaseProof feature slice: Slice 407 at `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`, with Web Sync CI run `28378770325` passed.
+- Current local marker after Slice 407 implementation: limited-pilot one-case scope evidence checklist planning is docs/static only; local verification passed and hosted Web Sync CI run `28378770325` passed for `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
-- Current local note: Slice 407 docs/static checklist, static guard coverage, and coordination/status docs are intentionally modified for the current feature commit.
+- Current local note: Slice 407 docs/static checklist, static guard coverage, and CI evidence are recorded; worktree should be clean after the coordination marker commit.
 - Slice 119 direct GitHub check: `gh run list --commit 183377cff735dd4b96e3e338950e7cbcc5d3e20d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 118 direct GitHub check: `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 120 direct GitHub check: `gh run view 27909104586 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27909104586` completed successfully for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`.

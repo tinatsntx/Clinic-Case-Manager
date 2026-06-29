@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 407 Pilot Readiness limited-pilot one-case scope evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`
-- Latest GitHub CI evidence: Web Sync CI run `28377696982` passed for `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`; previous Slice 405 Web Sync CI run `28376655399` passed for `413b28e6e663f4e58c2ea6474cf076e9c9de633c`.
-- Latest audited repository marker: `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`; Web Sync CI run `28377696982` passed for that Slice 406 feature commit.
+- Latest GitHub CI-verified CaseProof repository marker: `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`
+- Latest GitHub CI evidence: Web Sync CI run `28378770325` passed for `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`; previous Slice 406 Web Sync CI run `28377696982` passed for `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`.
+- Latest audited repository marker: `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`; Web Sync CI run `28378770325` passed for that Slice 407 feature commit.
 - Current local marker: Slice 407 docs/static pilot-readiness limited-pilot one-case scope evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
-- Current worktree note: Slice 407 docs/static checklist, static guard coverage, and coordination/status docs are intentionally modified for the current feature commit.
+- Current worktree note: Slice 407 docs/static checklist, static guard coverage, and CI evidence are recorded; worktree should be clean after the coordination marker commit.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3845,14 +3845,14 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - Added docs/static CaseProof Pilot Readiness limited-pilot one-case scope evidence checklist planning in `docs/caseproof-pilot-readiness-limited-pilot-one-case-scope-evidence-checklist.md`.
 - Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessLimitedPilotOneCaseScopeEvidenceDocs.test.ts` and refreshed the current handoff guard in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
 - Kept Slice 407 planning-only and synthetic-safe: no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no support ticket or incident record creation, no paid/destructive/vendor action, and no PHI behavior.
-- Local verification passed: focused backend guard suite 8 files / 59 tests; full backend suite 158 files / 1430 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`.
+- Local verification passed: focused backend guard suite 8 files / 59 tests; full backend suite 158 files / 1430 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; staged diff check; staged added-line sensitive-token scan.
 - Next recommended slice: docs/static Pilot Readiness owner go/no-go packet evidence checklist.
 
 ### CURRENT_STATE
 - branch: main
-- feature commit hash: pending
-- push status: not pushed yet
-- clean/dirty working tree: dirty with intentional Slice 407 docs/static and guard-test edits
+- feature commit hash: `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`
+- push status: pushed and CI-verified with Web Sync CI run `28378770325`
+- clean/dirty working tree: clean after coordination marker commit
 - current repo state: local main at Slice 407 pilot-readiness limited-pilot one-case scope evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files intended.
 
 ### RISK_MATRIX

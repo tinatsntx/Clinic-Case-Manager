@@ -207,6 +207,96 @@ Complete each line before the owner approves PHI entry:
 - Fresh database backup/snapshot confirmed immediately before pilot start.
 - Owner go/no-go decision signed.
 
+## Audit Disposition Reconciliation
+
+Before the owner can sign `GO`, the PHI pilot go/no-go package must reconcile the limited pilot first-case entry release audit disposition review against this package. This reconciliation is metadata-only. It does not approve PHI entry, start a pilot, release first-case entry, release a case slot, create a case, enable production flags, change auth, change role/MFA enforcement, provision users, write data, send, export, upload/store, call AI, exchange with labs, issue public links, create tickets, create incidents, notify, assign work, execute backup/restore, export logs, or create runtime behavior.
+
+The reconciliation record must name:
+
+- PHI pilot go/no-go audit disposition reconciliation label;
+- reconciliation coordinator;
+- owner decision authority;
+- clinical reconciliation reviewer role;
+- technical reconciliation reviewer role;
+- security/compliance reconciliation reviewer role;
+- support/on-call reconciliation reviewer role;
+- source limited pilot first-case entry release audit checklist path: `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-audit-evidence-checklist.md`;
+- source release decision checklist path: `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-decision-evidence-checklist.md`;
+- source owner go/no-go packet checklist path: `docs/caseproof-pilot-readiness-owner-go-no-go-packet-evidence-checklist.md`;
+- source final owner PHI-entry go/no-go recertification checklist path: `docs/caseproof-pilot-readiness-final-owner-phi-entry-go-no-go-recertification-evidence-checklist.md`;
+- PHI production runbook path: `docs/web-sync/phi-production-runbook.md`;
+- PHI production gate script path: `scripts/web-sync-phi-production-gate.mjs`;
+- source release audit disposition review artifact label;
+- source release audit artifact label;
+- source release decision artifact label;
+- source owner go/no-go packet artifact label;
+- source final owner PHI-entry go/no-go recertification artifact label;
+- exact feature commit and CI evidence label;
+- exact PHI production gate pass label;
+- approved doctor-office account label;
+- approved lab or route target label;
+- approved route-type label;
+- approved case slot label;
+- first-case entry window label;
+- first-case entry operator role label;
+- release audit label: `ENTRY_RELEASE_AUDIT_PASS`, `ENTRY_RELEASE_AUDIT_FAIL`, or `ENTRY_RELEASE_AUDIT_DEFERRED`;
+- release audit status label: `RELEASE_AUDIT_RECORDED`, `BLOCKED`, or `DEFERRED`;
+- audit disposition label: `AUDIT_DISPOSITION_GO`, `AUDIT_DISPOSITION_NO_GO`, or `AUDIT_DISPOSITION_DEFERRED`;
+- audit disposition status label: `AUDIT_DISPOSITION_RECORDED`, `BLOCKED`, or `DEFERRED`;
+- owner go/no-go package decision label: `GO`, `NO-GO`, or `DEFER`;
+- PHI pilot go/no-go reconciliation status label: `PHI_GO_NO_GO_RECONCILED`, `BLOCKED`, or `DEFERRED`;
+- unresolved blocker zero-count label;
+- no-write/no-send attestation label;
+- no-PHI-in-repo attestation label;
+- owner-held PHI go/no-go reconciliation evidence storage label;
+- reconciliation timestamp label;
+- reconciliation freshness window.
+
+The owner-held reconciliation matrix must include one metadata-only row for each PHI pilot go/no-go evidence domain affected by the audit disposition review:
+
+- reconciliation evidence domain label;
+- source checklist path;
+- source artifact label;
+- source audit disposition label;
+- source audit disposition status label;
+- owner reviewer role;
+- owner-held artifact label;
+- required freshness window;
+- current, stale, missing, or conflicting evidence status;
+- PHI pilot go/no-go impact;
+- first-case entry release impact;
+- blocker label;
+- stop-entry dependency;
+- rollback dependency;
+- resume dependency;
+- no-write/no-send proof label;
+- no-PHI-in-repo proof label;
+- owner-held storage label;
+- reconciliation status: `PHI_GO_NO_GO_RECONCILED`, `BLOCKED`, or `DEFERRED`.
+
+PHI pilot go/no-go audit disposition reconciliation remains blocked until all of these are true:
+
+- the source audit disposition review artifact is complete, current, owner-reviewed, and owner-held outside this repository;
+- the source audit disposition label is `AUDIT_DISPOSITION_GO` and the source disposition status is `AUDIT_DISPOSITION_RECORDED`;
+- the source release audit label is `ENTRY_RELEASE_AUDIT_PASS` and the source release audit status is `RELEASE_AUDIT_RECORDED`;
+- the current owner decision remains `GO` and the final owner recertification remains `RECERTIFIED_GO`;
+- the current PHI production resource gate remains `PASS` for the exact owner-reviewed backend, web, and database labels;
+- the first-case entry freeze, release-readiness, release decision, release audit, audit disposition, final reconciliation, final recertification, and owner go/no-go packet labels all point to the same one-case scope;
+- exactly one doctor-office account, one lab or route target, one route-type label, one case slot, one entry window, and one operator role label remain approved;
+- no unresolved entry-blocking finding remains without separately verified remediation evidence and owner-held rationale;
+- backup/restore proof, backend log review, support/on-call, role/MFA, BAA/vendor, final smoke, fresh backup/snapshot, stop-entry, rollback, and resume evidence remain current;
+- the reconciliation contains no patient names, patient identifiers, case notes, OCR text, images, attachments, raw logs, raw payloads, prompts, model responses, screenshots, support rosters, staff contact details, signatures, production env files, tokens, credentialed URLs, database URLs, exports, backups, or PHI.
+
+The reconciliation fails closed if any of these are true:
+
+- the audit disposition review artifact, release audit artifact, release decision artifact, owner go/no-go packet, final recertification artifact, PHI gate evidence, exact feature commit/CI evidence, one-case scope label, stop-entry label, rollback label, or resume label is missing, stale, ambiguous, conflicting, broader than the approved one-case scope, oral-only, or stored with real identifiers in the repository;
+- the audit disposition label is missing, stale, conflicting, not `AUDIT_DISPOSITION_GO`, or not paired with `AUDIT_DISPOSITION_RECORDED`;
+- any `AUDIT_DISPOSITION_NO_GO`, `AUDIT_DISPOSITION_DEFERRED`, `ENTRY_RELEASE_AUDIT_FAIL`, `ENTRY_RELEASE_AUDIT_DEFERRED`, `NO-GO`, `DEFER`, `BLOCKED`, or `DEFERRED` label is treated as safe for PHI pilot entry;
+- any `PHI_GO_NO_GO_RECONCILED` label is treated as PHI entry, pilot start, first-case entry release, case-slot release, case creation, production flag approval, auth approval, user-provisioning approval, lab exchange approval, or a substitute for a signed owner GO and current PHI production gate `PASS`;
+- more than one case, account, lab, route target, route-type label, case slot, first-case entry window, operator role, audit disposition, reconciliation row, or reconciliation owner is approved;
+- client-supplied `accountId`, `labId`, route, packet, audit label, disposition label, reconciliation label, case slot, entry window, operator, or shortcut fields could override server-held scope;
+- the reconciliation implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, or operational routing action.
+
 ## Owner Go/No-Go
 
 - Decision: `GO` / `NO-GO`

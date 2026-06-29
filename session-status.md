@@ -19,11 +19,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 409 Pilot Readiness final pre-entry packet handoff evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `a0fac535eb76138c7de972c3275555f9dd3bc472`
-- Latest GitHub CI evidence: Web Sync CI run `28379802895` passed for `a0fac535eb76138c7de972c3275555f9dd3bc472`; previous Slice 407 Web Sync CI run `28378770325` passed for `daf3f92eb836ce7817e53b431e6c98787f2d9bc6`.
-- Latest audited repository marker: `a0fac535eb76138c7de972c3275555f9dd3bc472`; Web Sync CI run `28379802895` passed for that Slice 408 feature commit.
+- Latest GitHub CI-verified CaseProof repository marker: `1d9d0395fd2cdaa596748ba31ea26e603fb2539b`
+- Latest GitHub CI evidence: Web Sync CI run `28381090363` passed for `1d9d0395fd2cdaa596748ba31ea26e603fb2539b`; previous Slice 408 Web Sync CI run `28379802895` passed for `a0fac535eb76138c7de972c3275555f9dd3bc472`.
+- Latest audited repository marker: `1d9d0395fd2cdaa596748ba31ea26e603fb2539b`; Web Sync CI run `28381090363` passed for that Slice 409 feature commit.
 - Current local marker: Slice 409 docs/static pilot-readiness final pre-entry packet handoff evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
-- Current worktree note: Slice 409 docs/static checklist and static guard coverage are complete locally; hosted CI evidence still points to Slice 408 until the Slice 409 feature commit is pushed and checked.
+- Current worktree note: Slice 409 docs/static checklist and static guard coverage are complete locally; hosted CI evidence now points to Slice 409 feature commit `1d9d0395fd2cdaa596748ba31ea26e603fb2539b` with Web Sync CI run `28381090363` passed.
 
 ## Current Turn Verification Slice (Iteration 1)
 

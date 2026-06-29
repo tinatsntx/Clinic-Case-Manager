@@ -265,6 +265,93 @@ This checklist does not approve:
 - operational routing decisions;
 - paid/destructive/vendor actions.
 
+## Owner-Held Go/No-Go Disposition Review
+
+The owner-held go/no-go disposition review is a metadata-only review of the limited pilot first-case entry release audit result. It records whether the audit result is suitable for a separate owner-held disposition label after the release audit packet is complete. It does not approve PHI entry, pilot start, case-slot release, case creation, first-case entry release, production flag enablement, auth changes, role/MFA enforcement changes, user provisioning, lab exchange, upload/storage behavior, sends, exports, notifications, assignments, ticket creation, incident creation, backup execution, restore execution, log export, AI/model calls, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or runtime behavior.
+
+Each owner-held go/no-go disposition review record must name:
+
+- owner-held go/no-go disposition review label;
+- disposition review coordinator;
+- owner disposition authority;
+- clinical disposition reviewer role;
+- technical disposition reviewer role;
+- security/compliance disposition reviewer role;
+- support/on-call disposition reviewer role;
+- source limited pilot first-case entry release audit checklist path: `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-audit-evidence-checklist.md`;
+- source limited pilot first-case entry release audit artifact label;
+- source limited pilot first-case entry release decision artifact label;
+- source owner go/no-go packet artifact label;
+- source final owner PHI-entry go/no-go recertification artifact label;
+- exact feature commit and CI evidence label;
+- exact PHI production gate pass label;
+- approved doctor-office account label;
+- approved lab or route target label;
+- approved route-type label;
+- approved case slot label;
+- first-case entry window label;
+- first-case entry operator role label;
+- release audit label: `ENTRY_RELEASE_AUDIT_PASS`, `ENTRY_RELEASE_AUDIT_FAIL`, or `ENTRY_RELEASE_AUDIT_DEFERRED`;
+- release audit status label: `RELEASE_AUDIT_RECORDED`, `BLOCKED`, or `DEFERRED`;
+- audit disposition decision label: `AUDIT_DISPOSITION_GO`, `AUDIT_DISPOSITION_NO_GO`, or `AUDIT_DISPOSITION_DEFERRED`;
+- audit disposition status label: `AUDIT_DISPOSITION_RECORDED`, `BLOCKED`, or `DEFERRED`;
+- unresolved blocker zero-count label;
+- no-write/no-send attestation label;
+- no-PHI-in-repo attestation label;
+- owner-held audit disposition evidence storage label;
+- audit disposition review timestamp label;
+- disposition freshness window;
+- disposition packet-index or digest label.
+
+The owner-held audit disposition matrix must include one metadata-only row for each release audit result under review:
+
+- disposition evidence domain label;
+- source checklist path;
+- source release audit artifact label;
+- source release audit label;
+- source release audit status label;
+- owner disposition reviewer role;
+- owner-held artifact label;
+- required freshness window;
+- current, stale, missing, or conflicting evidence status;
+- `AUDIT_DISPOSITION_GO`, `AUDIT_DISPOSITION_NO_GO`, or `AUDIT_DISPOSITION_DEFERRED` disposition label;
+- `AUDIT_DISPOSITION_RECORDED`, `BLOCKED`, or `DEFERRED` disposition status;
+- first-case entry release impact;
+- PHI-entry impact;
+- blocker label;
+- stop-entry dependency;
+- rollback dependency;
+- resume dependency;
+- no-write/no-send proof label;
+- no-PHI-in-repo proof label;
+- owner-held storage label.
+
+Owner-held go/no-go disposition review remains blocked until all of these are true:
+
+- the source release audit artifact is complete, current, owner-reviewed, and owner-held outside this repository;
+- the release audit label is `ENTRY_RELEASE_AUDIT_PASS` and the release audit status is `RELEASE_AUDIT_RECORDED`;
+- the current owner decision remains `GO` and the final owner recertification remains `RECERTIFIED_GO`;
+- the current PHI production gate remains `PASS` for the exact owner-reviewed backend, web, and database labels;
+- the first-case entry freeze, release-readiness, release decision, release audit, final reconciliation, final recertification, and owner go/no-go packet labels all point to the same one-case scope;
+- exactly one doctor-office account, one lab or route target, one route-type label, one case slot, one entry window, and one operator role label remain approved;
+- no unresolved entry-blocking finding remains without separately verified remediation evidence and owner-held rationale;
+- support can stop entry, rollback, resume, and identify the on-call owner within the approved window;
+- owner-held artifact locations are labels only and kept outside git;
+- the disposition review contains no patient names, patient identifiers, case notes, OCR text, images, attachments, raw logs, raw payloads, prompts, model responses, screenshots, support rosters, staff contact details, signatures, production env files, tokens, credentialed URLs, database URLs, exports, backups, or PHI.
+
+The disposition review fails closed if any of these are true:
+
+- the release audit artifact, release decision artifact, owner go/no-go packet, final recertification artifact, PHI gate evidence, exact feature commit/CI evidence, one-case scope label, stop-entry label, rollback label, or resume label is missing, stale, ambiguous, conflicting, broader than the approved one-case scope, oral-only, or stored with real identifiers in the repository;
+- the release audit label is missing, stale, conflicting, not `ENTRY_RELEASE_AUDIT_PASS`, or not paired with `RELEASE_AUDIT_RECORDED`;
+- the audit disposition label is missing, stale, conflicting, not one of `AUDIT_DISPOSITION_GO`, `AUDIT_DISPOSITION_NO_GO`, or `AUDIT_DISPOSITION_DEFERRED`, or treated as reusable approval for unrelated work;
+- any `AUDIT_DISPOSITION_NO_GO`, `AUDIT_DISPOSITION_DEFERRED`, `ENTRY_RELEASE_AUDIT_FAIL`, `ENTRY_RELEASE_AUDIT_DEFERRED`, `BLOCKED`, or `DEFERRED` label is treated as safe for PHI pilot entry;
+- any `AUDIT_DISPOSITION_GO` label is treated as PHI entry, pilot start, first-case entry release, case-slot release, case creation, production flag approval, auth approval, user-provisioning approval, lab exchange approval, or a substitute for a current owner-held GO decision and current PHI production gate `PASS`;
+- more than one case, account, lab, route target, route-type label, case slot, first-case entry window, operator role, release audit artifact, audit disposition, or disposition owner is approved;
+- client-supplied `accountId`, `labId`, route, packet, audit label, disposition label, case slot, entry window, operator, or shortcut fields could override server-held scope;
+- the review implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, or operational routing action.
+
+Standing implementation approval is not audit disposition approval. `AUDIT_DISPOSITION_GO` is only an owner-held metadata label and does not release first-case entry, release a case slot, create a case, start a pilot, approve PHI entry, enable a production flag, change auth, provision users, exchange with a lab, or create runtime behavior.
+
 ## Next Gate
 
-After this checklist, the next safe pilot-readiness action should stay docs/static and owner-held: review the limited pilot first-case entry release audit evidence for an owner go/no-go disposition on the audit result. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, exports, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, resolution action, closure action, archive action, finding closure, finding archive, operational routing, live lookup, lab onboarding, lab acceptance, case-slot release, case creation, first-case entry release, or any runtime behavior.
+After this disposition-review addendum, the next safe pilot-readiness action should stay docs/static and owner-held: reconcile the audit disposition review with the PHI pilot go/no-go package before any future first-case entry. It must not enable production flags, PHI entry, pilot start, auth changes, user provisioning, writes, sends, exports, uploads, AI, lab exchange, public links, backup execution, restore execution, log export, notifications, escalation action, work assignment, resolution action, closure action, archive action, finding closure, finding archive, operational routing, live lookup, lab onboarding, lab acceptance, case-slot release, case creation, first-case entry release, or any runtime behavior.

@@ -248,14 +248,15 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the root handoff aligned with the current no-browser CaseProof loop", () => {
     const handoff = readRepoFile("CHATGPT_CODEX_HANDOFF.md");
 
-    expect(handoff).toContain("## 2026-06-24 Current Continuation Note");
+    const currentNoteHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Current Continuation Note$/mu)?.[0];
+    expect(currentNoteHeader).toBeDefined();
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
-    const currentNoteStart = handoff.indexOf("## 2026-06-24 Current Continuation Note");
-    const nextNoteStart = handoff.indexOf("## 2026-06-09 Claude Loop Continuation");
-    const currentNote = handoff.slice(currentNoteStart, nextNoteStart);
+    const currentNoteStart = handoff.indexOf(currentNoteHeader ?? "");
+    const nextNoteStart = handoff.indexOf("\n## ", currentNoteStart + (currentNoteHeader?.length ?? 0));
+    const currentNote = handoff.slice(currentNoteStart, nextNoteStart === -1 ? undefined : nextNoteStart);
     const latestLocalMatch = currentNote.match(/Latest local-verified CaseProof slice .*: Slice (?<slice>\d+)\b/u);
     const latestCiMatch = currentNote.match(
-      /Latest CI-verified CaseProof slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u
+      /Latest CI-verified CaseProof (?:feature )?slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u
     );
     expect(latestCiMatch).not.toBeNull();
 
@@ -279,7 +280,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("session-status.md")).not.toContain("Latest GitHub CI-verified CaseProof slice commit: `de34e5365021cc5837c1423ba7b56fe51f745f18`");
     const expectedActionSlice = latestLocalMatch?.groups?.slice ?? latestCiParts?.slice;
     expect(expectedActionSlice).toBeDefined();
-    expect(currentNote).toContain(`Current action: prioritize visible local/dev CaseProof product progress after Slice ${expectedActionSlice}`);
+    expect(currentNote).toContain(`Current action: continue Phase 9 pilot-readiness planning after Slice ${expectedActionSlice}`);
+    expect(currentNote).toContain("docs/static backup/restore and log-review ownership checklist");
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("test-only synthetic lab-directory acceptance smoke checks are complete");
@@ -304,7 +306,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Slice 125 Draft Assembly Proof");
     expect(handoff).toContain("Slice 126 Draft Server-Facts Proof");
     expect(handoff).toContain("Slice 127 Draft Server-Facts Readiness Proof");
-    expect(handoff).toContain("prioritize visible local/dev CaseProof product progress");
+    expect(handoff).toContain("continue Phase 9 pilot-readiness planning");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

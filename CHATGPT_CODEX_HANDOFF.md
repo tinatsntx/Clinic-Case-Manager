@@ -3,17 +3,17 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## 2026-06-24 Current Continuation Note
+## 2026-06-29 Current Continuation Note
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 351 Executive Report CaseProof handoff outcome preview.
-- Most recent audited coordination marker before this status update: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; direct GitHub run lookup returned Web Sync CI run `28140921266` passed.
-- Latest CI-verified CaseProof slice: Slice 350 at `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`, with Web Sync CI run `28140921266` passed.
-- Current local marker after Slice 351 verification: local working tree is based on `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; latest hosted CI-verified CaseProof marker is `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e` with Web Sync CI run `28140921266` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 403 Pilot Readiness BAA/vendor posture checklist planning.
+- Most recent audited coordination marker before this status update: `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`; direct GitHub run lookup returned no workflow runs for that docs-only handoff marker.
+- Latest CI-verified CaseProof feature slice: Slice 402 at `9d844e458d825b4798e3487f4c7d26da8361bb92`, with Web Sync CI run `28266981073` passed.
+- Current local marker after Slice 403 verification: local working tree is based on `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`; focused backend guard suite, full backend suite, full web suite, backend build, web build, compose config, whitespace check, and secret-token scan passed locally. Latest hosted CI-verified CaseProof feature marker is `9d844e458d825b4798e3487f4c7d26da8361bb92` with Web Sync CI run `28266981073` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
-- Current local note: only the CaseProof Slice 351 Executive Report handoff outcome files and coordination/status docs are intentionally modified.
+- Current local note: only the CaseProof Slice 403 pilot-readiness BAA/vendor posture checklist planning files, static guard tests, and coordination/status docs are intentionally modified before commit.
 - Slice 119 direct GitHub check: `gh run list --commit 183377cff735dd4b96e3e338950e7cbcc5d3e20d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 118 direct GitHub check: `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 120 direct GitHub check: `gh run view 27909104586 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27909104586` completed successfully for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`.
@@ -117,7 +117,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 237 direct GitHub check: `gh run view 27987550676 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27987550676` completed successfully for `5aa8ded138ad32b5612d3a32006e5c66d8da366a`.
 - Slice 236 direct GitHub check: `gh run view 27986937344 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27986937344` completed successfully for `01708c4e49a0c9c627acb90390ee7313524355d2`.
 - Slice 235 direct GitHub check: `gh run list --commit 14b6673fff7433c71ef586a7a1d18c659558869d --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27982449108` completed successfully.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 351 by continuing read-only owner/reporting visibility. The Executive Report now exposes passive CaseProof Status, Practice Scorecard, Missing-Item Trend, Lab-Owner Readiness, Remake/Rework Readiness, Office Readiness, Next Setup Actions, Handoff Boundary, Handoff Guardrails, Handoff Blockers, Handoff Dependencies, Handoff Review-State, Handoff Exceptions, Handoff Completion, and Handoff Outcome bands from existing synthetic proof. The next safe target recommended by helper review is a CaseProof Handoff Readiness-To-Route band, staying read-only and reporting-only, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, remake/rework event writes, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+- Current action: continue Phase 9 pilot-readiness planning after Slice 403 with a docs/static backup/restore and log-review ownership checklist. Keep the work read-only and planning-only, without routes, UI, writes, exports, sending, reminders, notifications, escalation action, alerts, work assignment, resolution action, closure action, archive action, remake/rework event writes, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, pilot approval, paid/destructive/vendor action, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
 
 ## 2026-06-24 CaseProof Slice 341 Hosted CI Evidence For Slice 340

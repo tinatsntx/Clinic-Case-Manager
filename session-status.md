@@ -1,6 +1,6 @@
 # Session Status
 
-Updated: 2026-06-26
+Updated: 2026-06-29
 
 ## Current Goal
 
@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 402 Executive Report CaseProof handoff route-summary-pill preview.
-- Latest GitHub CI-verified CaseProof repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
-- Latest GitHub CI evidence: Web Sync CI run `28140921266` passed for `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`
-- Latest audited repository marker: `f4ff3adb69bc3ba96185a3a8e0bde2768ba5b53e`; Web Sync CI run `28140921266` passed.
-- Current local marker: Reconciled merge tip combining local Grok work (Slice 366 overview) and remote Cursor Cloud work (Slices 366-385).
-- Current worktree note: Reconciled merge.
+- Latest local-verified slice in this working tree: Slice 403 Pilot Readiness BAA/vendor posture checklist planning.
+- Latest GitHub CI-verified CaseProof repository marker: `9d844e458d825b4798e3487f4c7d26da8361bb92`
+- Latest GitHub CI evidence: Web Sync CI run `28266981073` passed for `9d844e458d825b4798e3487f4c7d26da8361bb92`; docs-only marker `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5` returned no workflow runs.
+- Latest audited repository marker: `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`; no workflow runs were attached to that docs-only handoff marker.
+- Current local marker: Slice 403 docs/static pilot-readiness BAA/vendor posture checklist planning is complete locally with verification passed and ready for guarded commit/push on top of clean `main`.
+- Current worktree note: only Slice 403 docs/static checklist, static guard test, and coordination/status docs are intentionally modified.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -67,6 +67,43 @@ Performed fresh verification on current clean local tree (post-Slice-366 commits
 - why it is next: reduces divergence uncertainty; ensures future slices build on actual mainline progress instead of stale local 366 base; directly follows packet's post-366 recommendation and current priority in MASTER_GOAL for visible reporting ladder
 - likely files involved: handoff md files (.codex/mastermind-packet.md, session-status.md), possibly minor docs/roadmap if ladder status updated; no app code unless verified gap in main
 - expected verification commands: cd web && npm test -- --run; cd web && npm run build; docker compose -f docker-compose.web-sync.yml config; git diff --check; git status; git fetch origin (re-check divergence)
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE
+
+## Current Turn Verification Slice (Iteration 15)
+
+Implemented the next recommended safe slice after Slice 402: Pilot Readiness BAA/vendor posture checklist planning (Slice 403). This is a docs/static guard only and does not start or approve any PHI pilot.
+
+### CHANGELOG
+- files modified: `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`, `sync-backend/tests/caseproofPilotReadinessBaaVendorPostureDocs.test.ts`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, `MASTER_GOAL_PROMPT.md`.
+- goal-visible value: Phase 9 pilot readiness now has a metadata-only BAA/HIPAA/vendor posture checklist that names required vendor categories, evidence fields, fail-closed readiness conditions, and non-approval boundaries before any future owner GO.
+- structural value added: static backend guard coverage ties the new checklist to the existing limited-pilot gate, owner-review checklist, PHI go/no-go package, PHI production runbook, deploy package, and PHI production gate while proving no runtime/config/route/client/deploy/native adoption.
+
+### VERIFICATION_LOG
+- commands run:
+  - read `AGENTS.md`; read `MASTER_GOAL_PROMPT.md`; inspected git status, branches, worktrees, recent commits, package scripts, Web Sync CI workflow, `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, `docs/vision-goal-loop-status.md`, and `docs/caseproof-platform-roadmap.md`
+  - `gh run view 28266981073 --repo tinatsntx/Clinic-Case-Manager --json ...` confirmed Web Sync CI passed for Slice 402 feature commit `9d844e458d825b4798e3487f4c7d26da8361bb92`
+  - `gh run list --repo tinatsntx/Clinic-Case-Manager --commit 51320496826fe85f7a2b3ef4bb9736d31d5c0ce5` returned no workflow runs for the docs-only handoff marker
+- pending verification before push: focused backend docs/static test, full backend suite, `git diff --check`, changed-file sensitive scan, guarded fetch/status, commit, push, and GitHub polling if a workflow triggers.
+
+### CURRENT_STATE
+- branch: main
+- commit hash before Slice 403 commit: `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`
+- push status: not pushed yet
+- clean/dirty working tree: dirty intentionally for Slice 403 files
+- current repo state: local main is based on pushed Slice 402 handoff marker; Slice 403 docs/static pilot-readiness planning is being verified.
+
+### RISK_MATRIX
+- known risks: none in runtime; this is docs/static guard work. It intentionally does not approve PHI entry, pilot start, paid/destructive/vendor action, production flags, writes, sends, uploads/storage, AI, lab exchange, public links, or operational routing.
+- side effects: adds one new docs artifact and one static guard test; updates handoff/status only.
+- skipped checks so far: final verification pending in this section until commands complete.
+
+### NEXT_RECOMMENDED_SLICE
+- next highest-value safe slice after Slice 403: docs/static Pilot Readiness backup/restore and log-review ownership checklist.
+- why it is next: Phase 9 requires backup/restore plan and logging review after BAA/vendor posture; a docs/static checklist advances pilot readiness without enabling runtime or PHI behavior.
+- likely files involved: `docs/caseproof-pilot-readiness-*.md`, `sync-backend/tests/*PilotReadiness*Docs.test.ts`, roadmap/status/handoff docs.
+- expected verification commands: focused backend docs/static test, full backend suite, `git diff --check`, changed-file sensitive scan, `git fetch origin`, `git status`, guarded push, and GitHub poll if workflow triggers.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
@@ -3718,6 +3755,27 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - why it is next: executes documented NEXT pattern from Phase 9 strategic sequence; smallest coherent advance after pill preview.
 - likely files involved: docs/caseproof-platform-roadmap.md, docs/vision-goal-loop-status.md, session-status.md, and .codex/mastermind-packet.md.
 - expected verification commands: git status, git diff, git diff --check.
+
+### Slice 403 Verification Summary
+
+- Added docs/static CaseProof Pilot Readiness BAA/vendor posture checklist planning in `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`.
+- Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessBaaVendorPostureDocs.test.ts` and refreshed the current handoff guard in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
+- Kept Slice 403 planning-only and synthetic-safe: no PHI entry approval, no pilot start, no production flag, no route, no UI, no write, no send, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no paid/destructive/vendor action, and no PHI behavior.
+- Local verification passed: focused backend guard suite 2 files / 13 tests; full backend suite 154 files / 1397 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; secret-token scan.
+- Next recommended slice: docs/static Pilot Readiness backup/restore and log-review ownership checklist.
+
+### CURRENT_STATE
+- branch: main
+- commit hash: pending guarded commit
+- push status: pending guarded push
+- clean/dirty working tree: expected Slice 403 docs/static files and coordination/status docs pending commit
+- current repo state: local main at Slice 403 pilot-readiness BAA/vendor posture checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
+
+### RISK_MATRIX
+- known risks: hosted CI proof will be checked after push; current local proof is green.
+- side effects: none expected; docs/static planning guard and static tests only.
+- skipped checks: iOS (Windows host per AGENTS.md).
+- environmental limitations: Windows pwsh; local Docker service startup not required for compose config.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

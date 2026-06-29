@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 411 Pilot Readiness rehearsal findings triage evidence checklist planning.
+- Latest local-verified slice in this working tree: Slice 412 Pilot Readiness rehearsal findings remediation scope evidence checklist planning.
 - Latest GitHub CI-verified CaseProof repository marker: `06827941ac044cbc418d3264662fc3f46dcb382a`
 - Latest GitHub CI evidence: Web Sync CI run `28383408427` passed for `06827941ac044cbc418d3264662fc3f46dcb382a`; previous Slice 410 Web Sync CI run `28382177787` passed for `b991b0221a7fd72f53725232c9fac91f160d8de9`.
 - Latest audited repository marker: `06827941ac044cbc418d3264662fc3f46dcb382a`; Web Sync CI run `28383408427` passed for that Slice 411 feature commit.
-- Current local marker: Slice 411 docs/static pilot-readiness rehearsal findings triage evidence checklist planning is complete and hosted-CI verified on top of clean `main`.
-- Current worktree note: Slice 411 docs/static checklist and static guard coverage are committed, pushed, and CI-verified; next safe work should stay docs/static and add the Pilot Readiness rehearsal findings remediation scope evidence checklist.
+- Current local marker: Slice 412 docs/static pilot-readiness rehearsal findings remediation scope evidence checklist planning is complete and locally verified on top of clean `main`; hosted CI evidence is still current through Slice 411 until this slice is pushed and checked.
+- Current worktree note: Slice 412 docs/static checklist and static guard coverage are locally verified; next safe work should stay docs/static and add the Pilot Readiness rehearsal findings remediation verification evidence checklist.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3923,6 +3923,27 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - known risks: none known for Slice 411; local backend verification is green.
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: web tests/build (unchanged runtime/UI); iOS (Windows host per AGENTS.md).
+- environmental limitations: Windows pwsh; local Docker service startup not required for docs/static slice.
+
+### Slice 412 Verification Summary
+
+- Added docs/static CaseProof Pilot Readiness rehearsal findings remediation scope evidence checklist planning in `docs/caseproof-pilot-readiness-rehearsal-findings-remediation-scope-evidence-checklist.md`.
+- Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessRehearsalFindingsRemediationScopeEvidenceDocs.test.ts` and refreshed adjacent findings triage, PHI pilot, PHI runbook, security checklist, roadmap, status, and current handoff guards.
+- Kept Slice 412 planning-only and synthetic-safe: no remediation implementation, no real PHI triage, no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
+- Local verification passed: focused backend guard suite 3 files / 25 tests; full backend suite 163 files / 1475 tests; backend build; `git diff --check` with CRLF warnings only; unstaged diff secret-shaped value scan returned no matches.
+- Next recommended slice: docs/static Pilot Readiness rehearsal findings remediation verification evidence checklist.
+
+### CURRENT_STATE
+- branch: main
+- feature commit hash: pending until Slice 412 feature commit is created
+- push status: not pushed yet; hosted CI evidence still points to Slice 411 feature commit `06827941ac044cbc418d3264662fc3f46dcb382a` with Web Sync CI run `28383408427`
+- clean/dirty working tree: dirty with only Slice 412 docs/static planning guard, tests, and coordination/status docs intended
+- current repo state: local main at Slice 412 pilot-readiness rehearsal findings remediation scope evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files intended.
+
+### RISK_MATRIX
+- known risks: none known for Slice 412; local backend verification is green.
+- side effects: none expected; docs/static planning guard and static tests only.
+- skipped checks: none decided yet; web/UI/iOS remain unchanged by this slice.
 - environmental limitations: Windows pwsh; local Docker service startup not required for docs/static slice.
 
 ### LOOP_CONTROL

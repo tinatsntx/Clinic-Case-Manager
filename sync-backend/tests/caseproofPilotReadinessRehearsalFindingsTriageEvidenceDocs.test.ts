@@ -63,7 +63,7 @@ describe("CaseProof pilot readiness rehearsal findings triage checklist", () => 
       "Rehearsal findings triage means the owner can review a metadata-only list",
       "Standing implementation approval is not PHI owner GO",
       "A green local test, a green CI run, this checklist, or a findings triage template alone cannot approve PHI entry",
-      "After this checklist, the next safe pilot-readiness slice should stay docs/static"
+      "After this checklist, the docs/static rehearsal findings remediation scope evidence checklist is captured"
     ]) {
       expect(checklist).toContain(phrase);
     }

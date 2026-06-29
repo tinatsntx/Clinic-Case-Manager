@@ -45,6 +45,7 @@ This checklist must be satisfied before any production web app, backend, or sync
 - Review the final pre-entry packet handoff evidence as metadata-only proof before any pilot entry; do not commit owner-held packets, signatures, raw logs, patient identifiers, contact rosters, production env files, backups, exports, credentialed links, or PHI.
 - Review the pre-entry dry-run rehearsal evidence as metadata-only proof before any pilot entry; do not commit rehearsal packets, real case details, patient identifiers, screenshots, raw logs, raw payloads, production env files, backups, exports, credentialed links, or PHI.
 - Review the rehearsal findings triage evidence as metadata-only proof before any pilot entry; do not commit findings packets, raw finding evidence, patient identifiers, screenshots, raw logs, raw payloads, remediation notes with real identifiers, production env files, backups, exports, credentialed links, or PHI.
+- Review the rehearsal findings remediation scope evidence as metadata-only proof before any pilot entry; do not commit remediation scope packets, proposed fix notes with real identifiers, tickets, assignments, notifications, closure/archive records, patient identifiers, screenshots, raw logs, raw payloads, production env files, backups, exports, credentialed links, or PHI.
 
 ## Encryption
 

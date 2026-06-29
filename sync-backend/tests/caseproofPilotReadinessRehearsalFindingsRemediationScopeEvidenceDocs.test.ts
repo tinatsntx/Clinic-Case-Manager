@@ -63,7 +63,7 @@ describe("CaseProof pilot readiness rehearsal findings remediation scope checkli
       "Rehearsal findings remediation scope means the owner can review whether a triaged finding has a narrow follow-up slice label",
       "Standing implementation approval is not remediation scope approval",
       "A green local test, a green CI run, this checklist, a scope label, or a findings triage template alone cannot approve PHI entry",
-      "After this checklist, the next safe pilot-readiness slice should stay docs/static"
+      "After this checklist, the docs/static rehearsal findings remediation verification evidence checklist is captured"
     ]) {
       expect(checklist).toContain(phrase);
     }
@@ -95,6 +95,9 @@ describe("CaseProof pilot readiness rehearsal findings remediation scope checkli
 
     expect(readRepoFile("docs/caseproof-pilot-readiness-rehearsal-findings-triage-evidence-checklist.md")).toContain(
       checklistPath
+    );
+    expect(readRepoFile("docs/caseproof-pilot-readiness-rehearsal-findings-remediation-scope-evidence-checklist.md")).toContain(
+      "docs/caseproof-pilot-readiness-rehearsal-findings-remediation-verification-evidence-checklist.md"
     );
     expect(readRepoFile("docs/web-sync/phi-pilot-go-no-go.md")).toContain(checklistPath);
     expect(readRepoFile("docs/web-sync/phi-production-runbook.md")).toContain(checklistPath);

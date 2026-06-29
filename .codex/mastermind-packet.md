@@ -14,6 +14,26 @@ Updated: 2026-06-29
 
 #### Latest Local-Verified Slice
 
+Slice 413: Pilot Readiness rehearsal findings remediation verification evidence checklist planning.
+
+Commit message:
+
+```text
+docs: add CaseProof pilot remediation verification checklist
+```
+
+Observed results:
+
+- Added `docs/caseproof-pilot-readiness-rehearsal-findings-remediation-verification-evidence-checklist.md` as a docs/static pilot-readiness planning guard for remediation verification labels, verification coordinator, owner/clinical/technical/security/support reviewer roles, source triage and remediation-scope artifact labels, source finding labels, exact remediation slice labels, local verification, hosted CI verification, reviewer verification, rollback/backout verification, no-regression labels, remaining blocker labels, no-write/no-send and no-PHI-in-repo labels, owner-held evidence storage labels, metadata-only matrix rows, stop-entry, rollback, resume, follow-up slice labels, and fail-closed conditions before any future PHI pilot owner GO.
+- Added `sync-backend/tests/caseproofPilotReadinessRehearsalFindingsRemediationVerificationEvidenceDocs.test.ts` to pin the remediation verification fields, metadata-only matrix rows, fail-closed readiness conditions, non-approval boundaries, links to existing PHI/pilot/security artifacts, and no runtime/config/route/client/deploy/native adoption.
+- Local verification passed: focused backend guard suite 3 files / 25 tests; full backend suite 164 files / 1484 tests; backend build; `git diff --check` with CRLF warnings only; unstaged diff secret-shaped value scan returned no matches.
+- Hosted Web Sync CI evidence remains current through Slice 412 until Slice 413 is pushed and checked: run `28384900692` passed for feature commit `0f3a8cbc0073e1516d22437652932d0ecedf0497`.
+- Kept the Slice 413 planning guard docs/static only: no verification execution, no remediation implementation, no real PHI triage, no PHI entry approval, no pilot start, no final owner GO, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
+
+Next active candidate after Slice 413 should be a docs/static unresolved rehearsal findings final entry-blocker reconciliation evidence checklist, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, finding closure, finding archive, remake/rework event writes, uploads/storage, AI/model calls, production flag enablement, auth integration changes, role/MFA enforcement changes, user provisioning, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, pilot start, paid/destructive/vendor action, or PHI behavior.
+
+## Historical Latest Local-Verified Slice
+
 Slice 412: Pilot Readiness rehearsal findings remediation scope evidence checklist planning.
 
 Commit message:

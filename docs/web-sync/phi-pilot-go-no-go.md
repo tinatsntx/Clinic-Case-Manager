@@ -399,6 +399,127 @@ The freshness review fails closed if any of these are true:
 - client-supplied `accountId`, `labId`, route, packet, audit label, disposition label, reconciliation label, owner decision label, freshness label, case slot, entry window, operator, or shortcut fields could override server-held scope;
 - the freshness review implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, or operational routing action.
 
+## Post-Freshness Stop-Entry Readiness Review
+
+Before any first-case entry, the PHI pilot go/no-go package must review the post-freshness stop-entry readiness posture after the owner-decision freshness review and before any owner-held first-case entry activity. This review is metadata-only. It does not approve PHI entry, start a pilot, release first-case entry, release a case slot, create a case, enable production flags, change auth or role/MFA enforcement, provision users, write data, send, export, upload/store, call AI, exchange with labs, issue public links, run backup jobs, run restore jobs, export logs, notify, alert, schedule follow-ups, escalate, assign work, create tickets, create incidents, resolve, close, archive, write remake/rework events, take paid/destructive/vendor action, add PHI behavior, or create runtime behavior.
+
+Review sources:
+
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-audit-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-decision-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-owner-go-no-go-packet-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-final-owner-phi-entry-go-no-go-recertification-evidence-checklist.md`;
+- `docs/web-sync/phi-production-runbook.md`;
+- `scripts/web-sync-phi-production-gate.mjs`.
+
+The owner-held post-freshness stop-entry readiness review must record these metadata-only fields:
+
+- PHI pilot go/no-go post-freshness stop-entry readiness review label;
+- stop-entry readiness coordinator;
+- owner decision authority;
+- stop-entry authority;
+- rollback owner;
+- resume authority;
+- clinical stop-entry readiness reviewer role;
+- technical stop-entry readiness reviewer role;
+- security/compliance stop-entry readiness reviewer role;
+- support/on-call stop-entry readiness reviewer role;
+- source PHI pilot go/no-go owner-decision freshness artifact label;
+- source audit disposition reconciliation artifact label;
+- source final owner PHI-entry go/no-go recertification artifact label;
+- source owner go/no-go packet artifact label;
+- source release audit disposition review artifact label;
+- source release audit artifact label;
+- source release decision artifact label;
+- exact feature commit/CI evidence label;
+- exact PHI production gate pass label;
+- approved doctor-office account label;
+- approved lab-or-route label;
+- approved route-type label;
+- approved case-slot label;
+- approved first-case entry window label;
+- approved first-case entry operator role label;
+- owner decision freshness window;
+- owner decision timestamp label;
+- freshness review timestamp label;
+- stop-entry readiness review timestamp label;
+- current owner decision label: `GO`, `NO-GO`, or `DEFER`;
+- current final recertification label: `RECERTIFIED_GO`, `RECERTIFIED_NO_GO`, or `RECERTIFIED_DEFERRED`;
+- owner decision freshness status label: `OWNER_DECISION_FRESH`, `OWNER_DECISION_STALE`, or `OWNER_DECISION_BLOCKED`;
+- PHI pilot go/no-go reconciliation status label: `PHI_GO_NO_GO_RECONCILED`, `BLOCKED`, or `DEFERRED`;
+- current PHI production gate status: `PASS`, `FAIL`, or `DEFERRED`;
+- stop-entry readiness status label: `STOP_ENTRY_READY`, `STOP_ENTRY_STALE`, or `STOP_ENTRY_BLOCKED`;
+- rollback readiness status label: `ROLLBACK_READY`, `ROLLBACK_STALE`, or `ROLLBACK_BLOCKED`;
+- resume readiness status label: `RESUME_READY`, `RESUME_STALE`, or `RESUME_BLOCKED`;
+- unresolved blocker zero-count label;
+- no-write/no-send attestation label;
+- no-PHI-in-repo attestation label;
+- owner-held PHI go/no-go post-freshness stop-entry readiness evidence storage label.
+
+The owner-held post-freshness stop-entry readiness matrix must include one metadata-only row for each stop-entry readiness evidence domain needed before first-case entry:
+
+- stop-entry evidence domain label;
+- source checklist path;
+- source artifact label;
+- stop-entry authority label;
+- rollback owner label;
+- resume authority label;
+- owner-held artifact label;
+- required freshness window;
+- current, stale, missing, or conflicting evidence status;
+- current owner decision label;
+- current final recertification label;
+- owner decision freshness status label;
+- current PHI production gate status;
+- PHI pilot go/no-go impact;
+- first-case entry impact;
+- blocker label;
+- stop-entry dependency;
+- rollback dependency;
+- resume dependency;
+- no-write/no-send proof label;
+- no-PHI-in-repo proof label;
+- owner-held storage label;
+- stop-entry readiness status: `STOP_ENTRY_READY`, `STOP_ENTRY_STALE`, or `STOP_ENTRY_BLOCKED`.
+
+PHI pilot go/no-go post-freshness stop-entry readiness review remains blocked until all of these are true:
+
+- the source owner-decision freshness artifact, audit disposition reconciliation artifact, final owner PHI-entry go/no-go recertification artifact, owner go/no-go packet, release audit disposition review artifact, release audit artifact, and release decision artifact are complete, current, owner-reviewed, and owner-held outside this repository;
+- the current owner decision remains `GO` and remains inside the owner decision freshness window;
+- the final owner recertification remains `RECERTIFIED_GO`;
+- the owner decision freshness status remains `OWNER_DECISION_FRESH`;
+- the PHI pilot go/no-go reconciliation status remains `PHI_GO_NO_GO_RECONCILED`;
+- the source audit disposition label remains `AUDIT_DISPOSITION_GO` and the source disposition status remains `AUDIT_DISPOSITION_RECORDED`;
+- the source release audit label remains `ENTRY_RELEASE_AUDIT_PASS` and the source release audit status remains `RELEASE_AUDIT_RECORDED`;
+- the current PHI production resource gate remains `PASS` for the exact owner-reviewed backend, web, and database labels;
+- stop-entry readiness status is `STOP_ENTRY_READY`;
+- rollback readiness status is `ROLLBACK_READY`;
+- resume readiness status is `RESUME_READY`;
+- the first-case entry freeze, release-readiness, release decision, release audit, audit disposition, audit disposition reconciliation, owner-decision freshness, final recertification, and owner go/no-go packet labels all point to the same one-case scope;
+- exactly one doctor-office account, one lab or route target, one route-type label, one case slot, one entry window, and one operator role label remain approved;
+- no unresolved entry-blocking finding remains without separately verified remediation evidence and owner-held rationale;
+- backup/restore proof, backend log review, support/on-call, role/MFA, BAA/vendor, final smoke, fresh backup/snapshot, stop-entry, rollback, and resume evidence remain current;
+- the post-freshness stop-entry readiness review contains no patient names, patient identifiers, case notes, OCR text, images, attachments, raw logs, raw payloads, prompts, model responses, screenshots, support rosters, staff contact details, signatures, production env files, tokens, credentialed URLs, database URLs, exports, backups, or PHI.
+
+The post-freshness stop-entry readiness review fails closed if any of these are true:
+
+- the owner-decision freshness artifact, audit disposition reconciliation artifact, final recertification artifact, owner go/no-go packet, audit disposition review artifact, release audit artifact, release decision artifact, PHI gate evidence, exact feature commit/CI evidence, one-case scope label, stop-entry label, rollback label, or resume label is missing, stale, ambiguous, conflicting, broader than the approved one-case scope, oral-only, or stored with real identifiers in the repository;
+- the owner decision label is missing, stale, conflicting, outside the owner decision freshness window, not `GO`, or not owner-held with the rest of the PHI pilot go/no-go package;
+- the final owner recertification label is missing, stale, conflicting, or not `RECERTIFIED_GO`;
+- the owner decision freshness status is missing, stale, conflicting, or not `OWNER_DECISION_FRESH`;
+- the PHI pilot go/no-go reconciliation status is missing, stale, conflicting, or not `PHI_GO_NO_GO_RECONCILED`;
+- the current PHI production gate status is missing, stale, conflicting, or not `PASS`;
+- the stop-entry readiness status is missing, stale, conflicting, or not `STOP_ENTRY_READY`;
+- the rollback readiness status is missing, stale, conflicting, or not `ROLLBACK_READY`;
+- the resume readiness status is missing, stale, conflicting, or not `RESUME_READY`;
+- the audit disposition label is missing, stale, conflicting, not `AUDIT_DISPOSITION_GO`, or not paired with `AUDIT_DISPOSITION_RECORDED`;
+- the release audit label is missing, stale, conflicting, not `ENTRY_RELEASE_AUDIT_PASS`, or not paired with `RELEASE_AUDIT_RECORDED`;
+- any `NO-GO`, `DEFER`, `RECERTIFIED_NO_GO`, `RECERTIFIED_DEFERRED`, `AUDIT_DISPOSITION_NO_GO`, `AUDIT_DISPOSITION_DEFERRED`, `ENTRY_RELEASE_AUDIT_FAIL`, `ENTRY_RELEASE_AUDIT_DEFERRED`, `FAIL`, `BLOCKED`, `DEFERRED`, `OWNER_DECISION_STALE`, `OWNER_DECISION_BLOCKED`, `STOP_ENTRY_STALE`, `STOP_ENTRY_BLOCKED`, `ROLLBACK_STALE`, `ROLLBACK_BLOCKED`, `RESUME_STALE`, or `RESUME_BLOCKED` label is treated as safe for PHI pilot entry;
+- any `STOP_ENTRY_READY`, `ROLLBACK_READY`, or `RESUME_READY` label is treated as PHI entry, pilot start, first-case entry release, case-slot release, case creation, production flag approval, auth approval, user-provisioning approval, lab exchange approval, or a substitute for a signed owner GO, final owner recertification, owner-decision freshness, reconciliation, and current PHI production gate `PASS`;
+- more than one case, account, lab, route target, route-type label, case slot, first-case entry window, operator role, owner decision, owner decision timestamp, freshness row, stop-entry row, rollback row, or resume row is approved;
+- client-supplied `accountId`, `labId`, route, packet, audit label, disposition label, reconciliation label, owner decision label, freshness label, stop-entry label, rollback label, resume label, case slot, entry window, operator, or shortcut fields could override server-held scope;
+- the post-freshness stop-entry readiness review implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, operational routing action, first-case entry release, case-slot release, case creation, pilot start, PHI entry, or PHI behavior.
+
 ## Owner Go/No-Go
 
 - Decision: `GO` / `NO-GO`

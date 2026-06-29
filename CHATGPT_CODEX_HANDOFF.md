@@ -9,8 +9,8 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Current branch for active work: `main`, tracking `origin/main`.
 - Latest local-verified CaseProof slice before the next coordination update: Slice 406 Pilot Readiness support/on-call ownership evidence checklist planning.
 - Most recent CI-verified coordination marker before Slice 404: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
-- Latest CI-verified CaseProof feature slice: Slice 405 at `413b28e6e663f4e58c2ea6474cf076e9c9de633c`, with Web Sync CI run `28376655399` passed.
-- Current local marker after Slice 406 implementation: support/on-call ownership evidence checklist planning is docs/static only; local verification passed and latest hosted Web Sync CI run `28376655399` passed for Slice 405 feature commit `413b28e6e663f4e58c2ea6474cf076e9c9de633c`.
+- Latest CI-verified CaseProof feature slice: Slice 406 at `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`, with Web Sync CI run `28377696982` passed.
+- Current local marker after Slice 406 implementation: support/on-call ownership evidence checklist planning is docs/static only; local verification passed and hosted Web Sync CI run `28377696982` passed for `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: Slice 406 docs/static checklist, static guard coverage, and coordination/status docs are intentionally modified.

@@ -19,9 +19,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest local-verified slice in this working tree: Slice 406 Pilot Readiness support/on-call ownership evidence checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `413b28e6e663f4e58c2ea6474cf076e9c9de633c`
-- Latest GitHub CI evidence: Web Sync CI run `28376655399` passed for `413b28e6e663f4e58c2ea6474cf076e9c9de633c`; previous Slice 404 Web Sync CI run `28375732305` passed for `c323f7ae085f7de73f88cb9ed565fece93c272fc`.
-- Latest audited repository marker: `413b28e6e663f4e58c2ea6474cf076e9c9de633c`; Web Sync CI run `28376655399` passed for that Slice 405 feature commit.
+- Latest GitHub CI-verified CaseProof repository marker: `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`
+- Latest GitHub CI evidence: Web Sync CI run `28377696982` passed for `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`; previous Slice 405 Web Sync CI run `28376655399` passed for `413b28e6e663f4e58c2ea6474cf076e9c9de633c`.
+- Latest audited repository marker: `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`; Web Sync CI run `28377696982` passed for that Slice 406 feature commit.
 - Current local marker: Slice 406 docs/static pilot-readiness support/on-call ownership evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
 - Current worktree note: Slice 406 docs/static checklist, static guard coverage, and coordination/status docs are intentionally modified and ready for commit.
 
@@ -3829,9 +3829,9 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### CURRENT_STATE
 - branch: main
-- feature commit hash: local Slice 406 commit pending
-- push status: ready for guarded commit and push
-- clean/dirty working tree: dirty with intended Slice 406 docs/static and guard-test changes
+- feature commit hash: `b3fda1c7a74fa6b9e01d2c211d8c4de2d103cdec`
+- push status: pushed and CI-verified with Web Sync CI run `28377696982`
+- clean/dirty working tree: clean after feature commit, with coordination marker pending
 - current repo state: local main at Slice 406 pilot-readiness support/on-call ownership evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
 
 ### RISK_MATRIX

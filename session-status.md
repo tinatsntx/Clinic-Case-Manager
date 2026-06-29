@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 409 Pilot Readiness final pre-entry packet handoff evidence checklist planning.
+- Latest local-verified slice in this working tree: Slice 410 Pilot Readiness pre-entry dry-run rehearsal evidence checklist planning.
 - Latest GitHub CI-verified CaseProof repository marker: `1d9d0395fd2cdaa596748ba31ea26e603fb2539b`
 - Latest GitHub CI evidence: Web Sync CI run `28381090363` passed for `1d9d0395fd2cdaa596748ba31ea26e603fb2539b`; previous Slice 408 Web Sync CI run `28379802895` passed for `a0fac535eb76138c7de972c3275555f9dd3bc472`.
 - Latest audited repository marker: `1d9d0395fd2cdaa596748ba31ea26e603fb2539b`; Web Sync CI run `28381090363` passed for that Slice 409 feature commit.
-- Current local marker: Slice 409 docs/static pilot-readiness final pre-entry packet handoff evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
-- Current worktree note: Slice 409 docs/static checklist and static guard coverage are complete locally; hosted CI evidence now points to Slice 409 feature commit `1d9d0395fd2cdaa596748ba31ea26e603fb2539b` with Web Sync CI run `28381090363` passed.
+- Current local marker: Slice 410 docs/static pilot-readiness pre-entry dry-run rehearsal evidence checklist planning is complete locally and local verification has passed on top of clean `main`.
+- Current worktree note: Slice 410 docs/static checklist and static guard coverage are complete locally; hosted CI evidence still points to Slice 409 feature commit `1d9d0395fd2cdaa596748ba31ea26e603fb2539b` with Web Sync CI run `28381090363` passed until Slice 410 is pushed and checked.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3881,6 +3881,27 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: iOS (Windows host per AGENTS.md).
 - environmental limitations: Windows pwsh; local Docker service startup not required for compose config.
+
+### Slice 410 Verification Summary
+
+- Added docs/static CaseProof Pilot Readiness pre-entry dry-run rehearsal evidence checklist planning in `docs/caseproof-pilot-readiness-pre-entry-dry-run-rehearsal-evidence-checklist.md`.
+- Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessPreEntryDryRunRehearsalEvidenceDocs.test.ts` and refreshed adjacent final pre-entry and current handoff guards.
+- Kept Slice 410 planning-only and synthetic-safe: no rehearsal execution, no PHI entry approval, no pilot start, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event write, no support ticket or incident record creation, no paid/destructive/vendor action, and no PHI behavior.
+- Local verification passed: focused backend guard suite 3 files / 25 tests; full backend suite 161 files / 1457 tests; backend build; `git diff --check` with CRLF warnings only.
+- Next recommended slice: docs/static Pilot Readiness rehearsal findings triage evidence checklist.
+
+### CURRENT_STATE
+- branch: main
+- feature commit hash: pending until Slice 410 feature commit is created
+- push status: not pushed yet; hosted CI evidence still points to Slice 409 feature commit `1d9d0395fd2cdaa596748ba31ea26e603fb2539b` with Web Sync CI run `28381090363`
+- clean/dirty working tree: dirty with only Slice 410 docs/static planning guard, tests, and coordination/status docs intended
+- current repo state: local main at Slice 410 pilot-readiness pre-entry dry-run rehearsal evidence checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files intended.
+
+### RISK_MATRIX
+- known risks: none known for Slice 410; local backend verification is green.
+- side effects: none expected; docs/static planning guard and static tests only.
+- skipped checks: web tests/build (unchanged runtime/UI); iOS (Windows host per AGENTS.md).
+- environmental limitations: Windows pwsh; local Docker service startup not required for docs/static slice.
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE

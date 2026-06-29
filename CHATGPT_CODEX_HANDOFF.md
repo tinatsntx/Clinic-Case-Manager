@@ -7,13 +7,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 403 Pilot Readiness BAA/vendor posture checklist planning.
-- Most recent audited coordination marker before this status update: `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`; direct GitHub run lookup returned no workflow runs for that docs-only handoff marker.
-- Latest CI-verified CaseProof feature slice: Slice 402 at `9d844e458d825b4798e3487f4c7d26da8361bb92`, with Web Sync CI run `28266981073` passed.
-- Current local marker after Slice 403 verification: local working tree is based on `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`; focused backend guard suite, full backend suite, full web suite, backend build, web build, compose config, whitespace check, and secret-token scan passed locally. Latest hosted CI-verified CaseProof feature marker is `9d844e458d825b4798e3487f4c7d26da8361bb92` with Web Sync CI run `28266981073` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 403 Pilot Readiness BAA/vendor posture checklist planning at feature commit `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`.
+- Most recent audited coordination marker before Slice 403: `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`; direct GitHub run lookup returned no workflow runs for that docs-only handoff marker.
+- Latest CI-verified CaseProof feature slice: Slice 403 at `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`, with Web Sync CI run `28374431105` passed.
+- Current local marker after Slice 403 verification: focused backend guard suite, full backend suite, full web suite, backend build, web build, compose config, whitespace check, and secret-token scan passed locally. Hosted Web Sync CI run `28374431105` passed for Slice 403 feature commit `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
-- Current local note: only the CaseProof Slice 403 pilot-readiness BAA/vendor posture checklist planning files, static guard tests, and coordination/status docs are intentionally modified before commit.
+- Current local note: Slice 403 feature work is pushed and CI-verified; this coordination marker records the CI evidence and next docs/static pilot-readiness target.
 - Slice 119 direct GitHub check: `gh run list --commit 183377cff735dd4b96e3e338950e7cbcc5d3e20d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 118 direct GitHub check: `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 120 direct GitHub check: `gh run view 27909104586 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27909104586` completed successfully for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`.

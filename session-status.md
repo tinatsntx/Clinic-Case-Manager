@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 403 Pilot Readiness BAA/vendor posture checklist planning.
-- Latest GitHub CI-verified CaseProof repository marker: `9d844e458d825b4798e3487f4c7d26da8361bb92`
-- Latest GitHub CI evidence: Web Sync CI run `28266981073` passed for `9d844e458d825b4798e3487f4c7d26da8361bb92`; docs-only marker `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5` returned no workflow runs.
-- Latest audited repository marker: `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5`; no workflow runs were attached to that docs-only handoff marker.
-- Current local marker: Slice 403 docs/static pilot-readiness BAA/vendor posture checklist planning is complete locally with verification passed and ready for guarded commit/push on top of clean `main`.
-- Current worktree note: only Slice 403 docs/static checklist, static guard test, and coordination/status docs are intentionally modified.
+- Latest local-verified slice in this working tree: Slice 403 Pilot Readiness BAA/vendor posture checklist planning at feature commit `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`.
+- Latest GitHub CI-verified CaseProof repository marker: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`
+- Latest GitHub CI evidence: Web Sync CI run `28374431105` passed for `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; earlier docs-only marker `51320496826fe85f7a2b3ef4bb9736d31d5c0ce5` returned no workflow runs.
+- Latest audited repository marker: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`; Web Sync CI run `28374431105` passed for that Slice 403 feature commit.
+- Current local marker: Slice 403 docs/static pilot-readiness BAA/vendor posture checklist planning is pushed and CI-verified; this coordination marker records the evidence on top of clean `main`.
+- Current worktree note: Slice 403 feature work is complete; only coordination/status evidence is refreshed in this marker.
 
 ## Current Turn Verification Slice (Iteration 1)
 
@@ -3761,18 +3761,18 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 - Added docs/static CaseProof Pilot Readiness BAA/vendor posture checklist planning in `docs/caseproof-pilot-readiness-baa-vendor-posture-checklist.md`.
 - Added static guard coverage in `sync-backend/tests/caseproofPilotReadinessBaaVendorPostureDocs.test.ts` and refreshed the current handoff guard in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
 - Kept Slice 403 planning-only and synthetic-safe: no PHI entry approval, no pilot start, no production flag, no route, no UI, no write, no send, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no paid/destructive/vendor action, and no PHI behavior.
-- Local verification passed: focused backend guard suite 2 files / 13 tests; full backend suite 154 files / 1397 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; secret-token scan.
+- Local verification passed: focused backend guard suite 2 files / 13 tests; full backend suite 154 files / 1397 tests; full web suite 22 files / 342 tests; backend build; web build; docker compose config; `git diff --check`; secret-token scan. Hosted verification passed: Web Sync CI run `28374431105` for `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`.
 - Next recommended slice: docs/static Pilot Readiness backup/restore and log-review ownership checklist.
 
 ### CURRENT_STATE
 - branch: main
-- commit hash: pending guarded commit
-- push status: pending guarded push
-- clean/dirty working tree: expected Slice 403 docs/static files and coordination/status docs pending commit
-- current repo state: local main at Slice 403 pilot-readiness BAA/vendor posture checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
+- feature commit hash: `6c68f2fcb1ecf08a81ea0bc1bc412ccb00d1854f`
+- push status: pushed and CI-verified with Web Sync CI run `28374431105`
+- clean/dirty working tree: clean after coordination marker commit
+- current repo state: main at Slice 403 pilot-readiness BAA/vendor posture checklist planning; docs/static only; no secrets, tokens, PHI, behavior changes, or unrelated files.
 
 ### RISK_MATRIX
-- known risks: hosted CI proof will be checked after push; current local proof is green.
+- known risks: none known for Slice 403; feature commit has local and hosted proof.
 - side effects: none expected; docs/static planning guard and static tests only.
 - skipped checks: iOS (Windows host per AGENTS.md).
 - environmental limitations: Windows pwsh; local Docker service startup not required for compose config.

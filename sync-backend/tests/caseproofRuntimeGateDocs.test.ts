@@ -254,7 +254,7 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteStart = handoff.indexOf(currentNoteHeader ?? "");
     const nextNoteStart = handoff.indexOf("\n## ", currentNoteStart + (currentNoteHeader?.length ?? 0));
     const currentNote = handoff.slice(currentNoteStart, nextNoteStart === -1 ? undefined : nextNoteStart);
-    const latestLocalMatch = currentNote.match(/Latest local-verified CaseProof slice .*: Slice (?<slice>\d+)\b/u);
+    const latestLocalMatch = currentNote.match(/Latest local(?:-verified)? CaseProof slice .*: Slice (?<slice>\d+)\b/u);
     const latestCiMatch = currentNote.match(
       /Latest CI-verified CaseProof (?:feature )?slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u
     );
@@ -281,7 +281,7 @@ describe("CaseProof runtime gate planning docs", () => {
     const expectedActionSlice = latestLocalMatch?.groups?.slice ?? latestCiParts?.slice;
     expect(expectedActionSlice).toBeDefined();
     expect(currentNote).toContain(`Current action: continue Phase 9 pilot-readiness planning after Slice ${expectedActionSlice}`);
-    expect(currentNote).toContain("docs/static owner-held first-case entry no-start evidence handoff proof review");
+    expect(currentNote).toContain("docs/static owner-held first-case entry no-start evidence handoff proof custody review");
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("test-only synthetic lab-directory acceptance smoke checks are complete");

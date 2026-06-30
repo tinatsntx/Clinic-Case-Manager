@@ -12,7 +12,7 @@ Updated: 2026-06-30
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Latest Local Slice Under Verification
+#### Latest Local- and CI-Verified Slice
 
 Slice 446: Pilot Readiness PHI pilot go/no-go final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation discrepancy disposition freshness final attestation freshness reconciliation owner presentation readiness freshness review.
 
@@ -22,7 +22,7 @@ Observed local implementation:
 - Added `sync-backend/tests/caseproofPilotReadinessPhiPilotGoNoGoSlice446Docs.test.ts` to pin Slice 446 owner presentation readiness freshness fields, owner-held owner presentation readiness freshness matrix rows, zero-count fail-closed controls, runbook/checklist/status/handoff references, and no runtime/config/route/client/deploy/native adoption.
 - Local verification passed for focused backend docs/static guards 4 files / 19 tests, full backend suite 197 files / 1678 tests, backend build, `git diff --check` with CRLF warnings only, and changed/untracked-file strict secret/PHI-shaped scan across 11 files.
 - Commit message: `docs: add CaseProof PHI owner presentation freshness review`.
-- Hosted verification pending for the Slice 446 feature commit.
+- Hosted verification passed: Web Sync CI run `28467057514` for commit `f1b128d4032d6a5f134fb67d1223106b75d8651e`, with `backend`, `web`, `artifact-guard`, `security-scan`, and `compose-config` jobs successful.
 - Keep the Slice 446 planning guard docs/static only: no PHI entry approval, no pilot start, no first-case entry release, no hold clearing, no entry-window opening, no case-slot release, no case creation, no owner GO, no signed owner decision, no final owner GO, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no evidence refresh, no discrepancy resolution, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
 
 ## Historical Latest Local- and CI-Verified Slice

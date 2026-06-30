@@ -5,6 +5,7 @@ import SwiftUI
 struct DoctorContactEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @StateObject private var labSettings = LabSettingsService.shared
 
     let doctor: DoctorContact?
     let onSaved: (() -> Void)?
@@ -13,6 +14,7 @@ struct DoctorContactEditorSheet: View {
     @State private var emailTo: String
     @State private var emailCC: String
     @State private var phone: String
+    @State private var casePanColor: String
     @State private var sendDailyReport: Bool
     @State private var preferredTimezone: String
     @State private var validationMessage: String?
@@ -24,6 +26,7 @@ struct DoctorContactEditorSheet: View {
         _emailTo = State(initialValue: doctor?.emailTo ?? "")
         _emailCC = State(initialValue: doctor?.emailCC ?? "")
         _phone = State(initialValue: doctor?.phone ?? "")
+        _casePanColor = State(initialValue: doctor.flatMap { LabSettingsService.shared.panColor(forDoctorName: $0.name) } ?? "")
         _sendDailyReport = State(initialValue: doctor?.sendDailyReport ?? true)
         _preferredTimezone = State(initialValue: doctor?.preferredTimezone ?? "America/Chicago")
     }
@@ -45,9 +48,14 @@ struct DoctorContactEditorSheet: View {
                         .keyboardType(.emailAddress)
                     TextField("Phone (optional)", text: $phone)
                         .keyboardType(.phonePad)
+                    TextField("Case pan color", text: $casePanColor)
+                        .textInputAutocapitalization(.words)
                     TextField("Timezone", text: $preferredTimezone)
                         .textInputAutocapitalization(.never)
                     Toggle("Send daily report", isOn: $sendDailyReport)
+                    Text("Use clear labels like Metal, Red, Pink, Purple, Blue, Yellow, Black, White, or Green so Quick Log can match the photo.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 if let validationMessage {
@@ -91,6 +99,7 @@ struct DoctorContactEditorSheet: View {
             return
         }
 
+        let originalDoctorName = doctor?.name
         if let doctor {
             doctor.name = trimmedName
             doctor.emailTo = trimmedTo.isEmpty ? "" : toList.joined(separator: ",")
@@ -113,6 +122,12 @@ struct DoctorContactEditorSheet: View {
 
         do {
             try modelContext.save()
+            if let originalDoctorName,
+               DoctorDailyReportService.doctorIdentityKey(originalDoctorName) != DoctorDailyReportService.doctorIdentityKey(trimmedName) {
+                labSettings.setPanColor("", forDoctorName: originalDoctorName)
+            }
+            labSettings.setPanColor(casePanColor, forDoctorName: trimmedName)
+            labSettings.saveSettings()
             onSaved?()
             dismiss()
         } catch {

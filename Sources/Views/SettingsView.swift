@@ -147,23 +147,6 @@ struct SettingsView: View {
         )
     }
 
-    private var labDoctorNamesForPanColors: [String] {
-        var namesByKey: [String: String] = [:]
-
-        func noteDoctor(_ value: String) {
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = DoctorDailyReportService.doctorIdentityKey(trimmed)
-            guard !trimmed.isEmpty, !key.isEmpty else { return }
-            namesByKey[key] = trimmed
-        }
-
-        doctorContacts.map(\.name).forEach(noteDoctor)
-        labSettings.doctorPresets.forEach(noteDoctor)
-        labSettings.doctorPanColorMappings.map(\.doctorName).forEach(noteDoctor)
-
-        return namesByKey.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-    }
-
     private var webhookValidationMessage: String? {
         let trimmed = sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -399,11 +382,11 @@ struct SettingsView: View {
             inHouseLabWorkflowSection
             dailyLabReportSection
             executiveReportDeliverySection
-            doctorDailyReportDeliverySection
         case .cdlRules:
             cdlTurnaroundRulesSection
             cdlLateCaseRequestDeliverySection
         case .doctors:
+            doctorDailyReportDeliverySection
             doctorContactsSection
             doctorDuplicateReviewSection
         case .equipment:
@@ -533,7 +516,6 @@ struct SettingsView: View {
         Section("In-House Lab Workflow") {
             TextField("Doctor presets (comma or newline separated)", text: $labSettings.doctorPresetsText, axis: .vertical)
             TextField("Default technician name", text: $labSettings.defaultTechnicianName)
-            labDoctorPanColorEditor
             Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
             Toggle("Include lab quick logs in webhook export", isOn: $labSettings.labExportEnabled)
             Toggle("Notify when open lab cases run longer than expected", isOn: $labSettings.queueAgingReminderEnabled)
@@ -607,40 +589,6 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
 
             Text("Task changes update the Lab quick-log picker, workload labels, and lab turnaround reference after you save.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var labDoctorPanColorEditor: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Case pan colors")
-                .font(.caption2.weight(.semibold))
-
-            if labDoctorNamesForPanColors.isEmpty {
-                Text("Add doctor contacts or doctor presets first.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(labDoctorNamesForPanColors, id: \.self) { doctorName in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(doctorName)
-                            .font(.caption.weight(.semibold))
-                        TextField("Case pan color", text: panColorBinding(for: doctorName))
-                            .textInputAutocapitalization(.words)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-
-            let duplicateColors = duplicateCasePanColorNames
-            if !duplicateColors.isEmpty {
-                Text("These colors are assigned to more than one doctor: \(duplicateColors.joined(separator: ", ")). Quick Log will ask you to choose the doctor manually for those colors.")
-                    .font(.caption2)
-                    .foregroundStyle(ClinicVAColor.statusDueSoon)
-            }
-
-            Text("Use clear labels like Metal, Red, Pink, Purple, Blue, Yellow, Black, White, or Green so Quick Log can match the photo.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -837,6 +785,9 @@ struct SettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
+                        Text("Pan color: \(labSettings.panColor(forDoctorName: doctor.name) ?? "Not set")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                         HStack(spacing: 10) {
                             Button("Edit") {
                                 selectedDoctorForEdit = doctor
@@ -854,6 +805,13 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 4)
                 }
+            }
+
+            let duplicateColors = duplicateCasePanColorNames
+            if !duplicateColors.isEmpty {
+                Text("These pan colors are assigned to more than one doctor: \(duplicateColors.joined(separator: ", ")). Quick Log will ask you to choose the doctor manually for those colors.")
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
 
             Button("Add doctor contact") {
@@ -1261,9 +1219,12 @@ struct SettingsView: View {
     }
 
     private func deleteDoctorContact(_ doctor: DoctorContact) {
+        let deletedDoctorName = doctor.name
         modelContext.delete(doctor)
         do {
             try modelContext.save()
+            labSettings.setPanColor("", forDoctorName: deletedDoctorName)
+            labSettings.saveSettings()
             doctorContactMessageIsError = false
             doctorContactMessage = "Doctor contact deleted."
             AppHaptics.success()
@@ -1275,8 +1236,18 @@ struct SettingsView: View {
     }
 
     private func mergeDoctorContacts(primary: DoctorContact, duplicate: DoctorContact) {
+        let primaryPanColor = labSettings.panColor(forDoctorName: primary.name)
+        let duplicatePanColor = labSettings.panColor(forDoctorName: duplicate.name)
+        let duplicateDoctorName = duplicate.name
         do {
             try DoctorContactDedupeService.merge(primary: primary, duplicate: duplicate, in: modelContext)
+            if (primaryPanColor ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let duplicatePanColor,
+               !duplicatePanColor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                labSettings.setPanColor(duplicatePanColor, forDoctorName: primary.name)
+            }
+            labSettings.setPanColor("", forDoctorName: duplicateDoctorName)
+            labSettings.saveSettings()
             doctorContactMessageIsError = false
             doctorContactMessage = "Merged duplicate doctor contacts."
             AppHaptics.success()
@@ -1348,13 +1319,6 @@ struct SettingsView: View {
     private func addCustomLabTaskType() {
         labSettings.addCustomTask()
         AppHaptics.selection()
-    }
-
-    private func panColorBinding(for doctorName: String) -> Binding<String> {
-        Binding(
-            get: { labSettings.panColor(forDoctorName: doctorName) ?? "" },
-            set: { labSettings.setPanColor($0, forDoctorName: doctorName) }
-        )
     }
 
     private var duplicateCasePanColorNames: [String] {

@@ -14,6 +14,26 @@ Updated: 2026-06-30
 
 #### Latest Local-Verified Slice
 
+Slice 427: Pilot Readiness PHI pilot go/no-go final owner-held first-case entry release-window observation review.
+
+Commit message:
+
+```text
+docs: add CaseProof PHI release-window observation review
+```
+
+Observed results:
+
+- Extended `docs/web-sync/phi-pilot-go-no-go.md` with a metadata-only Final Owner-Held First-Case Entry Release-Window Observation Review section for checking source hold-and-release, preflight lock, final entry-readiness freeze, post-freshness stop-entry readiness, owner-decision freshness, audit disposition reconciliation, final owner recertification, owner go/no-go packet, release audit disposition review, release audit, release decision, release-readiness, first-case entry freeze, exact PHI production gate, frozen one-case scope, stop-entry/rollback/resume readiness labels, hold state, release-condition status, hold-and-release posture status, release-window observation status, entry-window guard status, and first-case entry observation state before any first-case entry.
+- Added `sync-backend/tests/caseproofPilotReadinessPhiPilotGoNoGoFinalOwnerHeldFirstCaseEntryReleaseWindowObservationReviewDocs.test.ts` to pin release-window observation fields, owner-held matrix rows, owner freshness/reconciliation/PHI gate/stop-entry/final-freeze/preflight-lock/hold/release-condition/hold-and-release/observation/entry-window guard controls, fail-closed controls, links to existing PHI/pilot/security/release-readiness/release-audit/release-decision/final-recertification artifacts, and no runtime/config/route/client/deploy/native adoption.
+- Updated the PHI production runbook, security/compliance checklist, roadmap, vision status, session status, master prompt, and root handoff so Slice 427 is the current local docs/static planning slice and the next safe action remains docs/static and owner-held.
+- Local verification for Slice 427 passed: focused backend docs/static guards 3 files / 19 tests, full backend suite 178 files / 1586 tests, backend build, `git diff --check` with CRLF warnings only, and changed/untracked-file strict secret value scan with no matches across 10 files.
+- Kept the Slice 427 planning guard docs/static only: no PHI entry approval, no pilot start, no first-case entry release, no hold clearing, no entry-window opening, no case-slot release, no case creation, no final owner GO, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
+
+Next active candidate after Slice 427 should stay docs/static and owner-held: review final owner-held first-case entry entry-window no-start hold posture before any first-case entry, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, finding closure, finding archive, remake/rework event writes, uploads/storage, AI/model calls, production flag enablement, auth integration changes, role/MFA enforcement changes, user provisioning, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, pilot start, PHI entry, case-slot release, case creation, first-case entry release, hold clearing, entry-window opening, paid/destructive/vendor action, or PHI behavior.
+
+## Historical Latest Local-Verified Slice
+
 Slice 426: Pilot Readiness PHI pilot go/no-go final owner-held first-case entry hold-and-release review.
 
 Commit message:
@@ -30,8 +50,6 @@ Observed results:
 - Local verification for Slice 426 passed: focused backend docs/static guards 3 files / 19 tests, full backend suite 177 files / 1580 tests, backend build, `git diff --check` with CRLF warnings only, and changed/untracked-file strict secret value scan with no matches across 10 files.
 - Hosted verification for Slice 426 passed: Web Sync CI run `28444146778` passed for feature commit `1619fb88e58bb95066bfb54814117e3561a8e264`, with `backend`, `web`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Kept the Slice 426 planning guard docs/static only: no PHI entry approval, no pilot start, no first-case entry release, no hold clearing, no case-slot release, no case creation, no final owner GO, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
-
-Next active candidate after Slice 426 should stay docs/static and owner-held: review final owner-held first-case entry release-window observation posture before any first-case entry, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, finding closure, finding archive, remake/rework event writes, uploads/storage, AI/model calls, production flag enablement, auth integration changes, role/MFA enforcement changes, user provisioning, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, pilot start, PHI entry, case-slot release, case creation, first-case entry release, hold clearing, paid/destructive/vendor action, or PHI behavior.
 
 ## Historical Latest Local-Verified Slice
 

@@ -12,7 +12,7 @@ Updated: 2026-06-30
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Latest Local Slice Pending Hosted CI
+#### Latest Local- and CI-Verified Slice
 
 Slice 439: Pilot Readiness PHI pilot go/no-go final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation discrepancy review.
 
@@ -28,7 +28,7 @@ Observed local implementation:
 - Added `sync-backend/tests/caseproofPilotReadinessPhiPilotGoNoGoSlice439Docs.test.ts` to pin Slice 439 discrepancy fields, owner-held discrepancy matrix rows, zero-count fail-closed controls, runbook/checklist/status/handoff references, and no runtime/config/route/client/deploy/native adoption.
 - Updated the PHI production runbook, security/compliance checklist, roadmap, vision status, session status, root handoff, and runtime-docs guard so Slice 439 is the current local docs/static planning slice and the next safe action remains docs/static and owner-held.
 - Local verification passed for Slice 439: focused backend docs/static guards 3 files / 16 tests, full backend suite 190 files / 1650 tests, backend build, `git diff --check` with CRLF warnings only, and changed/untracked-file strict secret-shaped scan across 13 files.
-- Hosted verification is pending for Slice 439. Latest hosted verification remains Slice 438: Web Sync CI run `28457985400` passed for feature commit `a13bdff27299cb83260b44b18b8cce7293c006b2`, with `artifact-guard`, `security-scan`, `compose-config`, `backend`, and `web` jobs successful.
+- Hosted verification passed for Slice 439: Web Sync CI run `28459183005` passed for feature commit `98ae4e05fd952af6c9e46cc583e1301e8e5f3046`, with `backend`, `security-scan`, `compose-config`, `web`, and `artifact-guard` jobs successful.
 - Keep the Slice 439 planning guard docs/static only: no PHI entry approval, no pilot start, no first-case entry release, no hold clearing, no entry-window opening, no case-slot release, no case creation, no final owner GO, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no evidence refresh, no discrepancy resolution, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
 
 ## Historical Latest Local- and CI-Verified Slice

@@ -2670,6 +2670,164 @@ The final owner-held first-case entry no-start evidence handoff proof custody fr
 - client-supplied `accountId`, `labId`, route, packet, proof custody label, proof custody freshness label, proof custody freshness reconciliation label, discrepancy label, discrepancy disposition label, discrepancy disposition freshness label, discrepancy count, owner decision label, freshness label, entry-window opening label, hold-clearing label, case-slot release label, first-case entry observation label, case slot, entry window, operator, or shortcut fields could override server-held scope;
 - the final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness review implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, operational routing action, evidence refresh, discrepancy resolution, finding closure, first-case entry release, hold clearing, entry-window opening, case-slot release, case creation, pilot start, PHI entry, or PHI behavior.
 
+## Final Owner-Held First-Case Entry No-Start Evidence Handoff Proof Custody Freshness Reconciliation Discrepancy Disposition Freshness Reconciliation Review
+
+Before any first-case entry, record whether the final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness review has been reconciled back to the current owner decision, final owner recertification, PHI gate, one-case scope, and no-start state. This freshness reconciliation review ties the fresh discrepancy disposition artifact back to:
+
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-audit-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-decision-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-readiness-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-freeze-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-owner-go-no-go-packet-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-final-owner-phi-entry-go-no-go-recertification-evidence-checklist.md`;
+- `docs/web-sync/phi-production-runbook.md`;
+- `docs/web-sync/security-and-compliance-checklist.md`;
+- `scripts/web-sync-phi-production-gate.mjs`.
+
+This freshness reconciliation review is metadata-only. It records reconciliation labels for the owner-held discrepancy disposition freshness review without copying PHI, patient identifiers, owner signatures, raw logs, screenshots, raw payloads, production env files, backups, exports, credentialed links, discrepancy notes with real identifiers, disposition freshness packets, or first-case entry notes into this repository. It does not refresh evidence, resolve discrepancies, close findings, approve PHI entry, start a pilot, release first-case entry, clear a hold, open an entry window, release a case slot, create a case, or create runtime behavior.
+
+The owner-held final first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation review must record these metadata-only fields:
+
+- PHI pilot go/no-go final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation review label;
+- final first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation coordinator;
+- owner no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation authority;
+- source final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness artifact label;
+- source final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition artifact label;
+- source final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy artifact label;
+- source final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation artifact label;
+- source final owner-held first-case entry no-start evidence handoff proof custody freshness artifact label;
+- source final owner-held first-case entry no-start evidence handoff proof custody artifact label;
+- source final owner-held first-case entry no-start evidence handoff proof artifact label;
+- source final owner-held first-case entry no-start evidence handoff artifact label;
+- source final owner-held first-case entry no-start reconciliation artifact label;
+- exact feature commit/CI evidence label;
+- exact PHI production gate pass label;
+- approved doctor-office account label;
+- approved lab-or-route label;
+- approved route-type label;
+- approved case-slot label;
+- approved first-case entry window label;
+- approved first-case entry operator role label;
+- current owner decision label: `GO`, `NO-GO`, or `DEFER`;
+- current final recertification label: `RECERTIFIED_GO`, `RECERTIFIED_NO_GO`, or `RECERTIFIED_DEFERRED`;
+- owner decision freshness status label: `OWNER_DECISION_FRESH`, `OWNER_DECISION_STALE`, or `OWNER_DECISION_BLOCKED`;
+- PHI pilot go/no-go reconciliation status label: `PHI_GO_NO_GO_RECONCILED`, `BLOCKED`, or `DEFERRED`;
+- current PHI production gate status: `PASS`, `FAIL`, or `DEFERRED`;
+- no-start evidence handoff proof custody status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_HELD`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_STALE`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_BLOCKED`;
+- no-start evidence handoff proof custody freshness status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESH`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_STALE`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_BLOCKED`;
+- no-start evidence handoff proof custody freshness reconciliation status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_STALE`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_BLOCKED`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_CLEAR`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_OPEN`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_BLOCKED`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_CLEAR`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_OPEN`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_BLOCKED`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESH`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_STALE`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_BLOCKED`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILIATION_STALE`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILIATION_BLOCKED`;
+- discrepancy disposition freshness reconciliation window label;
+- discrepancy disposition freshness reconciliation timestamp label;
+- discrepancy disposition freshness reconciliation reviewer label;
+- discrepancy disposition freshness reconciliation zero-count label;
+- stale disposition freshness reconciliation artifact zero-count label;
+- missing disposition freshness reconciliation artifact zero-count label;
+- ambiguous disposition freshness reconciliation artifact zero-count label;
+- conflicting disposition freshness reconciliation artifact zero-count label;
+- broader-than-one-case-scope disposition freshness reconciliation zero-count label;
+- oral-only disposition freshness reconciliation zero-count label;
+- PHI-in-repo disposition freshness reconciliation zero-count label;
+- unresolved discrepancy disposition freshness reconciliation zero-count label;
+- deferred discrepancy disposition freshness reconciliation zero-count label;
+- entry-window opening state: `ENTRY_WINDOW_NOT_OPENED`, `ENTRY_WINDOW_OPENING_STALE`, or `ENTRY_WINDOW_OPENING_BLOCKED`;
+- first-case hold clearing state: `FIRST_CASE_HOLD_NOT_CLEARED`, `FIRST_CASE_HOLD_CLEARING_STALE`, or `FIRST_CASE_HOLD_CLEARING_BLOCKED`;
+- case-slot release state: `CASE_SLOT_NOT_RELEASED`, `CASE_SLOT_RELEASE_STALE`, or `CASE_SLOT_RELEASE_BLOCKED`;
+- first-case entry observation state: `FIRST_CASE_ENTRY_NOT_STARTED`, `FIRST_CASE_ENTRY_OBSERVATION_STALE`, or `FIRST_CASE_ENTRY_OBSERVATION_BLOCKED`;
+- unresolved blocker zero-count label;
+- no-write/no-send attestation label;
+- no-refresh/no-resolution/no-closure attestation label;
+- no-PHI-in-repo attestation label;
+- owner-held PHI go/no-go final first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation storage label.
+
+The owner-held final first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation matrix must include one metadata-only row for each disposition freshness reconciliation domain needed before first-case entry:
+
+- first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation domain label;
+- source checklist path;
+- source discrepancy disposition freshness artifact label;
+- owner-held discrepancy disposition freshness reconciliation artifact label;
+- required discrepancy disposition freshness reconciliation window;
+- discrepancy type label: `NONE`, `STALE`, `MISSING`, `AMBIGUOUS`, `CONFLICTING`, `BROADER_THAN_SCOPE`, `ORAL_ONLY`, or `PHI_IN_REPO`;
+- discrepancy disposition label: `CLEAR`, `OPEN`, `BLOCKED`, or `DEFERRED`;
+- discrepancy disposition freshness label: `FRESH`, `STALE`, `BLOCKED`, or `DEFERRED`;
+- discrepancy disposition freshness reconciliation label: `RECONCILED`, `STALE`, `BLOCKED`, or `DEFERRED`;
+- discrepancy disposition freshness reconciliation status label;
+- current owner decision label;
+- current final recertification label;
+- owner decision freshness status label;
+- PHI pilot go/no-go reconciliation status label;
+- current PHI production gate status;
+- no-start evidence handoff proof custody status label;
+- no-start evidence handoff proof custody freshness status label;
+- no-start evidence handoff proof custody freshness reconciliation status label;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy status label;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition status label;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness status label;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation status label;
+- entry-window opening state label;
+- first-case hold clearing state label;
+- case-slot release state label;
+- first-case entry observation state label;
+- PHI pilot go/no-go impact;
+- first-case entry impact;
+- blocker label;
+- no-write/no-send proof label;
+- no-refresh/no-resolution/no-closure proof label;
+- no-PHI-in-repo proof label;
+- owner-held storage label;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation status: `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILIATION_STALE`, or `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILIATION_BLOCKED`.
+
+PHI pilot go/no-go final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation review remains blocked until all of these are true:
+
+- the source final first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness artifact, discrepancy disposition artifact, discrepancy artifact, reconciliation artifact, proof custody freshness artifact, proof custody artifact, no-start evidence handoff proof artifact, no-start evidence handoff artifact, no-start reconciliation artifact, entry-window no-start hold artifact, release-window observation artifact, first-case entry hold-and-release artifact, first-case entry preflight lock artifact, final entry-readiness freeze artifact, post-freshness stop-entry readiness artifact, owner-decision freshness artifact, audit disposition reconciliation artifact, final owner PHI-entry go/no-go recertification artifact, owner go/no-go packet, release audit disposition review artifact, release audit artifact, release decision artifact, release-readiness artifact, and first-case entry freeze artifact are complete, current, owner-reviewed, owner-held outside this repository, inside the recorded discrepancy disposition freshness reconciliation window, and reconciled against the current owner-held go/no-go packet;
+- the current owner decision remains `GO` and remains inside the owner decision freshness window;
+- the final owner recertification remains `RECERTIFIED_GO`;
+- the owner decision freshness status remains `OWNER_DECISION_FRESH`;
+- the PHI pilot go/no-go reconciliation status remains `PHI_GO_NO_GO_RECONCILED`;
+- the current PHI production resource gate remains `PASS` for the exact owner-reviewed backend, web, and database labels;
+- no-start evidence handoff proof custody status is `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_HELD`;
+- no-start evidence handoff proof custody freshness status is `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESH`;
+- no-start evidence handoff proof custody freshness reconciliation status is `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILED`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy status is `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_CLEAR`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition status is `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_CLEAR`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness status is `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESH`;
+- no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation status is `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILED`;
+- discrepancy disposition freshness reconciliation, stale disposition freshness reconciliation artifact, missing disposition freshness reconciliation artifact, ambiguous disposition freshness reconciliation artifact, conflicting disposition freshness reconciliation artifact, broader-than-one-case-scope disposition freshness reconciliation, oral-only disposition freshness reconciliation, PHI-in-repo disposition freshness reconciliation, unresolved discrepancy disposition freshness reconciliation, and deferred discrepancy disposition freshness reconciliation counts are zero;
+- entry-window opening state is `ENTRY_WINDOW_NOT_OPENED`;
+- first-case hold clearing state is `FIRST_CASE_HOLD_NOT_CLEARED`;
+- case-slot release state is `CASE_SLOT_NOT_RELEASED`;
+- first-case entry observation state is `FIRST_CASE_ENTRY_NOT_STARTED`;
+- exactly one doctor-office account, one lab or route target, one route-type label, one case slot, one entry window, and one operator role label remain approved;
+- no unresolved entry-blocking finding remains without separately verified owner-held rationale outside this repository;
+- the final first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation review contains no patient names, patient identifiers, case notes, OCR text, images, attachments, raw logs, raw payloads, prompts, model responses, screenshots, support rosters, staff contact details, signatures, production env files, tokens, credentialed URLs, database URLs, exports, backups, or PHI.
+
+The final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation review fails closed if any of these are true:
+
+- the final first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness artifact, discrepancy disposition artifact, discrepancy artifact, proof custody freshness artifact, proof custody artifact, no-start evidence handoff proof artifact, no-start evidence handoff artifact, no-start reconciliation artifact, PHI gate evidence, exact feature commit/CI evidence, one-case scope label, entry-window opening state label, hold-clearing state label, case-slot release state label, or first-case entry observation label is missing, stale, ambiguous, conflicting, broader than the approved one-case scope, oral-only, outside the recorded freshness reconciliation window, not reconciled, or stored with real identifiers in the repository;
+- the owner decision label is missing, stale, conflicting, outside the owner decision freshness window, not `GO`, or not owner-held with the rest of the PHI pilot go/no-go package;
+- the no-start evidence handoff proof custody status is missing, stale, conflicting, or not `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_HELD`;
+- the no-start evidence handoff proof custody freshness status is missing, stale, conflicting, or not `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESH`;
+- the no-start evidence handoff proof custody freshness reconciliation status is missing, stale, conflicting, or not `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILED`;
+- the no-start evidence handoff proof custody freshness reconciliation discrepancy status is missing, stale, conflicting, or not `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_CLEAR`;
+- the no-start evidence handoff proof custody freshness reconciliation discrepancy disposition status is missing, stale, conflicting, or not `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_CLEAR`;
+- the no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness status is missing, stale, conflicting, outside the recorded freshness window, or not `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESH`;
+- the no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation status is missing, stale, conflicting, outside the recorded freshness reconciliation window, or not `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILED`;
+- any discrepancy disposition freshness reconciliation count is not zero;
+- any discrepancy disposition freshness reconciliation label is `STALE`, `BLOCKED`, or `DEFERRED`;
+- any discrepancy disposition freshness label is `STALE`, `BLOCKED`, or `DEFERRED`;
+- any discrepancy disposition label is `OPEN`, `BLOCKED`, or `DEFERRED`;
+- the entry-window opening state is missing, stale, conflicting, or not `ENTRY_WINDOW_NOT_OPENED`;
+- the first-case hold clearing state is missing, stale, conflicting, or not `FIRST_CASE_HOLD_NOT_CLEARED`;
+- the case-slot release state is missing, stale, conflicting, or not `CASE_SLOT_NOT_RELEASED`;
+- the first-case entry observation state is missing, stale, conflicting, or not `FIRST_CASE_ENTRY_NOT_STARTED`;
+- any `NO-GO`, `DEFER`, `RECERTIFIED_NO_GO`, `RECERTIFIED_DEFERRED`, `FAIL`, `BLOCKED`, `DEFERRED`, `OWNER_DECISION_STALE`, `OWNER_DECISION_BLOCKED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_STALE`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_BLOCKED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_STALE`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_BLOCKED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_STALE`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_BLOCKED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_OPEN`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_BLOCKED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_OPEN`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_BLOCKED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_STALE`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_BLOCKED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILIATION_STALE`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILIATION_BLOCKED`, `OPEN`, `STALE`, `MISSING`, `AMBIGUOUS`, `CONFLICTING`, `BROADER_THAN_SCOPE`, `ORAL_ONLY`, `PHI_IN_REPO`, `ENTRY_WINDOW_OPENING_STALE`, `ENTRY_WINDOW_OPENING_BLOCKED`, `FIRST_CASE_HOLD_CLEARING_STALE`, `FIRST_CASE_HOLD_CLEARING_BLOCKED`, `CASE_SLOT_RELEASE_STALE`, `CASE_SLOT_RELEASE_BLOCKED`, `FIRST_CASE_ENTRY_OBSERVATION_STALE`, or `FIRST_CASE_ENTRY_OBSERVATION_BLOCKED` label is treated as safe for PHI pilot entry;
+- any `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESHNESS_RECONCILED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_FRESH`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_DISPOSITION_CLEAR`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILIATION_DISCREPANCY_CLEAR`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESHNESS_RECONCILED`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_FRESH`, `NO_START_EVIDENCE_HANDOFF_PROOF_CUSTODY_HELD`, `ENTRY_WINDOW_NOT_OPENED`, `FIRST_CASE_HOLD_NOT_CLEARED`, `CASE_SLOT_NOT_RELEASED`, `FIRST_CASE_ENTRY_NOT_STARTED`, or zero-count label is treated as PHI entry, pilot start, first-case entry release, entry-window opening, case-slot release, case creation, hold clearing, evidence refresh, discrepancy resolution, finding closure, production flag approval, auth approval, user-provisioning approval, lab exchange approval, or a substitute for a signed owner GO, final owner recertification, owner-decision freshness, reconciliation, discrepancy review, discrepancy disposition review, discrepancy disposition freshness review, discrepancy disposition freshness reconciliation review, and current PHI production gate `PASS`;
+- client-supplied `accountId`, `labId`, route, packet, proof custody label, proof custody freshness label, proof custody freshness reconciliation label, discrepancy label, discrepancy disposition label, discrepancy disposition freshness label, discrepancy disposition freshness reconciliation label, discrepancy count, owner decision label, freshness label, reconciliation label, entry-window opening label, hold-clearing label, case-slot release label, first-case entry observation label, case slot, entry window, operator, or shortcut fields could override server-held scope;
+- the final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation review implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, operational routing action, evidence refresh, discrepancy resolution, finding closure, first-case entry release, hold clearing, entry-window opening, case-slot release, case creation, pilot start, PHI entry, or PHI behavior.
+
 ## Owner Go/No-Go
 
 - Decision: `GO` / `NO-GO`

@@ -1086,6 +1086,184 @@ The final owner-held first-case entry release-window observation review fails cl
 - client-supplied `accountId`, `labId`, route, packet, audit label, disposition label, reconciliation label, owner decision label, freshness label, stop-entry label, rollback label, resume label, final entry-readiness freeze label, first-case entry preflight lock label, hold-state label, release-condition label, hold-and-release posture label, release-window observation label, entry-window guard label, first-case entry observation label, case slot, entry window, operator, or shortcut fields could override server-held scope;
 - the final owner-held first-case entry release-window observation review implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, operational routing action, first-case entry release, hold clearing, entry-window opening, case-slot release, case creation, pilot start, PHI entry, or PHI behavior.
 
+## Final Owner-Held First-Case Entry Entry-Window No-Start Hold Review
+
+Before any first-case entry, the PHI pilot go/no-go package must perform a final owner-held first-case entry entry-window no-start hold posture review after the release-window observation review and before any entry window opens or is used. This review is metadata-only. It does not approve PHI entry, start a pilot, release first-case entry, clear a hold, open an entry window, release a case slot, create a case, enable production flags, change auth or role/MFA enforcement, provision users, write data, send, export, upload/store, call AI, exchange with labs, issue public links, run backup jobs, run restore jobs, export logs, notify, alert, schedule follow-ups, escalate, assign work, create tickets, create incidents, resolve, close, archive, write remake/rework events, take paid/destructive/vendor action, add PHI behavior, or create runtime behavior.
+
+Review sources:
+
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-audit-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-decision-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-release-readiness-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-limited-pilot-first-case-entry-freeze-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-owner-go-no-go-packet-evidence-checklist.md`;
+- `docs/caseproof-pilot-readiness-final-owner-phi-entry-go-no-go-recertification-evidence-checklist.md`;
+- `docs/web-sync/phi-production-runbook.md`;
+- `docs/web-sync/security-and-compliance-checklist.md`;
+- `scripts/web-sync-phi-production-gate.mjs`.
+
+The owner-held final first-case entry entry-window no-start hold review must record these metadata-only fields:
+
+- PHI pilot go/no-go final owner-held first-case entry entry-window no-start hold review label;
+- final first-case entry entry-window no-start hold coordinator;
+- owner no-start hold authority;
+- owner hold authority;
+- owner release authority;
+- stop-entry authority;
+- rollback owner;
+- resume authority;
+- clinical final first-case entry entry-window no-start hold reviewer role;
+- technical final first-case entry entry-window no-start hold reviewer role;
+- security/compliance final first-case entry entry-window no-start hold reviewer role;
+- support/on-call final first-case entry entry-window no-start hold reviewer role;
+- source final owner-held first-case entry release-window observation artifact label;
+- source final owner-held first-case entry hold-and-release artifact label;
+- source final owner-held first-case entry preflight lock artifact label;
+- source final owner-held entry-readiness freeze artifact label;
+- source PHI pilot go/no-go post-freshness stop-entry readiness artifact label;
+- source PHI pilot go/no-go owner-decision freshness artifact label;
+- source audit disposition reconciliation artifact label;
+- source final owner PHI-entry go/no-go recertification artifact label;
+- source owner go/no-go packet artifact label;
+- source release audit disposition review artifact label;
+- source release audit artifact label;
+- source release decision artifact label;
+- source first-case entry release-readiness artifact label;
+- source first-case entry freeze artifact label;
+- exact feature commit/CI evidence label;
+- exact PHI production gate pass label;
+- approved doctor-office account label;
+- approved lab-or-route label;
+- approved route-type label;
+- approved case-slot label;
+- approved first-case entry window label;
+- approved first-case entry operator role label;
+- current owner decision label: `GO`, `NO-GO`, or `DEFER`;
+- current final recertification label: `RECERTIFIED_GO`, `RECERTIFIED_NO_GO`, or `RECERTIFIED_DEFERRED`;
+- owner decision freshness status label: `OWNER_DECISION_FRESH`, `OWNER_DECISION_STALE`, or `OWNER_DECISION_BLOCKED`;
+- PHI pilot go/no-go reconciliation status label: `PHI_GO_NO_GO_RECONCILED`, `BLOCKED`, or `DEFERRED`;
+- current PHI production gate status: `PASS`, `FAIL`, or `DEFERRED`;
+- stop-entry readiness status label: `STOP_ENTRY_READY`, `STOP_ENTRY_STALE`, or `STOP_ENTRY_BLOCKED`;
+- rollback readiness status label: `ROLLBACK_READY`, `ROLLBACK_STALE`, or `ROLLBACK_BLOCKED`;
+- resume readiness status label: `RESUME_READY`, `RESUME_STALE`, or `RESUME_BLOCKED`;
+- final entry-readiness freeze status: `FINAL_ENTRY_READINESS_FROZEN`, `FINAL_ENTRY_READINESS_STALE`, or `FINAL_ENTRY_READINESS_BLOCKED`;
+- first-case entry preflight lock status: `FIRST_CASE_ENTRY_PREFLIGHT_LOCKED`, `FIRST_CASE_ENTRY_PREFLIGHT_STALE`, or `FIRST_CASE_ENTRY_PREFLIGHT_BLOCKED`;
+- first-case entry hold state: `FIRST_CASE_ENTRY_HELD`, `FIRST_CASE_ENTRY_HOLD_STALE`, or `FIRST_CASE_ENTRY_HOLD_BLOCKED`;
+- first-case entry release condition status: `RELEASE_CONDITIONS_READY`, `RELEASE_CONDITIONS_STALE`, or `RELEASE_CONDITIONS_BLOCKED`;
+- hold-and-release posture status: `HOLD_AND_RELEASE_READY`, `HOLD_AND_RELEASE_STALE`, or `HOLD_AND_RELEASE_BLOCKED`;
+- release-window observation status: `RELEASE_WINDOW_OBSERVATION_READY`, `RELEASE_WINDOW_OBSERVATION_STALE`, or `RELEASE_WINDOW_OBSERVATION_BLOCKED`;
+- entry-window guard status: `ENTRY_WINDOW_GUARD_READY`, `ENTRY_WINDOW_GUARD_STALE`, or `ENTRY_WINDOW_GUARD_BLOCKED`;
+- entry-window no-start hold status: `ENTRY_WINDOW_NO_START_HOLD_READY`, `ENTRY_WINDOW_NO_START_HOLD_STALE`, or `ENTRY_WINDOW_NO_START_HOLD_BLOCKED`;
+- entry-window opening state: `ENTRY_WINDOW_NOT_OPENED`, `ENTRY_WINDOW_OPENING_STALE`, or `ENTRY_WINDOW_OPENING_BLOCKED`;
+- first-case hold clearing state: `FIRST_CASE_HOLD_NOT_CLEARED`, `FIRST_CASE_HOLD_CLEARING_STALE`, or `FIRST_CASE_HOLD_CLEARING_BLOCKED`;
+- case-slot release state: `CASE_SLOT_NOT_RELEASED`, `CASE_SLOT_RELEASE_STALE`, or `CASE_SLOT_RELEASE_BLOCKED`;
+- first-case entry observation state: `FIRST_CASE_ENTRY_NOT_STARTED`, `FIRST_CASE_ENTRY_OBSERVATION_STALE`, or `FIRST_CASE_ENTRY_OBSERVATION_BLOCKED`;
+- unresolved blocker zero-count label;
+- no-write/no-send attestation label;
+- no-PHI-in-repo attestation label;
+- owner-held PHI go/no-go final first-case entry entry-window no-start hold evidence storage label.
+
+The owner-held final first-case entry entry-window no-start hold matrix must include one metadata-only row for each no-start hold evidence domain needed before first-case entry:
+
+- first-case entry entry-window no-start hold evidence domain label;
+- source checklist path;
+- source artifact label;
+- owner-held artifact label;
+- required freshness window;
+- current, stale, missing, or conflicting evidence status;
+- current owner decision label;
+- current final recertification label;
+- owner decision freshness status label;
+- PHI pilot go/no-go reconciliation status label;
+- current PHI production gate status;
+- stop-entry readiness status label;
+- rollback readiness status label;
+- resume readiness status label;
+- final entry-readiness freeze status label;
+- first-case entry preflight lock status label;
+- first-case entry hold state label;
+- first-case entry release condition status label;
+- hold-and-release posture status label;
+- release-window observation status label;
+- entry-window guard status label;
+- entry-window no-start hold status label;
+- entry-window opening state label;
+- first-case hold clearing state label;
+- case-slot release state label;
+- first-case entry observation state label;
+- PHI pilot go/no-go impact;
+- first-case entry impact;
+- blocker label;
+- stop-entry dependency;
+- rollback dependency;
+- resume dependency;
+- no-write/no-send proof label;
+- no-PHI-in-repo proof label;
+- owner-held storage label;
+- entry-window no-start hold status: `ENTRY_WINDOW_NO_START_HOLD_READY`, `ENTRY_WINDOW_NO_START_HOLD_STALE`, or `ENTRY_WINDOW_NO_START_HOLD_BLOCKED`.
+
+PHI pilot go/no-go final owner-held first-case entry entry-window no-start hold review remains blocked until all of these are true:
+
+- the source final first-case entry release-window observation artifact, first-case entry hold-and-release artifact, first-case entry preflight lock artifact, final entry-readiness freeze artifact, post-freshness stop-entry readiness artifact, owner-decision freshness artifact, audit disposition reconciliation artifact, final owner PHI-entry go/no-go recertification artifact, owner go/no-go packet, release audit disposition review artifact, release audit artifact, release decision artifact, release-readiness artifact, and first-case entry freeze artifact are complete, current, owner-reviewed, and owner-held outside this repository;
+- the current owner decision remains `GO` and remains inside the owner decision freshness window;
+- the final owner recertification remains `RECERTIFIED_GO`;
+- the owner decision freshness status remains `OWNER_DECISION_FRESH`;
+- the PHI pilot go/no-go reconciliation status remains `PHI_GO_NO_GO_RECONCILED`;
+- the source audit disposition label remains `AUDIT_DISPOSITION_GO` and the source disposition status remains `AUDIT_DISPOSITION_RECORDED`;
+- the source release audit label remains `ENTRY_RELEASE_AUDIT_PASS` and the source release audit status remains `RELEASE_AUDIT_RECORDED`;
+- the current PHI production resource gate remains `PASS` for the exact owner-reviewed backend, web, and database labels;
+- stop-entry readiness status is `STOP_ENTRY_READY`;
+- rollback readiness status is `ROLLBACK_READY`;
+- resume readiness status is `RESUME_READY`;
+- final entry-readiness freeze status is `FINAL_ENTRY_READINESS_FROZEN`;
+- first-case entry preflight lock status is `FIRST_CASE_ENTRY_PREFLIGHT_LOCKED`;
+- first-case entry hold state is `FIRST_CASE_ENTRY_HELD`;
+- first-case entry release condition status is `RELEASE_CONDITIONS_READY`;
+- hold-and-release posture status is `HOLD_AND_RELEASE_READY`;
+- release-window observation status is `RELEASE_WINDOW_OBSERVATION_READY`;
+- entry-window guard status is `ENTRY_WINDOW_GUARD_READY`;
+- entry-window no-start hold status is `ENTRY_WINDOW_NO_START_HOLD_READY`;
+- entry-window opening state is `ENTRY_WINDOW_NOT_OPENED`;
+- first-case hold clearing state is `FIRST_CASE_HOLD_NOT_CLEARED`;
+- case-slot release state is `CASE_SLOT_NOT_RELEASED`;
+- first-case entry observation state is `FIRST_CASE_ENTRY_NOT_STARTED`;
+- the first-case entry freeze, release-readiness, release decision, release audit, audit disposition, audit disposition reconciliation, owner-decision freshness, post-freshness stop-entry readiness, final entry-readiness freeze, first-case entry preflight lock, first-case entry hold-and-release, release-window observation, final recertification, and owner go/no-go packet labels all point to the same one-case scope;
+- exactly one doctor-office account, one lab or route target, one route-type label, one case slot, one entry window, and one operator role label remain approved;
+- no unresolved entry-blocking finding remains without separately verified remediation evidence and owner-held rationale;
+- backup/restore proof, backend log review, support/on-call, role/MFA, BAA/vendor, final smoke, fresh backup/snapshot, stop-entry, rollback, resume, hold-and-release, release-window observation, and entry-window no-start hold evidence remain current;
+- the final first-case entry entry-window no-start hold review contains no patient names, patient identifiers, case notes, OCR text, images, attachments, raw logs, raw payloads, prompts, model responses, screenshots, support rosters, staff contact details, signatures, production env files, tokens, credentialed URLs, database URLs, exports, backups, or PHI.
+
+The final owner-held first-case entry entry-window no-start hold review fails closed if any of these are true:
+
+- the final first-case entry release-window observation artifact, hold-and-release artifact, preflight lock artifact, final entry-readiness freeze artifact, post-freshness stop-entry readiness artifact, owner-decision freshness artifact, audit disposition reconciliation artifact, final recertification artifact, owner go/no-go packet, audit disposition review artifact, release audit artifact, release decision artifact, release-readiness artifact, first-case entry freeze artifact, PHI gate evidence, exact feature commit/CI evidence, one-case scope label, stop-entry label, rollback label, resume label, hold-state label, release-condition label, hold-and-release posture label, release-window observation label, entry-window guard label, entry-window no-start hold label, entry-window opening state label, hold-clearing state label, case-slot release state label, or first-case entry observation label is missing, stale, ambiguous, conflicting, broader than the approved one-case scope, oral-only, or stored with real identifiers in the repository;
+- the owner decision label is missing, stale, conflicting, outside the owner decision freshness window, not `GO`, or not owner-held with the rest of the PHI pilot go/no-go package;
+- the final owner recertification label is missing, stale, conflicting, or not `RECERTIFIED_GO`;
+- the owner decision freshness status is missing, stale, conflicting, or not `OWNER_DECISION_FRESH`;
+- the PHI pilot go/no-go reconciliation status is missing, stale, conflicting, or not `PHI_GO_NO_GO_RECONCILED`;
+- the current PHI production gate status is missing, stale, conflicting, or not `PASS`;
+- the stop-entry readiness status is missing, stale, conflicting, or not `STOP_ENTRY_READY`;
+- the rollback readiness status is missing, stale, conflicting, or not `ROLLBACK_READY`;
+- the resume readiness status is missing, stale, conflicting, or not `RESUME_READY`;
+- the final entry-readiness freeze status is missing, stale, conflicting, or not `FINAL_ENTRY_READINESS_FROZEN`;
+- the first-case entry preflight lock status is missing, stale, conflicting, or not `FIRST_CASE_ENTRY_PREFLIGHT_LOCKED`;
+- the first-case entry hold state is missing, stale, conflicting, or not `FIRST_CASE_ENTRY_HELD`;
+- the first-case entry release condition status is missing, stale, conflicting, or not `RELEASE_CONDITIONS_READY`;
+- the hold-and-release posture status is missing, stale, conflicting, or not `HOLD_AND_RELEASE_READY`;
+- the release-window observation status is missing, stale, conflicting, or not `RELEASE_WINDOW_OBSERVATION_READY`;
+- the entry-window guard status is missing, stale, conflicting, or not `ENTRY_WINDOW_GUARD_READY`;
+- the entry-window no-start hold status is missing, stale, conflicting, or not `ENTRY_WINDOW_NO_START_HOLD_READY`;
+- the entry-window opening state is missing, stale, conflicting, or not `ENTRY_WINDOW_NOT_OPENED`;
+- the first-case hold clearing state is missing, stale, conflicting, or not `FIRST_CASE_HOLD_NOT_CLEARED`;
+- the case-slot release state is missing, stale, conflicting, or not `CASE_SLOT_NOT_RELEASED`;
+- the first-case entry observation state is missing, stale, conflicting, or not `FIRST_CASE_ENTRY_NOT_STARTED`;
+- the audit disposition label is missing, stale, conflicting, not `AUDIT_DISPOSITION_GO`, or not paired with `AUDIT_DISPOSITION_RECORDED`;
+- the release audit label is missing, stale, conflicting, not `ENTRY_RELEASE_AUDIT_PASS`, or not paired with `RELEASE_AUDIT_RECORDED`;
+- any `NO-GO`, `DEFER`, `RECERTIFIED_NO_GO`, `RECERTIFIED_DEFERRED`, `AUDIT_DISPOSITION_NO_GO`, `AUDIT_DISPOSITION_DEFERRED`, `ENTRY_RELEASE_AUDIT_FAIL`, `ENTRY_RELEASE_AUDIT_DEFERRED`, `FAIL`, `BLOCKED`, `DEFERRED`, `OWNER_DECISION_STALE`, `OWNER_DECISION_BLOCKED`, `STOP_ENTRY_STALE`, `STOP_ENTRY_BLOCKED`, `ROLLBACK_STALE`, `ROLLBACK_BLOCKED`, `RESUME_STALE`, `RESUME_BLOCKED`, `FINAL_ENTRY_READINESS_STALE`, `FINAL_ENTRY_READINESS_BLOCKED`, `FIRST_CASE_ENTRY_PREFLIGHT_STALE`, `FIRST_CASE_ENTRY_PREFLIGHT_BLOCKED`, `FIRST_CASE_ENTRY_HOLD_STALE`, `FIRST_CASE_ENTRY_HOLD_BLOCKED`, `RELEASE_CONDITIONS_STALE`, `RELEASE_CONDITIONS_BLOCKED`, `HOLD_AND_RELEASE_STALE`, `HOLD_AND_RELEASE_BLOCKED`, `RELEASE_WINDOW_OBSERVATION_STALE`, `RELEASE_WINDOW_OBSERVATION_BLOCKED`, `ENTRY_WINDOW_GUARD_STALE`, `ENTRY_WINDOW_GUARD_BLOCKED`, `ENTRY_WINDOW_NO_START_HOLD_STALE`, `ENTRY_WINDOW_NO_START_HOLD_BLOCKED`, `ENTRY_WINDOW_OPENING_STALE`, `ENTRY_WINDOW_OPENING_BLOCKED`, `FIRST_CASE_HOLD_CLEARING_STALE`, `FIRST_CASE_HOLD_CLEARING_BLOCKED`, `CASE_SLOT_RELEASE_STALE`, `CASE_SLOT_RELEASE_BLOCKED`, `FIRST_CASE_ENTRY_OBSERVATION_STALE`, or `FIRST_CASE_ENTRY_OBSERVATION_BLOCKED` label is treated as safe for PHI pilot entry;
+- any `ENTRY_WINDOW_NO_START_HOLD_READY`, `ENTRY_WINDOW_NOT_OPENED`, `FIRST_CASE_HOLD_NOT_CLEARED`, `CASE_SLOT_NOT_RELEASED`, `FIRST_CASE_ENTRY_NOT_STARTED`, `RELEASE_WINDOW_OBSERVATION_READY`, `ENTRY_WINDOW_GUARD_READY`, `HOLD_AND_RELEASE_READY`, `RELEASE_CONDITIONS_READY`, `FIRST_CASE_ENTRY_HELD`, `FIRST_CASE_ENTRY_PREFLIGHT_LOCKED`, `FINAL_ENTRY_READINESS_FROZEN`, `STOP_ENTRY_READY`, `ROLLBACK_READY`, or `RESUME_READY` label is treated as PHI entry, pilot start, first-case entry release, entry-window opening, case-slot release, case creation, hold clearing, production flag approval, auth approval, user-provisioning approval, lab exchange approval, or a substitute for a signed owner GO, final owner recertification, owner-decision freshness, reconciliation, and current PHI production gate `PASS`;
+- more than one case, account, lab, route target, route-type label, case slot, first-case entry window, operator role, owner decision, owner decision timestamp, freshness row, stop-entry row, rollback row, resume row, final entry-readiness freeze row, first-case entry preflight lock row, hold-state row, release-condition row, hold-and-release posture row, release-window observation row, entry-window guard row, entry-window no-start hold row, entry-window opening row, hold-clearing row, case-slot release row, or first-case entry observation row is approved;
+- client-supplied `accountId`, `labId`, route, packet, audit label, disposition label, reconciliation label, owner decision label, freshness label, stop-entry label, rollback label, resume label, final entry-readiness freeze label, first-case entry preflight lock label, hold-state label, release-condition label, hold-and-release posture label, release-window observation label, entry-window guard label, entry-window no-start hold label, entry-window opening label, hold-clearing label, case-slot release label, first-case entry observation label, case slot, entry window, operator, or shortcut fields could override server-held scope;
+- the final owner-held first-case entry entry-window no-start hold review implies any runtime route, UI control, write path, export, send path, upload/storage path, AI/model call, notification, escalation action, work assignment, backup job, restore job, log export, support ticket, incident record, production flag change, live lab exchange, live lookup, operational routing action, first-case entry release, hold clearing, entry-window opening, case-slot release, case creation, pilot start, PHI entry, or PHI behavior.
+
 ## Owner Go/No-Go
 
 - Decision: `GO` / `NO-GO`

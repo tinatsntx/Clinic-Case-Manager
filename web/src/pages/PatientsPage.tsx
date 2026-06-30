@@ -126,6 +126,13 @@ export function PatientsPage({
     setSelected(patient);
   }
 
+  function openPatient(patient: PatientEnvelope) {
+    setSelected(patient);
+    setShowCreate(false);
+    setShowEdit(false);
+    setConflictMsg(null);
+  }
+
   async function handleCreate() {
     if (saving) return;
     const dk = formDisplayKey.trim();
@@ -387,7 +394,7 @@ export function PatientsPage({
                         <th>Last 4</th>
                         <th>Risk</th>
                         <th>Tasks</th>
-                        {(canEdit || canArchive) ? <th>Actions</th> : null}
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -395,15 +402,22 @@ export function PatientsPage({
                         <tr
                           key={p.record.id}
                           className={selected?.record.id === p.record.id ? "selected-row" : ""}
-                          onClick={() => {
-                            setSelected(p);
-                            setShowCreate(false);
-                            setShowEdit(false);
-                            setConflictMsg(null);
-                          }}
+                          onClick={() => openPatient(p)}
                           style={{ cursor: "pointer" }}
                         >
-                          <td>{p.record.displayKey}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="link-button case-primary-link"
+                              aria-label={`Open patient ${p.record.displayKey}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openPatient(p);
+                              }}
+                            >
+                              {p.record.displayKey}
+                            </button>
+                          </td>
                           <td>{p.record.last4}</td>
                           <td>
                             <span className={`status-pill status-pill-${riskTone(p.record.riskLevel)}`}>
@@ -411,37 +425,45 @@ export function PatientsPage({
                             </span>
                           </td>
                           <td>{taskCountFor(p.record.id)}</td>
-                          {(canEdit || canArchive) ? (
-                            <td>
-                              <div style={{ display: "flex", gap: "4px" }}>
-                                {canEdit ? (
-                                  <button
-                                    type="button"
-                                    aria-label={`Edit ${p.record.displayKey}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openEdit(p);
-                                    }}
-                                  >
-                                    Edit
-                                  </button>
-                                ) : null}
-                                {canArchive ? (
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete ${p.record.displayKey}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setDeleteTarget(p);
-                                      setErrorMsg(null);
-                                    }}
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                ) : null}
-                              </div>
-                            </td>
-                          ) : null}
+                          <td>
+                            <div style={{ display: "flex", gap: "4px" }}>
+                              <button
+                                type="button"
+                                aria-label={`View ${p.record.displayKey}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openPatient(p);
+                                }}
+                              >
+                                View
+                              </button>
+                              {canEdit ? (
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${p.record.displayKey}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEdit(p);
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                              ) : null}
+                              {canArchive ? (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${p.record.displayKey}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeleteTarget(p);
+                                    setErrorMsg(null);
+                                  }}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

@@ -418,6 +418,7 @@ export function DashboardPage({
   onOpenCase,
   onOpenCaseQueue,
   onOpenLab,
+  onOpenPatients,
   onOpenExecutiveReport,
   onOpenReports,
   onOpenSettings
@@ -434,6 +435,7 @@ export function DashboardPage({
   onOpenCase: (id: string) => void;
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
   onOpenLab: () => void;
+  onOpenPatients: () => void;
   onOpenExecutiveReport: () => void;
   onOpenReports: () => void;
   onOpenSettings: () => void;
@@ -770,6 +772,9 @@ export function DashboardPage({
             icon={<Users size={22} />}
             tone="default"
             disabled={!iphoneCounts}
+            actionLabel="Open patients"
+            ariaLabel="Open synced patients"
+            onClick={onOpenPatients}
           />
           <MetricCard
             title="Open Tasks"

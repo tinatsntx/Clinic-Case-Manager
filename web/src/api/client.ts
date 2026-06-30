@@ -129,6 +129,14 @@ function isFormData(value: unknown): value is FormData {
   return typeof FormData !== "undefined" && value instanceof FormData;
 }
 
+function listEnvelopeValue<T>(body: { data?: T[] } & Record<string, unknown>, key: string): T[] {
+  const keyedValue = body[key];
+  if (Array.isArray(keyedValue)) {
+    return keyedValue as T[];
+  }
+  return Array.isArray(body.data) ? body.data : [];
+}
+
 function parseCaseProofLabDirectoryEntry(value: unknown): CaseProofLabDirectoryEntry | null {
   if (typeof value !== "object" || value === null) {
     return null;
@@ -229,7 +237,10 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     listDoctorContacts: async () => {
       try {
-        return (await request<{ data: DoctorContactEnvelope[] }>("/v1/sync/doctor-contacts")).data;
+        const body = await request<{ data?: DoctorContactEnvelope[]; doctorContacts?: DoctorContactEnvelope[] }>(
+          "/v1/sync/doctor-contacts"
+        );
+        return listEnvelopeValue<DoctorContactEnvelope>(body, "doctorContacts");
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
@@ -239,7 +250,10 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     listPendingReviews: async () => {
       try {
-        return (await request<{ data: PendingReviewProjection[] }>("/v1/sync/pending-reviews")).data;
+        const body = await request<{ data?: PendingReviewProjection[]; pendingReviews?: PendingReviewProjection[] }>(
+          "/v1/sync/pending-reviews"
+        );
+        return listEnvelopeValue<PendingReviewProjection>(body, "pendingReviews");
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
@@ -249,7 +263,8 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     listPatients: async () => {
       try {
-        return (await request<{ data: PatientEnvelope[] }>("/v1/sync/patients")).data;
+        const body = await request<{ data?: PatientEnvelope[]; patients?: PatientEnvelope[] }>("/v1/sync/patients");
+        return listEnvelopeValue<PatientEnvelope>(body, "patients");
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
@@ -295,7 +310,8 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     listTaskItems: async () => {
       try {
-        return (await request<{ data: TaskItemEnvelope[] }>("/v1/sync/task-items")).data;
+        const body = await request<{ data?: TaskItemEnvelope[]; taskItems?: TaskItemEnvelope[] }>("/v1/sync/task-items");
+        return listEnvelopeValue<TaskItemEnvelope>(body, "taskItems");
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
@@ -341,7 +357,10 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     listOperationalAssets: async () => {
       try {
-        return (await request<{ data: OperationalAssetEnvelope[] }>("/v1/sync/operational-assets")).data;
+        const body = await request<{ data?: OperationalAssetEnvelope[]; operationalAssets?: OperationalAssetEnvelope[] }>(
+          "/v1/sync/operational-assets"
+        );
+        return listEnvelopeValue<OperationalAssetEnvelope>(body, "operationalAssets");
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;

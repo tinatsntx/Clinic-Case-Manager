@@ -538,6 +538,68 @@ describe("Clinic Case Manager web app", () => {
     await expect(client.getIphoneDashboardSnapshot()).resolves.toBeNull();
   });
 
+  it("reads patient and task sync route envelopes by their backend keys", async () => {
+    const patient = {
+      contractVersion: 1 as const,
+      recordType: "patient" as const,
+      record: {
+        id: "00000000-0000-0000-0000-000000003001",
+        displayKey: "SYNTHETIC, P3001",
+        last4: "3001",
+        riskLevel: "low",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0000-000000003001",
+        syncVersion: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        deletedAt: null
+      }
+    } satisfies PatientEnvelope;
+    const taskItem = {
+      contractVersion: 1 as const,
+      recordType: "taskItem" as const,
+      record: {
+        id: "00000000-0000-0000-0000-000000004001",
+        patientId: patient.record.id,
+        dueDate: "2026-01-02T00:00:00.000Z",
+        status: "pending",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0000-000000004001",
+        syncVersion: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        deletedAt: null
+      }
+    } satisfies TaskItemEnvelope;
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      const bodies: Record<string, unknown> = {
+        "/v1/sync/patients": { patients: [patient] },
+        "/v1/sync/task-items": { taskItems: [taskItem] }
+      };
+      return Promise.resolve({
+        ok: true,
+        text: () => Promise.resolve(JSON.stringify(bodies[path] ?? {}))
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listPatients()).resolves.toEqual([patient]);
+    await expect(client.listTaskItems()).resolves.toEqual([taskItem]);
+  });
+
   it("lists CaseProof account scopes without user or account query parameters", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -3368,6 +3430,26 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/iPhone snapshot/i)).not.toBeInTheDocument();
     expect(screen.queryByText("iPhone reference")).not.toBeInTheDocument();
     expect(screen.getAllByText("Synced CDL records").length).toBeGreaterThan(0);
+  });
+
+  it("opens synced patients from the dashboard patient count", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+      listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    expect(within(patientButton).getByText("453")).toBeInTheDocument();
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+    expect(api.listTaskItems).toHaveBeenCalledTimes(1);
   });
 
   it("renders a read-only executive report with source labels and copyable brief", async () => {
@@ -12470,6 +12552,27 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+  });
+
+  it("opens patient detail from an explicit patient row action", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+        })}
+        initialSession={viewerSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+    await userEvent.click(screen.getByRole("button", { name: "View SYNTHETIC, P5001" }));
+
+    const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, P5001" });
+    expect(within(detail).getByRole("heading", { name: "SYNTHETIC, P5001" })).toBeInTheDocument();
+    expect(within(detail).getByText("Linked Tasks (1)")).toBeInTheDocument();
   });
 
   it("shows not-enabled hint when patients list is null on Patients page", async () => {

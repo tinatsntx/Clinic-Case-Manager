@@ -689,6 +689,7 @@ function AppContent({
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         onOpenCaseQueue={(filter: CaseRouteFilter) => setRoute({ name: "cases", filter })}
         onOpenLab={() => setRoute({ name: "lab" })}
+        onOpenPatients={() => setRoute({ name: "patients" })}
         onOpenExecutiveReport={() => setRoute({ name: "executive-report" })}
         onOpenReports={() => setRoute({ name: "reports" })}
         onOpenSettings={() => setRoute({ name: "settings" })}

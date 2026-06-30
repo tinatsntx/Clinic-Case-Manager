@@ -65,7 +65,14 @@ enum PatientIdentityEvidenceService {
 
     private static let blockedLastNameTokens: Set<String> = [
         "UNKNOWN", "LAST", "PATIENT", "DOCTOR", "DATE", "CASE", "DENTAL", "LABORATORY",
-        "REQUESTED", "RETURN", "DIGITAL", "SHIP", "TOOTH", "SHADE"
+        "REQUESTED", "RETURN", "DIGITAL", "SHIP", "PRODUCT", "TOOTH", "SHADE", "CARD", "LAB",
+        "CATEGORY", "COLOR", "CODE", "MOLD", "TIME", "TECH", "COMPLETE", "PARTIAL",
+        "PARTIA", "DENTURE", "DENTURES", "FIXED", "PROSTHODONTIC", "PROSTHODONTICS",
+        "APPLIANCE", "DESCRIPTION", "PROCEDURE", "PROCEDURES", "DIAGNOSTIC", "CUSTOM",
+        "TRAY", "TRAYS", "TEMPORARY", "SPLINT", "WORKING", "CAST", "CASTS",
+        "ARTICULATION", "POST", "CORE", "PORCELAIN", "VENEER", "CROWN", "GOLD",
+        "FULL", "PONTIC", "PONTICS", "METAL", "FRAMEWORK", "SOLDERING", "BISQUE",
+        "IMPLANT"
     ]
 
     private static func normalizedEvidenceText(_ value: String) -> String {

@@ -1645,9 +1645,11 @@ enum LabCaseCardScanService {
 
     private static var blockedPatientNameTokens: Set<String> {
         [
-            "PATIENT", "PATIENTS", "NAME", "LAST", "FIRST", "DENTAL", "LABORATORY", "CARD",
+            "PATIENT", "PATIENTS", "NAME", "LAST", "FIRST", "CASE", "PRODUCT", "TOOTH",
+            "DENTAL", "LABORATORY", "CARD",
             "COMPLETE", "PARTIAL", "PARTIA", "DENTURES", "DENTURE", "FIXED", "PROSTHODONTICS",
-            "PROSTHODONTIC", "LAB", "PROCEDURES", "PROCEDURE", "DIAGNOSTIC", "CUSTOM", "TRAYS",
+            "PROSTHODONTIC", "APPLIANCE", "DESCRIPTION", "IMPLANT", "LAB", "PROCEDURES",
+            "PROCEDURE", "DIAGNOSTIC", "CUSTOM", "TRAYS",
             "TRAY", "WORKING", "CASTS", "CAST", "ALTERED", "OCCLUSION", "RIMS", "RIM", "WAX",
             "ARTICULATION", "SET", "FINISHING", "POLISHING", "ACRYLIC", "SHADE", "MOLD", "COLOR",
             "CODE", "DATE", "TIME", "TECH", "SSN", "DOD", "ID", "MR", "MRS", "MS", "MISS",

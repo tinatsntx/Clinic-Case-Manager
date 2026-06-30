@@ -601,6 +601,46 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.doctorName, "Preeti Naik")
     }
 
+    func testScanResultDoesNotBuildPatientFromFixedProsthodonticsHeaderAndVisibleLast4() {
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Fixed - Prosthodontics
+        Patient Name
+        SSN 7481
+        Dentist TRAN
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testScanResultDoesNotBuildPatientFromApplianceDescriptionAndVisibleLast4() {
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name
+        SSN 2294
+        Appliance Description U L Implant Denture
+        Dentist BV
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Dr Bhavani Venkatachalam"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
     func testScanResultCombinesHandwrittenPatientNameAndContinuousDodDigits() {
         let ocrText = """
         DENTAL LABORATORY CARD Complete Dentures

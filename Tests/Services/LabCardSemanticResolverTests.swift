@@ -116,6 +116,38 @@ final class LabCardSemanticResolverTests: XCTestCase {
         XCTAssertNil(result.patientResolution)
     }
 
+    func testFixedProsthodonticsHeaderDoesNotCreatePatientIdentity() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "Fixed Prosthodontics"),
+                evidence(.patientIdentifier, "7481"),
+                evidence(.dentist, "TRAN")
+            ],
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testApplianceDescriptionDoesNotCreatePatientIdentity() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "Appliance Description U L Implant Denture"),
+                evidence(.patientIdentifier, "2294"),
+                evidence(.dentist, "BV")
+            ],
+            patients: [],
+            knownDoctors: ["Dr Bhavani Venkatachalam"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
     func testShortFragmentPatientNameFailsClosedWithoutStoredMatch() {
         let result = LabCardSemanticResolver.resolve(
             evidence: [

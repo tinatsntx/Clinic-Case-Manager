@@ -82,6 +82,16 @@ test("drops patient labels masquerading as patient identity", () => {
   assert.equal(output.patient_name, undefined);
 });
 
+test("drops in-house lab card headers masquerading as patient identity", () => {
+  const output = normalizeExtractionOutput({
+    patient_id: "FIXED, P7481",
+    patient_name: "Description, Implant"
+  });
+
+  assert.equal(output.patient_id, undefined);
+  assert.equal(output.patient_name, undefined);
+});
+
 test("drops unusable doctor placeholders", () => {
   const output = normalizeExtractionOutput({
     doctor: "Dr"

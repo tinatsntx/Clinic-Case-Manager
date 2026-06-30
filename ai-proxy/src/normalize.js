@@ -1,5 +1,68 @@
 import { OUTPUT_FIELD_NAMES } from "./constants.js";
 
+const BLOCKED_PATIENT_ID_START_TOKENS = new Set([
+  "UNKNOWN",
+  "LAST",
+  "FIRST",
+  "NAME",
+  "PATIENT",
+  "PATIENTS",
+  "DENTAL",
+  "LABORATORY",
+  "CARD",
+  "LAB",
+  "CASE",
+  "PRODUCT",
+  "TOOTH",
+  "DATE",
+  "DOCTOR",
+  "DENTIST",
+  "PROVIDER",
+  "CATEGORY",
+  "COLOR",
+  "CODE",
+  "MOLD",
+  "SHADE",
+  "TIME",
+  "TECH",
+  "COMPLETE",
+  "PARTIAL",
+  "PARTIA",
+  "DENTURE",
+  "DENTURES",
+  "FIXED",
+  "PROSTHODONTIC",
+  "PROSTHODONTICS",
+  "APPLIANCE",
+  "DESCRIPTION",
+  "PROCEDURE",
+  "PROCEDURES",
+  "DIAGNOSTIC",
+  "CUSTOM",
+  "TRAY",
+  "TRAYS",
+  "TEMPORARY",
+  "SPLINT",
+  "WORKING",
+  "CAST",
+  "CASTS",
+  "ARTICULATION",
+  "POST",
+  "CORE",
+  "PORCELAIN",
+  "VENEER",
+  "CROWN",
+  "GOLD",
+  "FULL",
+  "PONTIC",
+  "PONTICS",
+  "METAL",
+  "FRAMEWORK",
+  "SOLDERING",
+  "BISQUE",
+  "IMPLANT"
+]);
+
 function cleanString(value) {
   if (typeof value !== "string") {
     return null;
@@ -97,7 +160,7 @@ function startsWithBlockedPatientIdLabel(value, options = {}) {
   if (token === "UNKNOWN") {
     return options.allowUnknownLastName !== true;
   }
-  return ["LAST", "FIRST", "NAME", "PATIENT", "PATIENTS"].includes(token);
+  return BLOCKED_PATIENT_ID_START_TOKENS.has(token);
 }
 
 function cleanNamePart(value) {
@@ -118,12 +181,7 @@ function containsBlockedNameLabel(value) {
     return true;
   }
   const wordSet = new Set(words);
-  return wordSet.has("PATIENT")
-    || wordSet.has("PATIENTS")
-    || wordSet.has("NAME")
-    || wordSet.has("LAST")
-    || wordSet.has("FIRST")
-    || wordSet.has("UNKNOWN");
+  return [...wordSet].some((word) => BLOCKED_PATIENT_ID_START_TOKENS.has(word));
 }
 
 function normalizePatientName(value) {

@@ -12,7 +12,7 @@ Updated: 2026-06-30
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Latest Local Slice
+#### Latest Local- and CI-Verified CaseProof Slice
 
 Slice 451: Pilot Readiness PHI pilot go/no-go final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation discrepancy disposition freshness final attestation freshness reconciliation owner presentation readiness freshness reconciliation discrepancy disposition freshness reconciliation review.
 
@@ -21,11 +21,21 @@ Observed local implementation:
 - Extended `docs/web-sync/phi-pilot-go-no-go.md` with a metadata-only Final Owner-Held First-Case Entry No-Start Evidence Handoff Proof Custody Freshness Reconciliation Discrepancy Disposition Freshness Reconciliation Discrepancy Disposition Freshness Final Attestation Freshness Reconciliation Owner Presentation Readiness Freshness Reconciliation Discrepancy Disposition Freshness Reconciliation Review section for checking whether the owner-held owner presentation readiness freshness reconciliation discrepancy disposition freshness artifact remains reconciled before any first-case entry.
 - Added `sync-backend/tests/caseproofPilotReadinessPhiPilotGoNoGoSlice451Docs.test.ts` to pin Slice 451 owner presentation readiness freshness reconciliation discrepancy disposition freshness reconciliation fields, owner-held discrepancy disposition freshness reconciliation matrix rows, zero-count fail-closed controls, runbook/checklist/status/handoff references, and no runtime/config/route/client/deploy/native adoption.
 - Local verification passed for focused backend docs/static guards 4 files / 19 tests, full backend suite 202 files / 1698 tests, backend build, `git diff --check` with CRLF warnings only, and changed/untracked added-line strict secret/PHI-shaped scan with no matches.
-- Commit message planned: `docs: add CaseProof PHI owner presentation discrepancy disposition freshness reconciliation review`.
-- Hosted verification pending for the Slice 451 feature commit; Slice 450 remains the latest hosted-CI verified CaseProof feature marker until the new Web Sync CI run passes.
+- Commit message: `docs: add CaseProof PHI owner presentation discrepancy disposition freshness reconciliation review`.
+- Hosted verification passed: Web Sync CI run `28471706578` for commit `fc17b1b130b4fa40204b543905b649d5618f7667`, with `compose-config`, `web`, `backend`, `artifact-guard`, and `security-scan` jobs successful.
 - Keep Slice 451 planning guard docs/static only: no PHI entry approval, no pilot start, no first-case entry release, no hold clearing, no entry-window opening, no case-slot release, no case creation, no owner GO, no signed owner decision, no final owner GO, no production flag, no route, no UI, no auth integration change, no role/MFA enforcement change, no user provisioning, no write, no send, no export, no upload/storage, no AI/model call, no lab exchange, no public link, no operational routing, no backup job, no restore job, no log export, no notification send, no runtime alert, no follow-up scheduling, no escalation action, no work assignment, no ticket creation, no incident record creation, no resolution action, no closure action, no archive action, no finding closure, no finding archive, no evidence refresh, no discrepancy resolution, no remake/rework event write, no paid/destructive/vendor action, and no PHI behavior.
 
-#### Latest Local- and CI-Verified Slice
+#### Previously Verified Patient Visibility Fix
+
+Previously verified patient visibility fix: `844ff21eccdbe136b742bfc2b29050ae98970dcd` (`fix: show synced patient rows in web app`).
+
+- Fixed the web sync list client to read named backend envelopes for patients and task items, with the existing `data` fallback preserved.
+- Added explicit Dashboard and Patients-page affordances so synced patient rows can be opened from the patient count, display key, row click, or row `View` action.
+- Local verification passed: focused web tests for patient/task envelopes and patient navigation/detail actions, full web suite 22 files / 345 tests, web build, `git diff --check` with CRLF warnings only, and added-line strict secret/PHI-shaped scan with no matches.
+- Hosted verification passed: Web Sync CI run `28472324917` for commit `844ff21eccdbe136b742bfc2b29050ae98970dcd`, with `artifact-guard`, `security-scan`, `web`, `backend`, and `compose-config` jobs successful.
+- This patient visibility fix adds no CaseProof runtime expansion, no production flag enablement, no writes beyond existing patient UI behavior, no AI/model call, no upload/storage path, no lab exchange, and no PHI behavior.
+
+#### Historical Slice 450 Local- and CI-Verified Slice
 
 Slice 450: Pilot Readiness PHI pilot go/no-go final owner-held first-case entry no-start evidence handoff proof custody freshness reconciliation discrepancy disposition freshness reconciliation discrepancy disposition freshness final attestation freshness reconciliation owner presentation readiness freshness reconciliation discrepancy disposition freshness review.
 

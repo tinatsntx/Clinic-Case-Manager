@@ -3452,6 +3452,24 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listTaskItems).toHaveBeenCalledTimes(1);
   });
 
+  it("opens dashboard patients when task sync is temporarily unavailable", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+      listTaskItems: vi.fn().mockRejectedValue(new Error("task sync unavailable"))
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+    expect(api.listTaskItems).toHaveBeenCalledTimes(1);
+  });
+
   it("renders a read-only executive report with source labels and copyable brief", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -12552,6 +12570,26 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+  });
+
+  it("renders Patients page rows when task sync list fails", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockRejectedValue(new Error("task sync unavailable"))
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+    expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();
   });
 
   it("opens patient detail from an explicit patient row action", async () => {

@@ -73,6 +73,14 @@ function verifiedSession(session: Session, actor: AuthenticatedActor): Session {
   };
 }
 
+async function loadOptionalSyncList<T>(request: Promise<T[] | null>): Promise<T[] | null> {
+  try {
+    return await request;
+  } catch {
+    return null;
+  }
+}
+
 function caseListSignature(items: CDLCaseSyncEnvelope[]): string {
   return items
     .map((item) => `${item.record.id}:${item.sync.syncVersion}:${item.sync.deletedAt ?? ""}`)
@@ -489,9 +497,9 @@ function AppContent({
     (async () => {
       if (route.name === "device-records") {
         const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
-          apiClient.listPatients(),
-          apiClient.listTaskItems(),
-          apiClient.listOperationalAssets()
+          loadOptionalSyncList(apiClient.listPatients()),
+          loadOptionalSyncList(apiClient.listTaskItems()),
+          loadOptionalSyncList(apiClient.listOperationalAssets())
         ]);
         if (!cancelled) {
           setSyncPatients(patientsResult);
@@ -499,22 +507,26 @@ function AppContent({
           setSyncOperationalAssets(operationalAssetsResult);
         }
       } else if (route.name === "patients") {
-        const [patientsResult, taskItemsResult] = await Promise.all([
-          apiClient.listPatients(),
-          apiClient.listTaskItems()
-        ]);
+        const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+        if (cancelled) {
+          return;
+        }
+        setSyncPatients(patientsResult);
+
+        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
         if (!cancelled) {
-          setSyncPatients(patientsResult);
           setSyncTaskItems(taskItemsResult);
         }
       } else if (route.name === "tasks") {
-        const [patientsResult, taskItemsResult] = await Promise.all([
-          apiClient.listPatients(),
-          apiClient.listTaskItems()
-        ]);
+        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+        if (cancelled) {
+          return;
+        }
+        setSyncTaskItems(taskItemsResult);
+
+        const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
         if (!cancelled) {
           setSyncPatients(patientsResult);
-          setSyncTaskItems(taskItemsResult);
         }
       }
     })();
@@ -801,11 +813,10 @@ function AppContent({
         apiClient={apiClient}
         userId={session?.userId ?? null}
         onRefreshPatients={async () => {
-          const [patientsResult, taskItemsResult] = await Promise.all([
-            apiClient.listPatients(),
-            apiClient.listTaskItems()
-          ]);
+          const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
           setSyncPatients(patientsResult);
+
+          const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
           setSyncTaskItems(taskItemsResult);
         }}
       />
@@ -820,12 +831,11 @@ function AppContent({
         apiClient={apiClient}
         userId={session?.userId ?? null}
         onRefreshTaskItems={async () => {
-          const [patientsResult, taskItemsResult] = await Promise.all([
-            apiClient.listPatients(),
-            apiClient.listTaskItems()
-          ]);
-          setSyncPatients(patientsResult);
+          const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
           setSyncTaskItems(taskItemsResult);
+
+          const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+          setSyncPatients(patientsResult);
         }}
       />
     );

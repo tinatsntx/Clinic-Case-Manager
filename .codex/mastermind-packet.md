@@ -12,6 +12,18 @@ Updated: 2026-07-01
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Latest Local Patient Visibility Blocker Fix
+
+Tina provided current app evidence that the Dashboard Patients square was not clickable and the Patients page still showed no rows despite synced-patient status. The active CaseProof Slice 454 PHI go/no-go boundary remains docs/static and unchanged; this follow-up is a bounded visible CCM patient-surface blocker fix on existing patient/dashboard behavior, not a CaseProof runtime expansion.
+
+- Removed the Dashboard Patients metric tile's dependency on the iPhone dashboard snapshot before navigation, so the tile opens the existing Patients page even while snapshot data is missing or pending.
+- Hardened patient fallback derivation in `web/src/App.tsx` so an empty patient endpoint result keeps directly derived read-only patient rows from the same fallback case fetch instead of relying only on later `cases` state propagation.
+- Treated only truthy `deletedAt` timestamps as archived for the patient derivation path and in the in-memory case store list filter, so active legacy case envelopes that omit `deletedAt` can still produce visible patient rows.
+- Added web regression coverage for Dashboard-to-Patients navigation without a snapshot and for case-derived rows from case envelopes that omit `deletedAt`; added backend route coverage for legacy case envelopes with omitted `deletedAt`.
+- Local verification passed: `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 115 tests), `cd sync-backend && npm test -- tests/deviceRecordRoutes.test.ts` (1 file / 67 tests), `cd sync-backend && npm test` (205 files / 1712 tests), `cd web && npm test` rerun (22 files / 351 tests; first full-web run had two offline-outbox timeouts, and `src/test/appOfflineOutbox.test.tsx` then passed 3/3 in isolation), `cd web && npm run build` (large chunk warning only), `cd sync-backend && npm run build`, `docker compose -f docker-compose.web-sync.yml config`, `git diff --check` with CRLF warnings only, and changed-file sensitive-token scan with no matches.
+- Boundaries: no new routes, no auth integration change, no production flag enablement, no uploads/storage, no sends, no AI/model call, no lab exchange, no public link, no account switching, no PHI behavior, and no CaseProof PHI pilot state change.
+- Recommended next slice after push/CI: if the deployed web app still shows a blank Patients page, inspect live backend responses/deploy freshness; otherwise resume the CaseProof docs/static owner-held chain or choose the next visible CCM blocker from current user evidence.
+
 #### Latest Local- and CI-Verified CaseProof Slice
 
 Slice 454: Pilot Readiness PHI pilot go/no-go final owner-held first-case entry no-start roadmap continuation handoff boundary freshness review.

@@ -110,7 +110,7 @@ function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[
   const byKey = new Map<string, PatientEnvelope>();
 
   for (const item of items) {
-    if (item.sync.deletedAt !== null) {
+    if (item.sync.deletedAt) {
       continue;
     }
     const displayKey = item.record.patientIdentifier.trim();
@@ -196,6 +196,7 @@ function AppContent({
   const [doctorContacts, setDoctorContacts] = useState<DoctorContactEnvelope[] | null>(null);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewProjection[] | null>(null);
   const [syncPatients, setSyncPatients] = useState<PatientEnvelope[] | null>(null);
+  const [syncPatientsDerivedFromCases, setSyncPatientsDerivedFromCases] = useState<PatientEnvelope[] | null>(null);
   const [syncPatientsLoading, setSyncPatientsLoading] = useState(false);
   const [syncPatientsLoadAttempted, setSyncPatientsLoadAttempted] = useState(false);
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
@@ -286,12 +287,13 @@ function AppContent({
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
   const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
-  const showingCaseDerivedPatients = syncPatients?.length === 0 && derivedPatientsFromCases.length > 0;
+  const caseDerivedPatientRows = syncPatientsDerivedFromCases ?? derivedPatientsFromCases;
+  const showingCaseDerivedPatients = syncPatients?.length === 0 && caseDerivedPatientRows.length > 0;
   const effectiveSyncPatients =
     syncPatients && syncPatients.length > 0
       ? syncPatients
       : showingCaseDerivedPatients
-        ? derivedPatientsFromCases
+        ? caseDerivedPatientRows
         : syncPatients;
 
   // Scope the outbox to this backend+account combination so different users on
@@ -535,10 +537,15 @@ function AppContent({
       const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
       if (patientsResult && patientsResult.length === 0) {
         try {
-          setCases(await apiClient.listCases());
+          const latestCases = await apiClient.listCases();
+          setCases(latestCases);
+          setSyncPatientsDerivedFromCases(derivePatientsFromCases(latestCases));
         } catch {
+          setSyncPatientsDerivedFromCases(null);
           // Keep the patient endpoint result; the page will show the empty-state hint.
         }
+      } else {
+        setSyncPatientsDerivedFromCases(null);
       }
       return patientsResult;
     } finally {

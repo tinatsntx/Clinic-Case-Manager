@@ -3470,6 +3470,23 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listTaskItems).toHaveBeenCalledTimes(1);
   });
 
+  it("opens dashboard patients even before an iPhone snapshot is available", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
+      listPatients: vi.fn().mockResolvedValue(null),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    expect(within(patientButton).getByText("--")).toBeInTheDocument();
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Patient sync is not enabled/i)).toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+  });
+
   it("shows case-derived patients when patient list returns no rows", async () => {
     const api = makeApi({
       getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
@@ -3510,6 +3527,30 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(listCases).toHaveBeenCalledTimes(2));
+  });
+
+  it("derives patient rows from case envelopes that omit deletedAt", async () => {
+    const casesMissingDeletedAt = cases.map((item) => {
+      const copy = { ...item, sync: { ...item.sync } } as CDLCaseSyncEnvelope;
+      delete (copy.sync as unknown as Record<string, unknown>).deletedAt;
+      return copy;
+    });
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listCases: vi.fn().mockResolvedValue(casesMissingDeletedAt),
+      listPatients: vi.fn().mockResolvedValue([]),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(await screen.findByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
   });
 
   it("renders a read-only executive report with source labels and copyable brief", async () => {

@@ -53,7 +53,7 @@ function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[
   const byKey = new Map<string, PatientEnvelope>();
 
   for (const item of items) {
-    if (item.sync.deletedAt !== null) {
+    if (item.sync.deletedAt) {
       continue;
     }
     const displayKey = item.record.patientIdentifier.trim();

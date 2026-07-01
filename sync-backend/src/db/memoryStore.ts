@@ -49,7 +49,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
   async listCases(includeDeleted = false): Promise<CDLCaseSyncEnvelope[]> {
     return [...this.cases.values()]
-      .filter((item) => includeDeleted || item.sync.deletedAt === null)
+      .filter((item) => includeDeleted || !item.sync.deletedAt)
       .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))
       .map(clone);
   }

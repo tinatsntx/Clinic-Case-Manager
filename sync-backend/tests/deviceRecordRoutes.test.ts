@@ -635,6 +635,27 @@ describe("patient sync routes (enabled)", () => {
     expect(patients[0].sync.conflict).toBeNull();
   });
 
+  it("derives patient rows from active legacy CDL cases that omit deletedAt", async () => {
+    const legacySeedCases = syntheticSeedCases.map((item) => {
+      const copy = { ...item, sync: { ...item.sync } };
+      delete (copy.sync as Record<string, unknown>).deletedAt;
+      return copy;
+    });
+    const app = buildApp({
+      config: testConfig({ patientSyncEnabled: true }),
+      store: new MemoryCaseStore(legacySeedCases)
+    });
+
+    const response = await app.inject({ method: "GET", url: "/v1/sync/patients", headers: viewerHeaders });
+    expect(response.statusCode).toBe(200);
+
+    const { patients } = response.json();
+    expect(patients.map((item: { record: { displayKey: string } }) => item.record.displayKey)).toEqual(
+      expect.arrayContaining(["SYNTHETIC, S0000", "SYNTHETIC, S0001", "SYNTHETIC, S0002"])
+    );
+    expect(patients.every((item: { sync: { deletedAt: string | null } }) => item.sync.deletedAt === null)).toBe(true);
+  });
+
   it("rejects a patient batch with excluded field fullName with 400", async () => {
     const app = buildApp({ config: testConfig({ patientSyncEnabled: true }) });
     const envelope = syntheticPatientEnvelope();

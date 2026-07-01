@@ -129,6 +129,8 @@ function AppContent({
   const [doctorContacts, setDoctorContacts] = useState<DoctorContactEnvelope[] | null>(null);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewProjection[] | null>(null);
   const [syncPatients, setSyncPatients] = useState<PatientEnvelope[] | null>(null);
+  const [syncPatientsLoading, setSyncPatientsLoading] = useState(false);
+  const [syncPatientsLoadAttempted, setSyncPatientsLoadAttempted] = useState(false);
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
   const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
   const [caseProofAccountScopes, setCaseProofAccountScopes] = useState<CaseProofAccountScope[] | null>(null);
@@ -452,6 +454,16 @@ function AppContent({
     }
   }, [apiClient, route]);
 
+  const loadPatientsForSyncView = useCallback(async () => {
+    setSyncPatientsLoading(true);
+    try {
+      return await loadOptionalSyncList(apiClient.listPatients());
+    } finally {
+      setSyncPatientsLoadAttempted(true);
+      setSyncPatientsLoading(false);
+    }
+  }, [apiClient]);
+
   useEffect(() => {
     if (route.name !== "sync-review") {
       return;
@@ -497,7 +509,7 @@ function AppContent({
     (async () => {
       if (route.name === "device-records") {
         const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
-          loadOptionalSyncList(apiClient.listPatients()),
+          loadPatientsForSyncView(),
           loadOptionalSyncList(apiClient.listTaskItems()),
           loadOptionalSyncList(apiClient.listOperationalAssets())
         ]);
@@ -507,7 +519,7 @@ function AppContent({
           setSyncOperationalAssets(operationalAssetsResult);
         }
       } else if (route.name === "patients") {
-        const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+        const patientsResult = await loadPatientsForSyncView();
         if (cancelled) {
           return;
         }
@@ -524,7 +536,7 @@ function AppContent({
         }
         setSyncTaskItems(taskItemsResult);
 
-        const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+        const patientsResult = await loadPatientsForSyncView();
         if (!cancelled) {
           setSyncPatients(patientsResult);
         }
@@ -533,7 +545,7 @@ function AppContent({
     return () => {
       cancelled = true;
     };
-  }, [apiClient, route]);
+  }, [apiClient, loadPatientsForSyncView, route]);
 
   useEffect(() => {
     if (route.name !== "settings") {
@@ -812,8 +824,10 @@ function AppContent({
         canArchive={canArchive}
         apiClient={apiClient}
         userId={session?.userId ?? null}
+        loading={syncPatientsLoading || (!syncPatientsLoadAttempted && syncPatients === null)}
+        dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
         onRefreshPatients={async () => {
-          const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+          const patientsResult = await loadPatientsForSyncView();
           setSyncPatients(patientsResult);
 
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
@@ -834,7 +848,7 @@ function AppContent({
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
           setSyncTaskItems(taskItemsResult);
 
-          const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+          const patientsResult = await loadPatientsForSyncView();
           setSyncPatients(patientsResult);
         }}
       />

@@ -3470,6 +3470,24 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listTaskItems).toHaveBeenCalledTimes(1);
   });
 
+  it("explains dashboard patient count mismatch when patient list returns no rows", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listPatients: vi.fn().mockResolvedValue([]),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    expect(within(patientButton).getByText("453")).toBeInTheDocument();
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Dashboard snapshot reports 453 patient records/i)).toBeInTheDocument();
+    expect(screen.getByText(/patient list endpoint returned no patient rows/i)).toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+  });
+
   it("renders a read-only executive report with source labels and copyable brief", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);

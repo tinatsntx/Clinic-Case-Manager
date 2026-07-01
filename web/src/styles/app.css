@@ -541,7 +541,7 @@ label {
     transform 160ms ease;
 }
 
-.metric-card-button:hover {
+.metric-card-button:not(:disabled):hover {
   border-color: var(--ccm-primary-blue);
   box-shadow:
     0 10px 22px rgba(22, 46, 81, 0.08),

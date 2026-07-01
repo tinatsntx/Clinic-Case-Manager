@@ -34,12 +34,32 @@ function isConflict409(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409;
 }
 
-function NotEnabledHint() {
+function NotEnabledHint({ dashboardPatientCount }: { dashboardPatientCount: number | null }) {
   return (
     <div className="empty-state">
-      Patient sync is not enabled on this backend. Enable <code>SYNC_PATIENTS</code> after owner approval.
+      Patient sync is not enabled on this backend. Enable <code>PATIENT_SYNC_ENABLED</code> after owner approval.
+      {dashboardPatientCount && dashboardPatientCount > 0 ? (
+        <>
+          {" "}
+          The dashboard snapshot reports {dashboardPatientCount} patient records, but this page needs the patient list
+          endpoint to return rows before it can show them.
+        </>
+      ) : null}
     </div>
   );
+}
+
+function EmptyPatientListHint({ dashboardPatientCount }: { dashboardPatientCount: number | null }) {
+  if (dashboardPatientCount && dashboardPatientCount > 0) {
+    return (
+      <div className="empty-state">
+        Dashboard snapshot reports {dashboardPatientCount} patient records, but the patient list endpoint returned no
+        patient rows. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have been pushed to the backend.
+      </div>
+    );
+  }
+
+  return <div className="empty-state">No patient records synced.</div>;
 }
 
 function riskTone(level: string): string {
@@ -55,7 +75,9 @@ export function PatientsPage({
   canArchive,
   apiClient,
   userId,
-  onRefreshPatients
+  onRefreshPatients,
+  loading = false,
+  dashboardPatientCount = null
 }: {
   patients: PatientEnvelope[] | null;
   taskItems: TaskItemEnvelope[] | null;
@@ -64,6 +86,8 @@ export function PatientsPage({
   apiClient: ApiClient;
   userId: string | null;
   onRefreshPatients: () => Promise<void>;
+  loading?: boolean;
+  dashboardPatientCount?: number | null;
 }) {
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
@@ -276,8 +300,10 @@ export function PatientsPage({
         </div>
       ) : null}
 
-      {patients === null ? (
-        <NotEnabledHint />
+      {loading ? (
+        <div className="empty-state">Loading patient records...</div>
+      ) : patients === null ? (
+        <NotEnabledHint dashboardPatientCount={dashboardPatientCount} />
       ) : (
         <>
           <section className="toolbar">
@@ -380,7 +406,11 @@ export function PatientsPage({
           ) : null}
 
           {visiblePatients && visiblePatients.length === 0 ? (
-            <div className="empty-state">No patients match this filter.</div>
+            patients.length === 0 && !lowerQuery && riskFilter === "all" ? (
+              <EmptyPatientListHint dashboardPatientCount={dashboardPatientCount} />
+            ) : (
+              <div className="empty-state">No patients match this filter.</div>
+            )
           ) : null}
 
           <div className="page-two-col">

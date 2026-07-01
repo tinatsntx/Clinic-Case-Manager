@@ -299,7 +299,13 @@ function MetricCard({
 
   if (onClick) {
     return (
-      <button type="button" className={className} onClick={onClick} aria-label={ariaLabel ?? `Open ${title}`}>
+      <button
+        type="button"
+        className={className}
+        onClick={onClick}
+        aria-label={ariaLabel ?? `Open ${title}`}
+        disabled={disabled}
+      >
         {body}
       </button>
     );

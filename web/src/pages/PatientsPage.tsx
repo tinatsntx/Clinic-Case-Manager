@@ -77,7 +77,8 @@ export function PatientsPage({
   userId,
   onRefreshPatients,
   loading = false,
-  dashboardPatientCount = null
+  dashboardPatientCount = null,
+  caseDerived = false
 }: {
   patients: PatientEnvelope[] | null;
   taskItems: TaskItemEnvelope[] | null;
@@ -88,6 +89,7 @@ export function PatientsPage({
   onRefreshPatients: () => Promise<void>;
   loading?: boolean;
   dashboardPatientCount?: number | null;
+  caseDerived?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
@@ -103,6 +105,8 @@ export function PatientsPage({
   const [formDisplayKey, setFormDisplayKey] = useState("");
   const [formLast4, setFormLast4] = useState("");
   const [formRiskLevel, setFormRiskLevel] = useState("low");
+  const canManagePatientRows = canEdit && !caseDerived;
+  const canArchivePatientRows = canArchive && !caseDerived;
 
   const lowerQuery = query.trim().toLowerCase();
   const visiblePatients = patients
@@ -280,7 +284,7 @@ export function PatientsPage({
         </div>
         <div className="status-cluster">
           <Users size={20} />
-          {canEdit ? (
+          {canManagePatientRows ? (
             <button className="primary-button" onClick={openCreate}>
               <UserPlus size={16} /> New Patient
             </button>
@@ -306,6 +310,16 @@ export function PatientsPage({
         <NotEnabledHint dashboardPatientCount={dashboardPatientCount} />
       ) : (
         <>
+          {caseDerived ? (
+            <div className="conflict-panel" role="status">
+              <Users size={18} />
+              <span>
+                Showing patient rows derived from synced CDL cases because the patient record endpoint returned no
+                patient rows.
+              </span>
+            </div>
+          ) : null}
+
           <section className="toolbar">
             <label className="search-box">
               <Search size={18} />
@@ -335,7 +349,7 @@ export function PatientsPage({
             </div>
           </section>
 
-          {(showCreate || showEdit) && canEdit ? (
+          {(showCreate || showEdit) && canManagePatientRows ? (
             <section className="content-band" aria-label={showCreate ? "New patient form" : "Edit patient form"}>
               <div className="section-heading">
                 <h2>{showCreate ? "New Patient" : "Edit Patient"}</h2>
@@ -467,7 +481,7 @@ export function PatientsPage({
                               >
                                 View
                               </button>
-                              {canEdit ? (
+                              {canManagePatientRows ? (
                                 <button
                                   type="button"
                                   aria-label={`Edit ${p.record.displayKey}`}
@@ -479,7 +493,7 @@ export function PatientsPage({
                                   Edit
                                 </button>
                               ) : null}
-                              {canArchive ? (
+                              {canArchivePatientRows ? (
                                 <button
                                   type="button"
                                   aria-label={`Delete ${p.record.displayKey}`}

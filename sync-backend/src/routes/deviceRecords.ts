@@ -3,13 +3,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
-import type { DoctorContactStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "../db/types";
-import type { AuditEvent } from "../types";
+import type { CaseStore, DoctorContactStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "../db/types";
+import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
 import { PatientService, NotFoundError as PatientNotFoundError, SyncConflictError as PatientSyncConflictError } from "../services/patientService";
 import { TaskItemService, NotFoundError as TaskItemNotFoundError, SyncConflictError as TaskItemSyncConflictError } from "../services/taskItemService";
 import { doctorContactBatchSchema } from "../validation/doctorContact";
 import { operationalAssetBatchSchema } from "../validation/operationalAsset";
-import { patientBatchSchema, patientEnvelopeSchema } from "../validation/patient";
+import { patientBatchSchema, patientEnvelopeSchema, type PatientEnvelope } from "../validation/patient";
 import { pendingReviewBatchSchema, pendingReviewResolutionRequestSchema } from "../validation/pendingReview";
 import { taskItemBatchSchema, taskItemEnvelopeSchema } from "../validation/taskItem";
 
@@ -29,6 +29,79 @@ export interface AuditWriter {
   addAuditEvent(event: AuditEvent): Promise<void>;
 }
 
+type CaseProjectionReader = Pick<CaseStore, "listCases">;
+
+function stableUuidFromText(value: string): string {
+  const seeds = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+  const parts = seeds.map((seed) => {
+    let hash = seed;
+    for (let index = 0; index < value.length; index += 1) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, "0");
+  });
+  const hex = parts.join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function last4FromDisplayKey(value: string): string {
+  return value.match(/(\d{4})(?!.*\d)/u)?.[1] ?? "unknown";
+}
+
+function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[] {
+  const byKey = new Map<string, PatientEnvelope>();
+
+  for (const item of items) {
+    if (item.sync.deletedAt !== null) {
+      continue;
+    }
+    const displayKey = item.record.patientIdentifier.trim();
+    if (!displayKey) {
+      continue;
+    }
+    const normalizedKey = displayKey.toUpperCase();
+    const existing = byKey.get(normalizedKey);
+    const createdAt =
+      existing && existing.record.createdAt.localeCompare(item.sync.createdAt) < 0
+        ? existing.record.createdAt
+        : item.sync.createdAt;
+    const updatedAt =
+      existing && existing.record.updatedAt.localeCompare(item.sync.updatedAt) > 0
+        ? existing.record.updatedAt
+        : item.sync.updatedAt;
+    const stableId = existing?.sync.stableId ?? stableUuidFromText(normalizedKey);
+
+    byKey.set(normalizedKey, {
+      contractVersion: 1,
+      recordType: "patient",
+      record: {
+        id: stableId,
+        displayKey: existing?.record.displayKey ?? displayKey,
+        last4: existing?.record.last4 ?? last4FromDisplayKey(displayKey),
+        riskLevel: existing?.record.riskLevel ?? "low",
+        createdAt,
+        updatedAt
+      },
+      sync: {
+        stableId,
+        syncVersion: existing?.sync.syncVersion ?? 0,
+        createdAt,
+        updatedAt,
+        deletedAt: null,
+        lastSyncedAt: null,
+        baseSyncVersion: null,
+        updateSource: "backend-import",
+        sourceDeviceId: null,
+        updatedByUserId: null,
+        conflict: null
+      }
+    });
+  }
+
+  return [...byKey.values()].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt));
+}
+
 /**
  * Device-record sync routes: DoctorContact, PendingReview, Patient, TaskItem,
  * and OperationalAsset projections.
@@ -41,7 +114,7 @@ export function registerDeviceRecordRoutes(
   app: FastifyInstance,
   config: AppConfig,
   store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter,
-  auditWriter?: AuditWriter
+  auditWriter?: AuditWriter & Partial<CaseProjectionReader>
 ): void {
   const patientService = new PatientService(store);
   const taskItemService = new TaskItemService(store);
@@ -234,7 +307,11 @@ export function registerDeviceRecordRoutes(
     },
     async (_request, reply) => {
       const patients = await store.listPatients(false);
-      return reply.send({ patients });
+      if (patients.length > 0 || typeof auditWriter?.listCases !== "function") {
+        return reply.send({ patients });
+      }
+      const caseDerivedPatients = derivePatientsFromCases(await auditWriter.listCases(false));
+      return reply.send({ patients: caseDerivedPatients });
     }
   );
 

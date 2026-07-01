@@ -88,6 +88,73 @@ function caseListSignature(items: CDLCaseSyncEnvelope[]): string {
     .join("|");
 }
 
+function stableUuidFromText(value: string): string {
+  const seeds = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+  const parts = seeds.map((seed) => {
+    let hash = seed;
+    for (let index = 0; index < value.length; index += 1) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, "0");
+  });
+  const hex = parts.join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function last4FromDisplayKey(value: string): string {
+  return value.match(/(\d{4})(?!.*\d)/u)?.[1] ?? "unknown";
+}
+
+function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[] {
+  const byKey = new Map<string, PatientEnvelope>();
+
+  for (const item of items) {
+    if (item.sync.deletedAt !== null) {
+      continue;
+    }
+    const displayKey = item.record.patientIdentifier.trim();
+    if (!displayKey) {
+      continue;
+    }
+    const normalizedKey = displayKey.toUpperCase();
+    const existing = byKey.get(normalizedKey);
+    const createdAt =
+      existing && existing.record.createdAt.localeCompare(item.sync.createdAt) < 0
+        ? existing.record.createdAt
+        : item.sync.createdAt;
+    const updatedAt =
+      existing && existing.record.updatedAt.localeCompare(item.sync.updatedAt) > 0
+        ? existing.record.updatedAt
+        : item.sync.updatedAt;
+    const stableId = existing?.sync.stableId ?? stableUuidFromText(normalizedKey);
+
+    byKey.set(normalizedKey, {
+      contractVersion: 1,
+      recordType: "patient",
+      record: {
+        id: stableId,
+        displayKey: existing?.record.displayKey ?? displayKey,
+        last4: existing?.record.last4 ?? last4FromDisplayKey(displayKey),
+        riskLevel: existing?.record.riskLevel ?? "low",
+        createdAt,
+        updatedAt
+      },
+      sync: {
+        stableId,
+        syncVersion: existing?.sync.syncVersion ?? 0,
+        createdAt,
+        updatedAt,
+        deletedAt: null,
+        baseSyncVersion: null,
+        updateSource: "backend-import"
+      }
+    });
+  }
+
+  return [...byKey.values()].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt));
+}
+
 function AuthStatusPanel({
   subtitle,
   children
@@ -218,6 +285,14 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+  const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
+  const effectiveSyncPatients =
+    syncPatients && syncPatients.length > 0
+      ? syncPatients
+      : syncPatients && syncPatients.length === 0 && derivedPatientsFromCases.length > 0
+        ? derivedPatientsFromCases
+        : syncPatients;
+  const showingCaseDerivedPatients = syncPatients?.length === 0 && derivedPatientsFromCases.length > 0;
 
   // Scope the outbox to this backend+account combination so different users on
   // the same device do not share a queue.
@@ -809,7 +884,7 @@ function AppContent({
   } else if (route.name === "device-records") {
     page = (
       <DeviceRecordsPage
-        patients={syncPatients}
+        patients={effectiveSyncPatients}
         taskItems={syncTaskItems}
         operationalAssets={syncOperationalAssets}
         onNavigate={setRoute}
@@ -818,7 +893,7 @@ function AppContent({
   } else if (route.name === "patients") {
     page = (
       <PatientsPage
-        patients={syncPatients}
+        patients={effectiveSyncPatients}
         taskItems={syncTaskItems}
         canEdit={canEdit}
         canArchive={canArchive}
@@ -826,6 +901,7 @@ function AppContent({
         userId={session?.userId ?? null}
         loading={syncPatientsLoading || (!syncPatientsLoadAttempted && syncPatients === null)}
         dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
+        caseDerived={showingCaseDerivedPatients}
         onRefreshPatients={async () => {
           const patientsResult = await loadPatientsForSyncView();
           setSyncPatients(patientsResult);
@@ -838,7 +914,7 @@ function AppContent({
   } else if (route.name === "tasks") {
     page = (
       <TasksPage
-        patients={syncPatients}
+        patients={effectiveSyncPatients}
         taskItems={syncTaskItems}
         canEdit={canEdit}
         canArchive={canArchive}
@@ -862,7 +938,7 @@ function AppContent({
         backendService={health?.service ?? null}
         doctorContactsAvailable={doctorContacts !== null}
         pendingReviewsAvailable={pendingReviews !== null}
-        patientsAvailable={syncPatients !== null}
+        patientsAvailable={Boolean(effectiveSyncPatients && effectiveSyncPatients.length > 0)}
         taskItemsAvailable={syncTaskItems !== null}
         operationalAssetsAvailable={syncOperationalAssets !== null}
         caseProofAccountScopes={caseProofAccountScopes}

@@ -3470,7 +3470,7 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listTaskItems).toHaveBeenCalledTimes(1);
   });
 
-  it("explains dashboard patient count mismatch when patient list returns no rows", async () => {
+  it("shows case-derived patients when patient list returns no rows", async () => {
     const api = makeApi({
       getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
       listPatients: vi.fn().mockResolvedValue([]),
@@ -3483,8 +3483,10 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(patientButton);
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
-    expect(screen.getByText(/Dashboard snapshot reports 453 patient records/i)).toBeInTheDocument();
-    expect(screen.getByText(/patient list endpoint returned no patient rows/i)).toBeInTheDocument();
+    expect(screen.getByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
   });
 

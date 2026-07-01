@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { syntheticSeedCases } from "../src/db/seedData";
 
 // ─── Synthetic actors ─────────────────────────────────────────────────────────
 
@@ -611,6 +612,27 @@ describe("patient sync routes (enabled)", () => {
     const response = await app.inject({ method: "GET", url: "/v1/sync/patients", headers: viewerHeaders });
     expect(response.statusCode).toBe(200);
     expect(response.json().patients).toHaveLength(1);
+  });
+
+  it("derives patient rows from synced CDL cases when the patient table is empty", async () => {
+    const app = buildApp({
+      config: testConfig({ patientSyncEnabled: true }),
+      store: new MemoryCaseStore(syntheticSeedCases)
+    });
+
+    const response = await app.inject({ method: "GET", url: "/v1/sync/patients", headers: viewerHeaders });
+    expect(response.statusCode).toBe(200);
+
+    const { patients } = response.json();
+    expect(patients.map((item: { record: { displayKey: string } }) => item.record.displayKey)).toEqual(
+      expect.arrayContaining(["SYNTHETIC, S0000", "SYNTHETIC, S0001", "SYNTHETIC, S0002"])
+    );
+    expect(patients[0].record.riskLevel).toBe("low");
+    expect(patients[0].sync.syncVersion).toBe(0);
+    expect(patients[0].sync.updateSource).toBe("backend-import");
+    expect(patients[0].sync.lastSyncedAt).toBeNull();
+    expect(patients[0].sync.sourceDeviceId).toBeNull();
+    expect(patients[0].sync.conflict).toBeNull();
   });
 
   it("rejects a patient batch with excluded field fullName with 400", async () => {

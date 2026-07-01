@@ -286,13 +286,13 @@ function AppContent({
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
   const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
+  const showingCaseDerivedPatients = syncPatients?.length === 0 && derivedPatientsFromCases.length > 0;
   const effectiveSyncPatients =
     syncPatients && syncPatients.length > 0
       ? syncPatients
-      : syncPatients && syncPatients.length === 0 && derivedPatientsFromCases.length > 0
+      : showingCaseDerivedPatients
         ? derivedPatientsFromCases
         : syncPatients;
-  const showingCaseDerivedPatients = syncPatients?.length === 0 && derivedPatientsFromCases.length > 0;
 
   // Scope the outbox to this backend+account combination so different users on
   // the same device do not share a queue.
@@ -532,7 +532,15 @@ function AppContent({
   const loadPatientsForSyncView = useCallback(async () => {
     setSyncPatientsLoading(true);
     try {
-      return await loadOptionalSyncList(apiClient.listPatients());
+      const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+      if (patientsResult && patientsResult.length === 0) {
+        try {
+          setCases(await apiClient.listCases());
+        } catch {
+          // Keep the patient endpoint result; the page will show the empty-state hint.
+        }
+      }
+      return patientsResult;
     } finally {
       setSyncPatientsLoadAttempted(true);
       setSyncPatientsLoading(false);

@@ -3490,6 +3490,28 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
   });
 
+  it("loads cases for derived patients when the patient endpoint is empty", async () => {
+    const listCases = vi.fn().mockResolvedValueOnce([]).mockResolvedValue(cases);
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listCases,
+      listPatients: vi.fn().mockResolvedValue([]),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(await screen.findByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(listCases).toHaveBeenCalledTimes(2));
+  });
+
   it("renders a read-only executive report with source labels and copyable brief", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);

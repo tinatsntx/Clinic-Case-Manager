@@ -314,7 +314,7 @@ export function PatientsPage({
             <div className="conflict-panel" role="status">
               <Users size={18} />
               <span>
-                Showing patient rows derived from synced CDL cases because the patient record endpoint returned no
+                Showing patient rows derived from synced CDL cases because the patient record endpoint did not return
                 patient rows.
               </span>
             </div>

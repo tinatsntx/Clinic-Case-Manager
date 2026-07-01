@@ -1,7 +1,8 @@
 import { AlertTriangle, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { ApiError, type ApiClient } from "../api/client";
-import type { PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
+import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import type { CDLCaseSyncEnvelope, PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
 
 type RiskFilter = "all" | "low" | "medium" | "high";
 
@@ -68,25 +69,38 @@ function riskTone(level: string): string {
   return "neutral";
 }
 
+function normalizePatientLinkKey(value: string): string {
+  return value.trim().toUpperCase();
+}
+
+function compactDate(value: string | null): string {
+  if (!value) return "-";
+  return new Date(value).toLocaleDateString();
+}
+
 export function PatientsPage({
   patients,
   taskItems,
+  cases,
   canEdit,
   canArchive,
   apiClient,
   userId,
   onRefreshPatients,
+  onOpenCase,
   loading = false,
   dashboardPatientCount = null,
   caseDerived = false
 }: {
   patients: PatientEnvelope[] | null;
   taskItems: TaskItemEnvelope[] | null;
+  cases: CDLCaseSyncEnvelope[];
   canEdit: boolean;
   canArchive: boolean;
   apiClient: ApiClient;
   userId: string | null;
   onRefreshPatients: () => Promise<void>;
+  onOpenCase: (id: string) => void;
   loading?: boolean;
   dashboardPatientCount?: number | null;
   caseDerived?: boolean;
@@ -130,6 +144,19 @@ export function PatientsPage({
   function linkedTasksFor(patientId: string): TaskItemEnvelope[] {
     if (!taskItems) return [];
     return taskItems.filter((t) => t.record.patientId === patientId && !t.sync.deletedAt);
+  }
+
+  function linkedCasesFor(displayKey: string): CDLCaseSyncEnvelope[] {
+    const patientKey = normalizePatientLinkKey(displayKey);
+    if (!patientKey) return [];
+    return cases
+      .filter((item) => !item.sync.deletedAt)
+      .filter((item) => normalizePatientLinkKey(item.record.patientIdentifier) === patientKey)
+      .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt));
+  }
+
+  function caseCountFor(displayKey: string): number {
+    return linkedCasesFor(displayKey).length;
   }
 
   function openCreate() {
@@ -274,6 +301,8 @@ export function PatientsPage({
         {} as Record<RiskFilter, number>
       )
     : null;
+  const selectedLinkedTasks = selected ? linkedTasksFor(selected.record.id) : [];
+  const selectedLinkedCases = selected ? linkedCasesFor(selected.record.displayKey) : [];
 
   return (
     <div className="page-stack">
@@ -437,6 +466,7 @@ export function PatientsPage({
                         <th>Display Key</th>
                         <th>Last 4</th>
                         <th>Risk</th>
+                        <th>Cases</th>
                         <th>Tasks</th>
                         <th>Actions</th>
                       </tr>
@@ -468,6 +498,7 @@ export function PatientsPage({
                               {p.record.riskLevel}
                             </span>
                           </td>
+                          <td>{caseCountFor(p.record.displayKey)}</td>
                           <td>{taskCountFor(p.record.id)}</td>
                           <td>
                             <div style={{ display: "flex", gap: "4px" }}>
@@ -533,8 +564,46 @@ export function PatientsPage({
                     </span>
                   </dd>
                 </dl>
-                <h3>Linked Tasks ({linkedTasksFor(selected.record.id).length})</h3>
-                {linkedTasksFor(selected.record.id).length === 0 ? (
+                <h3>Linked CDL Cases ({selectedLinkedCases.length})</h3>
+                {selectedLinkedCases.length === 0 ? (
+                  <div className="empty-state">No CDL cases match this patient display key.</div>
+                ) : (
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Case</th>
+                          <th>Status</th>
+                          <th>Provider</th>
+                          <th>Lab</th>
+                          <th>Requested Return</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedLinkedCases.map((item) => (
+                          <tr key={item.record.id}>
+                            <td>
+                              <button
+                                type="button"
+                                className="link-button case-primary-link"
+                                aria-label={`Open case ${item.record.doctorCaseId ?? item.record.patientIdentifier}`}
+                                onClick={() => onOpenCase(item.record.id)}
+                              >
+                                {item.record.doctorCaseId ?? item.record.caseType}
+                              </button>
+                            </td>
+                            <td>{statusDisplayLabel(item.record.status)}</td>
+                            <td>{item.record.providerName}</td>
+                            <td>{item.record.labName}</td>
+                            <td>{compactDate(item.record.requestedReturnDate)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <h3>Linked Tasks ({selectedLinkedTasks.length})</h3>
+                {selectedLinkedTasks.length === 0 ? (
                   <div className="empty-state">No tasks linked to this patient.</div>
                 ) : (
                   <div className="table-scroll">
@@ -546,10 +615,10 @@ export function PatientsPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {linkedTasksFor(selected.record.id).map((t) => {
+                        {selectedLinkedTasks.map((t) => {
                           const dueDate = t.record.dueDate
                             ? new Date(t.record.dueDate).toLocaleDateString()
-                            : "—";
+                            : "-";
                           return (
                             <tr key={t.record.id}>
                               <td>{t.record.status}</td>

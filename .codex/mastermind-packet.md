@@ -12,6 +12,18 @@ Updated: 2026-07-01
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Local Patient Detail CDL Case-Link Slice
+
+Tina asked for tangible visible patient progress after the deployed app still showed patients as unavailable/blank. This slice builds directly on the CI-verified patient visibility fix and closes the documented patient detail join gap by linking existing patient rows to already-loaded CDL cases through the minimized patient display key / CDL patient identifier match.
+
+- `web/src/App.tsx` now passes the already-loaded `cases` array and existing detail-route handler into `PatientsPage`; no new API method, fetch path, backend route, auth integration, storage, or URL state is added.
+- `web/src/pages/PatientsPage.tsx` now counts active linked CDL cases per patient and renders a read-only "Linked CDL Cases" section in the patient detail panel, matching normalized `PatientRecord.displayKey` to `CDLCaseRecord.patientIdentifier`.
+- The linked case row shows already-available authenticated app case metadata and opens the existing case detail route; it creates no case, writes no data, sends nothing, uploads/stores nothing, calls no AI/model, enables no production flag, and does not alter CaseProof PHI pilot state.
+- `web/src/test/App.test.tsx` now covers the zero-match patient detail state and the happy path where a matching patient opens the linked synthetic CDL case detail.
+- Local verification passed so far: `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 116 tests), `cd web && npm test -- --run` (22 files / 352 tests), `cd web && npm run build` (known large chunk warning only), `docker compose -f docker-compose.web-sync.yml config`, `git diff --check` with CRLF warnings only, and changed-added-line sensitive-token scan with no matches.
+- Boundaries: no CaseProof route/runtime expansion, no new backend behavior, no write path, no production flag enablement, no upload/storage path, no send, no AI/model call, no lab exchange, no public link, no account switching, no account-scoped authorization/filtering, no pilot approval/start, and no PHI data committed to repo artifacts.
+- Recommended next slice after push/CI: if patient rows are visible in the deployed app, manually confirm a patient detail now shows linked CDL cases; otherwise inspect deployment freshness and live backend responses before adding more UI.
+
 #### Latest Local- and CI-Verified Patient Visibility Blocker Fix
 
 Tina provided current app evidence that the Dashboard Patients square was not clickable and the Patients page still showed no rows despite synced-patient status. The active CaseProof Slice 454 PHI go/no-go boundary remains docs/static and unchanged; this follow-up is a bounded visible CCM patient-surface blocker fix on existing patient/dashboard behavior, not a CaseProof runtime expansion.

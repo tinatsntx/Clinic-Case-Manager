@@ -12693,7 +12693,48 @@ describe("Clinic Case Manager web app", () => {
 
     const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, P5001" });
     expect(within(detail).getByRole("heading", { name: "SYNTHETIC, P5001" })).toBeInTheDocument();
+    expect(within(detail).getByText("Linked CDL Cases (0)")).toBeInTheDocument();
     expect(within(detail).getByText("Linked Tasks (1)")).toBeInTheDocument();
+  });
+
+  it("links patient detail to matching CDL cases by display key", async () => {
+    const matchingPatient: PatientEnvelope = {
+      ...syntheticPatientsForTests[0],
+      record: {
+        ...syntheticPatientsForTests[0].record,
+        id: "00000000-0000-0000-0000-000000005101",
+        displayKey: "SYNTHETIC, S0000",
+        last4: "0000"
+      },
+      sync: {
+        ...syntheticPatientsForTests[0].sync,
+        stableId: "00000000-0000-0000-0000-000000005101"
+      }
+    };
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue([matchingPatient]),
+          listTaskItems: vi.fn().mockResolvedValue([])
+        })}
+        initialSession={viewerSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+    await userEvent.click(screen.getByRole("button", { name: "View SYNTHETIC, S0000" }));
+
+    const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, S0000" });
+    expect(within(detail).getByText("Linked CDL Cases (1)")).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: "Open case SYN-CASE-101" })).toBeInTheDocument();
+    expect(within(detail).getByText("At CDL")).toBeInTheDocument();
+    expect(within(detail).getByText("Synthetic Provider Alpha")).toBeInTheDocument();
+
+    await userEvent.click(within(detail).getByRole("button", { name: "Open case SYN-CASE-101" }));
+
+    expect(await screen.findByText("Crown - Synthetic Provider Alpha - CDL - SYN-CASE-101")).toBeInTheDocument();
   });
 
   it("shows not-enabled hint when patients list is null on Patients page", async () => {

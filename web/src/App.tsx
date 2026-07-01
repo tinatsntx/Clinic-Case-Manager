@@ -910,10 +910,12 @@ function AppContent({
       <PatientsPage
         patients={effectiveSyncPatients}
         taskItems={syncTaskItems}
+        cases={cases}
         canEdit={canEdit}
         canArchive={canArchive}
         apiClient={apiClient}
         userId={session?.userId ?? null}
+        onOpenCase={(id) => setRoute({ name: "detail", id })}
         loading={syncPatientsLoading || (!syncPatientsLoadAttempted && syncPatients === null)}
         dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
         caseDerived={showingCaseDerivedPatients}

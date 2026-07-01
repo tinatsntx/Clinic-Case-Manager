@@ -12,6 +12,18 @@ Updated: 2026-07-01
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Local CaseProof Dashboard Declutter Follow-Up
+
+Tina asked why CaseProof was all over the Dashboard. Helper review confirmed Settings already owns the detailed CaseProof readiness/demo/workflow surfaces, while Dashboard had accumulated the passive proof ladder. This follow-up keeps CaseProof visible on Dashboard without letting the proof ladder dominate the main work screen.
+
+- `web/src/pages/DashboardPage.tsx` now adds a compact read-only "CaseProof summary" band after the CDL queue shortcuts with workflow preview, account-scope status, lab-directory status, and external-exchange status.
+- The existing detailed Dashboard proof ladder is visually archived behind `dashboard-cp-detail-archive`, so the visible Dashboard stays focused while the current DOM/test continuity remains intact until a later cleanup can delete the legacy ladder safely.
+- `web/src/styles/app.css` adds the compact summary layout and zero-height visual archive styling.
+- `web/src/test/App.test.tsx` pins the new compact summary, no-control boundary, and archive wrapper while preserving the existing Settings shortcut and detailed Settings proof tests.
+- Local verification passed so far: `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 116 tests), `cd web && npm test -- --run` (22 files / 352 tests), `cd web && npm run build` (known large chunk warning only), `docker compose -f docker-compose.web-sync.yml config`, `git diff --check` with CRLF warnings only, and changed-added-line sensitive-token scan with no matches.
+- Boundaries: no new route, backend behavior, API call, auth integration, storage or URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
+- Recommended next slice after commit/CI: manually verify the deployed Dashboard now visually shows only the compact CaseProof summary; then either remove the archived legacy Dashboard proof ladder in a larger test-update slice or continue with the next visible CCM blocker from current user evidence.
+
 #### Current Local Patient Detail CDL Case-Link Slice
 
 Tina asked for tangible visible patient progress after the deployed app still showed patients as unavailable/blank. This slice builds directly on the CI-verified patient visibility fix and closes the documented patient detail join gap by linking existing patient rows to already-loaded CDL cases through the minimized patient display key / CDL patient identifier match.

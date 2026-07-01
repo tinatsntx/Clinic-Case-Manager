@@ -810,6 +810,31 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Readiness panel")).toBeInTheDocument();
     expect(screen.getByText("CaseProof Demo")).toBeInTheDocument();
     expect(screen.getByText("SYN-WORKFLOW-001 - Demo readiness only")).toBeInTheDocument();
+    const caseProofDashboardSummary = screen.getByRole("region", { name: "CaseProof dashboard summary" });
+    expect(within(caseProofDashboardSummary).getByRole("heading", { name: "CaseProof summary" })).toBeInTheDocument();
+    expect(
+      within(caseProofDashboardSummary).getByText("Compact local/dev status; detailed proof lives in Settings")
+    ).toBeInTheDocument();
+    expect(within(caseProofDashboardSummary).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(caseProofDashboardSummary).getByText("Workflow preview")).toBeInTheDocument();
+    expect(within(caseProofDashboardSummary).getByText("Account scope")).toBeInTheDocument();
+    expect(within(caseProofDashboardSummary).getByText("Lab directory")).toBeInTheDocument();
+    expect(within(caseProofDashboardSummary).getByText("External exchange")).toBeInTheDocument();
+    expect(
+      within(caseProofDashboardSummary).getByText(
+        "Dashboard now keeps CaseProof to this compact overview. Settings remains the detailed read-only home for readiness, account scopes, lab directory, human review proof, and synthetic workflow details."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofDashboardSummary).getByText(
+        "No writes, sending, uploads, AI review, public links, production flags, account switching, routing changes, or PHI behavior are enabled here."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofDashboardSummary).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofDashboardSummary).queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Archived CaseProof dashboard proof details")).toHaveClass(
+      "dashboard-cp-detail-archive"
+    );
     const dashboardAccountScope = screen.getByRole("region", { name: "CaseProof dashboard account-scope snapshot" });
     expect(within(dashboardAccountScope).getByRole("heading", { name: "CaseProof account scope" })).toBeInTheDocument();
     expect(within(dashboardAccountScope).getByText("Minimized active-scope inventory for local/dev visibility")).toBeInTheDocument();

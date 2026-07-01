@@ -745,6 +745,56 @@ label {
   gap: 14px;
 }
 
+.dashboard-cp-summary {
+  display: grid;
+  gap: 12px;
+}
+
+.dashboard-cp-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.dashboard-cp-summary-item {
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  padding: 12px;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dashboard-cp-summary-item span {
+  color: var(--ccm-muted-text);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.dashboard-cp-summary-item strong,
+.dashboard-cp-summary-item small {
+  overflow-wrap: anywhere;
+}
+
+.dashboard-cp-summary-item small,
+.dashboard-cp-summary-note {
+  color: var(--ccm-secondary-text);
+}
+
+.dashboard-cp-detail-archive {
+  max-height: 0;
+  margin: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dashboard-cp-detail-archive > .content-band {
+  margin: 0;
+}
+
 .dashboard-cp-demo-detail {
   display: grid;
   gap: 14px;

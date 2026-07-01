@@ -946,6 +946,47 @@ export function DashboardPage({
           />
         </section>
 
+        <section className="content-band dashboard-cp-summary" aria-label="CaseProof dashboard summary">
+          <div className="section-heading">
+            <div>
+              <h2>CaseProof summary</h2>
+              <span>Compact local/dev status; detailed proof lives in Settings</span>
+            </div>
+            <StatusPill tone="neutral">Read-only</StatusPill>
+          </div>
+          <div className="dashboard-cp-summary-grid" role="list" aria-label="CaseProof dashboard summary rows">
+            <div role="listitem" className="dashboard-cp-summary-item">
+              <span>Workflow preview</span>
+              <strong>{caseProofDemoWorkflowPreview.readinessLabel}</strong>
+              <small>
+                {caseProofDemoWorkflowSummary.ready}/{caseProofDemoWorkflowSummary.total} synthetic steps ready; open Settings for the checklist and packet proof.
+              </small>
+            </div>
+            <div role="listitem" className="dashboard-cp-summary-item">
+              <span>Account scope</span>
+              <strong>{caseProofAccountScopeSummary.label}</strong>
+              <small>{caseProofAccountScopeSummary.detail}</small>
+            </div>
+            <div role="listitem" className="dashboard-cp-summary-item">
+              <span>Lab directory</span>
+              <strong>{caseProofLabDirectorySummary.label}</strong>
+              <small>{caseProofLabDirectorySummary.detail}</small>
+            </div>
+            <div role="listitem" className="dashboard-cp-summary-item">
+              <span>External exchange</span>
+              <strong>{caseProofDraftGateSummary.label}</strong>
+              <small>{caseProofDraftGateSummary.detail}</small>
+            </div>
+          </div>
+          <p className="dashboard-cp-summary-note">
+            Dashboard now keeps CaseProof to this compact overview. Settings remains the detailed read-only home for readiness, account scopes, lab directory, human review proof, and synthetic workflow details.
+          </p>
+          <p className="dashboard-cp-summary-note">
+            No writes, sending, uploads, AI review, public links, production flags, account switching, routing changes, or PHI behavior are enabled here.
+          </p>
+        </section>
+
+        <div className="dashboard-cp-detail-archive" aria-label="Archived CaseProof dashboard proof details">
         <section className="content-band dashboard-cp-account-scope" aria-label="CaseProof dashboard account-scope snapshot">
           <div className="section-heading">
             <div>
@@ -3053,6 +3094,7 @@ export function DashboardPage({
             </div>
           </div>
         </section>
+        </div>
 
         <section className="content-band dashboard-focus-panel" aria-label="Focused queue preview">
           <div className="section-heading">

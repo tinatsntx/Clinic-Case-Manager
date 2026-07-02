@@ -14,10 +14,11 @@ Updated: 2026-07-02
 
 #### Current Coordination Currency Marker
 
-This status-only cleanup reconciles the top-level handoff/status pointers after the Executive Report domain CaseProof payload cleanup was verified and the status marker was pushed.
+This cleanup reconciled the top-level handoff/status pointers after the Executive Report domain CaseProof payload cleanup was verified, and its own hosted CI proof is now recorded.
 
+- Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a` (`docs: clarify CaseProof coordination currency`), with Web Sync CI run `28585035008` passed.
 - Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
-- Latest pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run is expected for that marker because it touched coordination/status files outside the workflow path filters.
+- Previous pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run was expected for that marker because it touched coordination/status files outside the workflow path filters.
 - Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
 - Latest Patients-facing visibility/refresh fix is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit.
 - Boundaries: documentation/status only; no runtime source, route, API method, API call, UI surface, auth integration, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.

@@ -168,6 +168,19 @@ function countText(count: number, label: string): string {
   return `${count} ${label}${count === 1 ? "" : "s"}`;
 }
 
+function formatFreshnessDate(value: string | null): string {
+  if (!value) {
+    return "not captured yet";
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
 type ReadinessTone = "neutral" | "good" | "warn" | "danger";
 
 interface ReadinessItem {
@@ -189,7 +202,9 @@ export function SettingsPage({
   operationalAssetsAvailable,
   caseProofAccountScopes,
   caseProofLabDirectoryEntries,
-  caseProofLabDirectoryError
+  caseProofLabDirectoryError,
+  lastRefreshedAt,
+  webBuildLabel
 }: {
   turnaroundSettings: CdlTurnaroundRuleSettings;
   onOpenReports: () => void;
@@ -203,6 +218,8 @@ export function SettingsPage({
   caseProofAccountScopes: CaseProofAccountScope[] | null;
   caseProofLabDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
   caseProofLabDirectoryError: boolean;
+  lastRefreshedAt: string | null;
+  webBuildLabel: string;
 }) {
   const apiBaseHost = new URL(webConfig.apiBaseUrl).host;
   const authModeLabel = webConfig.authMode === "oidc" ? "OIDC" : "Token";
@@ -908,6 +925,12 @@ export function SettingsPage({
           "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
       },
       {
+        label: "Freshness evidence",
+        status: lastRefreshedAt ? "Captured" : "Waiting",
+        tone: lastRefreshedAt ? "good" : "neutral",
+        detail: `Web data refresh ${lastRefreshedAt ? "captured at" : "is"} ${formatFreshnessDate(lastRefreshedAt)}; web build: ${webBuildLabel}.`
+      },
+      {
         label: "Disabled safeguards",
         status: "Off",
         tone: "neutral",
@@ -925,8 +948,10 @@ export function SettingsPage({
     caseProofAccountScopes,
     caseProofLabDirectoryEntries,
     caseProofLabDirectoryError,
+    lastRefreshedAt,
     readinessItems,
-    readinessNextAction
+    readinessNextAction,
+    webBuildLabel
   ]);
 
   useEffect(() => {

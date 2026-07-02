@@ -898,6 +898,10 @@ describe("Clinic Case Manager web app", () => {
         "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
       )
     ).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Freshness evidence")).toBeInTheDocument();
+    expect(
+      within(readinessOverview).getByText(/Web data refresh (?:captured at|is not captured yet).+web build:/i)
+    ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off.")
@@ -7821,6 +7825,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Dashboard remains outside CaseProof")).not.toBeInTheDocument();
     expect(screen.queryByText("3 active scopes visible: VA clinic, Doctor office, Dental lab.")).not.toBeInTheDocument();
     expect(screen.queryByText("2 directory entries visible: CaseProof lab, Unmanaged lab.")).not.toBeInTheDocument();

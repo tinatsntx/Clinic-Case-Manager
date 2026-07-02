@@ -23,6 +23,18 @@ This cleanup reconciled the top-level handoff/status pointers after the Executiv
 - Latest Patients-facing visibility/refresh fix is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit.
 - Boundaries: documentation/status only; no runtime source, route, API method, API call, UI surface, auth integration, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
 
+#### Current Settings CaseProof Freshness Evidence Card
+
+This Settings-owned visibility slice makes the existing CaseProof readiness overview show which web data refresh and web build the panel is describing, without returning CaseProof to Dashboard or Executive Report.
+
+- `web/src/App.tsx` now passes existing `lastRefreshedAt` and `webBuildLabel` values into `SettingsPage`; no new fetch, API method, route, storage, URL state, or write path is added.
+- `web/src/pages/SettingsPage.tsx` adds a passive `Freshness evidence` card inside the existing `CaseProof readiness overview`, using the global web refresh time and sidebar web build label already available in the app shell.
+- `web/src/test/App.test.tsx` pins the card in the Settings CaseProof readiness flow and proves it is absent after returning to Dashboard.
+- `sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` keeps the new freshness card Settings-only by rejecting the text from Dashboard and Executive Report while preserving the existing Settings-only CaseProof boundary.
+- Local verification passed: focused App suite (1 file / 116 tests), full web suite (22 files / 352 tests), focused backend Settings/static guards (3 files / 19 tests), web build, backend build, and Docker Compose config.
+- Boundaries: no backend route, API method, API call beyond existing Settings probes, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
+- Recommended next slice after verification/push: keep product-visible CaseProof work Settings-owned, or use allowed deployment/build evidence to investigate Tina's live Patients blank-list report before adding more patient UI.
+
 #### Current Executive Report Domain CaseProof Payload Cleanup
 
 This follow-up removes the hidden CaseProof report payload that remained after the visible Executive Report cleanup.

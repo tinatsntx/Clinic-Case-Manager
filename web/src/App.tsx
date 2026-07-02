@@ -994,6 +994,8 @@ function AppContent({
         caseProofAccountScopes={caseProofAccountScopes}
         caseProofLabDirectoryEntries={caseProofLabDirectoryEntries}
         caseProofLabDirectoryError={caseProofLabDirectoryError}
+        lastRefreshedAt={lastRefreshedAt}
+        webBuildLabel={webBuildLabel}
       />
     );
   } else {

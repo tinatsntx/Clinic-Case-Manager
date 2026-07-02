@@ -203,6 +203,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("HISTORICAL CURRENT PRIORITY SNAPSHOT");
     expect(masterGoalPrompt).toContain("superseded for Dashboard placement by the 2026-07-02 addendum below");
     expect(masterGoalPrompt).toContain("Current Dashboard placement has no CaseProof tile, readiness shortcut, demo tile, or summary band");
+    expect(masterGoalPrompt).toContain("aa24027c6f3f8425567f3b04493f8de9b61dc38a");
+    expect(masterGoalPrompt).toContain("Web Sync CI run `28561639588` passed");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");
     expect(masterGoalPrompt).toContain("additional web lab-directory UI beyond the approved Settings-only display/client");

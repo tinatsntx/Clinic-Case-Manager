@@ -12,6 +12,16 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Dashboard Settings-Only CI Evidence Refresh
+
+This status-only refresh records the hosted CI proof for the final no-Dashboard CaseProof placement correction.
+
+- Web Sync CI run `28561639588` passed for `aa24027c6f3f8425567f3b04493f8de9b61dc38a` on `main`, with `compose-config`, `backend`, `security-scan`, `artifact-guard`, and `web` jobs successful.
+- This promotes the Dashboard Settings-only placement correction from local proof to repository/CI-verified proof: Dashboard has no CaseProof tile, readiness shortcut, demo tile, summary band, lab-directory probe summary, or account-scope probe summary.
+- The proof does not prove hosted `cliniccasemanager.app` bundle freshness; use the visible `Web build` value or allowed deployment/live-response evidence before changing patient UI again.
+- This correction changes coordination/status documentation only. It adds no runtime source, route, backend behavior, API method, UI surface, auth integration, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, deployment change, or PHI behavior.
+- Recommended next slice: if no fresh deployed Patients evidence is available, continue with a concrete non-duplicative Settings-owned CaseProof visibility improvement or owner-held docs/static roadmap slice identified by current artifacts.
+
 #### Current Dashboard Settings-Only Placement Correction
 
 This product-visible slice removes the final CaseProof signal from the Dashboard so the first screen stays focused on clinic operations.
@@ -21,6 +31,7 @@ This product-visible slice removes the final CaseProof signal from the Dashboard
 - `web/src/test/App.test.tsx` now proves Dashboard has no `Open CaseProof readiness` button while Settings navigation still opens the read-only CaseProof readiness panel and its no-write/no-PHI safeguards.
 - Static/docs guards now treat Settings as the only CaseProof readiness/lab-directory display surface; Dashboard must not expose a CaseProof readiness shortcut, demo surface, lab-directory probe summary, or account-scope probe summary.
 - Local verification passed: focused App suite (1 file / 116 tests), focused backend placement/static guards (6 files / 39 tests), full web suite (22 files / 352 tests), web build with the known large chunk warning only, full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, stale shortcut-current wording scan with only negative assertions remaining, and changed-added-line strict secret/PHI-shaped scan with no matches.
+- Hosted verification passed: Web Sync CI run `28561639588` passed for `aa24027c6f3f8425567f3b04493f8de9b61dc38a`, with `compose-config`, `backend`, `security-scan`, `artifact-guard`, and `web` jobs successful.
 - Boundaries: no backend route, API method, API call, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
 - Recommended next slice: if Patients is still blank in the deployed app after the web build identity diagnostic is live, use the visible `Web build` value or allowed deployment/live-response evidence before changing patient UI again. Otherwise continue with concrete, non-duplicative Settings-owned CaseProof visibility or owner-held docs/static work identified by current artifacts.
 

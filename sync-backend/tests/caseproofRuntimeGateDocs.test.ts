@@ -228,7 +228,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(visionLoopStatus).toContain("top-level coordination was cleaned up to distinguish the CaseProof pilot-readiness feature marker from the runtime cleanup and prior status marker");
     expect(visionLoopStatus).toContain("`3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` as the latest prior pushed coordination/status marker");
     expect(visionLoopStatus).toContain("`c8f3b671019bad51c66bafebb6e56f7a1b86ca41` / Web Sync CI run `28558296838` as the latest Patients-facing visibility/refresh fix");
-    expect(visionLoopStatus).toContain("Patients response-shape/load-status diagnostic current local status");
+    expect(visionLoopStatus).toContain("Patients source-status diagnostic current local status");
+    expect(visionLoopStatus).toContain("Patient source status");
+    expect(visionLoopStatus).toContain("Patients response-shape/load-status diagnostic hosted-CI status");
+    expect(visionLoopStatus).toContain("Web Sync CI run `28604133643`");
     expect(visionLoopStatus).toContain("active no-Dashboard CaseProof placement state");
     expect(visionLoopStatus).toContain("Executive Report domain CaseProof payload cleanup current local status");
     expect(visionLoopStatus).toContain("the pure `buildExecutiveReport` model still carried hidden synthetic CaseProof report fields");
@@ -302,7 +305,11 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a`");
     expect(handoff).toContain("Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.");
     expect(handoff).toContain("Previous pushed coordination/status marker before the coordination cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f`");
-    expect(handoff).toContain("Latest verified patient visibility fix: `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`");
+    expect(handoff).toContain("Latest active local implementation slice: Patients source-status diagnostic.");
+    expect(handoff).toContain("Current local Patients source-status diagnostic:");
+    expect(handoff).toContain("Latest verified patient visibility fix before the response-shape diagnostic: `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`");
+    expect(handoff).toContain("Current CI-verified Patients response-shape/load-status diagnostic:");
+    expect(handoff).toContain("Web Sync CI run `28604133643` passed for `d224c27da4114ba326bb157a784df5c0f73f1854`");
     expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: CaseProof handoff/status pointer cleanup");
     expect(readRepoFile("session-status.md")).toContain("Latest pushed coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
     expect(readRepoFile("session-status.md")).toContain("Current handoff/status pointer cleanup:");

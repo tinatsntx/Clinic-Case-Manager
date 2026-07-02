@@ -1093,6 +1093,11 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
+    expect(within(sourceStatus).getByText("Patient Endpoint")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Showing case-derived rows")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Web Build")).toBeInTheDocument();
     const overview = screen.getByRole("region", { name: "Patients overview" });
     expect(within(overview).getByText("Derived from synced CDL cases")).toBeInTheDocument();
     expect(within(overview).getByText("Linked CDL Cases")).toBeInTheDocument();
@@ -8284,6 +8289,13 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
+    expect(within(sourceStatus).getByText("Dashboard Snapshot")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("453")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Load error")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("No rendered rows")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Web Build")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText(/Refreshed /i)).toBeInTheDocument();
     expect(screen.getByText(/Patient records could not be loaded from the backend/i)).toBeInTheDocument();
     expect(screen.getByText(/not proof that no patients exist/i)).toBeInTheDocument();
     expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();

@@ -133,6 +133,22 @@ function compactDate(value: string | null): string {
   return new Date(value).toLocaleDateString();
 }
 
+function compactDateTime(value: string | null): string {
+  if (!value) return "Not refreshed yet";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+
+function patientListStatusLabel(status: PatientListLoadStatus): string {
+  const labels: Record<PatientListLoadStatus, string> = {
+    idle: "Waiting",
+    ready: "Rows loaded",
+    empty: "No rows",
+    disabled: "Unavailable",
+    error: "Load error"
+  };
+  return labels[status];
+}
+
 function uniqueLinkedCaseCount(patients: PatientEnvelope[] | null, cases: CDLCaseSyncEnvelope[]): number {
   if (!patients) return 0;
   const patientKeys = new Set(
@@ -159,7 +175,9 @@ export function PatientsPage({
   loading = false,
   dashboardPatientCount = null,
   caseDerived = false,
-  patientListStatus = "idle"
+  patientListStatus = "idle",
+  lastRefreshedAt = null,
+  webBuildLabel = "local build"
 }: {
   patients: PatientEnvelope[] | null;
   taskItems: TaskItemEnvelope[] | null;
@@ -174,6 +192,8 @@ export function PatientsPage({
   dashboardPatientCount?: number | null;
   caseDerived?: boolean;
   patientListStatus?: PatientListLoadStatus;
+  lastRefreshedAt?: string | null;
+  webBuildLabel?: string;
 }) {
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
@@ -365,6 +385,7 @@ export function PatientsPage({
   const activePatientCount = patients ? patients.filter((p) => !p.sync.deletedAt).length : null;
   const activeTaskCount = taskItems ? taskItems.filter((item) => !item.sync.deletedAt).length : null;
   const linkedCaseCount = uniqueLinkedCaseCount(patients, cases);
+  const visiblePatientCount = visiblePatients?.length ?? 0;
   const riskCounts = patients
     ? riskFilters.reduce(
         (acc, f) => {
@@ -410,6 +431,36 @@ export function PatientsPage({
           <AlertTriangle size={18} />
           <span>{conflictMsg}</span>
         </div>
+      ) : null}
+
+      {!loading ? (
+        <section className="metric-grid" aria-label="Patient source status">
+          <article className="metric-card">
+            <span>Dashboard Snapshot</span>
+            <strong>{dashboardPatientCount ?? "--"}</strong>
+            <small>iPhone patient count</small>
+          </article>
+          <article className="metric-card">
+            <span>Patient Endpoint</span>
+            <strong>{patientListStatusLabel(patientListStatus)}</strong>
+            <small>{caseDerived ? "Showing case-derived rows" : "Primary patient rows"}</small>
+          </article>
+          <article className="metric-card">
+            <span>Case Fallback</span>
+            <strong>{caseFallbackCandidateCount}</strong>
+            <small>Active CDL identifiers</small>
+          </article>
+          <article className="metric-card">
+            <span>Visible Rows</span>
+            <strong>{visiblePatientCount}</strong>
+            <small>{patients === null ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
+          </article>
+          <article className="metric-card">
+            <span>Web Build</span>
+            <strong>{webBuildLabel}</strong>
+            <small>Refreshed {compactDateTime(lastRefreshedAt)}</small>
+          </article>
+        </section>
       ) : null}
 
       {loading ? (

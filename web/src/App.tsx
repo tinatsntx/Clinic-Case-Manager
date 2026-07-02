@@ -967,6 +967,8 @@ function AppContent({
         dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
         caseDerived={showingCaseDerivedPatients}
         patientListStatus={syncPatientsLoadStatus}
+        lastRefreshedAt={lastRefreshedAt}
+        webBuildLabel={webBuildLabel}
         onRefreshPatients={async () => {
           const patientsResult = await loadPatientsForSyncView();
           setSyncPatients(patientsResult);

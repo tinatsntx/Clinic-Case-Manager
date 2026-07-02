@@ -35,7 +35,30 @@ function isConflict409(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409;
 }
 
-function NotEnabledHint({ dashboardPatientCount }: { dashboardPatientCount: number | null }) {
+function CaseFallbackUnavailableHint({
+  caseFallbackCandidateCount
+}: {
+  caseFallbackCandidateCount: number;
+}) {
+  if (caseFallbackCandidateCount > 0) {
+    return null;
+  }
+
+  return (
+    <>
+      {" "}
+      No active synced CDL cases with patient identifiers were available to derive temporary patient rows.
+    </>
+  );
+}
+
+function NotEnabledHint({
+  dashboardPatientCount,
+  caseFallbackCandidateCount
+}: {
+  dashboardPatientCount: number | null;
+  caseFallbackCandidateCount: number;
+}) {
   return (
     <div className="empty-state">
       Patient sync is not enabled on this backend. Enable <code>PATIENT_SYNC_ENABLED</code> after owner approval.
@@ -44,18 +67,26 @@ function NotEnabledHint({ dashboardPatientCount }: { dashboardPatientCount: numb
           {" "}
           The dashboard snapshot reports {dashboardPatientCount} patient records, but this page needs the patient list
           endpoint to return rows before it can show them.
+          <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
         </>
       ) : null}
     </div>
   );
 }
 
-function EmptyPatientListHint({ dashboardPatientCount }: { dashboardPatientCount: number | null }) {
+function EmptyPatientListHint({
+  dashboardPatientCount,
+  caseFallbackCandidateCount
+}: {
+  dashboardPatientCount: number | null;
+  caseFallbackCandidateCount: number;
+}) {
   if (dashboardPatientCount && dashboardPatientCount > 0) {
     return (
       <div className="empty-state">
         Dashboard snapshot reports {dashboardPatientCount} patient records, but the patient list endpoint returned no
         patient rows. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have been pushed to the backend.
+        <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
       </div>
     );
   }
@@ -123,6 +154,9 @@ export function PatientsPage({
   const canArchivePatientRows = canArchive && !caseDerived;
 
   const lowerQuery = query.trim().toLowerCase();
+  const caseFallbackCandidateCount = cases.filter(
+    (item) => !item.sync.deletedAt && item.record.patientIdentifier.trim()
+  ).length;
   const visiblePatients = patients
     ? patients
         .filter((p) => !p.sync.deletedAt)
@@ -337,7 +371,10 @@ export function PatientsPage({
       {loading ? (
         <div className="empty-state">Loading patient records...</div>
       ) : patients === null ? (
-        <NotEnabledHint dashboardPatientCount={dashboardPatientCount} />
+        <NotEnabledHint
+          dashboardPatientCount={dashboardPatientCount}
+          caseFallbackCandidateCount={caseFallbackCandidateCount}
+        />
       ) : (
         <>
           {caseDerived ? (
@@ -451,7 +488,10 @@ export function PatientsPage({
 
           {visiblePatients && visiblePatients.length === 0 ? (
             activePatientCount === 0 && !lowerQuery && riskFilter === "all" ? (
-              <EmptyPatientListHint dashboardPatientCount={dashboardPatientCount} />
+              <EmptyPatientListHint
+                dashboardPatientCount={dashboardPatientCount}
+                caseFallbackCandidateCount={caseFallbackCandidateCount}
+              />
             ) : (
               <div className="empty-state">No patients match this filter.</div>
             )

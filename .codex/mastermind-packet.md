@@ -12,6 +12,17 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Local Patients Empty-State Diagnostic Slice
+
+Tina still needs the Patients surface to explain what is happening when Dashboard/iPhone counts say patient records exist but the page cannot safely render rows. Source review confirmed case-derived fallback is already working when synced CDL cases with patient identifiers are available; the remaining safe gap was copy-only when both row sources are exhausted.
+
+- `web/src/pages/PatientsPage.tsx` now adds a targeted empty-state diagnostic when the dashboard snapshot reports patient records but neither active patient endpoint rows nor active synced CDL case identifiers are available to render temporary patient rows.
+- `web/src/test/App.test.tsx` now pins the diagnostic in both archived/empty endpoint rows with no case-derived source and null/unavailable endpoint with dashboard count plus empty cases.
+- Local verification passed: `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 119 tests), `cd web && npm test -- --run` (22 files / 355 tests), `cd web && npm run build` (known large chunk warning only), focused backend docs/static guards (4 files / 18 tests), `docker compose -f docker-compose.web-sync.yml config`, `git diff --check` with CRLF warnings only, and changed-added-line sensitive-token/PHI-shaped scan with no matches.
+- Boundaries: no backend route, API method, auth integration change, storage/URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+- Expected push behavior: this changes `web/**`, so Web Sync CI should run after push.
+- Recommended next slice after push/CI: if CI passes and Tina still sees blank Patients after the latest bundle is live, inspect deployment freshness and live backend response shapes before adding more UI.
+
 #### Current Local Coordination Evidence Refresh
 
 This status-only slice reconciles the current handoff files after Web Sync CI finished for the Patients endpoint fallback fix and after Tina asked why CaseProof was still all over the Dashboard.

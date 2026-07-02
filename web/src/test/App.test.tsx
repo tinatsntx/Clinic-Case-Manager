@@ -1200,6 +1200,7 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     expect(screen.getByText(/Dashboard snapshot reports 453 patient records/i)).toBeInTheDocument();
+    expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
   });
 
@@ -10370,6 +10371,7 @@ describe("Clinic Case Manager web app", () => {
     render(
       <App
         apiClient={makeApi({
+          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
           listCases: vi.fn().mockResolvedValue([]),
           listPatients: vi.fn().mockResolvedValue(null),
           listTaskItems: vi.fn().mockResolvedValue(null)
@@ -10382,6 +10384,7 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     expect(screen.getByText(/Patient sync is not enabled/i)).toBeInTheDocument();
+    expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
   });
 
   it("filters patients by risk level on Patients page", async () => {

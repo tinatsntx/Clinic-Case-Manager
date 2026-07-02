@@ -12,6 +12,16 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Coordination Currency Marker
+
+This status-only cleanup reconciles the top-level handoff/status pointers after the Executive Report domain CaseProof payload cleanup was verified and the status marker was pushed.
+
+- Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
+- Latest pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run is expected for that marker because it touched coordination/status files outside the workflow path filters.
+- Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
+- Latest Patients-facing visibility/refresh fix is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit.
+- Boundaries: documentation/status only; no runtime source, route, API method, API call, UI surface, auth integration, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
+
 #### Current Executive Report Domain CaseProof Payload Cleanup
 
 This follow-up removes the hidden CaseProof report payload that remained after the visible Executive Report cleanup.
@@ -24,9 +34,9 @@ This follow-up removes the hidden CaseProof report payload that remained after t
 - Hosted verification passed: Web Sync CI run `28584154750` passed for `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no route, backend behavior, API method, API call, UI surface, write path, auth integration change, storage/URL state, production flag, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, Dashboard CaseProof surface, Executive Report CaseProof surface, Settings behavior change, pilot approval/start, or PHI behavior.
 
-#### Current Executive Report CaseProof Visibility Cleanup
+#### Previous Executive Report CaseProof Visibility Cleanup
 
-This cleanup answers Tina's concern that CaseProof still felt like it was all over the Dashboard by removing the old visible CaseProof reporting ladder from the operations-style Executive Report.
+This cleanup answered Tina's concern that CaseProof still felt like it was all over the Dashboard by removing the old visible CaseProof reporting ladder from the operations-style Executive Report. It is superseded as the current cleanup by the Executive Report domain CaseProof payload cleanup above.
 
 - `web/src/pages/ExecutiveReportPage.tsx` is now CaseProof-free. The Executive Report stays focused on synced operations metrics, source status, follow-up actions, and copy/download of the operations brief.
 - `web/src/test/App.test.tsx` now proves the Executive Report does not render CaseProof sections or include CaseProof handoff language in the copied/downloadable brief.
@@ -321,11 +331,10 @@ Observed local implementation:
 
 #### Latest Verified Patient Visibility Fix
 
-Latest verified patient visibility fix: `3583d0c0180dc17d1b430d09f00de77c9b8994c5` (`fix: keep synced patients visible`).
+Latest verified patient visibility fix: `c8f3b671019bad51c66bafebb6e56f7a1b86ca41` (`fix: refresh patient sync views`).
 
-- Builds on the prior named-envelope/open-affordance and case-derived-patient fixes, keeps the Dashboard Patients tile clickable without requiring an iPhone dashboard snapshot, and keeps read-only case-derived patient rows visible when the patient endpoint returns no rows.
-- Treats active legacy case envelopes that omit `deletedAt` as active for patient derivation and the in-memory case list filter.
-- Hosted verification passed: Web Sync CI run `28554487341` for commit `3583d0c0180dc17d1b430d09f00de77c9b8994c5`.
+- Builds on the prior named-envelope/open-affordance and case-derived-patient fixes, keeps the Dashboard Patients tile clickable without requiring an iPhone dashboard snapshot, keeps read-only case-derived patient rows visible when the patient endpoint returns no rows, refreshes visible Patients/Tasks/iPhone Records lists during manual/live refresh, and adds the compact read-only Patients overview.
+- Hosted verification passed: Web Sync CI run `28558296838` for commit `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`.
 - This patient visibility fix adds no CaseProof runtime expansion, no production flag enablement, no writes beyond existing patient UI behavior, no AI/model call, no upload/storage path, no lab exchange, and no PHI behavior.
 
 #### Historical Slice 450 Local- and CI-Verified Slice

@@ -210,6 +210,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Web Sync CI run `28562801468`");
     expect(masterGoalPrompt).toContain("Settings CaseProof setup overview card");
     expect(masterGoalPrompt).toContain("Dashboard remains outside CaseProof");
+    expect(masterGoalPrompt).toContain("PREVIOUS PRIORITY OVERRIDE addendum as of 2026-07-02 Executive Report CaseProof visibility cleanup");
+    expect(masterGoalPrompt).toContain("This visible cleanup is superseded as the current cleanup by the Executive Report domain CaseProof payload cleanup below.");
     expect(masterGoalPrompt).toContain("Executive Report CaseProof visibility cleanup");
     expect(masterGoalPrompt).toContain("Dashboard remains outside CaseProof and the operations-style Executive Report also remains outside CaseProof");
     expect(masterGoalPrompt).toContain("`web/src/pages/DashboardPage.tsx` and `web/src/pages/ExecutiveReportPage.tsx` CaseProof-free");
@@ -218,9 +220,14 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Hosted verification for the prior visible Executive Report cleanup passed with Web Sync CI run `28583483800`");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).toContain("coordination currency cleanup current local status");
+    expect(visionLoopStatus).toContain("top-level coordination now distinguishes the latest CaseProof pilot-readiness feature marker from the latest runtime cleanup and status marker");
+    expect(visionLoopStatus).toContain("`3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` as the latest prior pushed coordination/status marker");
+    expect(visionLoopStatus).toContain("`c8f3b671019bad51c66bafebb6e56f7a1b86ca41` / Web Sync CI run `28558296838` as the latest Patients-facing visibility/refresh fix");
     expect(visionLoopStatus).toContain("Executive Report domain CaseProof payload cleanup current local status");
     expect(visionLoopStatus).toContain("the pure `buildExecutiveReport` model still carried hidden synthetic CaseProof report fields");
-    expect(visionLoopStatus).toContain("Executive Report CaseProof visibility cleanup current local status");
+    expect(visionLoopStatus).toContain("Executive Report CaseProof visibility cleanup previous local status");
+    expect(visionLoopStatus).toContain("This visible cleanup is superseded as the current cleanup by the Executive Report domain CaseProof payload cleanup above.");
     expect(visionLoopStatus).toContain("Backend static guards reject CaseProof tokens from both `DashboardPage.tsx` and `ExecutiveReportPage.tsx`");
     expect(visionLoopStatus).not.toContain("current Dashboard CaseProof boundary is one small Settings-opening shortcut");
     expect(visionLoopStatus).not.toContain("active Dashboard boundary is one small Settings-opening shortcut");
@@ -276,6 +283,13 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Current Continuation Note$/mu)?.[0];
     expect(currentNoteHeader).toBeDefined();
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
+    expect(handoff).toContain("Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.");
+    expect(handoff).toContain("Latest pushed coordination/status marker: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f`");
+    expect(handoff).toContain("Latest verified patient visibility fix: `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`");
+    expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: Executive Report domain CaseProof payload cleanup CI evidence refresh at `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f`");
+    expect(readRepoFile("session-status.md")).toContain("Latest pushed coordination/status marker: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f`");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Coordination Currency Marker");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest CaseProof pilot-readiness feature marker remains Slice 454");
     const currentNoteStart = handoff.indexOf(currentNoteHeader ?? "");
     const nextNoteStart = handoff.indexOf("\n## ", currentNoteStart + (currentNoteHeader?.length ?? 0));
     const currentNote = handoff.slice(currentNoteStart, nextNoteStart === -1 ? undefined : nextNoteStart);

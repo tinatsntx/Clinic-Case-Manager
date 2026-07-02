@@ -12,6 +12,16 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Dashboard Historical Wording Cleanup CI Evidence Correction
+
+This status-only correction supersedes the earlier no-run note for the Dashboard historical wording cleanup marker after GitHub showed the delayed Web Sync CI run.
+
+- Web Sync CI run `28559458380` passed for `5f5b0cb53a837e39a3be15b4cbc6f34dd7b7903b` on `main`, with `backend`, `web`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
+- The earlier `gh run list --commit 5f5b0cb5` no-run observation is stale. Future sessions should treat the Dashboard historical wording cleanup as repository/CI-verified, while still treating it as docs/static only.
+- Local verification for this correction passed: focused backend docs/static guards (4 files / 18 tests), `git diff --check` with CRLF warnings only, a changed-file sensitive/PHI-shaped scan with no matches, and a targeted stale `5f5b0cb5` no-run wording scan with no matches.
+- This correction changes coordination/status documentation only. It adds no runtime source, route, backend behavior, API method, UI surface, auth integration, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, deployment change, or PHI behavior.
+- Recommended next slice: continue to use Tina's visible sidebar `Web build` value, or another allowed deployment/live-response evidence source, before adding more Patients UI or changing backend contracts.
+
 #### Current Web Build Identity CI Evidence Refresh
 
 This status-only refresh records the hosted CI proof for the web build identity diagnostic so future sessions do not treat it as local-only.
@@ -31,7 +41,7 @@ This docs/static cleanup makes the shortcut-only Dashboard placement harder to a
 - `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` now guards the historical-snapshot wording and the active shortcut-only Dashboard placement addendum.
 - `sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` renames its stale snapshot-location title to "Dashboard shortcut locations" while keeping the existing Settings-owned assertions.
 - Local verification passed: focused backend docs/static guards (5 files / 26 tests), `git diff --check` with CRLF warnings only, and a targeted stale-current-Dashboard wording scan.
-- Push verification: committed and pushed as `5f5b0cb53a837e39a3be15b4cbc6f34dd7b7903b`; `gh run list --commit 5f5b0cb5` returned no workflow runs, as expected for this docs/static marker outside the Web Sync CI push path filters.
+- Push verification: committed and pushed as `5f5b0cb53a837e39a3be15b4cbc6f34dd7b7903b`; current GitHub evidence supersedes the earlier no-run observation because Web Sync CI run `28559458380` passed for that commit with `backend`, `web`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no runtime/source behavior, route, backend API, UI surface, auth integration, storage/URL state, write path, production flag enablement, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, deployment change, or PHI behavior.
 - Recommended next slice: if Tina provides current app evidence that Patients is still blank after the `c8f3b671` bundle is live, inspect deployment freshness and live backend response shapes before adding UI; otherwise continue only with concrete docs/static owner-held CaseProof cleanup or roadmap items that current artifacts identify.
 

@@ -842,6 +842,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Backend online").length).toBeGreaterThan(0);
     expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
     expect(screen.getByText(/Web data fetched:/i)).toBeInTheDocument();
+    expect(screen.getByText("Web build")).toBeInTheDocument();
     expect(screen.getByText("CDL row")).toBeInTheDocument();
     expect(screen.getByText("Live web refresh on")).toBeInTheDocument();
   }, 10000);

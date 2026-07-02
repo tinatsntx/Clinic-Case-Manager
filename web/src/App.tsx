@@ -106,6 +106,15 @@ function last4FromDisplayKey(value: string): string {
   return value.match(/(\d{4})(?!.*\d)/u)?.[1] ?? "unknown";
 }
 
+function buildLabelFromEnv(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || value === "local") {
+    return "local build";
+  }
+  return value.trim();
+}
+
+const webBuildLabel = buildLabelFromEnv(import.meta.env.VITE_BUILD_COMMIT);
+
 function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[] {
   const byKey = new Map<string, PatientEnvelope>();
 
@@ -1018,6 +1027,7 @@ function AppContent({
       turnaroundSettings={turnaroundSettings}
       iphoneDashboardSnapshot={iphoneDashboardSnapshot}
       lastRefreshedAt={lastRefreshedAt}
+      webBuildLabel={webBuildLabel}
       refreshState={refreshState}
       pollingEnabled={liveRefresh.pollingEnabled}
       pendingUpdate={pendingFormUpdate}

@@ -35,6 +35,18 @@ Repo/GitHub evidence can prove the Patients bundle passed CI, but not that `clin
 - Read-only code review found the Dashboard Patients shortcut is already wired to navigation; the mismatch is likely that the Dashboard count can come from the iPhone dashboard snapshot while `/v1/sync/patients` can be unavailable/empty behind `PATIENT_SYNC_ENABLED`, leaving the Patients page dependent on direct rows or case-derived fallback rows.
 - Recommended next slice for the blank Patients page: obtain deployment freshness or live response-shape evidence through the allowed channel for that run before adding more UI. If the loop remains restricted to repo/GitHub only, record that live deployment freshness is unproved rather than inventing another fallback.
 
+#### Current Web Build Identity Diagnostic Slice
+
+This slice makes hosted bundle freshness visible inside the existing app shell, without adding patient-data logic or deploy execution.
+
+- `web/vite.config.ts` now stamps each build with `buildCommit` and `buildTimestamp` in `dist/version.json`, while keeping the existing unique `buildId` update-check behavior. `buildCommit` uses `VITE_BUILD_COMMIT` when provided, then falls back to `git rev-parse --short=8 HEAD`, then `local`.
+- `web/src/App.tsx`, `web/src/components/Shell.tsx`, and `web/src/components/DataStatusPanel.tsx` now pass and render a compact read-only `Web build` label in the existing sidebar Data status panel.
+- `web/Dockerfile` accepts `VITE_BUILD_COMMIT`, `docker-compose.web-sync.yml` passes `local` for local compose builds, and the Render static-web blueprint build commands set `VITE_BUILD_COMMIT` from the checked-out git commit when available.
+- `web/src/test/App.test.tsx` pins the visible `Web build` row.
+- Local verification passed: focused App suite (1 file / 116 tests), full web suite (22 files / 352 tests), web build, Docker Compose config, focused backend docs/static deployment guards (6 files / 27 tests), full backend suite (205 files / 1712 tests), and backend build. The build emitted `dist/version.json` with `buildCommit` set to the current short commit and the known large chunk warning only.
+- Boundaries: no backend route, API method, API call, patient row derivation change, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, or PHI behavior.
+- Recommended next slice: after hosted CI/deploy evidence is available, compare Tina's visible `Web build` label against the commit containing the Patients fix before adding patient UI or changing backend contracts.
+
 #### Current CI-Verified CaseProof Dashboard Placement Correction
 
 Tina asked why CaseProof was still all over the Dashboard. Repo review confirmed the intended direction was Settings-owned detail, but Dashboard still had two CaseProof metric tiles plus a full-width summary band.

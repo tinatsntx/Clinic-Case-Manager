@@ -19,6 +19,7 @@ export function Shell({
   turnaroundSettings,
   iphoneDashboardSnapshot,
   lastRefreshedAt,
+  webBuildLabel,
   refreshState,
   pollingEnabled,
   pendingUpdate,
@@ -36,6 +37,7 @@ export function Shell({
   turnaroundSettings: CdlTurnaroundRuleSettings;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
   lastRefreshedAt: string | null;
+  webBuildLabel: string;
   refreshState: LiveRefreshState;
   pollingEnabled: boolean;
   pendingUpdate: boolean;
@@ -99,6 +101,7 @@ export function Shell({
           lastRefreshedAt={lastRefreshedAt}
           turnaroundSettings={turnaroundSettings}
           iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+          webBuildLabel={webBuildLabel}
         />
         <div className="sidebar-footer">
           <div className="signed-in">

@@ -25,7 +25,8 @@ export function DataStatusPanel({
   stale,
   lastRefreshedAt,
   turnaroundSettings,
-  iphoneDashboardSnapshot
+  iphoneDashboardSnapshot,
+  webBuildLabel
 }: {
   cases: CDLCaseSyncEnvelope[];
   health: HealthResponse | null;
@@ -33,6 +34,7 @@ export function DataStatusPanel({
   lastRefreshedAt: string | null;
   turnaroundSettings: CdlTurnaroundRuleSettings;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
+  webBuildLabel: string;
 }) {
   const openCases = cases.filter(isOpenCdlCase);
   const overdue = openCases.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings));
@@ -68,6 +70,10 @@ export function DataStatusPanel({
         <div>
           <dt>Web</dt>
           <dd>{formatSidebarDate(lastRefreshedAt)}</dd>
+        </div>
+        <div>
+          <dt>Web build</dt>
+          <dd>{webBuildLabel}</dd>
         </div>
         <div>
           <dt>Phone capture</dt>

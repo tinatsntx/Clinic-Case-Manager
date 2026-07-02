@@ -73,7 +73,7 @@ services:
     rootDir: web
     plan: starter
     autoDeploy: false
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci && VITE_BUILD_COMMIT=$(git rev-parse --short=8 HEAD 2>/dev/null || echo local) npm run build
     staticPublishPath: dist
     headers:
       - path: /*

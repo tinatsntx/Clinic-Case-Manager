@@ -1,4 +1,4 @@
-import { AlertTriangle, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, RefreshCw, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { ApiError, type ApiClient } from "../api/client";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
@@ -107,6 +107,19 @@ function normalizePatientLinkKey(value: string): string {
 function compactDate(value: string | null): string {
   if (!value) return "-";
   return new Date(value).toLocaleDateString();
+}
+
+function uniqueLinkedCaseCount(patients: PatientEnvelope[] | null, cases: CDLCaseSyncEnvelope[]): number {
+  if (!patients) return 0;
+  const patientKeys = new Set(
+    patients
+      .filter((item) => !item.sync.deletedAt)
+      .map((item) => normalizePatientLinkKey(item.record.displayKey))
+      .filter(Boolean)
+  );
+  return cases.filter(
+    (item) => !item.sync.deletedAt && patientKeys.has(normalizePatientLinkKey(item.record.patientIdentifier))
+  ).length;
 }
 
 export function PatientsPage({
@@ -324,6 +337,8 @@ export function PatientsPage({
 
   const riskFilters: RiskFilter[] = ["all", "low", "medium", "high"];
   const activePatientCount = patients ? patients.filter((p) => !p.sync.deletedAt).length : null;
+  const activeTaskCount = taskItems ? taskItems.filter((item) => !item.sync.deletedAt).length : null;
+  const linkedCaseCount = uniqueLinkedCaseCount(patients, cases);
   const riskCounts = patients
     ? riskFilters.reduce(
         (acc, f) => {
@@ -348,6 +363,9 @@ export function PatientsPage({
         </div>
         <div className="status-cluster">
           <Users size={20} />
+          <button type="button" onClick={onRefreshPatients}>
+            <RefreshCw size={16} /> Refresh
+          </button>
           {canManagePatientRows ? (
             <button className="primary-button" onClick={openCreate}>
               <UserPlus size={16} /> New Patient
@@ -377,6 +395,24 @@ export function PatientsPage({
         />
       ) : (
         <>
+          <section className="metric-grid" aria-label="Patients overview">
+            <article className="metric-card">
+              <span>Active Patients</span>
+              <strong>{activePatientCount ?? "--"}</strong>
+              <small>{caseDerived ? "Derived from synced CDL cases" : "Patient sync rows"}</small>
+            </article>
+            <article className="metric-card">
+              <span>Linked CDL Cases</span>
+              <strong>{linkedCaseCount}</strong>
+              <small>Matched by patient display key</small>
+            </article>
+            <article className="metric-card">
+              <span>Linked Tasks</span>
+              <strong>{activeTaskCount ?? "--"}</strong>
+              <small>{taskItems ? "Open device-task rows" : "Task sync unavailable"}</small>
+            </article>
+          </section>
+
           {caseDerived ? (
             <div className="conflict-panel" role="status">
               <Users size={18} />

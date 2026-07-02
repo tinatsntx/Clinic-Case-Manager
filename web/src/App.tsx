@@ -403,6 +403,33 @@ function AppContent({
     setPendingFormUpdate(false);
   }, [route]);
 
+  const loadPatientsForSyncView = useCallback(async (fallbackCases?: CDLCaseSyncEnvelope[]) => {
+    setSyncPatientsLoading(true);
+    try {
+      const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
+      if (patientsResult && patientsResult.length === 0) {
+        if (fallbackCases) {
+          setSyncPatientsDerivedFromCases(derivePatientsFromCases(fallbackCases));
+        } else {
+          try {
+            const latestCases = await apiClient.listCases();
+            setCases(latestCases);
+            setSyncPatientsDerivedFromCases(derivePatientsFromCases(latestCases));
+          } catch {
+            setSyncPatientsDerivedFromCases(null);
+            // Keep the patient endpoint result; the page will show the empty-state hint.
+          }
+        }
+      } else {
+        setSyncPatientsDerivedFromCases(null);
+      }
+      return patientsResult;
+    } finally {
+      setSyncPatientsLoadAttempted(true);
+      setSyncPatientsLoading(false);
+    }
+  }, [apiClient]);
+
   const refresh = useCallback(async () => {
     if (!session || !session.backendVerified) return;
     setError(null);
@@ -425,7 +452,6 @@ function AppContent({
       setDoctorContacts(doctorContactsResult);
       setStale(false);
       setLastRefreshedAt(new Date().toISOString());
-      setRefreshState("idle");
 
       if (currentRoute.name === "detail") {
         try {
@@ -467,13 +493,35 @@ function AppContent({
       } else if (currentRoute.name === "new" && isFormDirty && previousSignature !== nextSignature) {
         setPendingFormUpdate(true);
       }
+
+      if (currentRoute.name === "patients") {
+        const patientsResult = await loadPatientsForSyncView(caseResult);
+        setSyncPatients(patientsResult);
+        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+        setSyncTaskItems(taskItemsResult);
+      } else if (currentRoute.name === "tasks") {
+        const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+        setSyncTaskItems(taskItemsResult);
+        const patientsResult = await loadPatientsForSyncView(caseResult);
+        setSyncPatients(patientsResult);
+      } else if (currentRoute.name === "device-records") {
+        const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
+          loadPatientsForSyncView(caseResult),
+          loadOptionalSyncList(apiClient.listTaskItems()),
+          loadOptionalSyncList(apiClient.listOperationalAssets())
+        ]);
+        setSyncPatients(patientsResult);
+        setSyncTaskItems(taskItemsResult);
+        setSyncOperationalAssets(operationalAssetsResult);
+      }
+      setRefreshState("idle");
     } catch {
       setHealth(null);
       setStale(true);
       setRefreshState("failed");
       setError("Backend unavailable. Showing the last loaded view if one exists.");
     }
-  }, [apiClient, session]);
+  }, [apiClient, loadPatientsForSyncView, session]);
 
   const liveRefresh = useLiveCdlRefresh({
     enabled: Boolean(session?.backendVerified),
@@ -533,29 +581,6 @@ function AppContent({
       setConflict(null);
     }
   }, [apiClient, route]);
-
-  const loadPatientsForSyncView = useCallback(async () => {
-    setSyncPatientsLoading(true);
-    try {
-      const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
-      if (patientsResult && patientsResult.length === 0) {
-        try {
-          const latestCases = await apiClient.listCases();
-          setCases(latestCases);
-          setSyncPatientsDerivedFromCases(derivePatientsFromCases(latestCases));
-        } catch {
-          setSyncPatientsDerivedFromCases(null);
-          // Keep the patient endpoint result; the page will show the empty-state hint.
-        }
-      } else {
-        setSyncPatientsDerivedFromCases(null);
-      }
-      return patientsResult;
-    } finally {
-      setSyncPatientsLoadAttempted(true);
-      setSyncPatientsLoading(false);
-    }
-  }, [apiClient]);
 
   useEffect(() => {
     if (route.name !== "sync-review") {

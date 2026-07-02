@@ -1090,8 +1090,44 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    const overview = screen.getByRole("region", { name: "Patients overview" });
+    expect(within(overview).getByText("Derived from synced CDL cases")).toBeInTheDocument();
+    expect(within(overview).getByText("Linked CDL Cases")).toBeInTheDocument();
+    expect(within(overview).getAllByText("2").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+  });
+
+  it("manual web refresh reloads patients while the Patients page is open", async () => {
+    const listPatients = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(syntheticPatientsForTests);
+    const listCases = vi.fn().mockResolvedValue(cases);
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listCases,
+      listPatients,
+      listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.queryByText("SYNTHETIC, P5001")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Refresh web data/i }));
+
+    expect(await screen.findByText("SYNTHETIC, P5001")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing patient rows derived from synced CDL cases/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(2));
+    expect(api.createPatient).not.toHaveBeenCalled();
+    expect(api.updatePatient).not.toHaveBeenCalled();
+    expect(api.deletePatient).not.toHaveBeenCalled();
   });
 
   it("shows case-derived patients when patient list returns no rows", async () => {
@@ -10283,6 +10319,12 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+    const overview = screen.getByRole("region", { name: "Patients overview" });
+    expect(within(overview).getByText("Active Patients")).toBeInTheDocument();
+    expect(within(overview).getByText("2")).toBeInTheDocument();
+    expect(within(overview).getByText("Patient sync rows")).toBeInTheDocument();
+    expect(within(overview).getByText("Linked Tasks")).toBeInTheDocument();
+    expect(within(overview).getByText("1")).toBeInTheDocument();
   });
 
   it("renders Patients page rows when task sync list fails", async () => {

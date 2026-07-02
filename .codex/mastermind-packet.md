@@ -12,6 +12,16 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Web Build Identity CI Evidence Refresh
+
+This status-only refresh records the hosted CI proof for the web build identity diagnostic so future sessions do not treat it as local-only.
+
+- Web Sync CI run `28560277170` passed for `cca1fc85460a81c105070ffdb100e2f2e652b6c3` on `main`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
+- This proves the repository/CI bundle containing the sidebar `Web build` label passed the Web Sync gate. It still does not prove which bundle `cliniccasemanager.app` is currently serving.
+- Local verification passed: `cd sync-backend && npm test -- --run tests/caseproofRuntimeGateDocs.test.ts tests/caseproofPilotReadinessPhiPilotGoNoGoSlice454Docs.test.ts tests/phiProductionDeploymentDocs.test.ts tests/caseproofHumanReviewUiProofBoundary.test.ts` (4 files / 18 tests), `git diff --check` with CRLF warnings only, and a changed-file sensitive/PHI-shaped scan with no matches.
+- No runtime source, route, backend behavior, API method, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, or PHI behavior changes in this status-only refresh.
+- Recommended next slice: use Tina's visible sidebar `Web build` value, or another allowed deployment/live-response evidence source, to decide whether blank Patients behavior is stale hosted bundle or live backend response shape before adding more UI.
+
 #### Current Pushed Dashboard Historical Wording Cleanup
 
 This docs/static cleanup makes the shortcut-only Dashboard placement harder to accidentally regress from status artifacts.
@@ -44,8 +54,9 @@ This slice makes hosted bundle freshness visible inside the existing app shell, 
 - `web/Dockerfile` accepts `VITE_BUILD_COMMIT`, `docker-compose.web-sync.yml` passes `local` for local compose builds, and the Render static-web blueprint build commands set `VITE_BUILD_COMMIT` from the checked-out git commit when available.
 - `web/src/test/App.test.tsx` pins the visible `Web build` row.
 - Local verification passed: focused App suite (1 file / 116 tests), full web suite (22 files / 352 tests), web build, Docker Compose config, focused backend docs/static deployment guards (6 files / 27 tests), full backend suite (205 files / 1712 tests), and backend build. The build emitted `dist/version.json` with `buildCommit` set to the current short commit and the known large chunk warning only.
+- Hosted verification passed: Web Sync CI run `28560277170` passed for commit `cca1fc85460a81c105070ffdb100e2f2e652b6c3`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no backend route, API method, API call, patient row derivation change, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, or PHI behavior.
-- Recommended next slice: after hosted CI/deploy evidence is available, compare Tina's visible `Web build` label against the commit containing the Patients fix before adding patient UI or changing backend contracts.
+- Recommended next slice: compare Tina's visible `Web build` label against the CI-verified commits before adding patient UI or changing backend contracts.
 
 #### Current CI-Verified CaseProof Dashboard Placement Correction
 

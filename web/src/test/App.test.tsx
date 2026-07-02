@@ -1180,6 +1180,31 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(listCases).toHaveBeenCalledTimes(2));
   });
 
+  it("loads cases for derived patients when the patient endpoint is unavailable before cases are loaded", async () => {
+    const listCases = vi.fn().mockResolvedValueOnce([]).mockResolvedValue(cases);
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listCases,
+      listPatients: vi.fn().mockResolvedValue(null),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(await screen.findByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
+    const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
+    expect(within(sourceStatus).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Showing case-derived rows")).toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(listCases).toHaveBeenCalledTimes(2));
+  });
+
   it("derives patient rows from case envelopes that omit deletedAt", async () => {
     const casesMissingDeletedAt = cases.map((item) => {
       const copy = { ...item, sync: { ...item.sync } } as CDLCaseSyncEnvelope;

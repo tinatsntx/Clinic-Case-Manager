@@ -429,7 +429,9 @@ function AppContent({
       if (!hasActivePatientRows) {
         if (fallbackCases) {
           setSyncPatientsDerivedFromCases(derivePatientsFromCases(fallbackCases));
-        } else if (patientsResult?.length === 0) {
+        } else if (casesRef.current.length > 0) {
+          setSyncPatientsDerivedFromCases(derivePatientsFromCases(casesRef.current));
+        } else {
           try {
             const latestCases = await apiClient.listCases();
             setCases(latestCases);
@@ -438,10 +440,6 @@ function AppContent({
             setSyncPatientsDerivedFromCases(null);
             // Keep the patient endpoint result; the page will show the empty-state hint.
           }
-        } else if (casesRef.current.length > 0) {
-          setSyncPatientsDerivedFromCases(derivePatientsFromCases(casesRef.current));
-        } else {
-          setSyncPatientsDerivedFromCases(null);
         }
       } else {
         setSyncPatientsDerivedFromCases(null);

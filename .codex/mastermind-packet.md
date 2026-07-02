@@ -14,19 +14,29 @@ Updated: 2026-07-02
 
 #### Current Coordination Currency Marker
 
-The latest product-visible Settings slice, current Patients diagnostic work, its status marker, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
+The latest product-visible Settings slice, current Patients fallback work, its status marker, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
-- Latest active local implementation slice: Patients source-status diagnostic.
+- Latest active local implementation slice: Patients case-fallback hydration fix.
+- Latest CI-verified Patients source-status diagnostic: `eb62d7daa60dbb16afb67024189419f9a60c58d8` (`feat: show patient source status`), with Web Sync CI run `28604994876` passed.
 - Latest CI-verified Patients response-shape/load-status diagnostic: `d224c27da4114ba326bb157a784df5c0f73f1854` (`fix: diagnose patient list response states`), with Web Sync CI run `28604133643` passed.
 - Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb` (`feat: show CaseProof freshness evidence in Settings`), with Web Sync CI run `28601473327` passed.
-- Latest status-only slice in this working tree: CaseProof handoff/status pointer cleanup.
+- Latest status-only slice in this working tree: Patients source-status CI evidence refresh.
 - Latest current coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330` (`docs: record CaseProof freshness evidence ci`), with Web Sync CI run `28601771517` passed.
 - Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a` (`docs: clarify CaseProof coordination currency`), with Web Sync CI run `28585035008` passed.
 - Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
 - Previous pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run was expected for that marker because it touched coordination/status files outside the workflow path filters.
 - Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
-- Latest Patients-facing visibility/refresh fix before the response-shape diagnostic is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit. The CI-verified Patients response-shape/load-status diagnostic adds raw-array response parsing and explicit load-error copy to reduce blank-list ambiguity. The current local Patients source-status diagnostic adds an always-visible read-only source strip on the Patients page.
-- Boundaries for the current local Patients diagnostic: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+- Latest Patients-facing visibility/refresh fix before the response-shape diagnostic is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit. The CI-verified Patients response-shape/load-status diagnostic adds raw-array response parsing and explicit load-error copy to reduce blank-list ambiguity. The CI-verified Patients source-status diagnostic adds an always-visible read-only source strip on the Patients page.
+- Boundaries for the current Patients fallback/diagnostic work: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+
+#### Current Patients Case-Fallback Hydration Fix
+
+This CCM-visible runtime fix addresses the live shape where Dashboard reports synced patients, but the Patients page has no rows because the patient endpoint is unavailable/null before synced CDL cases are loaded into app state.
+
+- `web/src/App.tsx` now hydrates read-only case-derived patient rows by fetching the existing case list whenever the patient endpoint has no active rows and no case list is already in memory, not only when the patient endpoint returns an empty array.
+- `web/src/test/App.test.tsx` pins Dashboard Patients navigation when the patient endpoint is unavailable/null and the initial case load is empty, then proves the Patients page renders case-derived rows plus the existing source-status strip.
+- Local verification passed: focused App suite (1 file / 119 tests), focused backend docs/static guards (2 files / 11 tests), full web suite (22 files / 355 tests), full backend suite (205 files / 1712 tests), web build with the known large chunk warning, backend build, Docker Compose config, `git diff --check` with CRLF warnings only, and changed-line strict secret-shaped scan with no matches.
+- Boundaries: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
 
 #### Current Patients Source-Status Diagnostic
 
@@ -37,8 +47,9 @@ This CCM-visible diagnostic makes the Patients page explain what source it is us
 - `web/src/App.tsx` threads the existing `lastRefreshedAt` and `webBuildLabel` values into `PatientsPage`; no new API method, fetch, route, storage, URL state, or write path is added.
 - `web/src/test/App.test.tsx` pins the strip for both case-derived rows and patient endpoint load-error states.
 - Local verification passed: focused App/API patient suite (1 file / 26 tests with 92 skipped), full App suite (1 file / 118 tests), full web suite (22 files / 354 tests), web build with the known large chunk warning, focused backend docs/static guards (2 files / 11 tests), full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, and changed-line strict secret-shaped scan with no matches.
+- Hosted verification passed: Web Sync CI run `28604994876` passed for `eb62d7daa60dbb16afb67024189419f9a60c58d8`, with `backend`, `web`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
-- Recommended next slice after verification/push: if Tina still sees blank Patients on the deployed app, use the new `Patient source status` strip plus the sidebar `Web build` label to distinguish stale bundle, patient endpoint error/empty, and missing case-derived fallback evidence before changing data flow.
+- Recommended next slice: if Tina still sees blank Patients on the deployed app, use the new `Patient source status` strip plus the sidebar `Web build` label to distinguish stale bundle, patient endpoint error/empty, and missing case-derived fallback evidence before changing data flow.
 
 #### Current Patients Response-Shape And Load-Status Diagnostic
 

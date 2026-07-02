@@ -901,6 +901,13 @@ export function SettingsPage({
         detail: "Settings display, read-only probes, and the synthetic demo workflow."
       },
       {
+        label: "Setup overview",
+        status: "Settings-owned",
+        tone: "neutral",
+        detail:
+          "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
+      },
+      {
         label: "Disabled safeguards",
         status: "Off",
         tone: "neutral",

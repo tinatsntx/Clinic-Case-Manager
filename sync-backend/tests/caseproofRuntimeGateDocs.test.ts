@@ -208,6 +208,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Settings CaseProof readiness overview naming correction and CI evidence refresh");
     expect(masterGoalPrompt).toContain("235669e6d7549c08908546bfb2b7627c7af334e0");
     expect(masterGoalPrompt).toContain("Web Sync CI run `28562801468`");
+    expect(masterGoalPrompt).toContain("Settings CaseProof setup overview card");
+    expect(masterGoalPrompt).toContain("Dashboard remains outside CaseProof");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
     expect(visionLoopStatus).not.toContain("current Dashboard CaseProof boundary is one small Settings-opening shortcut");

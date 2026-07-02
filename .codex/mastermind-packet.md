@@ -12,6 +12,16 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Settings CaseProof Setup Overview Card
+
+This small Settings-owned visibility slice makes the existing CaseProof readiness overview more explicitly useful without restoring CaseProof to the Dashboard.
+
+- `web/src/pages/SettingsPage.tsx` adds a passive `Setup overview` card inside the existing `CaseProof readiness overview` group. It states that account scope, lab directory, draft gates, synthetic workflow, and human-review proof stay Settings-owned for setup, while the Dashboard remains outside CaseProof.
+- `web/src/test/App.test.tsx` pins the card in the read-only Settings readiness flow and the fully visible account/lab/synthetic-data flow, and proves the setup card text does not appear after returning to Dashboard.
+- `sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` keeps the setup overview limited to Settings and rejects the new setup text from `DashboardPage.tsx`.
+- Local verification passed: focused App suite (1 file / 116 tests), focused backend/static guards (4 files / 28 tests), full web suite on rerun (22 files / 352 tests) after one concurrent full-web run timed out the unrelated executive-report test and that timed-out test passed in isolation, web build with the known large chunk warning only, full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, Dashboard CaseProof/setup source scan with no matches, and changed-added-line strict secret-shaped scan with no matches.
+- Boundaries: no route, backend behavior, API method, API call, write path, auth integration change, storage/URL state, production flag, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, Dashboard CaseProof surface, pilot approval/start, or PHI behavior.
+
 #### Current Settings CaseProof Readiness Overview CI Evidence Refresh
 
 This status-only refresh records hosted CI proof for the Settings-owned CaseProof readiness overview naming correction.

@@ -891,6 +891,13 @@ describe("Clinic Case Manager web app", () => {
     expect(
       within(readinessOverview).getByText("Settings display, read-only probes, and the synthetic demo workflow.")
     ).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Setup overview")).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Settings-owned")).toBeInTheDocument();
+    expect(
+      within(readinessOverview).getByText(
+        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
+      )
+    ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off.")
@@ -4990,6 +4997,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getByText("Read-only")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("Settings display, read-only probes, and the synthetic demo workflow.")
+    ).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Setup overview")).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Settings-owned")).toBeInTheDocument();
+    expect(
+      within(readinessOverview).getByText(
+        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
+      )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Off")).toBeInTheDocument();
@@ -9864,6 +9878,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Dashboard remains outside CaseProof")).not.toBeInTheDocument();
     expect(screen.queryByText("3 active scopes visible: VA clinic, Doctor office, Dental lab.")).not.toBeInTheDocument();
     expect(screen.queryByText("2 directory entries visible: CaseProof lab, Unmanaged lab.")).not.toBeInTheDocument();
     for (const deniedText of [

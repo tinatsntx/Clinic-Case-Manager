@@ -12,7 +12,7 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Current Local Dashboard Historical Wording Cleanup
+#### Current Pushed Dashboard Historical Wording Cleanup
 
 This docs/static cleanup makes the shortcut-only Dashboard placement harder to accidentally regress from status artifacts.
 
@@ -21,8 +21,19 @@ This docs/static cleanup makes the shortcut-only Dashboard placement harder to a
 - `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` now guards the historical-snapshot wording and the active shortcut-only Dashboard placement addendum.
 - `sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` renames its stale snapshot-location title to "Dashboard shortcut locations" while keeping the existing Settings-owned assertions.
 - Local verification passed: focused backend docs/static guards (5 files / 26 tests), `git diff --check` with CRLF warnings only, and a targeted stale-current-Dashboard wording scan.
+- Push verification: committed and pushed as `5f5b0cb53a837e39a3be15b4cbc6f34dd7b7903b`; `gh run list --commit 5f5b0cb5` returned no workflow runs, as expected for this docs/static marker outside the Web Sync CI push path filters.
 - Boundaries: no runtime/source behavior, route, backend API, UI surface, auth integration, storage/URL state, write path, production flag enablement, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, deployment change, or PHI behavior.
 - Recommended next slice: if Tina provides current app evidence that Patients is still blank after the `c8f3b671` bundle is live, inspect deployment freshness and live backend response shapes before adding UI; otherwise continue only with concrete docs/static owner-held CaseProof cleanup or roadmap items that current artifacts identify.
+
+#### Current GitHub-Only Patients Freshness Evidence
+
+Repo/GitHub evidence can prove the Patients bundle passed CI, but not that `cliniccasemanager.app` is currently serving that bundle.
+
+- `gh run list --commit c8f3b671019bad51c66bafebb6e56f7a1b86ca41` shows Web Sync CI run `28558296838` completed successfully for the Patients refresh/overview fix.
+- `gh api repos/tinatsntx/Clinic-Case-Manager/deployments` returned no deployment records for `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, `0ec287e3596bf3f6afee5f4ec003d492cd88af75`, or `5f5b0cb53a837e39a3be15b4cbc6f34dd7b7903b`.
+- `.github/workflows/web-sync-ci.yml` builds/tests web and backend but has no deploy job, and root `render.yaml` only declares `clinic-case-manager-ai-proxy`.
+- Read-only code review found the Dashboard Patients shortcut is already wired to navigation; the mismatch is likely that the Dashboard count can come from the iPhone dashboard snapshot while `/v1/sync/patients` can be unavailable/empty behind `PATIENT_SYNC_ENABLED`, leaving the Patients page dependent on direct rows or case-derived fallback rows.
+- Recommended next slice for the blank Patients page: obtain deployment freshness or live response-shape evidence through the allowed channel for that run before adding more UI. If the loop remains restricted to repo/GitHub only, record that live deployment freshness is unproved rather than inventing another fallback.
 
 #### Current CI-Verified CaseProof Dashboard Placement Correction
 

@@ -210,8 +210,13 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Web Sync CI run `28562801468`");
     expect(masterGoalPrompt).toContain("Settings CaseProof setup overview card");
     expect(masterGoalPrompt).toContain("Dashboard remains outside CaseProof");
+    expect(masterGoalPrompt).toContain("Executive Report CaseProof visibility cleanup");
+    expect(masterGoalPrompt).toContain("Dashboard remains outside CaseProof and the operations-style Executive Report also remains outside CaseProof");
+    expect(masterGoalPrompt).toContain("`web/src/pages/DashboardPage.tsx` and `web/src/pages/ExecutiveReportPage.tsx` CaseProof-free");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).toContain("Executive Report CaseProof visibility cleanup current local status");
+    expect(visionLoopStatus).toContain("Backend static guards reject CaseProof tokens from both `DashboardPage.tsx` and `ExecutiveReportPage.tsx`");
     expect(visionLoopStatus).not.toContain("current Dashboard CaseProof boundary is one small Settings-opening shortcut");
     expect(visionLoopStatus).not.toContain("active Dashboard boundary is one small Settings-opening shortcut");
     expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");

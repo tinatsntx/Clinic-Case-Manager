@@ -12,6 +12,16 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Executive Report CaseProof Visibility Cleanup
+
+This cleanup answers Tina's concern that CaseProof still felt like it was all over the Dashboard by removing the old visible CaseProof reporting ladder from the operations-style Executive Report.
+
+- `web/src/pages/ExecutiveReportPage.tsx` is now CaseProof-free. The Executive Report stays focused on synced operations metrics, source status, follow-up actions, and copy/download of the operations brief.
+- `web/src/test/App.test.tsx` now proves the Executive Report does not render CaseProof sections or include CaseProof handoff language in the copied/downloadable brief.
+- Backend static guards now reject CaseProof tokens from both `DashboardPage.tsx` and `ExecutiveReportPage.tsx`, while preserving Settings as the approved CaseProof readiness/account-scope/lab-directory display home.
+- Local verification passed: focused App Executive Report test (1 file / 1 test with 115 skipped), focused backend placement/docs guards (3 files / 20 tests), full web suite (22 files / 352 tests), full backend suite (205 files / 1712 tests), web build with the known large chunk warning only, backend build, and Docker Compose config.
+- Boundaries: no route, backend behavior, API method, API call, write path, auth integration change, storage/URL state, production flag, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
+
 #### Current Settings CaseProof Setup Overview Card
 
 This small Settings-owned visibility slice makes the existing CaseProof readiness overview more explicitly useful without restoring CaseProof to the Dashboard.

@@ -95,7 +95,6 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/api/client.ts",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
-      "web/src/pages/ExecutiveReportPage.tsx",
       "web/src/pages/SettingsPage.tsx",
       "web/src/types.ts"
     ]);
@@ -110,18 +109,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup overview");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');
-    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof status"');
-    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof practice scorecard"');
-    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof missing-item trend"');
-    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain(
-      'aria-label="Executive CaseProof lab-owner readiness scorecard"'
-    );
-    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain(
-      'aria-label="Executive CaseProof remake rework readiness"'
-    );
-    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(
-      /\b(?:listCaseProofAccountScopes|listCaseProofLabDirectoryEntries|accountScopes?|activeAccount|selectedAccount|accountChoice)\b/u
-    );
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
   });
 

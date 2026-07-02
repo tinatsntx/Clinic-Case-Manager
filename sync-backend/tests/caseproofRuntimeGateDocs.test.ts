@@ -206,6 +206,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("aa24027c6f3f8425567f3b04493f8de9b61dc38a");
     expect(masterGoalPrompt).toContain("Web Sync CI run `28561639588` passed");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
+    const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).not.toContain("current Dashboard CaseProof boundary is one small Settings-opening shortcut");
+    expect(visionLoopStatus).not.toContain("active Dashboard boundary is one small Settings-opening shortcut");
     expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");
     expect(masterGoalPrompt).toContain("additional web lab-directory UI beyond the approved Settings-only display/client");
     expect(masterGoalPrompt).toContain("implemented test-only lab-directory synthetic acceptance smoke checks");

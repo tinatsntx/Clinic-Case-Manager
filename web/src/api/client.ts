@@ -129,7 +129,10 @@ function isFormData(value: unknown): value is FormData {
   return typeof FormData !== "undefined" && value instanceof FormData;
 }
 
-function listEnvelopeValue<T>(body: { data?: T[] } & Record<string, unknown>, key: string): T[] {
+function listEnvelopeValue<T>(body: ({ data?: T[] } & Record<string, unknown>) | T[], key: string): T[] {
+  if (Array.isArray(body)) {
+    return body;
+  }
   const keyedValue = body[key];
   if (Array.isArray(keyedValue)) {
     return keyedValue as T[];

@@ -600,6 +600,43 @@ describe("Clinic Case Manager web app", () => {
     await expect(client.listTaskItems()).resolves.toEqual([taskItem]);
   });
 
+  it("reads patient sync route raw array responses", async () => {
+    const patient = {
+      contractVersion: 1 as const,
+      recordType: "patient" as const,
+      record: {
+        id: "00000000-0000-0000-0000-000000003101",
+        displayKey: "SYNTHETIC, P3101",
+        last4: "3101",
+        riskLevel: "low",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0000-000000003101",
+        syncVersion: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        deletedAt: null
+      }
+    } satisfies PatientEnvelope;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        text: () => Promise.resolve(JSON.stringify([patient]))
+      })
+    );
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listPatients()).resolves.toEqual([patient]);
+  });
+
   it("lists CaseProof account scopes without user or account query parameters", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -8229,6 +8266,27 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     expect(screen.getByText(/Patient sync is not enabled/i)).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
+  });
+
+  it("shows patient endpoint error hint when the dashboard reports patients but list load fails", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+          listCases: vi.fn().mockResolvedValue([]),
+          listPatients: vi.fn().mockRejectedValue(new Error("patient endpoint unavailable")),
+          listTaskItems: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Patient records could not be loaded from the backend/i)).toBeInTheDocument();
+    expect(screen.getByText(/not proof that no patients exist/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();
   });
 
   it("filters patients by risk level on Patients page", async () => {

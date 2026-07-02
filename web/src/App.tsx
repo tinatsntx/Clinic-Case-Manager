@@ -25,7 +25,7 @@ import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SyncReviewPage } from "./pages/SyncReviewPage";
 import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
-import { PatientsPage } from "./pages/PatientsPage";
+import { PatientsPage, type PatientListLoadStatus } from "./pages/PatientsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import type { AppRoute, CaseRouteFilter } from "./routes/routes";
@@ -208,6 +208,7 @@ function AppContent({
   const [syncPatientsDerivedFromCases, setSyncPatientsDerivedFromCases] = useState<PatientEnvelope[] | null>(null);
   const [syncPatientsLoading, setSyncPatientsLoading] = useState(false);
   const [syncPatientsLoadAttempted, setSyncPatientsLoadAttempted] = useState(false);
+  const [syncPatientsLoadStatus, setSyncPatientsLoadStatus] = useState<PatientListLoadStatus>("idle");
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
   const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
   const [caseProofAccountScopes, setCaseProofAccountScopes] = useState<CaseProofAccountScope[] | null>(null);
@@ -415,11 +416,20 @@ function AppContent({
   const loadPatientsForSyncView = useCallback(async (fallbackCases?: CDLCaseSyncEnvelope[]) => {
     setSyncPatientsLoading(true);
     try {
-      const patientsResult = await loadOptionalSyncList(apiClient.listPatients());
-      if (patientsResult && patientsResult.length === 0) {
+      let patientsResult: PatientEnvelope[] | null = null;
+      try {
+        patientsResult = await apiClient.listPatients();
+        const hasActivePatientRows = patientsResult?.some((item) => !item.sync.deletedAt) ?? false;
+        setSyncPatientsLoadStatus(patientsResult === null ? "disabled" : hasActivePatientRows ? "ready" : "empty");
+      } catch {
+        setSyncPatientsLoadStatus("error");
+      }
+
+      const hasActivePatientRows = patientsResult?.some((item) => !item.sync.deletedAt) ?? false;
+      if (!hasActivePatientRows) {
         if (fallbackCases) {
           setSyncPatientsDerivedFromCases(derivePatientsFromCases(fallbackCases));
-        } else {
+        } else if (patientsResult?.length === 0) {
           try {
             const latestCases = await apiClient.listCases();
             setCases(latestCases);
@@ -428,6 +438,10 @@ function AppContent({
             setSyncPatientsDerivedFromCases(null);
             // Keep the patient endpoint result; the page will show the empty-state hint.
           }
+        } else if (casesRef.current.length > 0) {
+          setSyncPatientsDerivedFromCases(derivePatientsFromCases(casesRef.current));
+        } else {
+          setSyncPatientsDerivedFromCases(null);
         }
       } else {
         setSyncPatientsDerivedFromCases(null);
@@ -952,6 +966,7 @@ function AppContent({
         loading={syncPatientsLoading || (!syncPatientsLoadAttempted && syncPatients === null)}
         dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
         caseDerived={showingCaseDerivedPatients}
+        patientListStatus={syncPatientsLoadStatus}
         onRefreshPatients={async () => {
           const patientsResult = await loadPatientsForSyncView();
           setSyncPatients(patientsResult);

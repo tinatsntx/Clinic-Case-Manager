@@ -228,6 +228,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(visionLoopStatus).toContain("top-level coordination was cleaned up to distinguish the CaseProof pilot-readiness feature marker from the runtime cleanup and prior status marker");
     expect(visionLoopStatus).toContain("`3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` as the latest prior pushed coordination/status marker");
     expect(visionLoopStatus).toContain("`c8f3b671019bad51c66bafebb6e56f7a1b86ca41` / Web Sync CI run `28558296838` as the latest Patients-facing visibility/refresh fix");
+    expect(visionLoopStatus).toContain("Patients response-shape/load-status diagnostic current local status");
+    expect(visionLoopStatus).toContain("active no-Dashboard CaseProof placement state");
     expect(visionLoopStatus).toContain("Executive Report domain CaseProof payload cleanup current local status");
     expect(visionLoopStatus).toContain("the pure `buildExecutiveReport` model still carried hidden synthetic CaseProof report fields");
     expect(visionLoopStatus).toContain("Executive Report CaseProof visibility cleanup previous local status");
@@ -235,6 +237,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(visionLoopStatus).toContain("Backend static guards reject CaseProof tokens from both `DashboardPage.tsx` and `ExecutiveReportPage.tsx`");
     expect(visionLoopStatus).not.toContain("current Dashboard CaseProof boundary is one small Settings-opening shortcut");
     expect(visionLoopStatus).not.toContain("active Dashboard boundary is one small Settings-opening shortcut");
+    expect(visionLoopStatus).not.toContain("active CaseProof Dashboard boundary");
+    expect(visionLoopStatus).not.toContain("active Dashboard CaseProof boundary");
     expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");
     expect(masterGoalPrompt).toContain("additional web lab-directory UI beyond the approved Settings-only display/client");
     expect(masterGoalPrompt).toContain("implemented test-only lab-directory synthetic acceptance smoke checks");

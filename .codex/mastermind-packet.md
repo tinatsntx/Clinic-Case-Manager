@@ -14,8 +14,9 @@ Updated: 2026-07-02
 
 #### Current Coordination Currency Marker
 
-The latest product-visible Settings slice, its status marker, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
+The latest product-visible Settings slice, current Patients diagnostic work, its status marker, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
+- Latest active local implementation slice: Patients response-shape/load-status diagnostic. Hosted CI is pending until push.
 - Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb` (`feat: show CaseProof freshness evidence in Settings`), with Web Sync CI run `28601473327` passed.
 - Latest status-only slice in this working tree: CaseProof handoff/status pointer cleanup.
 - Latest current coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330` (`docs: record CaseProof freshness evidence ci`), with Web Sync CI run `28601771517` passed.
@@ -23,8 +24,20 @@ The latest product-visible Settings slice, its status marker, and the prior coor
 - Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
 - Previous pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run was expected for that marker because it touched coordination/status files outside the workflow path filters.
 - Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
-- Latest Patients-facing visibility/refresh fix is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit.
-- Boundaries: documentation/status only; no runtime source, route, API method, API call, UI surface, auth integration, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
+- Latest Patients-facing visibility/refresh fix is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit. Current local Patients diagnostic adds raw-array response parsing and explicit load-error copy to reduce blank-list ambiguity.
+- Boundaries for the current local Patients diagnostic: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+
+#### Current Patients Response-Shape And Load-Status Diagnostic
+
+This CCM-visible diagnostic directly addresses Tina's live report that Dashboard showed synced patients while the Patients page was blank.
+
+- `web/src/api/client.ts` now accepts top-level raw array list responses in addition to `{ data: [...] }` and keyed envelopes such as `{ patients: [...] }`, so a raw `/v1/sync/patients` array no longer collapses to `[]`.
+- `web/src/App.tsx` tracks the patient-list load status as `ready`, `empty`, `disabled`, or `error` while preserving the existing read-only case-derived fallback rows.
+- `web/src/pages/PatientsPage.tsx` shows a distinct backend load-error hint when Dashboard reports patient records but the patient list request fails, instead of labeling every null result as disabled.
+- `web/src/test/App.test.tsx` pins raw-array parsing and the endpoint-error empty-state.
+- Local verification passed: focused App/API patient suite (1 file / 26 tests with 92 skipped), full App suite (1 file / 118 tests), full web suite (22 files / 354 tests), web build with the known large chunk warning, focused backend docs/static guards (2 files / 11 tests), full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, and changed-line strict secret-shaped scan with no matches.
+- Boundaries: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+- Recommended next slice after push/CI: if Tina still sees blank Patients on the deployed app, compare the sidebar `Web build` label and inspect allowed backend response-shape evidence; otherwise return to Settings-owned CaseProof visibility or owner-held docs/static roadmap work.
 
 #### Current Handoff/Status Pointer Cleanup
 
@@ -104,7 +117,7 @@ This small cleanup answered Tina's Dashboard concern by removing misleading "rea
 
 This docs/static cleanup removes the last current-status wording that still described the Dashboard CaseProof boundary as a Settings-opening shortcut after the final no-Dashboard correction.
 
-- `docs/vision-goal-loop-status.md` now says the compact Dashboard summary was first superseded by the shortcut-only state and then by the Dashboard Settings-only placement correction; the active Dashboard CaseProof boundary has no CaseProof tile, readiness shortcut, demo tile, summary band, account-scope probe summary, or lab-directory probe summary.
+- `docs/vision-goal-loop-status.md` now says the compact Dashboard summary was first superseded by the shortcut-only state and then by the Dashboard Settings-only placement correction; the active Dashboard boundary has no CaseProof tile, readiness shortcut, demo tile, summary band, account-scope probe summary, or lab-directory probe summary.
 - `sync-backend/tests/caseproofWebAccountScopeDisplayPlanDocs.test.ts` no longer describes a Dashboard shortcut as part of the allowed web display surface and now asserts `DashboardPage.tsx` has no `CaseProof` token.
 - `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` now rejects stale current-status phrases that say the Dashboard boundary is one Settings-opening shortcut.
 - Local verification passed: focused backend docs/static guards (3 files / 24 tests), full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, stale current-shortcut wording scan with only negative assertions remaining, and changed-added-line strict secret/PHI-shaped scan with no matches.

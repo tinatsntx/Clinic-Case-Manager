@@ -5,6 +5,7 @@ import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
 
 type RiskFilter = "all" | "low" | "medium" | "high";
+export type PatientListLoadStatus = "idle" | "ready" | "empty" | "disabled" | "error";
 
 function buildPatientEnvelope(
   record: PatientRecord,
@@ -74,6 +75,29 @@ function NotEnabledHint({
   );
 }
 
+function EndpointErrorHint({
+  dashboardPatientCount,
+  caseFallbackCandidateCount
+}: {
+  dashboardPatientCount: number | null;
+  caseFallbackCandidateCount: number;
+}) {
+  return (
+    <div className="empty-state">
+      Patient records could not be loaded from the backend. Try Refresh, then check the patient sync endpoint if this
+      stays blank.
+      {dashboardPatientCount && dashboardPatientCount > 0 ? (
+        <>
+          {" "}
+          The dashboard snapshot reports {dashboardPatientCount} patient records, so this is a patient-list load issue,
+          not proof that no patients exist.
+          <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function EmptyPatientListHint({
   dashboardPatientCount,
   caseFallbackCandidateCount
@@ -134,7 +158,8 @@ export function PatientsPage({
   onOpenCase,
   loading = false,
   dashboardPatientCount = null,
-  caseDerived = false
+  caseDerived = false,
+  patientListStatus = "idle"
 }: {
   patients: PatientEnvelope[] | null;
   taskItems: TaskItemEnvelope[] | null;
@@ -148,6 +173,7 @@ export function PatientsPage({
   loading?: boolean;
   dashboardPatientCount?: number | null;
   caseDerived?: boolean;
+  patientListStatus?: PatientListLoadStatus;
 }) {
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
@@ -389,10 +415,17 @@ export function PatientsPage({
       {loading ? (
         <div className="empty-state">Loading patient records...</div>
       ) : patients === null ? (
-        <NotEnabledHint
-          dashboardPatientCount={dashboardPatientCount}
-          caseFallbackCandidateCount={caseFallbackCandidateCount}
-        />
+        patientListStatus === "error" ? (
+          <EndpointErrorHint
+            dashboardPatientCount={dashboardPatientCount}
+            caseFallbackCandidateCount={caseFallbackCandidateCount}
+          />
+        ) : (
+          <NotEnabledHint
+            dashboardPatientCount={dashboardPatientCount}
+            caseFallbackCandidateCount={caseFallbackCandidateCount}
+          />
+        )
       ) : (
         <>
           <section className="metric-grid" aria-label="Patients overview">
@@ -417,8 +450,12 @@ export function PatientsPage({
             <div className="conflict-panel" role="status">
               <Users size={18} />
               <span>
-                Showing patient rows derived from synced CDL cases because the patient record endpoint did not return
-                patient rows.
+                Showing patient rows derived from synced CDL cases because{" "}
+                {patientListStatus === "error"
+                  ? "the patient record endpoint could not be loaded."
+                  : patientListStatus === "disabled"
+                    ? "the patient record endpoint is unavailable in this environment."
+                    : "the patient record endpoint did not return patient rows."}
               </span>
             </div>
           ) : null}
@@ -524,10 +561,17 @@ export function PatientsPage({
 
           {visiblePatients && visiblePatients.length === 0 ? (
             activePatientCount === 0 && !lowerQuery && riskFilter === "all" ? (
-              <EmptyPatientListHint
-                dashboardPatientCount={dashboardPatientCount}
-                caseFallbackCandidateCount={caseFallbackCandidateCount}
-              />
+              patientListStatus === "error" ? (
+                <EndpointErrorHint
+                  dashboardPatientCount={dashboardPatientCount}
+                  caseFallbackCandidateCount={caseFallbackCandidateCount}
+                />
+              ) : (
+                <EmptyPatientListHint
+                  dashboardPatientCount={dashboardPatientCount}
+                  caseFallbackCandidateCount={caseFallbackCandidateCount}
+                />
+              )
             ) : (
               <div className="empty-state">No patients match this filter.</div>
             )

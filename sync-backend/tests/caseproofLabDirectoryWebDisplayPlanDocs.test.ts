@@ -65,7 +65,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the approved Settings display and Dashboard snapshot locations", () => {
+  it("documents the approved Settings display and Dashboard shortcut locations", () => {
     const source = readRepoFile(planDocPath);
     const purposeSection = section(source, "## Purpose", /\n## Allowed Display Fields/u);
 

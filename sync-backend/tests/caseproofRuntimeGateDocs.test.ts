@@ -199,6 +199,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(roadmap).not.toContain("No web client, UI");
 
     const masterGoalPrompt = readRepoFile("MASTER_GOAL_PROMPT.md");
+    expect(masterGoalPrompt).toContain("HISTORICAL CURRENT PRIORITY SNAPSHOT");
+    expect(masterGoalPrompt).toContain("superseded for Dashboard placement by the 2026-07-02 addendum below");
+    expect(masterGoalPrompt).toContain("Current Dashboard placement is one small CaseProof Settings-opening shortcut only");
+    expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");
     expect(masterGoalPrompt).toContain("additional web lab-directory UI beyond the approved Settings-only display/client");
     expect(masterGoalPrompt).toContain("implemented test-only lab-directory synthetic acceptance smoke checks");

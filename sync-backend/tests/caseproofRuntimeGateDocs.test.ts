@@ -205,6 +205,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Current Dashboard placement has no CaseProof tile, readiness shortcut, demo tile, or summary band");
     expect(masterGoalPrompt).toContain("aa24027c6f3f8425567f3b04493f8de9b61dc38a");
     expect(masterGoalPrompt).toContain("Web Sync CI run `28561639588` passed");
+    expect(masterGoalPrompt).toContain("Settings CaseProof readiness overview naming correction and CI evidence refresh");
+    expect(masterGoalPrompt).toContain("235669e6d7549c08908546bfb2b7627c7af334e0");
+    expect(masterGoalPrompt).toContain("Web Sync CI run `28562801468`");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
     expect(visionLoopStatus).not.toContain("current Dashboard CaseProof boundary is one small Settings-opening shortcut");

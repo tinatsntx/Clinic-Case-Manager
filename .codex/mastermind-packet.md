@@ -12,9 +12,19 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Settings CaseProof Readiness Overview CI Evidence Refresh
+
+This status-only refresh records hosted CI proof for the Settings-owned CaseProof readiness overview naming correction.
+
+- Web Sync CI run `28562801468` passed for `235669e6d7549c08908546bfb2b7627c7af334e0` on `main`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
+- Local verification for this status-only refresh passed: focused backend static guards (2 files / 11 tests), full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, Dashboard CaseProof source scan with no matches, and changed-added-line strict secret-shaped scan with no matches.
+- This promotes the naming correction from local proof to repository/CI-verified proof. `web/src/pages/DashboardPage.tsx` remains CaseProof-free; the current code scan still finds no CaseProof token, readiness shortcut, demo tile, summary band, account-scope probe summary, or lab-directory probe summary there.
+- The Settings-only read-only status grid is now `CaseProof readiness overview` instead of `CaseProof readiness dashboard`, with web and static guards pinning the new overview label.
+- This refresh changes coordination/status documentation only. It adds no route, backend behavior, API method, API call, UI surface, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
+
 #### Current Settings CaseProof Readiness Overview Naming Correction
 
-This small cleanup answers Tina's Dashboard concern by removing misleading "readiness dashboard" wording from the Settings-owned CaseProof readiness surface.
+This small cleanup answered Tina's Dashboard concern by removing misleading "readiness dashboard" wording from the Settings-owned CaseProof readiness surface.
 
 - `web/src/pages/DashboardPage.tsx` remains CaseProof-free; the current code scan still finds no CaseProof token, readiness shortcut, demo tile, summary band, account-scope probe summary, or lab-directory probe summary there.
 - `web/src/pages/SettingsPage.tsx` now labels the Settings-only read-only status grid as `CaseProof readiness overview` instead of `CaseProof readiness dashboard`.

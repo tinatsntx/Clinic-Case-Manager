@@ -289,6 +289,7 @@ export function PatientsPage({
   }
 
   const riskFilters: RiskFilter[] = ["all", "low", "medium", "high"];
+  const activePatientCount = patients ? patients.filter((p) => !p.sync.deletedAt).length : null;
   const riskCounts = patients
     ? riskFilters.reduce(
         (acc, f) => {
@@ -449,7 +450,7 @@ export function PatientsPage({
           ) : null}
 
           {visiblePatients && visiblePatients.length === 0 ? (
-            patients.length === 0 && !lowerQuery && riskFilter === "all" ? (
+            activePatientCount === 0 && !lowerQuery && riskFilter === "all" ? (
               <EmptyPatientListHint dashboardPatientCount={dashboardPatientCount} />
             ) : (
               <div className="empty-state">No patients match this filter.</div>

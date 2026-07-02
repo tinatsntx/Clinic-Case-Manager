@@ -12,6 +12,18 @@ Updated: 2026-07-01
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Local Patient Endpoint Fallback Visibility Slice
+
+Tina showed that the Dashboard/sidebar could report synced patients while the Patients page still rendered no usable rows. Helper review found the mismatch: Dashboard count can come from the iPhone dashboard snapshot, while the Patients page depended on the patient endpoint returning active rows or, previously, an explicit empty array before using case-derived fallback rows.
+
+- `web/src/App.tsx` now treats a completed patient-list load with `null`, no active rows, or archived-only rows as eligible for read-only case-derived patient fallback when synced CDL cases are already loaded.
+- `web/src/pages/PatientsPage.tsx` now bases the primary empty-state branch on active patient rows instead of raw array length, so archived-only endpoint rows show the dashboard-count setup hint instead of "No patients match this filter."
+- `web/src/test/App.test.tsx` covers patient endpoint unavailable with synced cases loaded, empty endpoint fallback, archived-only endpoint fallback with synced cases, and archived-only/no-case dashboard-count empty-state copy.
+- Local verification passed: `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 119 tests), `cd web && npm test -- --run` (22 files / 355 tests), `cd web && npm run build` (known large chunk warning only), `docker compose -f docker-compose.web-sync.yml config`, focused backend handoff/docs guards (3 files / 15 tests), `git diff --check` with CRLF warnings only, and actionable changed-added-line sensitive-token/PHI-shaped scan with no matches.
+- Boundaries: no backend route, API method, auth integration, production flag enablement, storage or URL state, write path, upload/storage path, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, or PHI data committed to repo artifacts. Derived rows remain read-only.
+- Known risk: if the live backend has only iPhone dashboard counts and neither active patient rows nor CDL cases with patient identifiers, the app can only show the dashboard-count empty-state hint; it cannot safely invent patient rows from counts alone.
+- Recommended next slice after push/CI: verify the deployed Patients page has refreshed to the new bundle; if it still shows no rows, inspect deployment freshness and live backend response shapes before adding more UI.
+
 #### Current Local CaseProof Dashboard Declutter Follow-Up
 
 Tina asked why CaseProof was all over the Dashboard. Helper review confirmed Settings already owns the detailed CaseProof readiness/demo/workflow surfaces, while Dashboard had accumulated the passive proof ladder. This follow-up keeps CaseProof visible on Dashboard without letting the proof ladder dominate the main work screen.

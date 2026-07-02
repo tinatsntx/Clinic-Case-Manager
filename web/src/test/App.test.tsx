@@ -1060,6 +1060,7 @@ describe("Clinic Case Manager web app", () => {
   it("opens dashboard patients even before an iPhone snapshot is available", async () => {
     const api = makeApi({
       getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
+      listCases: vi.fn().mockResolvedValue([]),
       listPatients: vi.fn().mockResolvedValue(null),
       listTaskItems: vi.fn().mockResolvedValue(null)
     });
@@ -1071,6 +1072,25 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     expect(screen.getByText(/Patient sync is not enabled/i)).toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows case-derived patients when the patient endpoint is unavailable but synced cases are loaded", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listPatients: vi.fn().mockResolvedValue(null),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
   });
 
@@ -1137,6 +1157,49 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
+  });
+
+  it("falls back to case-derived patients when patient endpoint rows are all archived", async () => {
+    const archivedPatients = syntheticPatientsForTests.map((item) => ({
+      ...item,
+      sync: { ...item.sync, deletedAt: "2026-06-04T12:00:00.000Z" }
+    }));
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listPatients: vi.fn().mockResolvedValue(archivedPatients),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
+  });
+
+  it("shows dashboard-count empty-state copy when only archived patient rows are available", async () => {
+    const archivedPatients = syntheticPatientsForTests.map((item) => ({
+      ...item,
+      sync: { ...item.sync, deletedAt: "2026-06-04T12:00:00.000Z" }
+    }));
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listCases: vi.fn().mockResolvedValue([]),
+      listPatients: vi.fn().mockResolvedValue(archivedPatients),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Dashboard snapshot reports 453 patient records/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
   });
 
@@ -4615,6 +4678,7 @@ describe("Clinic Case Manager web app", () => {
     render(
       <App
         apiClient={makeApi({
+          listCases: vi.fn().mockResolvedValue([]),
           listPatients: vi.fn().mockResolvedValue(null),
           listTaskItems: vi.fn().mockResolvedValue(null),
           listOperationalAssets: vi.fn().mockResolvedValue(null)
@@ -10306,6 +10370,7 @@ describe("Clinic Case Manager web app", () => {
     render(
       <App
         apiClient={makeApi({
+          listCases: vi.fn().mockResolvedValue([]),
           listPatients: vi.fn().mockResolvedValue(null),
           listTaskItems: vi.fn().mockResolvedValue(null)
         })}

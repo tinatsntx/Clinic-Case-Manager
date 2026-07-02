@@ -288,9 +288,12 @@ function AppContent({
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
   const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
   const caseDerivedPatientRows = syncPatientsDerivedFromCases ?? derivedPatientsFromCases;
-  const showingCaseDerivedPatients = syncPatients?.length === 0 && caseDerivedPatientRows.length > 0;
+  const activeSyncPatientRows = syncPatients?.filter((item) => !item.sync.deletedAt) ?? null;
+  const patientEndpointLoadedWithoutActiveRows =
+    syncPatientsLoadAttempted && (activeSyncPatientRows === null || activeSyncPatientRows.length === 0);
+  const showingCaseDerivedPatients = patientEndpointLoadedWithoutActiveRows && caseDerivedPatientRows.length > 0;
   const effectiveSyncPatients =
-    syncPatients && syncPatients.length > 0
+    activeSyncPatientRows && activeSyncPatientRows.length > 0
       ? syncPatients
       : showingCaseDerivedPatients
         ? caseDerivedPatientRows

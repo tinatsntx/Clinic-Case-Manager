@@ -804,12 +804,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
-    const caseProofShortcut = screen.getByRole("button", { name: "Open CaseProof readiness" });
-    expect(caseProofShortcut).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof demo workflow" })).not.toBeInTheDocument();
-    expect(within(caseProofShortcut).getByText("CaseProof")).toBeInTheDocument();
-    expect(within(caseProofShortcut).getByText("Settings")).toBeInTheDocument();
-    expect(within(caseProofShortcut).getByText("Readiness")).toBeInTheDocument();
+    expect(screen.queryByText("CaseProof")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof Demo")).not.toBeInTheDocument();
     expect(screen.queryByText("SYN-WORKFLOW-001 - Demo readiness only")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
@@ -847,7 +844,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Live web refresh on")).toBeInTheDocument();
   }, 10000);
 
-  it("opens the read-only CaseProof readiness panel from the dashboard shortcut", async () => {
+  it("opens the read-only CaseProof readiness panel from Settings navigation", async () => {
     const api = makeApi({
       listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
       listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
@@ -855,7 +852,8 @@ describe("Clinic Case Manager web app", () => {
 
     render(<App apiClient={api} initialSession={operatorSession} />);
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open CaseProof readiness" }));
+    expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
 
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
     const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
@@ -9862,7 +9860,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
 
     await screen.findByText("CDL Dashboard");
-    expect(screen.getByRole("button", { name: "Open CaseProof readiness" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();

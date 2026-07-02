@@ -191,7 +191,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(runtimePlan).toContain("Explicit Non-Enablement");
     const roadmap = readRepoFile("docs/caseproof-platform-roadmap.md");
     expect(roadmap).toContain("approved Settings read-only lab directory web display/client");
-    expect(roadmap).toContain("No additional web client/UI beyond the approved Settings read-only display/client, Dashboard Settings-opening shortcut, and synthetic human-review proof is enabled");
+    expect(roadmap).toContain("No additional web client/UI beyond the approved Settings read-only display/client and synthetic human-review proof is enabled");
+    expect(roadmap).toContain("the Dashboard exposes no CaseProof readiness shortcut, lab-directory probe summary, or CaseProof demo surface");
     expect(roadmap).not.toContain("docs-only read-only lab directory web display plan");
     expect(roadmap).not.toContain("absent runtime/web surfaces");
     expect(roadmap).not.toContain("web-unwired");
@@ -201,7 +202,7 @@ describe("CaseProof runtime gate planning docs", () => {
     const masterGoalPrompt = readRepoFile("MASTER_GOAL_PROMPT.md");
     expect(masterGoalPrompt).toContain("HISTORICAL CURRENT PRIORITY SNAPSHOT");
     expect(masterGoalPrompt).toContain("superseded for Dashboard placement by the 2026-07-02 addendum below");
-    expect(masterGoalPrompt).toContain("Current Dashboard placement is one small CaseProof Settings-opening shortcut only");
+    expect(masterGoalPrompt).toContain("Current Dashboard placement has no CaseProof tile, readiness shortcut, demo tile, or summary band");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");
     expect(masterGoalPrompt).toContain("additional web lab-directory UI beyond the approved Settings-only display/client");

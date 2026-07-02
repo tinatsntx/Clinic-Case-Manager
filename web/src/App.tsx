@@ -840,7 +840,6 @@ function AppContent({
         onOpenPatients={() => setRoute({ name: "patients" })}
         onOpenExecutiveReport={() => setRoute({ name: "executive-report" })}
         onOpenReports={() => setRoute({ name: "reports" })}
-        onOpenSettings={() => setRoute({ name: "settings" })}
       />
     );
   } else if (route.name === "cases") {

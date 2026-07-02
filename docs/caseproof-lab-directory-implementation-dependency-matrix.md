@@ -42,7 +42,7 @@ The current consolidated handoff is `docs/caseproof-lab-directory-implementation
    no `accountId` argument, no `userId` argument, no query params, and no request body.
 
 7. Read-only web display:
-   `Settings -> CaseProof lab directory` plus `Dashboard -> CaseProof readiness shortcut`, rendering only minimized DTO fields.
+   `Settings -> CaseProof lab directory`, rendering only minimized DTO fields. Dashboard exposes no CaseProof readiness shortcut or lab-directory probe summary.
 
 8. Hardening after each runtime slice:
    boundary, static, docs, and behavior tests must pass before expanding to another lab-directory runtime layer.

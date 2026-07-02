@@ -242,8 +242,7 @@ export function DashboardPage({
   onOpenLab,
   onOpenPatients,
   onOpenExecutiveReport,
-  onOpenReports,
-  onOpenSettings
+  onOpenReports
 }: {
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
@@ -257,7 +256,6 @@ export function DashboardPage({
   onOpenPatients: () => void;
   onOpenExecutiveReport: () => void;
   onOpenReports: () => void;
-  onOpenSettings: () => void;
 }) {
   const [selectedFocus, setSelectedFocus] = useState<CaseRouteFilter>("overdue");
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
@@ -378,18 +376,6 @@ export function DashboardPage({
             actionLabel="Open executive report"
             ariaLabel="Open executive report"
             onClick={onOpenExecutiveReport}
-          />
-          <MetricCard
-            title="CaseProof"
-            value="Settings"
-            note="Readiness"
-            icon={<CheckCircle2 size={22} />}
-            badge="Read-only"
-            badgeTone="neutral"
-            tone="default"
-            actionLabel="Open readiness"
-            ariaLabel="Open CaseProof readiness"
-            onClick={onOpenSettings}
           />
           <MetricCard
             title="Equipment Due"

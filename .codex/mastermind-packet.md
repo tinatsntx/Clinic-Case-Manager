@@ -12,7 +12,7 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Current Local Patients Refresh And Overview Slice
+#### Current CI-Verified Patients Refresh And Overview Slice
 
 Tina still needs the Patients surface to feel truthful and usable when the dashboard reports synced patient counts. Repo review found one concrete stale-data gap: the sidebar "Refresh web data" refreshed the core case/dashboard data but did not reload patient/task/device-record lists while already sitting on those pages.
 
@@ -20,9 +20,9 @@ Tina still needs the Patients surface to feel truthful and usable when the dashb
 - `web/src/pages/PatientsPage.tsx` now shows a compact read-only Patients overview strip for active patient rows, linked CDL cases, linked tasks, and patient-row source, plus a Patients-page Refresh button wired to the existing `onRefreshPatients` callback.
 - `web/src/test/App.test.tsx` now proves the Patients overview for direct patient rows, derived rows, and that manual web refresh while on Patients reloads patient rows without calling patient write endpoints.
 - Local verification passed: `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 120 tests), `cd web && npm test -- --run` (22 files / 356 tests), `cd web && npm run build` (known large chunk warning only), `cd sync-backend && npm test -- --run tests/patientContract.test.ts tests/deviceRecordRoutes.test.ts` (2 files / 81 tests), `docker compose -f docker-compose.web-sync.yml config`, `git diff --check` with CRLF warnings only, and changed-added-line sensitive-token/PHI-shaped scan with no matches.
+- Hosted verification passed: Web Sync CI run `28558296838` passed for commit `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no backend route, API method, auth integration change, storage/URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
-- Expected push behavior: this changes `web/**`, so Web Sync CI should run after push.
-- Recommended next slice after push/CI: if CI passes and Tina still sees blank Patients after the bundle is live, inspect deployment freshness and live backend response shapes before adding more UI.
+- Recommended next slice: if Tina still sees blank Patients after the `c8f3b671` bundle is live, inspect deployment freshness and live backend response shapes before adding more UI.
 
 #### Current CI-Verified Patients Empty-State Diagnostic Slice
 

@@ -240,7 +240,6 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectoryEntries|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
-      "web/src/pages/DashboardPage.tsx",
       "web/src/pages/SettingsPage.tsx"
     ]);
   });
@@ -249,10 +248,10 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     const source = readRepoFile(planDocPath);
 
     expect(source).toContain("approved no-argument web client method");
-    expect(source).toContain("Settings read-only display, passive Dashboard snapshot");
+    expect(source).toContain("Settings read-only display");
     expect(source).toContain("additional web lab-directory client method beyond the approved no-argument read-only method");
-    expect(source).toContain("additional web lab-directory display beyond the approved Settings display and passive Dashboard snapshot");
-    expect(source).toContain("approved Settings web display/client path with the passive Dashboard snapshot");
+    expect(source).toContain("additional web lab-directory display beyond the approved Settings display");
+    expect(source).toContain("approved Settings web display/client path");
     expect(source).not.toContain("web lab-directory client method;\n- web lab-directory display");
     expect(source).not.toContain("wired only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts`");
   });

@@ -18,19 +18,8 @@ import { useState, type ReactNode } from "react";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
-import {
-  getSyntheticCaseProofDraftGateSnapshot,
-  summarizeCaseProofDraftGateSnapshot
-} from "../domain/caseProofDraftGateSnapshot";
-import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
-import {
-  getSyntheticCaseProofDemoWorkflowPreview,
-  summarizeCaseProofDemoWorkflowPreview
-} from "../domain/caseProofDemoWorkflowPreview";
 import type { CaseRouteFilter } from "../routes/routes";
 import type {
-  CaseProofAccountScope,
-  CaseProofLabDirectoryEntry,
   CDLCaseSyncEnvelope,
   HealthResponse,
   IPhoneDashboardSnapshot
@@ -79,49 +68,6 @@ function focusQueueLabel(filter: CaseRouteFilter): string {
 function queueActionLabel(title: string): string {
   const normalized = title.toLowerCase();
   return normalized.endsWith("queue") || normalized.endsWith("cases") ? `Open all ${normalized}` : `Open all ${normalized} cases`;
-}
-
-function formatAccountKind(value: string): string {
-  const labels: Record<string, string> = {
-    dental_lab: "Dental lab",
-    doctor_office: "Doctor office",
-    platform_admin: "Platform admin",
-    va_clinic: "VA clinic"
-  };
-  if (labels[value]) {
-    return labels[value];
-  }
-  return value
-    .split(/[_-]+/u)
-    .filter(Boolean)
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-    .join(" ");
-}
-
-function summarizeAccountScopeKinds(scopes: readonly CaseProofAccountScope[]): string {
-  const kinds = scopes.map((scope) => formatAccountKind(scope.accountKind));
-  return Array.from(new Set(kinds)).join(", ");
-}
-
-function formatLabDirectoryValue(value: string): string {
-  const labels: Record<string, string> = {
-    caseproof_lab: "CaseProof lab",
-    in_house_lab: "In-house lab",
-    unmanaged_lab: "Unmanaged lab"
-  };
-  if (labels[value]) {
-    return labels[value];
-  }
-  return value
-    .split(/[_-]+/u)
-    .filter(Boolean)
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-    .join(" ");
-}
-
-function summarizeLabDirectoryKinds(entries: readonly CaseProofLabDirectoryEntry[]): string {
-  const kinds = entries.map((entry) => formatLabDirectoryValue(entry.entryKind));
-  return Array.from(new Set(kinds)).join(", ");
 }
 
 function MetricCard({
@@ -289,9 +235,6 @@ export function DashboardPage({
   turnaroundSettings,
   health,
   iphoneDashboardSnapshot,
-  caseProofAccountScopes,
-  caseProofLabDirectoryEntries,
-  caseProofLabDirectoryError,
   lastRefreshedAt,
   stale,
   onOpenCase,
@@ -306,9 +249,6 @@ export function DashboardPage({
   turnaroundSettings: CdlTurnaroundRuleSettings;
   health: HealthResponse | null;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
-  caseProofAccountScopes: CaseProofAccountScope[] | null;
-  caseProofLabDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
-  caseProofLabDirectoryError: boolean;
   lastRefreshedAt: string | null;
   stale: boolean;
   onOpenCase: (id: string) => void;
@@ -329,74 +269,6 @@ export function DashboardPage({
   const attention = openCases.filter((item) => hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings));
   const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
-  const caseProofDemoWorkflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
-  const caseProofDemoWorkflowSummary = summarizeCaseProofDemoWorkflowPreview(caseProofDemoWorkflowPreview);
-  const caseProofAccountScopeGuard = selectCaseProofAccountScope(caseProofAccountScopes ?? [], null);
-  const caseProofAccountScopeFailedClosed =
-    caseProofAccountScopes !== null &&
-    (caseProofAccountScopeGuard.status === "ambiguous_scope" || caseProofAccountScopeGuard.status === "invalid_scope_list");
-  const caseProofAccountScopeSummary =
-    caseProofAccountScopes === null
-      ? {
-          label: "Not loaded",
-          detail: "No account-scope probe data is loaded on the Dashboard yet.",
-          tone: "neutral" as const
-        }
-      : caseProofAccountScopeFailedClosed
-        ? {
-            label: "Fail closed",
-            detail: "The account-scope list is duplicate or invalid, so Dashboard does not show an active scope.",
-            tone: "danger" as const
-          }
-        : caseProofAccountScopes.length === 0
-          ? {
-              label: "No scopes",
-              detail: "The read-only account-scope route responded, but no active memberships were returned.",
-              tone: "warn" as const
-            }
-          : {
-              label: "Available",
-              detail: `${caseProofAccountScopes.length} active scope${caseProofAccountScopes.length === 1 ? "" : "s"} visible: ${summarizeAccountScopeKinds(caseProofAccountScopes)}.`,
-              tone: "good" as const
-            };
-  const caseProofDraftGateSnapshot = getSyntheticCaseProofDraftGateSnapshot();
-  const caseProofDraftGateSummary = summarizeCaseProofDraftGateSnapshot(caseProofDraftGateSnapshot);
-  const caseProofLabDirectorySummary = caseProofLabDirectoryError
-    ? {
-        label: "Error",
-        detail: "The read-only lab-directory probe failed; raw backend details stay hidden.",
-        tone: "danger" as const,
-        pill: "Unavailable"
-      }
-    : caseProofLabDirectoryEntries === undefined
-      ? {
-          label: "Not loaded",
-          detail: "No lab-directory probe data is loaded on the Dashboard yet.",
-          tone: "neutral" as const,
-          pill: "Snapshot only"
-        }
-      : caseProofLabDirectoryEntries === null
-        ? {
-            label: "Unavailable",
-            detail: "The read-only lab-directory route is disabled or inaccessible.",
-            tone: "neutral" as const,
-            pill: "Route off"
-          }
-        : caseProofLabDirectoryEntries.length === 0
-          ? {
-              label: "No entries",
-              detail: "The read-only lab-directory route responded, but no account-bound entries were returned.",
-              tone: "warn" as const,
-              pill: "Snapshot only"
-            }
-          : {
-              label: "Available",
-              detail: `${caseProofLabDirectoryEntries.length} directory entr${caseProofLabDirectoryEntries.length === 1 ? "y" : "ies"} visible: ${summarizeLabDirectoryKinds(caseProofLabDirectoryEntries)}.`,
-              tone: "good" as const,
-              pill: "Snapshot only"
-            };
-  const caseProofDemoTone =
-    caseProofDemoWorkflowPreview.readinessTone === "neutral" ? "default" : caseProofDemoWorkflowPreview.readinessTone;
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const activeFocus = [...openCases].sort(sortByDueThenUpdated);
   const overdueFocus = [...overdue].sort(sortByDueThenUpdated);
@@ -509,26 +381,14 @@ export function DashboardPage({
           />
           <MetricCard
             title="CaseProof"
-            value="Preview"
-            note="Readiness panel"
+            value="Settings"
+            note="Readiness"
             icon={<CheckCircle2 size={22} />}
             badge="Read-only"
             badgeTone="neutral"
             tone="default"
             actionLabel="Open readiness"
             ariaLabel="Open CaseProof readiness"
-            onClick={onOpenSettings}
-          />
-          <MetricCard
-            title="CaseProof Demo"
-            value={`${caseProofDemoWorkflowSummary.ready}/${caseProofDemoWorkflowSummary.total}`}
-            note={`${caseProofDemoWorkflowPreview.packetLabel} - ${caseProofDemoWorkflowPreview.readinessLabel}`}
-            icon={<ClipboardList size={22} />}
-            badge="Synthetic"
-            badgeTone="warn"
-            tone={caseProofDemoTone}
-            actionLabel="Open demo workflow"
-            ariaLabel="Open CaseProof demo workflow"
             onClick={onOpenSettings}
           />
           <MetricCard
@@ -612,46 +472,6 @@ export function DashboardPage({
             selected={selectedFocus === "at-cdl"}
             onSelect={setSelectedFocus}
           />
-        </section>
-
-        <section className="content-band dashboard-cp-summary" aria-label="CaseProof dashboard summary">
-          <div className="section-heading">
-            <div>
-              <h2>CaseProof summary</h2>
-              <span>Compact local/dev status; detailed proof lives in Settings</span>
-            </div>
-            <StatusPill tone="neutral">Read-only</StatusPill>
-          </div>
-          <div className="dashboard-cp-summary-grid" role="list" aria-label="CaseProof dashboard summary rows">
-            <div role="listitem" className="dashboard-cp-summary-item">
-              <span>Workflow preview</span>
-              <strong>{caseProofDemoWorkflowPreview.readinessLabel}</strong>
-              <small>
-                {caseProofDemoWorkflowSummary.ready}/{caseProofDemoWorkflowSummary.total} synthetic steps ready; open Settings for the checklist and packet proof.
-              </small>
-            </div>
-            <div role="listitem" className="dashboard-cp-summary-item">
-              <span>Account scope</span>
-              <strong>{caseProofAccountScopeSummary.label}</strong>
-              <small>{caseProofAccountScopeSummary.detail}</small>
-            </div>
-            <div role="listitem" className="dashboard-cp-summary-item">
-              <span>Lab directory</span>
-              <strong>{caseProofLabDirectorySummary.label}</strong>
-              <small>{caseProofLabDirectorySummary.detail}</small>
-            </div>
-            <div role="listitem" className="dashboard-cp-summary-item">
-              <span>External exchange</span>
-              <strong>{caseProofDraftGateSummary.label}</strong>
-              <small>{caseProofDraftGateSummary.detail}</small>
-            </div>
-          </div>
-          <p className="dashboard-cp-summary-note">
-            Dashboard now keeps CaseProof to this compact overview. Settings remains the detailed read-only home for readiness, account scopes, lab directory, human review proof, and synthetic workflow details.
-          </p>
-          <p className="dashboard-cp-summary-note">
-            No writes, sending, uploads, AI review, public links, production flags, account switching, routing changes, or PHI behavior are enabled here.
-          </p>
         </section>
 
         <section className="content-band dashboard-focus-panel" aria-label="Focused queue preview">

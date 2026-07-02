@@ -12,6 +12,18 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Local CaseProof Dashboard Placement Correction
+
+Tina asked why CaseProof was still all over the Dashboard. Repo review confirmed the intended direction was Settings-owned detail, but Dashboard still had two CaseProof metric tiles plus a full-width summary band.
+
+- `web/src/pages/DashboardPage.tsx` now keeps only one small `CaseProof` metric shortcut that opens Settings; the separate `CaseProof Demo` tile and the full-width `CaseProof summary` band were removed.
+- `web/src/App.tsx` no longer passes account-scope or lab-directory probe state into `DashboardPage`, so Dashboard cannot summarize those read-only Settings probes.
+- `web/src/styles/app.css` removed the orphaned Dashboard CaseProof summary styles.
+- `web/src/test/App.test.tsx` now pins the Dashboard shortcut-only behavior and proves account/lab probe detail remains Settings-owned after returning to Dashboard.
+- Static/doc guards now remove Dashboard from the approved account-scope/lab-directory display allowlists and keep lab-directory display ownership in Settings.
+- Local verification passed: focused App suite (1 file / 116 tests), focused backend/static placement guards (8 files / 58 tests), full web suite (22 files / 352 tests), web build with the known large chunk warning only, full backend suite (205 files / 1712 tests), and Docker Compose config.
+- Boundaries: no new backend route, API method, API call, auth integration change, storage/URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, or PHI behavior.
+
 #### Current CI-Verified Patients Refresh And Overview Slice
 
 Tina still needs the Patients surface to feel truthful and usable when the dashboard reports synced patient counts. Repo review found one concrete stale-data gap: the sidebar "Refresh web data" refreshed the core case/dashboard data but did not reload patient/task/device-record lists while already sitting on those pages.
@@ -41,7 +53,7 @@ This status-only slice reconciles the current handoff files after Web Sync CI fi
 
 - `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, and `docs/vision-goal-loop-status.md` now record Web Sync CI run `28557313376` passed for `a841cf9446c7e22c57b02cc68f8a9348179df1cd`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - `MASTER_GOAL_PROMPT.md` now has a current-priority override clarifying that the older Dashboard-heavy CaseProof proof ladder is historical, not the current Dashboard direction.
-- Dashboard placement guard: keep Dashboard to the compact CaseProof summary plus small Settings-opening shortcuts; detailed CaseProof readiness, demo workflow, account-scope, lab-directory, and human-review proof stay in Settings unless Tina explicitly asks for Dashboard expansion.
+- Dashboard placement guard: keep Dashboard to a single small CaseProof Settings-opening shortcut; detailed CaseProof readiness, demo workflow, account-scope, lab-directory, external-exchange, and human-review proof stay in Settings unless Tina explicitly asks for Dashboard expansion.
 - Local verification passed: `cd sync-backend && npm test -- --run tests/caseproofRuntimeGateDocs.test.ts tests/caseproofPilotReadinessPhiPilotGoNoGoSlice454Docs.test.ts tests/phiProductionDeploymentDocs.test.ts tests/caseproofHumanReviewUiProofBoundary.test.ts` (4 files / 18 tests), `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 119 tests), `git diff --check` with CRLF warnings only, and changed-added-line sensitive-token/PHI-shaped scan with no matches.
 - Expected push behavior: this status-only marker changes root coordination docs and `docs/vision-goal-loop-status.md`, which are outside the Web Sync CI push path filters, so no GitHub Actions run is expected for this marker.
 - Boundaries: no runtime/source code, route, backend behavior, API method, auth integration change, storage/URL state, write path, production flag enablement, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, deployment change, or PHI behavior.
@@ -73,7 +85,7 @@ Tina asked why CaseProof was all over the Dashboard. Helper review confirmed Set
 - Hosted verification passed: Web Sync CI run `28556556524` passed for commit `a8162475d1a8ae15414b58ab43a36a6d13d83dd3`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Current status-only evidence marker verification: focused docs/static guard suite passed 5 files / 25 tests, full backend suite passed 205 files / 1712 tests, and no runtime/source files were changed.
 - Boundaries: no new route, backend behavior, API call, auth integration, storage or URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
-- Dashboard placement guard: the current source of truth is a compact Dashboard CaseProof summary plus the small Settings-opening shortcuts; detailed CaseProof readiness, demo workflow, account-scope, lab-directory, and human-review proof remain Settings-owned. Do not resume the older Dashboard proof-ladder wording from `MASTER_GOAL_PROMPT.md` unless Tina explicitly asks for Dashboard expansion.
+- Dashboard placement guard: the current source of truth is one small Dashboard CaseProof Settings-opening shortcut; detailed CaseProof readiness, demo workflow, account-scope, lab-directory, external-exchange, and human-review proof remain Settings-owned. Do not resume the older Dashboard proof-ladder wording from `MASTER_GOAL_PROMPT.md` unless Tina explicitly asks for Dashboard expansion.
 - Recommended next slice: because this loop cannot use browser/Chrome, use current app evidence if Tina provides it; otherwise continue with the next visible CCM blocker or the next docs/static owner-held CaseProof roadmap slice after the CI-verified Dashboard declutter marker.
 
 #### Current CI-Verified Patient Detail CDL Case-Link Slice

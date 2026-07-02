@@ -3,24 +3,24 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: approved read-only web display implemented. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, approved disabled-by-default internal API routes, read-only web API client method, Settings display, and passive Dashboard snapshot now exist. This plan still does not add auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: approved read-only web display implemented. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, approved disabled-by-default internal API routes, read-only web API client method, Settings display now exists, and the Dashboard keeps only a Settings-opening shortcut. This plan still does not add auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-This plan defines the approved read-only web display for CaseProof lab-directory entries after the SQL migration, read-only Postgres store, and internal API routes were separately approved and implemented. The web display/client is implemented narrowly as a Settings display plus a passive Dashboard snapshot that reuses the same App-held probe result.
+This plan defines the approved read-only web display for CaseProof lab-directory entries after the SQL migration, read-only Postgres store, and internal API routes were separately approved and implemented. The web display/client is implemented narrowly as a Settings display. The Dashboard only exposes a CaseProof readiness shortcut into Settings and does not summarize lab-directory probe results.
 
 The implemented location is:
 
 ```text
 Settings -> CaseProof lab directory
-Dashboard -> CaseProof lab directory snapshot
+Dashboard -> CaseProof readiness shortcut
 ```
 
 The implemented display is read-only and consumes only the minimized lab-directory DTO through the parameter-free web client.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The web display comes after schema, restore-drill, disabled flag scaffolding, read-only Postgres store, internal API routes, and a read-only web API client.
 
-The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; its web display proof requires the Settings display and Dashboard snapshot to remain read-only, render allowed DTO fields only, exclude account IDs and raw rows, and avoid send/create/invite/verify buttons, lab exchange, and PHI.
+The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; its web display proof requires the Settings display to remain read-only, render allowed DTO fields only, exclude account IDs and raw rows, and avoid send/create/invite/verify buttons, lab exchange, and PHI.
 
 ## Allowed Display Fields
 
@@ -192,4 +192,4 @@ The web-display phrase has now been provided and the existing backend route boun
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` proves this remains approved web-only runtime. It verifies the plan and owner-review docs exist, the Settings UI location, passive Dashboard snapshot, and allowed DTO fields are documented, forbidden fields are documented, display-name and seamless-candidate boundaries are explicit, client rules are parameter-free and read-only, approval phrases are recorded, the approved backend route boundary is recognized, and web runtime matches are limited to the approved client/App/Settings/Dashboard/type/style files.
+`sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` proves this remains approved web-only runtime. It verifies the plan and owner-review docs exist, the Settings UI location and allowed DTO fields are documented, forbidden fields are documented, display-name and seamless-candidate boundaries are explicit, client rules are parameter-free and read-only, approval phrases are recorded, the approved backend route boundary is recognized, and web runtime matches are limited to the approved client/App/Settings/type/style files.

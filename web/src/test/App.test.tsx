@@ -804,34 +804,15 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open CaseProof readiness" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open CaseProof demo workflow" })).toBeInTheDocument();
-    expect(screen.getByText("CaseProof")).toBeInTheDocument();
-    expect(screen.getByText("Readiness panel")).toBeInTheDocument();
-    expect(screen.getByText("CaseProof Demo")).toBeInTheDocument();
-    expect(screen.getByText("SYN-WORKFLOW-001 - Demo readiness only")).toBeInTheDocument();
-    const caseProofDashboardSummary = screen.getByRole("region", { name: "CaseProof dashboard summary" });
-    expect(within(caseProofDashboardSummary).getByRole("heading", { name: "CaseProof summary" })).toBeInTheDocument();
-    expect(
-      within(caseProofDashboardSummary).getByText("Compact local/dev status; detailed proof lives in Settings")
-    ).toBeInTheDocument();
-    expect(within(caseProofDashboardSummary).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(caseProofDashboardSummary).getByText("Workflow preview")).toBeInTheDocument();
-    expect(within(caseProofDashboardSummary).getByText("Account scope")).toBeInTheDocument();
-    expect(within(caseProofDashboardSummary).getByText("Lab directory")).toBeInTheDocument();
-    expect(within(caseProofDashboardSummary).getByText("External exchange")).toBeInTheDocument();
-    expect(
-      within(caseProofDashboardSummary).getByText(
-        "Dashboard now keeps CaseProof to this compact overview. Settings remains the detailed read-only home for readiness, account scopes, lab directory, human review proof, and synthetic workflow details."
-      )
-    ).toBeInTheDocument();
-    expect(
-      within(caseProofDashboardSummary).getByText(
-        "No writes, sending, uploads, AI review, public links, production flags, account switching, routing changes, or PHI behavior are enabled here."
-      )
-    ).toBeInTheDocument();
-    expect(within(caseProofDashboardSummary).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(caseProofDashboardSummary).queryByRole("link")).not.toBeInTheDocument();
+    const caseProofShortcut = screen.getByRole("button", { name: "Open CaseProof readiness" });
+    expect(caseProofShortcut).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open CaseProof demo workflow" })).not.toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("CaseProof")).toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("Settings")).toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("Readiness")).toBeInTheDocument();
+    expect(screen.queryByText("CaseProof Demo")).not.toBeInTheDocument();
+    expect(screen.queryByText("SYN-WORKFLOW-001 - Demo readiness only")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Archived CaseProof dashboard proof details")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard account-isolation snapshot" })).not.toBeInTheDocument();
@@ -841,7 +822,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof account isolation")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof external exchange")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof lab directory")).not.toBeInTheDocument();
-    expect(screen.queryByText("CaseProof demo workflow")).not.toBeInTheDocument();    expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
+    expect(screen.queryByText("CaseProof demo workflow")).not.toBeInTheDocument();
+    expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
@@ -943,32 +925,6 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
-  });
-
-  it("opens the synthetic CaseProof demo workflow from the dashboard shortcut", async () => {
-    const api = makeApi({
-      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
-      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
-    });
-
-    render(<App apiClient={api} initialSession={operatorSession} />);
-    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    expect(screen.getByText("SYN-WORKFLOW-001 - Demo readiness only")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open CaseProof demo workflow" }));
-
-    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-    const workflowRegion = await screen.findByRole("region", { name: "CaseProof demo workflow" });
-    expect(within(workflowRegion).getByRole("heading", { name: "CaseProof demo workflow" })).toBeInTheDocument();
-    expect(within(workflowRegion).getByText("Demo readiness only")).toBeInTheDocument();
-    expect(within(workflowRegion).getByText("SYN-WORKFLOW-001")).toBeInTheDocument();
-    await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
-    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
-    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
-    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
-    expect(api.createCase).not.toHaveBeenCalled();
-    expect(api.updateCase).not.toHaveBeenCalled();
-    expect(api.deleteCase).not.toHaveBeenCalled();
-    expect(api.extractCaseFields).not.toHaveBeenCalled();
   });
 
   it("renders iPhone dashboard snapshot counts when available", async () => {
@@ -9831,7 +9787,7 @@ describe("Clinic Case Manager web app", () => {
     storageRemove.mockRestore();
   });
 
-  it("shows read-only Dashboard account-scope status in the compact summary after the Settings probe", async () => {
+  it("keeps CaseProof account and lab probe detail Settings-owned after returning to Dashboard", async () => {
     const scopes: CaseProofAccountScope[] = [
       {
         accountId: "acct-va",
@@ -9852,91 +9808,6 @@ describe("Clinic Case Manager web app", () => {
         membershipRole: "viewer"
       }
     ];
-    const storageSet = vi.spyOn(Storage.prototype, "setItem");
-    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
-    const api = makeApi({
-      listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes)
-    });
-
-    render(<App apiClient={api} initialSession={operatorSession} />);
-    await screen.findByText("CDL Dashboard");
-    const initialDashboardSummary = screen.getByRole("region", { name: "CaseProof dashboard summary" });
-    expect(
-      within(initialDashboardSummary).getByText("No account-scope probe data is loaded on the Dashboard yet.")
-    ).toBeInTheDocument();
-
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
-    await screen.findByRole("region", { name: "CaseProof account scopes" });
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
-
-    const dashboardSummary = await screen.findByRole("region", { name: "CaseProof dashboard summary" });
-    expect(within(dashboardSummary).getByText("Available")).toBeInTheDocument();
-    expect(
-      within(dashboardSummary).getByText("3 active scopes visible: VA clinic, Doctor office, Dental lab.")
-    ).toBeInTheDocument();
-    expect(within(dashboardSummary).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(dashboardSummary).queryByText("acct-va")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByText("acct-doctor")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByText("acct-lab")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByText("synthetic-operator")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
-    expect(dashboardSummary.textContent).not.toMatch(
-      /displayName|patientData|caseData|labData|casePacket|missingInfo|routingDecision|packetData|attachmentData|ocrText|aiResult|rawDbRow/iu
-    );
-    expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
-    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
-    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|account/i.test(`${String(key)} ${String(value)}`))).toBe(false);
-    expect(storageRemove.mock.calls.some(([key]) => /caseproof|account/i.test(String(key)))).toBe(false);
-    storageSet.mockRestore();
-    storageRemove.mockRestore();
-  });
-
-  it("keeps duplicate Dashboard account-scope summary fail-closed", async () => {
-    const api = makeApi({
-      listCaseProofAccountScopes: vi.fn().mockResolvedValue([
-        {
-          accountId: "acct-duplicate",
-          accountKind: "va_clinic",
-          userId: "synthetic-operator",
-          membershipRole: "operator"
-        },
-        {
-          accountId: "acct-duplicate",
-          accountKind: "va_clinic",
-          userId: "synthetic-operator",
-          membershipRole: "viewer"
-        }
-      ] as CaseProofAccountScope[])
-    });
-
-    render(<App apiClient={api} initialSession={operatorSession} />);
-    await screen.findByText("CDL Dashboard");
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
-    await screen.findByRole("region", { name: "CaseProof account scopes" });
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
-
-    const dashboardSummary = await screen.findByRole("region", { name: "CaseProof dashboard summary" });
-    expect(within(dashboardSummary).getByText("Fail closed")).toBeInTheDocument();
-    expect(
-      within(dashboardSummary).getAllByText(
-        "The account-scope list is duplicate or invalid, so Dashboard does not show an active scope."
-      ).length
-    ).toBeGreaterThan(0);
-    expect(within(dashboardSummary).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(dashboardSummary).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
-  });
-
-  it("shows read-only Dashboard lab-directory status in the compact summary after the Settings probe", async () => {
     const labEntries = [
       {
         id: "lab.synthetic-verified",
@@ -9972,29 +9843,34 @@ describe("Clinic Case Manager web app", () => {
     const storageSet = vi.spyOn(Storage.prototype, "setItem");
     const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
     const api = makeApi({
-      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes),
       listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(labEntries)
     });
 
     render(<App apiClient={api} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
-    const initialDashboardSummary = screen.getByRole("region", { name: "CaseProof dashboard summary" });
-    expect(
-      within(initialDashboardSummary).getByText("No lab-directory probe data is loaded on the Dashboard yet.")
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
+    expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
+    expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
 
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    await screen.findByRole("region", { name: "CaseProof account scopes" });
     await screen.findByRole("region", { name: "CaseProof lab directory" });
+    await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
 
-    const dashboardSummary = await screen.findByRole("region", { name: "CaseProof dashboard summary" });
-    expect(within(dashboardSummary).getByText("Available")).toBeInTheDocument();
-    expect(
-      within(dashboardSummary).getByText("2 directory entries visible: CaseProof lab, Unmanaged lab.")
-    ).toBeInTheDocument();
-    expect(within(dashboardSummary).getAllByRole("listitem")).toHaveLength(4);
-
+    await screen.findByText("CDL Dashboard");
+    expect(screen.getByRole("button", { name: "Open CaseProof readiness" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
+    expect(screen.queryByText("3 active scopes visible: VA clinic, Doctor office, Dental lab.")).not.toBeInTheDocument();
+    expect(screen.queryByText("2 directory entries visible: CaseProof lab, Unmanaged lab.")).not.toBeInTheDocument();
     for (const deniedText of [
+      "acct-va",
+      "acct-doctor",
+      "acct-lab",
       "Synthetic Verified CaseProof Lab",
       "Synthetic Manual Packet Lab",
       "lab.synthetic-verified",
@@ -10012,48 +9888,12 @@ describe("Clinic Case Manager web app", () => {
     ]) {
       expect(screen.queryByText(deniedText), deniedText).not.toBeInTheDocument();
     }
-
-    expect(within(dashboardSummary).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
     expect(storageSet.mock.calls.some(([key, value]) => /caseproof|lab|directory/i.test(`${String(key)} ${String(value)}`))).toBe(false);
     expect(storageRemove.mock.calls.some(([key]) => /caseproof|lab|directory/i.test(String(key)))).toBe(false);
     storageSet.mockRestore();
     storageRemove.mockRestore();
-  });
-
-  it("keeps Dashboard lab-directory summary errors read-only and payload-free", async () => {
-    const api = makeApi({
-      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
-      listCaseProofLabDirectoryEntries: vi.fn().mockRejectedValue(new ApiError(503, { error: "raw-payload-do-not-render" }))
-    });
-
-    render(<App apiClient={api} initialSession={operatorSession} />);
-    await screen.findByText("CDL Dashboard");
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
-    await screen.findByRole("region", { name: "CaseProof lab directory" });
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
-
-    const dashboardSummary = await screen.findByRole("region", { name: "CaseProof dashboard summary" });
-    expect(within(dashboardSummary).getByText("Error")).toBeInTheDocument();
-    expect(
-      within(dashboardSummary).getAllByText(
-        "The read-only lab-directory probe failed; raw backend details stay hidden."
-      ).length
-    ).toBeGreaterThan(0);
-    expect(within(dashboardSummary).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(dashboardSummary).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(dashboardSummary).queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
-    expect(screen.queryByText("raw-payload-do-not-render")).not.toBeInTheDocument();
   });
 
   it("previews one CaseProof account scope in Settings without switching accounts or persisting selection", async () => {

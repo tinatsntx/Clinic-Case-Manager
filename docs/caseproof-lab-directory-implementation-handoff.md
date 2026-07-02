@@ -121,7 +121,7 @@ Make these order rules explicit in any future slice:
 | Lab directory flag | implemented disabled config-only | `docs/caseproof-lab-directory-feature-flag-plan.md`; `sync-backend/src/config.ts` | route/store dark by default | none for existing flag scaffold |
 | Lab directory Postgres store | implemented read-only route-wired | `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`; `docs/caseproof-postgres-lab-directory-store-plan.md` | disabled by lab-directory flag gates | none for existing store |
 | Lab directory API | implemented backend-only | `sync-backend/src/routes/caseProofLabDirectory.ts`; `docs/caseproof-lab-directory-api-plan.md` | yes, disabled by lab-directory flag gates | none for existing route |
-| Lab directory web display | implemented Settings + passive Dashboard snapshot | `web/src/pages/SettingsPage.tsx`; `web/src/pages/DashboardPage.tsx`; `docs/caseproof-lab-directory-web-display-plan.md` | disabled/unavailable when backend route is disabled or not yet probed | none for existing display |
+| Lab directory web display | implemented Settings-only display | `web/src/pages/SettingsPage.tsx`; `docs/caseproof-lab-directory-web-display-plan.md` | disabled/unavailable when backend route is disabled or not yet probed | none for existing display |
 | Lab directory synthetic smoke checks | implemented test-only | `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`; `docs/caseproof-lab-directory-acceptance-smoke-plan.md` | yes, synthetic checks only | none for existing smoke proof |
 | Lab exchange | not implemented | future high-risk plan only | no | separate future high-risk plan |
 

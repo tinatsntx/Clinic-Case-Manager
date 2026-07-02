@@ -823,9 +823,6 @@ function AppContent({
         turnaroundSettings={turnaroundSettings}
         health={health}
         iphoneDashboardSnapshot={iphoneDashboardSnapshot}
-        caseProofAccountScopes={caseProofAccountScopes}
-        caseProofLabDirectoryEntries={caseProofLabDirectoryEntries}
-        caseProofLabDirectoryError={caseProofLabDirectoryError}
         lastRefreshedAt={lastRefreshedAt}
         stale={stale}
         onOpenCase={(id) => setRoute({ name: "detail", id })}

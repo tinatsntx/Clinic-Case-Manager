@@ -209,7 +209,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "Lab directory flag | implemented disabled config-only",
       "Lab directory Postgres store | implemented read-only route-wired",
       "Lab directory API | implemented backend-only",
-      "Lab directory web display | implemented Settings + passive Dashboard snapshot",
+      "Lab directory web display | implemented Settings-only display",
       "Lab directory synthetic smoke checks | implemented test-only",
       "Lab exchange | not implemented"
     ];
@@ -276,7 +276,6 @@ describe("CaseProof lab directory implementation handoff docs", () => {
     ).toEqual([
       { relativePath: "web/src/api/client.ts", token: "lab-directory-web-runtime" },
       { relativePath: "web/src/App.tsx", token: "lab-directory-web-runtime" },
-      { relativePath: "web/src/pages/DashboardPage.tsx", token: "lab-directory-web-runtime" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "lab-directory-web-runtime" },
       { relativePath: "web/src/types.ts", token: "lab-directory-web-runtime" }
     ]);

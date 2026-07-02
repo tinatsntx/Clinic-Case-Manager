@@ -539,7 +539,7 @@ Runtime gate ladder status:
 116. Settings-only CaseProof packet handoff dependency summary.
 117. Settings-only CaseProof packet handoff review-state summary.
 118. Settings-only CaseProof packet handoff exception summary.
-119. Visible Settings-only CaseProof readiness dashboard.
+119. Visible Settings-only CaseProof readiness overview.
 120. Settings-only CaseProof packet handoff completion summary.
 121. Settings-only CaseProof packet handoff outcome summary.
 122. Settings-only CaseProof packet handoff readiness-to-route summary.

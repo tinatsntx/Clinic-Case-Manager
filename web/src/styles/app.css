@@ -2823,14 +2823,14 @@ label.ai-filled {
   font-weight: 750;
 }
 
-.settings-readiness-dashboard {
+.settings-readiness-overview {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
 
-.settings-readiness-dashboard-item {
+.settings-readiness-overview-item {
   display: grid;
   align-content: start;
   gap: 8px;
@@ -2841,14 +2841,14 @@ label.ai-filled {
   background: var(--ccm-selected-field);
 }
 
-.settings-readiness-dashboard-title {
+.settings-readiness-overview-title {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: start;
 }
 
-.settings-readiness-dashboard-item p {
+.settings-readiness-overview-item p {
   margin: 0;
   color: var(--ccm-secondary-text);
   font-size: 0.86rem;

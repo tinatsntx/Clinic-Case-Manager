@@ -12,6 +12,15 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Settings CaseProof Readiness Overview Naming Correction
+
+This small cleanup answers Tina's Dashboard concern by removing misleading "readiness dashboard" wording from the Settings-owned CaseProof readiness surface.
+
+- `web/src/pages/DashboardPage.tsx` remains CaseProof-free; the current code scan still finds no CaseProof token, readiness shortcut, demo tile, summary band, account-scope probe summary, or lab-directory probe summary there.
+- `web/src/pages/SettingsPage.tsx` now labels the Settings-only read-only status grid as `CaseProof readiness overview` instead of `CaseProof readiness dashboard`.
+- `web/src/test/App.test.tsx` and the static account-scope boundary guard now pin the new overview label while preserving the no-Dashboard CaseProof assertions.
+- This is wording/accessibility/class-name cleanup only: no route, backend behavior, API method, API call, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
+
 #### Current Dashboard No-Shortcut Stale Wording Guard Cleanup
 
 This docs/static cleanup removes the last current-status wording that still described the Dashboard CaseProof boundary as a Settings-opening shortcut after the final no-Dashboard correction.

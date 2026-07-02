@@ -858,7 +858,7 @@ export function SettingsPage({
     }
     return "Review the synthetic workflow below; exchange drafts, sending, and production flags remain disabled.";
   }, [backendConnected, caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]);
-  const readinessDashboardItems = useMemo<ReadinessItem[]>(() => {
+  const readinessOverviewItems = useMemo<ReadinessItem[]>(() => {
     const accountsVisible = caseProofAccountScopes !== null && caseProofAccountScopes.length > 0;
     const labEntriesVisible = Array.isArray(caseProofLabDirectoryEntries) && caseProofLabDirectoryEntries.length > 0;
     const syntheticDemoVisible =
@@ -1022,10 +1022,10 @@ export function SettingsPage({
           status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no
           writes, PHI behavior, sending, uploads, AI, or production enablement.
         </p>
-        <div className="settings-readiness-dashboard" role="group" aria-label="CaseProof readiness dashboard">
-          {readinessDashboardItems.map((item) => (
-            <div className="settings-readiness-dashboard-item" key={item.label}>
-              <div className="settings-readiness-dashboard-title">
+        <div className="settings-readiness-overview" role="group" aria-label="CaseProof readiness overview">
+          {readinessOverviewItems.map((item) => (
+            <div className="settings-readiness-overview-item" key={item.label}>
+              <div className="settings-readiness-overview-title">
                 <div className="settings-readiness-label">{item.label}</div>
                 <StatusPill tone={item.tone}>{item.status}</StatusPill>
               </div>

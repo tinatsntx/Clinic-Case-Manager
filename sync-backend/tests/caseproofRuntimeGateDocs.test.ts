@@ -213,8 +213,13 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Executive Report CaseProof visibility cleanup");
     expect(masterGoalPrompt).toContain("Dashboard remains outside CaseProof and the operations-style Executive Report also remains outside CaseProof");
     expect(masterGoalPrompt).toContain("`web/src/pages/DashboardPage.tsx` and `web/src/pages/ExecutiveReportPage.tsx` CaseProof-free");
+    expect(masterGoalPrompt).toContain("Executive Report domain CaseProof payload cleanup");
+    expect(masterGoalPrompt).toContain("`buildExecutiveReport` no longer imports CaseProof preview modules");
+    expect(masterGoalPrompt).toContain("Hosted verification for the prior visible Executive Report cleanup passed with Web Sync CI run `28583483800`");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).toContain("Executive Report domain CaseProof payload cleanup current local status");
+    expect(visionLoopStatus).toContain("the pure `buildExecutiveReport` model still carried hidden synthetic CaseProof report fields");
     expect(visionLoopStatus).toContain("Executive Report CaseProof visibility cleanup current local status");
     expect(visionLoopStatus).toContain("Backend static guards reject CaseProof tokens from both `DashboardPage.tsx` and `ExecutiveReportPage.tsx`");
     expect(visionLoopStatus).not.toContain("current Dashboard CaseProof boundary is one small Settings-opening shortcut");

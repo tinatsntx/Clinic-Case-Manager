@@ -12,6 +12,17 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
+#### Current Executive Report Domain CaseProof Payload Cleanup
+
+This follow-up removes the hidden CaseProof report payload that remained after the visible Executive Report cleanup.
+
+- `web/src/domain/executiveReportMetrics.ts` no longer imports CaseProof preview modules, computes synthetic CaseProof report sections, or returns `caseProof*` fields from `buildExecutiveReport`.
+- `web/src/test/executiveReportMetrics.test.ts` now proves the pure Executive Report model has no `caseProof*` keys and keeps CaseProof text out of the generated report body.
+- `sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` now rejects CaseProof tokens from both the Executive Report page and the Executive Report domain builder.
+- Prior visible cleanup hosted verification passed: Web Sync CI run `28583483800` passed for `c0a99d4f2fe4412f27bcc24abb5b725516683c77`.
+- Local verification passed: focused Executive Report web tests (2 files / 2 tests with 115 skipped), focused backend placement/docs guards (3 files / 20 tests), full web suite (22 files / 352 tests), full backend suite (205 files / 1712 tests after tightening the stale human-review boundary guard), web build with the known large chunk warning only, backend build, Docker Compose config, `git diff --check` with CRLF warnings only, Dashboard/Executive Report/report-domain CaseProof source scan with no matches, and changed-added-line strict secret-shaped scan with no matches.
+- Boundaries: no route, backend behavior, API method, API call, UI surface, write path, auth integration change, storage/URL state, production flag, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, Dashboard CaseProof surface, Executive Report CaseProof surface, Settings behavior change, pilot approval/start, or PHI behavior.
+
 #### Current Executive Report CaseProof Visibility Cleanup
 
 This cleanup answers Tina's concern that CaseProof still felt like it was all over the Dashboard by removing the old visible CaseProof reporting ladder from the operations-style Executive Report.
@@ -20,6 +31,7 @@ This cleanup answers Tina's concern that CaseProof still felt like it was all ov
 - `web/src/test/App.test.tsx` now proves the Executive Report does not render CaseProof sections or include CaseProof handoff language in the copied/downloadable brief.
 - Backend static guards now reject CaseProof tokens from both `DashboardPage.tsx` and `ExecutiveReportPage.tsx`, while preserving Settings as the approved CaseProof readiness/account-scope/lab-directory display home.
 - Local verification passed: focused App Executive Report test (1 file / 1 test with 115 skipped), focused backend placement/docs guards (3 files / 20 tests), full web suite (22 files / 352 tests), full backend suite (205 files / 1712 tests), web build with the known large chunk warning only, backend build, and Docker Compose config.
+- Hosted verification passed: Web Sync CI run `28583483800` passed for `c0a99d4f2fe4412f27bcc24abb5b725516683c77`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no route, backend behavior, API method, API call, write path, auth integration change, storage/URL state, production flag, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
 
 #### Current Settings CaseProof Setup Overview Card

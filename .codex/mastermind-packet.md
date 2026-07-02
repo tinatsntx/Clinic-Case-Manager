@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-07-01
+Updated: 2026-07-02
 
 ## Coordination Mode
 
@@ -12,7 +12,19 @@ Updated: 2026-07-01
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Current Local Patient Endpoint Fallback Visibility Slice
+#### Current Local Coordination Evidence Refresh
+
+This status-only slice reconciles the current handoff files after Web Sync CI finished for the Patients endpoint fallback fix and after Tina asked why CaseProof was still all over the Dashboard.
+
+- `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, and `docs/vision-goal-loop-status.md` now record Web Sync CI run `28557313376` passed for `a841cf9446c7e22c57b02cc68f8a9348179df1cd`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
+- `MASTER_GOAL_PROMPT.md` now has a current-priority override clarifying that the older Dashboard-heavy CaseProof proof ladder is historical, not the current Dashboard direction.
+- Dashboard placement guard: keep Dashboard to the compact CaseProof summary plus small Settings-opening shortcuts; detailed CaseProof readiness, demo workflow, account-scope, lab-directory, and human-review proof stay in Settings unless Tina explicitly asks for Dashboard expansion.
+- Local verification passed: `cd sync-backend && npm test -- --run tests/caseproofRuntimeGateDocs.test.ts tests/caseproofPilotReadinessPhiPilotGoNoGoSlice454Docs.test.ts tests/phiProductionDeploymentDocs.test.ts tests/caseproofHumanReviewUiProofBoundary.test.ts` (4 files / 18 tests), `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 119 tests), `git diff --check` with CRLF warnings only, and changed-added-line sensitive-token/PHI-shaped scan with no matches.
+- Expected push behavior: this status-only marker changes root coordination docs and `docs/vision-goal-loop-status.md`, which are outside the Web Sync CI push path filters, so no GitHub Actions run is expected for this marker.
+- Boundaries: no runtime/source code, route, backend behavior, API method, auth integration change, storage/URL state, write path, production flag enablement, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, deployment change, or PHI behavior.
+- Recommended next slice: verify deployed bundle/API freshness for the patient-list issue using repo/GitHub/deploy evidence or Tina's current app evidence; if the deployed Patients page still shows no rows after `a841cf94` is live, inspect live backend response shapes before adding more UI.
+
+#### Current CI-Verified Patient Endpoint Fallback Visibility Slice
 
 Tina showed that the Dashboard/sidebar could report synced patients while the Patients page still rendered no usable rows. Helper review found the mismatch: Dashboard count can come from the iPhone dashboard snapshot, while the Patients page depended on the patient endpoint returning active rows or, previously, an explicit empty array before using case-derived fallback rows.
 
@@ -20,11 +32,12 @@ Tina showed that the Dashboard/sidebar could report synced patients while the Pa
 - `web/src/pages/PatientsPage.tsx` now bases the primary empty-state branch on active patient rows instead of raw array length, so archived-only endpoint rows show the dashboard-count setup hint instead of "No patients match this filter."
 - `web/src/test/App.test.tsx` covers patient endpoint unavailable with synced cases loaded, empty endpoint fallback, archived-only endpoint fallback with synced cases, and archived-only/no-case dashboard-count empty-state copy.
 - Local verification passed: `cd web && npm test -- --run src/test/App.test.tsx` (1 file / 119 tests), `cd web && npm test -- --run` (22 files / 355 tests), `cd web && npm run build` (known large chunk warning only), `docker compose -f docker-compose.web-sync.yml config`, focused backend handoff/docs guards (3 files / 15 tests), `git diff --check` with CRLF warnings only, and actionable changed-added-line sensitive-token/PHI-shaped scan with no matches.
+- Hosted verification passed: Web Sync CI run `28557313376` passed for commit `a841cf9446c7e22c57b02cc68f8a9348179df1cd`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no backend route, API method, auth integration, production flag enablement, storage or URL state, write path, upload/storage path, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, pilot approval/start, or PHI data committed to repo artifacts. Derived rows remain read-only.
 - Known risk: if the live backend has only iPhone dashboard counts and neither active patient rows nor CDL cases with patient identifiers, the app can only show the dashboard-count empty-state hint; it cannot safely invent patient rows from counts alone.
-- Recommended next slice after push/CI: verify the deployed Patients page has refreshed to the new bundle; if it still shows no rows, inspect deployment freshness and live backend response shapes before adding more UI.
+- Recommended next slice: because this loop cannot use browser/Chrome, verify deployment freshness through available repo/GitHub/deploy evidence, or use Tina's current app evidence; if the deployed Patients page still shows no rows after the `a841cf94` bundle is live, inspect live backend response shapes before adding more UI.
 
-#### Current Local CaseProof Dashboard Declutter Follow-Up
+#### Current CI-Verified CaseProof Dashboard Declutter Follow-Up
 
 Tina asked why CaseProof was all over the Dashboard. Helper review confirmed Settings already owns the detailed CaseProof readiness/demo/workflow surfaces, while Dashboard had accumulated the passive proof ladder. This follow-up keeps CaseProof visible on Dashboard without letting the proof ladder dominate the main work screen.
 
@@ -37,9 +50,10 @@ Tina asked why CaseProof was all over the Dashboard. Helper review confirmed Set
 - Hosted verification passed: Web Sync CI run `28556556524` passed for commit `a8162475d1a8ae15414b58ab43a36a6d13d83dd3`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Current status-only evidence marker verification: focused docs/static guard suite passed 5 files / 25 tests, full backend suite passed 205 files / 1712 tests, and no runtime/source files were changed.
 - Boundaries: no new route, backend behavior, API call, auth integration, storage or URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
+- Dashboard placement guard: the current source of truth is a compact Dashboard CaseProof summary plus the small Settings-opening shortcuts; detailed CaseProof readiness, demo workflow, account-scope, lab-directory, and human-review proof remain Settings-owned. Do not resume the older Dashboard proof-ladder wording from `MASTER_GOAL_PROMPT.md` unless Tina explicitly asks for Dashboard expansion.
 - Recommended next slice: because this loop cannot use browser/Chrome, use current app evidence if Tina provides it; otherwise continue with the next visible CCM blocker or the next docs/static owner-held CaseProof roadmap slice after the CI-verified Dashboard declutter marker.
 
-#### Current Local Patient Detail CDL Case-Link Slice
+#### Current CI-Verified Patient Detail CDL Case-Link Slice
 
 Tina asked for tangible visible patient progress after the deployed app still showed patients as unavailable/blank. This slice builds directly on the CI-verified patient visibility fix and closes the documented patient detail join gap by linking existing patient rows to already-loaded CDL cases through the minimized patient display key / CDL patient identifier match.
 

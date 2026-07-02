@@ -287,7 +287,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.");
     expect(handoff).toContain("Previous pushed coordination/status marker before the coordination cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f`");
     expect(handoff).toContain("Latest verified patient visibility fix: `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`");
-    expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: CaseProof coordination currency cleanup CI evidence refresh");
+    expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: Settings CaseProof freshness evidence CI record");
     expect(readRepoFile("session-status.md")).toContain("Latest pushed coordination/status marker: `837738c25fd207f4741a3844a863984557a9d91a`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Coordination Currency Marker");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a`");

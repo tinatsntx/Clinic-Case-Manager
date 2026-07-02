@@ -14,8 +14,9 @@ Updated: 2026-07-02
 
 #### Current Coordination Currency Marker
 
-This cleanup reconciled the top-level handoff/status pointers after the Executive Report domain CaseProof payload cleanup was verified, and its own hosted CI proof is now recorded.
+The latest product-visible Settings slice and the prior coordination cleanup are both recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
+- Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb` (`feat: show CaseProof freshness evidence in Settings`), with Web Sync CI run `28601473327` passed.
 - Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a` (`docs: clarify CaseProof coordination currency`), with Web Sync CI run `28585035008` passed.
 - Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
 - Previous pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run was expected for that marker because it touched coordination/status files outside the workflow path filters.
@@ -31,7 +32,8 @@ This Settings-owned visibility slice makes the existing CaseProof readiness over
 - `web/src/pages/SettingsPage.tsx` adds a passive `Freshness evidence` card inside the existing `CaseProof readiness overview`, using the global web refresh time and sidebar web build label already available in the app shell.
 - `web/src/test/App.test.tsx` pins the card in the Settings CaseProof readiness flow and proves it is absent after returning to Dashboard.
 - `sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` keeps the new freshness card Settings-only by rejecting the text from Dashboard and Executive Report while preserving the existing Settings-only CaseProof boundary.
-- Local verification passed: focused App suite (1 file / 116 tests), full web suite (22 files / 352 tests), focused backend Settings/static guards (3 files / 19 tests), web build, backend build, and Docker Compose config.
+- Local verification passed: focused App suite (1 file / 116 tests), full web suite (22 files / 352 tests), focused backend Settings/static guards (3 files / 19 tests), web build, backend build, Docker Compose config, `git diff --check` with CRLF warnings only, and changed-added-line strict secret-shaped scan with no matches.
+- Hosted verification passed: Web Sync CI run `28601473327` passed for `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`, with `web`, `backend`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Boundaries: no backend route, API method, API call beyond existing Settings probes, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
 - Recommended next slice after verification/push: keep product-visible CaseProof work Settings-owned, or use allowed deployment/build evidence to investigate Tina's live Patients blank-list report before adding more patient UI.
 

@@ -14,15 +14,26 @@ Updated: 2026-07-02
 
 #### Current Coordination Currency Marker
 
-The latest product-visible Settings slice and the prior coordination cleanup are both recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
+The latest product-visible Settings slice, its status marker, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
 - Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb` (`feat: show CaseProof freshness evidence in Settings`), with Web Sync CI run `28601473327` passed.
+- Latest status-only slice in this working tree: CaseProof handoff/status pointer cleanup.
+- Latest current coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330` (`docs: record CaseProof freshness evidence ci`), with Web Sync CI run `28601771517` passed.
 - Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a` (`docs: clarify CaseProof coordination currency`), with Web Sync CI run `28585035008` passed.
 - Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
 - Previous pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run was expected for that marker because it touched coordination/status files outside the workflow path filters.
 - Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
 - Latest Patients-facing visibility/refresh fix is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit.
 - Boundaries: documentation/status only; no runtime source, route, API method, API call, UI surface, auth integration, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, or PHI behavior.
+
+#### Current Handoff/Status Pointer Cleanup
+
+This status-only cleanup keeps the active coordination pointers on the Settings-owned CaseProof freshness evidence card instead of stale Phase 9 or historical Dashboard/Executive Report wording.
+
+- Touched files: `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, `docs/vision-goal-loop-status.md`, and `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
+- `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` now rejects the stale `continue Phase 9 pilot-readiness planning` current-action wording and pins the current Settings-owned action.
+- Local verification passed: focused backend docs/static guards (2 files / 11 tests), backend build, `git diff --check` with CRLF warnings only, and changed-line strict secret-shaped scan with no matches.
+- Boundaries: docs/status/static-guard only; no runtime source, route, API method, API call, UI surface, auth integration, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
 
 #### Current Settings CaseProof Freshness Evidence Card
 

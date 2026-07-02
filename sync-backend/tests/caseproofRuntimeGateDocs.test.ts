@@ -220,8 +220,12 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Hosted verification for the prior visible Executive Report cleanup passed with Web Sync CI run `28583483800`");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
-    expect(visionLoopStatus).toContain("coordination currency cleanup current local status");
-    expect(visionLoopStatus).toContain("top-level coordination now distinguishes the latest CaseProof pilot-readiness feature marker from the latest runtime cleanup and status marker");
+    expect(visionLoopStatus).toContain("Settings CaseProof freshness evidence current local/status-marker hosted-CI status");
+    expect(visionLoopStatus).toContain("the latest product-visible CaseProof progress is Settings-owned, not Dashboard or Executive Report");
+    expect(visionLoopStatus).toContain("Web Sync CI run `28601473327` passed for feature commit `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`");
+    expect(visionLoopStatus).toContain("`6a3cc448b22c8b52327ee3ffc132c2c79d869330` also passed Web Sync CI run `28601771517`");
+    expect(visionLoopStatus).toContain("coordination currency cleanup previous hosted-CI status");
+    expect(visionLoopStatus).toContain("top-level coordination was cleaned up to distinguish the CaseProof pilot-readiness feature marker from the runtime cleanup and prior status marker");
     expect(visionLoopStatus).toContain("`3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` as the latest prior pushed coordination/status marker");
     expect(visionLoopStatus).toContain("`c8f3b671019bad51c66bafebb6e56f7a1b86ca41` / Web Sync CI run `28558296838` as the latest Patients-facing visibility/refresh fix");
     expect(visionLoopStatus).toContain("Executive Report domain CaseProof payload cleanup current local status");
@@ -283,19 +287,33 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Current Continuation Note$/mu)?.[0];
     expect(currentNoteHeader).toBeDefined();
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
+    expect(handoff).toContain("Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`");
+    expect(handoff).toContain("Latest status-only slice in this working tree: CaseProof handoff/status pointer cleanup.");
+    expect(handoff).toContain("Latest current coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
+    expect(handoff).toContain("Current handoff/status pointer cleanup:");
+    expect(handoff).toContain("rejects the stale Phase 9 current-action wording and pins the current Settings-owned action");
+    expect(handoff).toContain("Current Settings CaseProof freshness evidence card:");
+    expect(handoff).toContain("Hosted verification passed with Web Sync CI run `28601473327` for `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`");
+    expect(handoff).toContain("the follow-up status marker at `6a3cc448b22c8b52327ee3ffc132c2c79d869330` also has Web Sync CI run `28601771517` passed");
     expect(handoff).toContain("Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a`");
     expect(handoff).toContain("Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.");
     expect(handoff).toContain("Previous pushed coordination/status marker before the coordination cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f`");
     expect(handoff).toContain("Latest verified patient visibility fix: `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`");
-    expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: Settings CaseProof freshness evidence CI record");
-    expect(readRepoFile("session-status.md")).toContain("Latest pushed coordination/status marker: `837738c25fd207f4741a3844a863984557a9d91a`");
+    expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: CaseProof handoff/status pointer cleanup");
+    expect(readRepoFile("session-status.md")).toContain("Latest pushed coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
+    expect(readRepoFile("session-status.md")).toContain("Current handoff/status pointer cleanup:");
+    expect(readRepoFile("session-status.md")).toContain("latest Settings CaseProof freshness evidence CI record run `28601771517` passed for `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Coordination Currency Marker");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Handoff/Status Pointer Cleanup");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest status-only slice in this working tree: CaseProof handoff/status pointer cleanup");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest CaseProof pilot-readiness feature marker remains Slice 454");
+    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("CaseProof handoff/status pointer cleanup current local status");
     const currentNoteStart = handoff.indexOf(currentNoteHeader ?? "");
     const nextNoteStart = handoff.indexOf("\n## ", currentNoteStart + (currentNoteHeader?.length ?? 0));
     const currentNote = handoff.slice(currentNoteStart, nextNoteStart === -1 ? undefined : nextNoteStart);
-    const latestLocalMatch = currentNote.match(/Latest local(?:-verified)? CaseProof slice .*: Slice (?<slice>\d+)\b/u);
     const latestCiMatch = currentNote.match(
       /Latest CI-verified CaseProof (?:feature )?slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u
     );
@@ -319,12 +337,11 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(packet).not.toContain("Slice 118 remains the latest CI-verified");
     expect(readRepoFile("session-status.md")).not.toContain("commit identity will be recorded after push");
     expect(readRepoFile("session-status.md")).not.toContain("Latest GitHub CI-verified CaseProof slice commit: `de34e5365021cc5837c1423ba7b56fe51f745f18`");
-    const expectedActionSlice = latestLocalMatch?.groups?.slice ?? latestCiParts?.slice;
-    expect(expectedActionSlice).toBeDefined();
-    expect(currentNote).toContain(`Current action: continue Phase 9 pilot-readiness planning after Slice ${expectedActionSlice}`);
     expect(currentNote).toContain(
-      "docs/static owner-held first-case entry no-start roadmap continuation handoff boundary review"
+      "Current action: keep CaseProof visibility Settings-owned after the Settings freshness evidence card and its CI/status marker"
     );
+    expect(currentNote).toContain("use allowed deployment/build evidence to investigate the live Patients blank-list report before adding more patient UI");
+    expect(currentNote).not.toContain("Current action: continue Phase 9 pilot-readiness planning after Slice 454");
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("test-only synthetic lab-directory acceptance smoke checks are complete");
@@ -349,7 +366,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Slice 125 Draft Assembly Proof");
     expect(handoff).toContain("Slice 126 Draft Server-Facts Proof");
     expect(handoff).toContain("Slice 127 Draft Server-Facts Readiness Proof");
-    expect(handoff).toContain("continue Phase 9 pilot-readiness planning");
+    expect(handoff).toContain("Current action: keep CaseProof visibility Settings-owned after the Settings freshness evidence card and its CI/status marker");
+    expect(handoff).not.toContain("continue Phase 9 pilot-readiness planning");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

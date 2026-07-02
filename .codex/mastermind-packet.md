@@ -12,7 +12,7 @@ Updated: 2026-07-02
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Current Local CaseProof Dashboard Placement Correction
+#### Current CI-Verified CaseProof Dashboard Placement Correction
 
 Tina asked why CaseProof was still all over the Dashboard. Repo review confirmed the intended direction was Settings-owned detail, but Dashboard still had two CaseProof metric tiles plus a full-width summary band.
 
@@ -22,7 +22,18 @@ Tina asked why CaseProof was still all over the Dashboard. Repo review confirmed
 - `web/src/test/App.test.tsx` now pins the Dashboard shortcut-only behavior and proves account/lab probe detail remains Settings-owned after returning to Dashboard.
 - Static/doc guards now remove Dashboard from the approved account-scope/lab-directory display allowlists and keep lab-directory display ownership in Settings.
 - Local verification passed: focused App suite (1 file / 116 tests), focused backend/static placement guards (8 files / 58 tests), full web suite (22 files / 352 tests), web build with the known large chunk warning only, full backend suite (205 files / 1712 tests), and Docker Compose config.
+- Hosted verification passed: Web Sync CI run `28558992963` passed for commit `0ec287e3596bf3f6afee5f4ec003d492cd88af75`, with `security-scan`, `backend`, `web`, `artifact-guard`, and `compose-config` jobs successful.
 - Boundaries: no new backend route, API method, API call, auth integration change, storage/URL state, write path, production flag enablement, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, or PHI behavior.
+
+#### Current Local Coordination Evidence Refresh
+
+This status-only slice records the now-passed hosted CI evidence for the Dashboard placement correction so future sessions do not treat the correction as local-only.
+
+- `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, `MASTER_GOAL_PROMPT.md`, and `docs/vision-goal-loop-status.md` now record Web Sync CI run `28558992963` passed for `0ec287e3596bf3f6afee5f4ec003d492cd88af75`.
+- Local verification passed: `cd sync-backend && npm test -- --run tests/caseproofRuntimeGateDocs.test.ts tests/caseproofPilotReadinessPhiPilotGoNoGoSlice454Docs.test.ts tests/phiProductionDeploymentDocs.test.ts tests/caseproofHumanReviewUiProofBoundary.test.ts` (4 files / 18 tests), `git diff --check` with CRLF warnings only, and a targeted stale-local-wording scan with no matches.
+- Expected push behavior: this status-only marker changes root coordination docs and `docs/vision-goal-loop-status.md`, which are outside the Web Sync CI push path filters, so no GitHub Actions run is expected for this marker.
+- Boundaries: no runtime/source code, route, backend behavior, API method, auth integration change, storage/URL state, write path, production flag enablement, upload/storage path, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, pilot approval/start, deployment change, or PHI behavior.
+- Recommended next slice: if Tina provides current app evidence that Patients is still blank after the `c8f3b671` bundle is live, inspect deployment freshness and live backend response shapes before adding UI; otherwise resume the docs/static owner-held CaseProof chain only when a concrete next roadmap item is identified.
 
 #### Current CI-Verified Patients Refresh And Overview Slice
 

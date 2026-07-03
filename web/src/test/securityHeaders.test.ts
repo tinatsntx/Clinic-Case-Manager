@@ -30,6 +30,8 @@ describe("web deployment security headers", () => {
     expect(nginxConfig).toContain('Cache-Control "public, max-age=31536000, immutable"');
     expect(nginxConfig).toContain("try_files $uri $uri/ /index.html;");
     expect(nginxConfig).toContain("location = /manifest.webmanifest");
+    expect(nginxConfig).toContain("location = /version.json");
+    expect(nginxConfig).toContain("try_files /version.json =404;");
     expect(nginxConfig).toContain("location = /sw.js");
   });
 
@@ -52,7 +54,20 @@ describe("web deployment security headers", () => {
     expect(renderBlueprint).toContain("value: DENY");
     expect(renderBlueprint).toContain("path: /assets/*");
     expect(renderBlueprint).toContain("path: /manifest.webmanifest");
+    expect(renderBlueprint).toContain("path: /version.json");
     expect(renderBlueprint).toContain("path: /sw.js");
     expect(renderBlueprint).not.toMatch(/unsafe-inline|unsafe-eval|connect-src[^;]*\*/);
+  });
+
+  it("keeps version.json non-cacheable in all Render web blueprints", () => {
+    const renderBlueprints = [
+      readProjectFile("../deploy/render/web-sync-render.yaml"),
+      readProjectFile("../deploy/render/web-sync-prod-rehearsal.yaml"),
+      readProjectFile("../deploy/render/web-sync-phi-production.yaml")
+    ];
+
+    for (const renderBlueprint of renderBlueprints) {
+      expect(renderBlueprint).toMatch(/path: \/version\.json\s+name: Cache-Control\s+value: no-store/);
+    }
   });
 });

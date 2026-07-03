@@ -120,6 +120,9 @@ services:
       - path: /manifest.webmanifest
         name: Cache-Control
         value: no-store
+      - path: /version.json
+        name: Cache-Control
+        value: no-store
       - path: /sw.js
         name: Cache-Control
         value: no-store

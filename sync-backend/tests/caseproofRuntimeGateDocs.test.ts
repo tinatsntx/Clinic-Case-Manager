@@ -218,8 +218,14 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Executive Report domain CaseProof payload cleanup");
     expect(masterGoalPrompt).toContain("`buildExecutiveReport` no longer imports CaseProof preview modules");
     expect(masterGoalPrompt).toContain("Hosted verification for the prior visible Executive Report cleanup passed with Web Sync CI run `28583483800`");
+    expect(masterGoalPrompt).toContain("Web build freshness header hardening");
+    expect(masterGoalPrompt).toContain("this slice makes that freshness file explicitly non-cacheable");
+    expect(masterGoalPrompt).toContain("GitHub deployment records still do not prove hosted bundle freshness");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).toContain("Web build freshness header hardening current local status");
+    expect(visionLoopStatus).toContain("the live Patients blocker is now deployment freshness evidence rather than another repo-side patient UI gap");
+    expect(visionLoopStatus).toContain("`web/nginx.conf` serves `/version.json` with strict security headers and `Cache-Control: no-store`");
     expect(visionLoopStatus).toContain("Settings CaseProof freshness evidence current local/status-marker hosted-CI status");
     expect(visionLoopStatus).toContain("the latest product-visible CaseProof progress is Settings-owned, not Dashboard or Executive Report");
     expect(visionLoopStatus).toContain("Web Sync CI run `28601473327` passed for feature commit `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`");
@@ -300,8 +306,11 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(currentNoteHeader).toBeDefined();
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
     expect(handoff).toContain("Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`");
+    expect(handoff).toContain("Latest local implementation slice in this working tree: Web build freshness header hardening for `/version.json` no-store deployment headers.");
     expect(handoff).toContain("Latest status-only slice in this working tree: Patients case-fallback hydration CI evidence refresh.");
     expect(handoff).toContain("Latest current coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
+    expect(handoff).toContain("Current web build freshness header hardening:");
+    expect(handoff).toContain("this proves repo configuration only, not that `cliniccasemanager.app` is serving the newest bundle");
     expect(handoff).toContain("Current Patients case-fallback hydration CI evidence refresh:");
     expect(handoff).toContain("Current handoff/status pointer cleanup:");
     expect(handoff).toContain("rejects the stale Phase 9 current-action wording and pins the current Settings-owned action");
@@ -320,6 +329,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Current CI-verified Patients response-shape/load-status diagnostic:");
     expect(handoff).toContain("Web Sync CI run `28604133643` passed for `d224c27da4114ba326bb157a784df5c0f73f1854`");
     expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: Patients case-fallback hydration CI evidence refresh");
+    expect(readRepoFile("session-status.md")).toContain("Latest local implementation slice in this working tree: Web build freshness header hardening for `/version.json` no-store deployment headers.");
+    expect(readRepoFile("session-status.md")).toContain("Current web build freshness header hardening:");
+    expect(readRepoFile("session-status.md")).toContain("Web Sync CI has no deploy job and GitHub deployment records do not prove web deploy freshness");
     expect(readRepoFile("session-status.md")).toContain("Latest CI-verified active implementation slice in this working tree: Patients case-fallback hydration fix");
     expect(readRepoFile("session-status.md")).toContain("Latest pushed and CI-verified slice in this working tree: Patients case-fallback hydration fix");
     expect(readRepoFile("session-status.md")).toContain("Current Patients case-fallback hydration CI evidence refresh:");
@@ -331,6 +343,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("session-status.md")).toContain("Current handoff/status pointer cleanup:");
     expect(readRepoFile("session-status.md")).toContain("latest Settings CaseProof freshness evidence CI record run `28601771517` passed for `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Coordination Currency Marker");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Web Build Freshness Header Hardening");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest local implementation slice in this working tree: Web build freshness header hardening for `/version.json` no-store deployment headers.");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Handoff/Status Pointer Cleanup");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest CI-verified active implementation slice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796`");

@@ -113,6 +113,9 @@ services:
       - path: /favicon.svg
         name: Cache-Control
         value: public, max-age=86400
+      - path: /version.json
+        name: Cache-Control
+        value: no-store
     routes:
       - type: rewrite
         source: /*

@@ -963,10 +963,17 @@ describe("Clinic Case Manager web app", () => {
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(within(sectionMapRegion).getByText("Readiness, proof, accounts, labs, review")).toBeInTheDocument();
+    expect(
+      within(sectionMapRegion).getByText(
+        "Settings setup only: these are in-page jumps, not Dashboard tiles, account switches, or packet actions."
+      )
+    ).toBeInTheDocument();
     expect(within(sectionMapRegion).getByText("Settings")).toBeInTheDocument();
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i })).toBeEnabled();
+    await userEvent.click(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i }));
+    expect(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Open/i })).toBeEnabled();
+    expect((document.getElementById("caseproof-synthetic-proof-ladder") as HTMLDetailsElement | null)?.open).toBe(true);
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Unavailable/i })).toBeDisabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Disabled/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
@@ -7970,6 +7977,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
     expect(screen.queryByText("Readiness, proof, accounts, labs, review")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not Dashboard tiles/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();

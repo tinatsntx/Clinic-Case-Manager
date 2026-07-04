@@ -721,6 +721,7 @@ export function SettingsPage({
     () => summarizeCaseProofHumanReviewDecisions(humanReviewPreview, humanReviewDecisions),
     [humanReviewPreview, humanReviewDecisions]
   );
+  const [syntheticProofLadderOpen, setSyntheticProofLadderOpen] = useState(false);
   const [selectedPreviewAccountId, setSelectedPreviewAccountId] = useState<string | null>(null);
   const accountScopePreview = useMemo(
     () => selectCaseProofAccountScope(caseProofAccountScopes ?? [], selectedPreviewAccountId),
@@ -978,7 +979,11 @@ export function SettingsPage({
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
       { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
-      { label: "Synthetic proof", status: "Collapsed", targetId: "caseproof-synthetic-proof-ladder" },
+      {
+        label: "Synthetic proof",
+        status: syntheticProofLadderOpen ? "Open" : "Collapsed",
+        targetId: "caseproof-synthetic-proof-ladder"
+      },
       {
         label: "Account scopes",
         status:
@@ -1005,10 +1010,14 @@ export function SettingsPage({
       },
       { label: "Human review", status: "Visible", targetId: "caseproof-human-review" }
     ],
-    [caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]
+    [caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError, syntheticProofLadderOpen]
   );
 
   function scrollToCaseProofSection(targetId: string): void {
+    if (targetId === "caseproof-synthetic-proof-ladder") {
+      setSyntheticProofLadderOpen(true);
+    }
+
     const target = document.getElementById(targetId);
     if (target && typeof target.scrollIntoView === "function") {
       target.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -1157,6 +1166,9 @@ export function SettingsPage({
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
+        <p className="settings-caseproof-section-map-note">
+          Settings setup only: these are in-page jumps, not Dashboard tiles, account switches, or packet actions.
+        </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
           {caseProofSectionMapItems.map((item) => (
             <button
@@ -1175,7 +1187,13 @@ export function SettingsPage({
         </div>
       </section>
 
-      <details className="settings-proof-ladder" aria-label="CaseProof synthetic proof ladder" id="caseproof-synthetic-proof-ladder">
+      <details
+        aria-label="CaseProof synthetic proof ladder"
+        className="settings-proof-ladder"
+        id="caseproof-synthetic-proof-ladder"
+        onToggle={(event) => setSyntheticProofLadderOpen(event.currentTarget.open)}
+        open={syntheticProofLadderOpen}
+      >
         <summary className="settings-proof-ladder-summary">
           <div>
             <h2>CaseProof synthetic proof ladder</h2>

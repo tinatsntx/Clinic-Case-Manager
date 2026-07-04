@@ -108,12 +108,16 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof section map");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof setup sections");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings setup only");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof synthetic proof ladder");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof human review choices");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof readiness overview"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof section map"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof setup sections"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup only");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("not Dashboard tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-readiness"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-account-scopes"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-lab-directory"');

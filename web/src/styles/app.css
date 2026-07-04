@@ -2910,6 +2910,13 @@ label.ai-filled {
   gap: 10px;
 }
 
+.settings-caseproof-section-map-note {
+  margin: 0 0 12px;
+  color: var(--ccm-secondary-text);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
 .settings-caseproof-section-map-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -1277,8 +1277,33 @@ describe("Clinic Case Manager web app", () => {
     expect(mismatchNotice?.textContent).toContain("The dashboard count is snapshot-only");
     expect(mismatchNotice?.textContent).toMatch(/endpoint rows: 0 active \/ 0 archived \/ 0 total/i);
     expect(mismatchNotice?.textContent).toMatch(/last refresh: (?!Not refreshed yet).+/i);
-    expect(screen.getByText(/this page needs patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
+    expect(screen.getByText(/this page needs active patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.listCases).toHaveBeenCalledTimes(2));
+  });
+
+  it("points the generic empty Patients state back to source status evidence", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
+      listCases: vi.fn().mockResolvedValue([]),
+      listPatients: vi.fn().mockResolvedValue([]),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
+    expect(within(sourceStatus).getByText("Dashboard Snapshot")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Endpoint Rows")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Next Check")).toBeInTheDocument();
+    expect(
+      screen.getByText(/No patient records synced yet\. Check Patient source status for dashboard snapshot, endpoint rows, and next check evidence\./i)
+    ).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.listCases).toHaveBeenCalledTimes(2));
@@ -1407,6 +1432,8 @@ describe("Clinic Case Manager web app", () => {
       /Endpoint: No rows; endpoint rows: 0 active \/ 2 archived \/ 2 total; case fallback candidates: 0; web build: \S+; last refresh: (?!Not refreshed yet).+/i
     );
     expect(screen.getByText(/Dashboard snapshot reports 453 patient records/i)).toBeInTheDocument();
+    expect(screen.getByText(/Endpoint evidence shows 2 total patient rows, but 2 are archived and 0 are active/i)).toBeInTheDocument();
+    expect(screen.getByText(/this page needs active patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
   });

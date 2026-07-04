@@ -100,24 +100,51 @@ function EndpointErrorHint({
 
 function EmptyPatientListHint({
   dashboardPatientCount,
-  caseFallbackCandidateCount
+  caseFallbackCandidateCount,
+  patientEndpointActiveCount,
+  patientEndpointArchivedCount,
+  patientEndpointTotalCount
 }: {
   dashboardPatientCount: number | null;
   caseFallbackCandidateCount: number;
+  patientEndpointActiveCount: number | null;
+  patientEndpointArchivedCount: number | null;
+  patientEndpointTotalCount: number | null;
 }) {
   if (dashboardPatientCount && dashboardPatientCount > 0) {
+    const hasArchivedOnlyEndpoint =
+      patientEndpointActiveCount === 0 &&
+      patientEndpointArchivedCount !== null &&
+      patientEndpointArchivedCount > 0 &&
+      patientEndpointTotalCount !== null &&
+      patientEndpointTotalCount > 0;
+
     return (
       <div className="empty-state">
-        Dashboard snapshot reports {dashboardPatientCount} patient records, but the patient list endpoint returned no
-        patient rows. The dashboard count is snapshot-only; this page needs patient endpoint rows or active CDL
-        identifiers before it can list patients. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have
-        been pushed to the backend.
+        Dashboard snapshot reports {dashboardPatientCount} patient records, but this view has no active patient rows to
+        render.{" "}
+        {hasArchivedOnlyEndpoint ? (
+          <>
+            Endpoint evidence shows {patientEndpointTotalCount} total patient rows, but {patientEndpointArchivedCount}{" "}
+            are archived and 0 are active.{" "}
+          </>
+        ) : (
+          <>The patient list endpoint returned no active patient rows. </>
+        )}
+        The dashboard count is snapshot-only; this page needs active patient endpoint rows or active CDL identifiers
+        before it can list patients. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have been pushed
+        to the backend.
         <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
       </div>
     );
   }
 
-  return <div className="empty-state">No patient records synced.</div>;
+  return (
+    <div className="empty-state">
+      No patient records synced yet. Check Patient source status for dashboard snapshot, endpoint rows, and next check
+      evidence.
+    </div>
+  );
 }
 
 function PatientListMismatchNotice({
@@ -776,6 +803,9 @@ export function PatientsPage({
                 <EmptyPatientListHint
                   dashboardPatientCount={dashboardPatientCount}
                   caseFallbackCandidateCount={caseFallbackCandidateCount}
+                  patientEndpointActiveCount={activePatientCount}
+                  patientEndpointArchivedCount={archivedPatientCount}
+                  patientEndpointTotalCount={patientEndpointTotalCount}
                 />
               )
             ) : (

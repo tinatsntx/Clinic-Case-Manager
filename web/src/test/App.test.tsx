@@ -960,6 +960,17 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByRole("status")).toHaveTextContent(
       /Next setup action:\s*Enable the local\/dev account-scope route with synthetic memberships\./
     );
+    const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
+    expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
+    expect(within(sectionMapRegion).getByText("Readiness, proof, accounts, labs, review")).toBeInTheDocument();
+    expect(within(sectionMapRegion).getByText("Settings")).toBeInTheDocument();
+    const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Unavailable/i })).toBeDisabled();
+    expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Disabled/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMapRegion).queryByRole("link")).not.toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
@@ -3090,6 +3101,12 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
+    const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMapRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
   });
@@ -3153,6 +3170,11 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
+    const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Unavailable/i })).toBeDisabled();
+    expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Empty/i })).toBeEnabled();
+    expect(within(sectionMapRegion).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("keeps the CaseProof readiness panel visible when backend health is unavailable", async () => {
@@ -3192,6 +3214,11 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
+    const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Unavailable/i })).toBeDisabled();
+    expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Disabled/i })).toBeEnabled();
+    expect(within(sectionMapRegion).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("keeps the CaseProof readiness panel visible when backend health rejects", async () => {
@@ -7927,6 +7954,7 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
 
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    await screen.findByRole("region", { name: "CaseProof section map" });
     await screen.findByRole("region", { name: "CaseProof account scopes" });
     await screen.findByRole("region", { name: "CaseProof lab directory" });
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
@@ -7935,9 +7963,13 @@ describe("Clinic Case Manager web app", () => {
 
     await screen.findByText("CDL Dashboard");
     expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof section map" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
+    expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
+    expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
+    expect(screen.queryByText("Readiness, proof, accounts, labs, review")).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();

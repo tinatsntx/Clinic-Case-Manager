@@ -194,6 +194,13 @@ interface ReadinessItem {
   }>;
 }
 
+interface CaseProofSectionMapItem {
+  label: string;
+  status: string;
+  targetId: string;
+  disabled?: boolean;
+}
+
 export function SettingsPage({
   turnaroundSettings,
   onOpenReports,
@@ -968,6 +975,46 @@ export function SettingsPage({
     setSelectedPreviewAccountId(null);
   }, [caseProofAccountScopes]);
 
+  const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
+    () => [
+      { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
+      { label: "Synthetic proof", status: "Collapsed", targetId: "caseproof-synthetic-proof-ladder" },
+      {
+        label: "Account scopes",
+        status:
+          caseProofAccountScopes === null
+            ? "Unavailable"
+            : caseProofAccountScopes.length > 0
+              ? "Visible"
+              : "Empty",
+        targetId: "caseproof-account-scopes",
+        disabled: caseProofAccountScopes === null
+      },
+      {
+        label: "Lab directory",
+        status: caseProofLabDirectoryError
+          ? "Check failed"
+          : caseProofLabDirectoryEntries === undefined
+            ? "Loading"
+            : caseProofLabDirectoryEntries === null
+              ? "Disabled"
+              : caseProofLabDirectoryEntries.length > 0
+                ? "Visible"
+                : "Empty",
+        targetId: "caseproof-lab-directory"
+      },
+      { label: "Human review", status: "Visible", targetId: "caseproof-human-review" }
+    ],
+    [caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]
+  );
+
+  function scrollToCaseProofSection(targetId: string): void {
+    const target = document.getElementById(targetId);
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }
+
   function setHumanReviewDecision(requirementKey: string, decision: CaseProofHumanReviewDecision): void {
     setHumanReviewDecisions((current) => ({ ...current, [requirementKey]: decision }));
   }
@@ -1051,7 +1098,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof readiness">
+      <section className="content-band" aria-label="CaseProof readiness" id="caseproof-readiness">
         <div className="section-heading">
           <div>
             <h2>CaseProof readiness</h2>
@@ -1102,7 +1149,33 @@ export function SettingsPage({
         </div>
       </section>
 
-      <details className="settings-proof-ladder" aria-label="CaseProof synthetic proof ladder">
+      <section className="content-band" aria-label="CaseProof section map">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof section map</h2>
+            <span>Readiness, proof, accounts, labs, review</span>
+          </div>
+          <StatusPill tone="neutral">Settings</StatusPill>
+        </div>
+        <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
+          {caseProofSectionMapItems.map((item) => (
+            <button
+              className="settings-caseproof-section-map-item"
+              disabled={item.disabled}
+              key={item.label}
+              onClick={() => scrollToCaseProofSection(item.targetId)}
+              type="button"
+            >
+              <span>{item.label}</span>
+              <StatusPill tone={item.disabled ? "neutral" : item.status === "Visible" ? "good" : "neutral"}>
+                {item.status}
+              </StatusPill>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <details className="settings-proof-ladder" aria-label="CaseProof synthetic proof ladder" id="caseproof-synthetic-proof-ladder">
         <summary className="settings-proof-ladder-summary">
           <div>
             <h2>CaseProof synthetic proof ladder</h2>
@@ -3592,7 +3665,7 @@ export function SettingsPage({
       </details>
 
       {caseProofAccountScopes !== null ? (
-        <section className="content-band" aria-label="CaseProof account scopes">
+        <section className="content-band" aria-label="CaseProof account scopes" id="caseproof-account-scopes">
           <div className="section-heading">
             <h2>CaseProof account scopes</h2>
           </div>
@@ -3666,7 +3739,7 @@ export function SettingsPage({
         </section>
       ) : null}
 
-      <section className="content-band" aria-label="CaseProof lab directory">
+      <section className="content-band" aria-label="CaseProof lab directory" id="caseproof-lab-directory">
         <div className="section-heading">
           <div>
             <h2>CaseProof lab directory</h2>
@@ -3720,7 +3793,7 @@ export function SettingsPage({
         )}
       </section>
 
-      <section className="content-band" aria-label="CaseProof human review proof">
+      <section className="content-band" aria-label="CaseProof human review proof" id="caseproof-human-review">
         <div className="section-heading">
           <div>
             <h2>CaseProof human review</h2>

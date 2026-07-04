@@ -67,7 +67,10 @@ function settingsAccountScopeSection(): string {
   const source = readRepoFile("web/src/pages/SettingsPage.tsx");
   const start = source.indexOf("{caseProofAccountScopes !== null ? (");
   expect(start).toBeGreaterThanOrEqual(0);
-  const end = source.indexOf('<section className="content-band" aria-label="CaseProof lab directory">', start);
+  const end = source.indexOf(
+    '<section className="content-band" aria-label="CaseProof lab directory" id="caseproof-lab-directory">',
+    start
+  );
   expect(end).toBeGreaterThan(start);
   return source.slice(start, end);
 }

@@ -2904,6 +2904,42 @@ label.ai-filled {
   font-size: 0.9rem;
 }
 
+.settings-caseproof-section-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.settings-caseproof-section-map-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-selected-field);
+  color: var(--ccm-text);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-caseproof-section-map-item:hover:not(:disabled),
+.settings-caseproof-section-map-item:focus-visible {
+  border-color: var(--ccm-primary);
+  outline: none;
+}
+
+.settings-caseproof-section-map-item:disabled {
+  color: var(--ccm-secondary-text);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
 .settings-proof-ladder {
   display: grid;
   gap: 14px;

@@ -937,6 +937,18 @@ export function SettingsPage({
           "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
       },
       {
+        label: "Placement status",
+        status: "Settings only",
+        tone: "good",
+        detail:
+          "Dashboard and Executive Report stay focused on synced operations; CaseProof setup and proof stay in Settings until a dedicated workflow is explicitly approved.",
+        evidenceRows: [
+          { label: "Dashboard", value: "No CaseProof tile, shortcut, or summary band." },
+          { label: "Executive Report", value: "Operations report stays CaseProof-free." },
+          { label: "Settings", value: "Current setup, readiness, and synthetic proof home." }
+        ]
+      },
+      {
         label: "Freshness evidence",
         status: lastRefreshedAt ? "Captured" : "Waiting",
         tone: lastRefreshedAt ? "good" : "neutral",

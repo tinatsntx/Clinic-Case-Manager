@@ -106,6 +106,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Setup overview");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Last web refresh");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement status");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("No CaseProof tile, shortcut, or summary band");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Operations report stays CaseProof-free");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Current setup, readiness, and synthetic proof home");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof section map");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof setup sections");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings setup only");
@@ -124,6 +128,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup overview");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Last web refresh");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Placement status");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("No CaseProof tile, shortcut, or summary band");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Operations report stays CaseProof-free");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Current setup, readiness, and synthetic proof home");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof synthetic proof ladder");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof human review choices");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Dashboard remains outside CaseProof");

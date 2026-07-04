@@ -193,6 +193,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(roadmap).toContain("approved Settings read-only lab directory web display/client");
     expect(roadmap).toContain("No additional web client/UI beyond the approved Settings read-only display/client and synthetic human-review proof is enabled");
     expect(roadmap).toContain("the Dashboard exposes no CaseProof readiness shortcut, lab-directory probe summary, or CaseProof demo surface");
+    expect(roadmap).toContain("Historical/superseded placement note");
+    expect(roadmap).toContain("roadmap items 173-279 below are retained as completed provenance");
+    expect(roadmap).toContain("The active boundary keeps Dashboard and Executive Report CaseProof-free");
+    expect(roadmap).toContain("Settings is the approved setup/readiness/proof home");
     expect(roadmap).not.toContain("docs-only read-only lab directory web display plan");
     expect(roadmap).not.toContain("absent runtime/web surfaces");
     expect(roadmap).not.toContain("web-unwired");
@@ -416,7 +420,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Hosted verification passed: Web Sync CI run `28688513239` passed for `fe6d8a02ec7350bcc526f074ce371fbc55cc1de4`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Handoff/Status Pointer Cleanup");
-    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current product-visible Settings slice: Settings CaseProof human-review choices disclosure");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current product-visible Settings slice: Settings CaseProof placement-status readout");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current local Settings CaseProof placement-status readout");
+    expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Latest current product-visible Settings slice: Settings CaseProof placement-status readout");
+    expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Current local Settings CaseProof placement-status readout");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Previous CI-verified Patients implementation slice before the mismatch notice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Patients Case-Fallback Hydration CI Evidence Refresh");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("stale active/local Patients case-fallback wording scan with no matches");

@@ -593,6 +593,9 @@ Runtime gate ladder status:
 170. Settings-only CaseProof packet handoff route-summary-tag preview summary.
 171. Settings-only CaseProof packet handoff route-summary-label preview summary.
 172. Settings-only CaseProof packet handoff route-summary-pill preview summary.
+
+Historical/superseded placement note: roadmap items 173-279 below are retained as completed provenance for the earlier Dashboard and Executive Report CaseProof visibility experiments. They are not the current product placement direction. The active boundary keeps Dashboard and Executive Report CaseProof-free; Settings is the approved setup/readiness/proof home unless Tina explicitly approves a dedicated CaseProof workflow surface.
+
 173. Dashboard CaseProof readiness shortcut.
 174. Dashboard CaseProof demo workflow shortcut.
 175. Dashboard CaseProof demo workflow detail.

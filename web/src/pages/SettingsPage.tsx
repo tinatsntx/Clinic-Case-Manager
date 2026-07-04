@@ -1210,7 +1210,7 @@ export function SettingsPage({
         <summary className="settings-proof-ladder-summary">
           <div>
             <h2>CaseProof synthetic proof ladder</h2>
-            <span>Collapsed by default; read-only synthetic packet proof</span>
+            <span>Collapsed by default; workflow, checklist, packet, handoff, and route-summary proof</span>
           </div>
           <StatusPill tone="neutral">Open details</StatusPill>
         </summary>

@@ -3533,6 +3533,11 @@ describe("Clinic Case Manager web app", () => {
     const proofLadder = proofLadderSummary.closest("details") as HTMLDetailsElement | null;
     expect(proofLadder).not.toBeNull();
     expect(proofLadder?.open).toBe(false);
+    expect(
+      within(proofLadder as HTMLElement).getByText(
+        "Collapsed by default; workflow, checklist, packet, handoff, and route-summary proof"
+      )
+    ).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof account scopes" })).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "CaseProof lab directory" })).toBeInTheDocument();
 

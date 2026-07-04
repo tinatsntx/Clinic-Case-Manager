@@ -3,6 +3,8 @@
 Generated: 2026-06-18
 Status: proposed owner-approved direction, docs-first implementation plan.
 
+Current Settings-owned scanability continuation: after the checklist-map slice, the collapsed Settings-only `CaseProof synthetic proof ladder` summary now names workflow, checklist, packet, handoff, and route-summary proof without adding routes, actions, Dashboard/Executive surfaces, writes, AI, uploads, sends, production enablement, or PHI behavior. The old Dashboard/Executive CaseProof roadmap items remain historical provenance only; current product placement keeps CaseProof setup/readiness/proof in Settings unless Tina explicitly approves a dedicated CaseProof workflow surface.
+
 ## One-line strategy
 
 Build CaseProof as a platform with **Clinic Case Manager** as the doctor-office module and **CaseProof Dental** as the lab module, connected by an account-isolated case-exchange backend.

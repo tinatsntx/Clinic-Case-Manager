@@ -28,6 +28,7 @@ import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
 import { PatientsPage, type PatientListLoadStatus } from "./pages/PatientsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { applyPwaUpdate } from "./pwa";
 import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
   AuditEvent,
@@ -267,15 +268,7 @@ function AppContent({
   }, []);
 
   const applyUpdate = useCallback(() => {
-    const finishReload = () => window.location.reload();
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .getRegistration()
-        .then((registration) => registration?.update())
-        .then(finishReload, finishReload);
-    } else {
-      finishReload();
-    }
+    void applyPwaUpdate();
   }, []);
   const [, setLocationVersion] = useState(0);
   const casesRef = useRef(cases);

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { getPwaCapabilitySnapshot, registerPwaServiceWorker } from "../pwa";
+import { applyPwaUpdate, getPwaCapabilitySnapshot, registerPwaServiceWorker } from "../pwa";
 
 const readProjectFile = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
 
@@ -42,7 +42,10 @@ describe("PWA install and offline shell", () => {
   it("keeps the service worker scoped to app-shell GET requests", () => {
     const serviceWorker = readProjectFile("public/sw.js");
 
+    expect(serviceWorker).toContain('const STATIC_CACHE_NAME = "ccm-app-shell-v2"');
     expect(serviceWorker).toContain("url.origin !== self.location.origin");
+    expect(serviceWorker).toContain('url.pathname === "/version.json"');
+    expect(serviceWorker).toContain('url.pathname === "/sw.js"');
     expect(serviceWorker).toContain('url.pathname.startsWith("/v1/")');
     expect(serviceWorker).toContain('url.pathname.startsWith("/auth/")');
     expect(serviceWorker).toContain('request.mode === "navigate"');
@@ -63,5 +66,59 @@ describe("PWA install and offline shell", () => {
       status: "skipped",
       reason: "development",
     });
+  });
+
+  it("clears cached app shells and unregisters workers before applying an update", async () => {
+    const deletedCaches: string[] = [];
+    const unregisteredWorkers: string[] = [];
+    let reloaded = false;
+    const win = {
+      caches: {
+        keys: async () => ["ccm-app-shell-v1", "ccm-app-shell-v2"],
+        delete: async (key: string) => {
+          deletedCaches.push(key);
+          return true;
+        },
+      },
+      location: {
+        reload: () => {
+          reloaded = true;
+        },
+      },
+      navigator: {
+        serviceWorker: {
+          getRegistrations: async () => [
+            {
+              unregister: async () => {
+                unregisteredWorkers.push("old-worker");
+                return true;
+              },
+            },
+          ],
+        },
+      },
+    } as unknown as Window;
+
+    await applyPwaUpdate(win);
+
+    expect(deletedCaches).toEqual(["ccm-app-shell-v1", "ccm-app-shell-v2"]);
+    expect(unregisteredWorkers).toEqual(["old-worker"]);
+    expect(reloaded).toBe(true);
+  });
+
+  it("still reloads when update cache cleanup is unavailable", async () => {
+    let reloaded = false;
+    const win = {
+      location: {
+        reload: () => {
+          reloaded = true;
+        },
+      },
+      navigator: {},
+    } as unknown as Window;
+
+    await applyPwaUpdate(win);
+
+    expect(reloaded).toBe(true);
   });
 });

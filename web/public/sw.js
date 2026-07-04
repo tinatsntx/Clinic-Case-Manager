@@ -1,4 +1,4 @@
-const STATIC_CACHE_NAME = "ccm-app-shell-v1";
+const STATIC_CACHE_NAME = "ccm-app-shell-v2";
 const APP_SHELL_URLS = [
   "/",
   "/index.html",
@@ -35,6 +35,8 @@ function shouldBypassCache(request, url) {
   return (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
+    url.pathname === "/version.json" ||
+    url.pathname === "/sw.js" ||
     url.pathname.startsWith("/v1/") ||
     url.pathname.startsWith("/auth/")
   );

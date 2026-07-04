@@ -12,6 +12,15 @@ export type PwaRegistrationResult =
   | { status: "skipped"; reason: "development" | "unsupported" }
   | { status: "failed"; reason: "registration-failed" };
 
+type CacheStorageSubset = Pick<CacheStorage, "delete" | "keys">;
+type ServiceWorkerRegistrationSubset = Pick<ServiceWorkerRegistration, "unregister">;
+type ServiceWorkerContainerSubset = Partial<Pick<ServiceWorkerContainer, "getRegistration" | "getRegistrations">>;
+type UpdateWindow = {
+  caches?: CacheStorageSubset;
+  location: Pick<Location, "reload">;
+  navigator: Navigator & { serviceWorker?: ServiceWorkerContainerSubset };
+};
+
 export function getPwaCapabilitySnapshot(
   win: Window = window,
   doc: Document = document,
@@ -49,4 +58,40 @@ export async function registerPwaServiceWorker(
   } catch {
     return { status: "failed", reason: "registration-failed" };
   }
+}
+
+async function unregisterExistingWorkers(serviceWorker: ServiceWorkerContainerSubset | undefined): Promise<void> {
+  if (!serviceWorker) return;
+
+  try {
+    const registrations: ServiceWorkerRegistrationSubset[] = serviceWorker.getRegistrations
+      ? Array.from(await serviceWorker.getRegistrations())
+      : [];
+    if (!serviceWorker.getRegistrations && serviceWorker.getRegistration) {
+      const registration = await serviceWorker.getRegistration();
+      if (registration) registrations.push(registration);
+    }
+    await Promise.allSettled(registrations.map((registration) => registration.unregister()));
+  } catch {
+    // Still reload; a transient cleanup failure should not trap a stale tab.
+  }
+}
+
+async function clearAppShellCaches(cacheStorage: CacheStorageSubset | undefined): Promise<void> {
+  if (!cacheStorage) return;
+
+  try {
+    const keys = await cacheStorage.keys();
+    await Promise.allSettled(keys.map((key) => cacheStorage.delete(key)));
+  } catch {
+    // Still reload; network-first navigation can recover even if cache cleanup fails.
+  }
+}
+
+export async function applyPwaUpdate(win: UpdateWindow = window): Promise<void> {
+  await Promise.all([
+    clearAppShellCaches(win.caches),
+    unregisterExistingWorkers(win.navigator.serviceWorker),
+  ]);
+  win.location.reload();
 }

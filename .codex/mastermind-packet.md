@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-07-03
+Updated: 2026-07-04
 
 ## Coordination Mode
 
@@ -14,13 +14,13 @@ Updated: 2026-07-03
 
 #### Current Coordination Currency Marker
 
-The current local Patients dashboard/list mismatch notice slice, latest CI-verified Settings section-map slice, latest CI-verified Patients loading/source-status slice, latest product-visible Settings slice, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
+The current CI-verified Patients dashboard/list mismatch notice slice, latest CI-verified Settings section-map slice, latest CI-verified Patients loading/source-status slice, latest product-visible Settings slice, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
-- Current local implementation slice in this working tree: Patients dashboard/list mismatch notice. The Patients page now shows a passive `Patient list mismatch` notice when the iPhone Dashboard snapshot reports patient records but the Patients view has zero visible rows with neutral filters, including endpoint state, case-fallback candidate count, and web build label so Tina can distinguish a source/load mismatch from a filter miss.
-- Latest pushed and CI-verified implementation slice before this local Patients mismatch slice: Settings CaseProof section map setup clarification at `1e893e68340eaa1a7f912caaceb43d25e88665f1` (`feat: clarify CaseProof settings map`), with Web Sync CI run `28691489156` passed.
+- Latest CI-verified Patients implementation slice: Patients dashboard/list mismatch notice at `75d8200b44ed98f4db19e4cd734bfd78f5a8b360` (`feat: show patient list mismatch status`), with Web Sync CI run `28691900169` passed. The Patients page shows a passive `Patient list mismatch` notice when the iPhone Dashboard snapshot reports patient records but the Patients view has zero visible rows with neutral filters, including endpoint state, case-fallback candidate count, and web build label so Tina can distinguish a source/load mismatch from a filter miss.
+- Previous CI-verified implementation slice before the Patients mismatch notice: Settings CaseProof section map setup clarification at `1e893e68340eaa1a7f912caaceb43d25e88665f1` (`feat: clarify CaseProof settings map`), with Web Sync CI run `28691489156` passed.
 - Latest pushed and CI-verified Settings slice before this Patients visibility slice: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a` (`feat: collapse CaseProof human review choices`), with Web Sync CI run `28689484797` passed.
 - Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f` (`feat: collapse CaseProof settings proof ladder`), with Web Sync CI run `28689140874` passed.
-- Latest CI-verified Patients implementation slice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796` (`fix: hydrate patient fallback from cases`), with Web Sync CI run `28606086643` passed.
+- Previous CI-verified Patients implementation slice before the mismatch notice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796` (`fix: hydrate patient fallback from cases`), with Web Sync CI run `28606086643` passed.
 - Latest CI-verified Patients source-status diagnostic: `eb62d7daa60dbb16afb67024189419f9a60c58d8` (`feat: show patient source status`), with Web Sync CI run `28604994876` passed.
 - Latest CI-verified Patients response-shape/load-status diagnostic: `d224c27da4114ba326bb157a784df5c0f73f1854` (`fix: diagnose patient list response states`), with Web Sync CI run `28604133643` passed.
 - Latest current product-visible Settings slice: Settings CaseProof human-review choices disclosure, CI-verified at `cf2886462c4ec601444c5c773abd2d4c11fe433a` with Web Sync CI run `28689484797` passed; previous CI-verified Settings slice is `bb7e2e81b49078ea49abe09c500888c5bb590d5f` (`feat: collapse CaseProof settings proof ladder`), with Web Sync CI run `28689140874` passed.
@@ -42,6 +42,7 @@ This bounded Patients visibility slice makes the dashboard-count-vs-list-row mis
 - The notice uses only existing read-only state: Dashboard snapshot count, patient endpoint status, case-fallback candidate count, and the current web build label.
 - `web/src/test/App.test.tsx` pins the notice for archived/empty patient endpoint rows with no case-derived source and for patient endpoint load errors.
 - Local verification passed: focused Patients/App suite (1 file / 27 tests, 93 skipped), full web suite with `--testTimeout 10000` (22 files / 357 tests), web build with the known large chunk warning only, focused backend patient/device-record guards (2 files / 100 tests), focused runtime-gate docs guard (1 file / 7 tests), full backend suite (205 files / 1712 tests), backend build, Docker Compose config, and `git diff --check` with CRLF warnings only.
+- Hosted verification passed: Web Sync CI run `28691900169` passed for `75d8200b44ed98f4db19e4cd734bfd78f5a8b360`, with `web`, `backend`, `compose-config`, `security-scan`, and `artifact-guard` jobs successful.
 - Known risk: this still does not prove deployed `cliniccasemanager.app` bundle freshness. If Tina's live page lacks `Patient source status` and `Patient list mismatch`, current repo evidence points to stale deployed/static bundle behavior.
 - Recommended next slice after verification: if Tina still sees blank Patients after this bundle is live, compare the visible `Web build`, `Patient source status`, and `Patient list mismatch` notice against CI evidence before changing data flow; otherwise continue Settings-owned CaseProof visibility cleanup or another safe CCM visible blocker from current evidence.
 - Boundaries: no backend route, API endpoint, API method, auth integration change, patient row derivation change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, row invention from counts, or PHI behavior.

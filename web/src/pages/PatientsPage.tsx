@@ -133,7 +133,7 @@ function EmptyPatientListHint({
         )}
         The dashboard count is snapshot-only; this page needs active patient endpoint rows or active CDL identifiers
         before it can list patients. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have been pushed
-        to the backend.
+        to the backend. Use Web Build and last refresh in Patient source status to confirm this screen is current.
         <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
       </div>
     );
@@ -141,8 +141,8 @@ function EmptyPatientListHint({
 
   return (
     <div className="empty-state">
-      No patient records synced yet. Check Patient source status for dashboard snapshot, endpoint rows, and next check
-      evidence.
+      No patient rows are visible yet. Check Patient source status for dashboard snapshot, endpoint rows, next check,
+      and Web Build and Refreshed evidence.
     </div>
   );
 }
@@ -219,7 +219,7 @@ function patientListStatusLabel(status: PatientListLoadStatus): string {
 
 function patientEndpointRowSummary(active: number | null, archived: number | null, total: number | null): string {
   if (active === null || archived === null || total === null) {
-    return "No endpoint payload";
+    return "Endpoint rows unavailable";
   }
   return `${active} active; ${archived} archived`;
 }

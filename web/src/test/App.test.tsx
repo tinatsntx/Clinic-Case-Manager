@@ -1292,6 +1292,9 @@ describe("Clinic Case Manager web app", () => {
     expect(mismatchNotice?.textContent).toMatch(/endpoint rows: 0 active \/ 0 archived \/ 0 total/i);
     expect(mismatchNotice?.textContent).toMatch(/last refresh: (?!Not refreshed yet).+/i);
     expect(screen.getByText(/this page needs active patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Use Web Build and last refresh in Patient source status to confirm this screen is current\./i)
+    ).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
@@ -1315,8 +1318,12 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sourceStatus).getByText("Dashboard Snapshot")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Endpoint Rows")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Next Check")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Web Build")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText(/Refreshed /i)).toBeInTheDocument();
     expect(
-      screen.getByText(/No patient records synced yet\. Check Patient source status for dashboard snapshot, endpoint rows, and next check evidence\./i)
+      screen.getByText(
+        /No patient rows are visible yet\. Check Patient source status for dashboard snapshot, endpoint rows, next check, and Web Build and Refreshed evidence\./i
+      )
     ).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
@@ -8594,7 +8601,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sourceStatus).getByText("453")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Load error")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Endpoint Rows")).toBeInTheDocument();
-    expect(within(sourceStatus).getByText("No endpoint payload")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Endpoint rows unavailable")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("No rendered rows")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Next Check")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Retry refresh")).toBeInTheDocument();

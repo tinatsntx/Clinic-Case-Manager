@@ -834,6 +834,7 @@ export function SettingsPage({
         label: "Backend availability",
         status: backendConnected ? "Connected" : "Unavailable",
         tone: backendConnected ? "good" : "danger",
+        anchorId: "caseproof-backend-availability",
         detail: backendConnected
           ? `${backendService ?? "Sync backend"} health check has responded.`
           : "The sync backend health check has not completed successfully."
@@ -844,12 +845,14 @@ export function SettingsPage({
         label: "External-exchange draft status",
         status: "Gated off",
         tone: "neutral",
+        anchorId: "caseproof-external-exchange-draft-status",
         detail: "Draft preparation and exchange routes remain disabled here; this panel does not call draft APIs or create drafts."
       },
       {
         label: "Feature flag/gate status",
         status: flagStatus,
         tone: flagTone,
+        anchorId: "caseproof-feature-gate-status",
         detail: [
           caseProofAccountScopes === null ? "accounts off or inaccessible" : "accounts route responding",
           caseProofLabDirectoryEntries === undefined
@@ -975,6 +978,7 @@ export function SettingsPage({
         label: "Disabled safeguards",
         status: "Off",
         tone: "neutral",
+        anchorId: "caseproof-disabled-safeguards",
         detail: "Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off."
       },
       {
@@ -1000,15 +1004,26 @@ export function SettingsPage({
     setSelectedPreviewAccountId(null);
   }, [caseProofAccountScopes]);
 
+  const caseProofGateStatus =
+    readinessItems.find((item) => item.label === "Feature flag/gate status")?.status ?? "Checking";
+
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
       { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
+      {
+        label: "Backend",
+        status: backendConnected ? "Connected" : "Unavailable",
+        targetId: "caseproof-backend-availability"
+      },
       { label: "Placement", status: "Settings only", targetId: "caseproof-placement-status" },
       {
         label: "Freshness",
         status: lastRefreshedAt ? "Captured" : "Waiting",
         targetId: "caseproof-freshness-evidence"
       },
+      { label: "Draft gate", status: "Gated off", targetId: "caseproof-external-exchange-draft-status" },
+      { label: "Gates", status: caseProofGateStatus, targetId: "caseproof-feature-gate-status" },
+      { label: "Safeguards", status: "Off", targetId: "caseproof-disabled-safeguards" },
       { label: "Next action", status: "Next", targetId: "caseproof-next-setup-action" },
       { label: "Checklist", status: "Visible", targetId: "caseproof-readiness-checklist" },
       {
@@ -1042,7 +1057,15 @@ export function SettingsPage({
       },
       { label: "Human review", status: "Visible", targetId: "caseproof-human-review" }
     ],
-    [caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError, lastRefreshedAt, syntheticProofLadderOpen]
+    [
+      backendConnected,
+      caseProofAccountScopes,
+      caseProofLabDirectoryEntries,
+      caseProofLabDirectoryError,
+      caseProofGateStatus,
+      lastRefreshedAt,
+      syntheticProofLadderOpen
+    ]
   );
 
   function scrollToCaseProofSection(targetId: string): void {
@@ -1194,7 +1217,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, placement, freshness, next action, checklist, proof, accounts, labs, review</span>
+            <span>Readiness, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>

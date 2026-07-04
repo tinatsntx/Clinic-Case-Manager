@@ -926,6 +926,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getByText("CaseProof status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Setup needed")).toBeInTheDocument();
     expect(within(readinessOverview).getAllByText("Backend availability").length).toBeGreaterThan(0);
+    expect(document.getElementById("caseproof-backend-availability")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Connected")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("clinic-case-manager-sync-backend health check has responded.")
@@ -933,11 +934,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getAllByText("Account-scope status").length).toBeGreaterThan(0);
     expect(within(readinessOverview).getAllByText("Lab-directory status").length).toBeGreaterThan(0);
     expect(within(readinessOverview).getAllByText("External-exchange draft status").length).toBeGreaterThan(0);
+    expect(document.getElementById("caseproof-external-exchange-draft-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Gated off")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("Draft preparation and exchange routes remain disabled here; this panel does not call draft APIs or create drafts.")
     ).toBeInTheDocument();
     expect(within(readinessOverview).getAllByText("Feature flag/gate status").length).toBeGreaterThan(0);
+    expect(document.getElementById("caseproof-feature-gate-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Partly off")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
@@ -982,6 +985,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(freshnessDetails).getByText("Last web refresh")).toBeInTheDocument();
     expect(freshnessDetails).toHaveTextContent(/Web build.+Last web refresh/s);
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-disabled-safeguards")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off.")
     ).toBeInTheDocument();
@@ -1000,7 +1004,9 @@ describe("Clinic Case Manager web app", () => {
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(
-      within(sectionMapRegion).getByText("Readiness, placement, freshness, next action, checklist, proof, accounts, labs, review")
+      within(sectionMapRegion).getByText(
+        "Readiness, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review"
+      )
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
@@ -1010,8 +1016,12 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMapRegion).getByText("Settings")).toBeInTheDocument();
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Draft gate\s+Gated off/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Gates\s+Partly off/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Safeguards\s+Off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Next action\s+Next/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
     await userEvent.click(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i }));
@@ -3160,11 +3170,13 @@ describe("Clinic Case Manager web app", () => {
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Backend availability")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-backend-availability")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Connected")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Account-scope status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Lab-directory status")).toBeInTheDocument();
     expect(within(readinessOverview).getAllByText("Available")).toHaveLength(2);
     expect(within(readinessOverview).getByText("External-exchange draft status")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-external-exchange-draft-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Gated off")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
@@ -3172,6 +3184,7 @@ describe("Clinic Case Manager web app", () => {
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Feature flag/gate status")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-feature-gate-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Routes responding")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Synthetic demo data")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Ready")).toBeInTheDocument();
@@ -3203,6 +3216,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home in Settings.")).toBeInTheDocument();
     expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-disabled-safeguards")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Off")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
@@ -3246,8 +3260,12 @@ describe("Clinic Case Manager web app", () => {
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Draft gate\s+Gated off/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Gates\s+Routes responding/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Safeguards\s+Off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Next action\s+Next/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+1 active/i })).toBeEnabled();
@@ -8132,7 +8150,12 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
-    expect(screen.queryByText("Readiness, placement, freshness, next action, checklist, proof, accounts, labs, review")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Readiness, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review"
+      )
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Disabled safeguards")).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings table of contents only/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/no main-screen tiles/i)).not.toBeInTheDocument();

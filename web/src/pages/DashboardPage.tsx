@@ -315,7 +315,7 @@ export function DashboardPage({
             note={iphoneCounts ? "Active records" : "Pending"}
             icon={<Users size={22} />}
             tone="default"
-            actionLabel="Open patients"
+            actionLabel="Open patient list"
             ariaLabel="Open synced patients"
             onClick={onOpenPatients}
           />

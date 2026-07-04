@@ -1071,6 +1071,7 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
     const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
     expect(within(patientButton).getByText("453")).toBeInTheDocument();
+    expect(within(patientButton).getByText("Open patient list")).toBeInTheDocument();
     await userEvent.click(patientButton);
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
@@ -1218,6 +1219,34 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+  });
+
+  it("explains the count-only dashboard snapshot when no patient rows or case identifiers are available", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listCases: vi.fn().mockResolvedValue([]),
+      listPatients: vi.fn().mockResolvedValue([]),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    expect(within(patientButton).getByText("Open patient list")).toBeInTheDocument();
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
+    expect(within(sourceStatus).getByText("Dashboard Snapshot")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("453")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("No rows")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("No rendered rows")).toBeInTheDocument();
+    const mismatchNotice = screen.getByText(/Patient list mismatch:/i).closest(".conflict-panel");
+    expect(mismatchNotice?.textContent).toContain("The dashboard count is snapshot-only");
+    expect(screen.getByText(/this page needs patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
+    expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.listCases).toHaveBeenCalledTimes(2));
   });
 
   it("loads cases for derived patients when the patient endpoint is empty", async () => {

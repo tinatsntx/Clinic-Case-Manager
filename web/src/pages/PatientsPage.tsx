@@ -109,7 +109,9 @@ function EmptyPatientListHint({
     return (
       <div className="empty-state">
         Dashboard snapshot reports {dashboardPatientCount} patient records, but the patient list endpoint returned no
-        patient rows. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have been pushed to the backend.
+        patient rows. The dashboard count is snapshot-only; this page needs patient endpoint rows or active CDL
+        identifiers before it can list patients. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have
+        been pushed to the backend.
         <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
       </div>
     );
@@ -134,7 +136,8 @@ function PatientListMismatchNotice({
       <AlertTriangle size={18} />
       <span>
         <strong>Patient list mismatch:</strong> Dashboard reports {dashboardPatientCount} patient records, but this view
-        has 0 visible rows. Endpoint: {patientListStatusLabel(patientListStatus)}; case fallback candidates:{" "}
+        has 0 visible rows. The dashboard count is snapshot-only; rows require the patient endpoint or active CDL
+        identifiers. Endpoint: {patientListStatusLabel(patientListStatus)}; case fallback candidates:{" "}
         {caseFallbackCandidateCount}; web build: {webBuildLabel}.
       </span>
     </div>
@@ -483,7 +486,7 @@ export function PatientsPage({
         <article className="metric-card">
           <span>Visible Rows</span>
           <strong>{visiblePatientCount}</strong>
-          <small>{patients === null ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
+          <small>{visiblePatientCount === 0 ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
         </article>
         <article className="metric-card">
           <span>Web Build</span>

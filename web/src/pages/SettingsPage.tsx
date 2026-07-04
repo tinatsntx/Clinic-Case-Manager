@@ -1191,7 +1191,8 @@ export function SettingsPage({
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
         <p className="settings-caseproof-section-map-note">
-          Settings setup only: these are in-page jumps, not main-screen tiles, account switches, or packet actions.
+          Settings table of contents only: CaseProof setup proof stays here with no main-screen tiles, account switches,
+          or packet actions.
         </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
           {caseProofSectionMapItems.map((item) => (

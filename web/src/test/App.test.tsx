@@ -1002,7 +1002,7 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        "Settings setup only: these are in-page jumps, not main-screen tiles, account switches, or packet actions."
+        /Settings table of contents only:\s*CaseProof setup proof stays here with no main-screen tiles, account switches,\s*or packet actions\./
       )
     ).toBeInTheDocument();
     expect(within(sectionMapRegion).getByText("Settings")).toBeInTheDocument();
@@ -8128,7 +8128,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
     expect(screen.queryByText("Readiness, placement, checklist, proof, accounts, labs, review")).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/not main-screen tiles/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Settings table of contents only/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no main-screen tiles/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();

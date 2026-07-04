@@ -117,6 +117,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof setup sections");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof readiness checklist");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings setup only");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings table of contents only");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("main-screen tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof synthetic proof ladder");
@@ -125,8 +126,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof readiness overview"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof section map"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof setup sections"');
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup only");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("not main-screen tiles");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings table of contents only");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("no main-screen tiles");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Settings setup only");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-readiness"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-placement-status"');

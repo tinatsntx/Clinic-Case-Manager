@@ -118,6 +118,29 @@ function EmptyPatientListHint({
   return <div className="empty-state">No patient records synced.</div>;
 }
 
+function PatientListMismatchNotice({
+  dashboardPatientCount,
+  caseFallbackCandidateCount,
+  patientListStatus,
+  webBuildLabel
+}: {
+  dashboardPatientCount: number;
+  caseFallbackCandidateCount: number;
+  patientListStatus: PatientListLoadStatus;
+  webBuildLabel: string;
+}) {
+  return (
+    <div className="conflict-panel" role="status">
+      <AlertTriangle size={18} />
+      <span>
+        <strong>Patient list mismatch:</strong> Dashboard reports {dashboardPatientCount} patient records, but this view
+        has 0 visible rows. Endpoint: {patientListStatusLabel(patientListStatus)}; case fallback candidates:{" "}
+        {caseFallbackCandidateCount}; web build: {webBuildLabel}.
+      </span>
+    </div>
+  );
+}
+
 function riskTone(level: string): string {
   if (level === "high") return "danger";
   if (level === "medium") return "warn";
@@ -400,6 +423,14 @@ export function PatientsPage({
     : null;
   const selectedLinkedTasks = selected ? linkedTasksFor(selected.record.id) : [];
   const selectedLinkedCases = selected ? linkedCasesFor(selected.record.displayKey) : [];
+  const shouldShowPatientListMismatch =
+    !loading &&
+    !caseDerived &&
+    patientListStatus !== "idle" &&
+    !lowerQuery &&
+    riskFilter === "all" &&
+    visiblePatientCount === 0 &&
+    Boolean(dashboardPatientCount && dashboardPatientCount > 0);
 
   return (
     <div className="page-stack">
@@ -460,6 +491,15 @@ export function PatientsPage({
           <small>Refreshed {compactDateTime(lastRefreshedAt)}</small>
         </article>
       </section>
+
+      {shouldShowPatientListMismatch && dashboardPatientCount ? (
+        <PatientListMismatchNotice
+          dashboardPatientCount={dashboardPatientCount}
+          caseFallbackCandidateCount={caseFallbackCandidateCount}
+          patientListStatus={patientListStatus}
+          webBuildLabel={webBuildLabel}
+        />
+      ) : null}
 
       {loading ? (
         <div className="empty-state">Loading patient records...</div>

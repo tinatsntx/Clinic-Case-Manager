@@ -3852,6 +3852,12 @@ export function SettingsPage({
             Human review choices stay local to this Settings preview. They do not persist, transmit, publish, or change packet state.
           </p>
           <div className="settings-human-review-summary" role="group" aria-label="CaseProof human review summary">
+            {humanReviewAttentionSummary ? (
+              <div className="settings-info-row">
+                <span className="settings-label">Needs review:</span>
+                <span>{humanReviewAttentionSummary}</span>
+              </div>
+            ) : null}
             <div className="settings-info-row">
               <span className="settings-label">Packet:</span>
               <code>{humanReviewPreview.packetLabel}</code>
@@ -3876,12 +3882,6 @@ export function SettingsPage({
               <span className="settings-label">Checklist:</span>
               <span>{humanReviewSummary.cleared} clear, {humanReviewSummary.attention} needs review</span>
             </div>
-            {humanReviewAttentionSummary ? (
-              <div className="settings-info-row">
-                <span className="settings-label">Needs review:</span>
-                <span>{humanReviewAttentionSummary}</span>
-              </div>
-            ) : null}
             <div className="settings-info-row">
               <span className="settings-label">Local decisions:</span>
               <span>{formatCaseProofHumanReviewDecisionSummary(humanReviewDecisionSummary)}</span>

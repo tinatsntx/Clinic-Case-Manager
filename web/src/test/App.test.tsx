@@ -7854,6 +7854,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reviewRegion).getByText("7 clear, 1 needs review")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("Needs review:")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("Shade - Scalar field")).toBeInTheDocument();
+    const humanReviewSummaryGroup = within(reviewRegion).getByRole("group", { name: "CaseProof human review summary" });
+    const humanReviewSummaryText = humanReviewSummaryGroup.textContent ?? "";
+    expect(humanReviewSummaryText.indexOf("Needs review:")).toBeGreaterThanOrEqual(0);
+    expect(humanReviewSummaryText.indexOf("Needs review:")).toBeLessThan(humanReviewSummaryText.indexOf("Packet:"));
+    expect(humanReviewSummaryText.indexOf("Shade - Scalar field")).toBeLessThan(
+      humanReviewSummaryText.indexOf("Local decisions:")
+    );
     expect(within(reviewRegion).getByText("6 confirmed, 0 corrected, 1 waived, 1 held")).toBeInTheDocument();
     const humanReviewChoicesSummary = within(reviewRegion).getByText("CaseProof human review choices");
     const humanReviewChoices = humanReviewChoicesSummary.closest("details") as HTMLDetailsElement | null;

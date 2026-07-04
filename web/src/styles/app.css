@@ -2997,6 +2997,45 @@ label.ai-filled {
   grid-template-columns: 1fr;
 }
 
+.settings-human-review-details {
+  display: grid;
+  gap: 10px;
+}
+
+.settings-human-review-details-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-selected-field);
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-human-review-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-human-review-details-summary span {
+  display: block;
+  color: var(--ccm-secondary-text);
+  font-size: 0.84rem;
+}
+
+.settings-human-review-details-summary .settings-human-review-details-title {
+  margin-bottom: 3px;
+  color: var(--ccm-text);
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.settings-human-review-details-content {
+  padding-top: 4px;
+}
+
 .settings-human-review-decision-group {
   display: flex;
   flex-wrap: wrap;

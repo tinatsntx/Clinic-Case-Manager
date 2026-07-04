@@ -7686,6 +7686,14 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reviewRegion).getByText("Human review choices stay local to this Settings preview. They do not persist, transmit, publish, or change packet state.")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("7 clear, 1 needs review")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("6 confirmed, 0 corrected, 1 waived, 1 held")).toBeInTheDocument();
+    const humanReviewChoicesSummary = within(reviewRegion).getByText("CaseProof human review choices");
+    const humanReviewChoices = humanReviewChoicesSummary.closest("details") as HTMLDetailsElement | null;
+    expect(humanReviewChoices).not.toBeNull();
+    expect(humanReviewChoices?.open).toBe(false);
+    expect(within(reviewRegion).getByText("Collapsed by default; local-only checklist decisions")).toBeInTheDocument();
+
+    await userEvent.click(humanReviewChoicesSummary);
+    expect(humanReviewChoices?.open).toBe(true);
     expect(within(reviewRegion).getByText("Shade")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("Needs review")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("Scan or impression")).toBeInTheDocument();
@@ -7701,7 +7709,7 @@ describe("Clinic Case Manager web app", () => {
     expect(storageSet.mock.calls.some(([key, value]) => /caseproof|review|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);
     expect(storageRemove.mock.calls.some(([key]) => /caseproof|review|packet/i.test(String(key)))).toBe(false);
 
-    expect(within(reviewRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(reviewRegion.querySelector("button")).toBeNull();
     expect(within(reviewRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(within(reviewRegion).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(reviewRegion).queryByRole("checkbox")).not.toBeInTheDocument();

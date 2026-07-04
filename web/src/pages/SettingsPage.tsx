@@ -3742,49 +3742,60 @@ export function SettingsPage({
               <span>{formatCaseProofHumanReviewDecisionSummary(humanReviewDecisionSummary)}</span>
             </div>
           </div>
-          <div className="table-scroll">
-            <table className="data-table settings-human-review-table">
-              <thead>
-                <tr>
-                  <th>Requirement</th>
-                  <th>Evidence</th>
-                  <th>Suggested status</th>
-                  <th>Human review</th>
-                </tr>
-              </thead>
-              <tbody>
-                {humanReviewPreview.requirements.map((requirement) => (
-                  <tr key={requirement.key}>
-                    <td>{requirement.label}</td>
-                    <td>{requirement.evidence}</td>
-                    <td><StatusPill tone={requirement.tone}>{requirement.statusLabel}</StatusPill></td>
-                    <td>
-                      <div
-                        className="settings-human-review-decision-group"
-                        role="radiogroup"
-                        aria-label={`Human review choice for ${requirement.label}`}
-                      >
-                        {caseProofHumanReviewDecisionOptions.map((option) => (
-                          <label
-                            className={`settings-human-review-decision settings-human-review-decision--${option.value}`}
-                            key={option.value}
+          <details className="settings-human-review-details" aria-label="CaseProof human review detail choices">
+            <summary className="settings-human-review-details-summary">
+              <div>
+                <span className="settings-human-review-details-title">CaseProof human review choices</span>
+                <span>Collapsed by default; local-only checklist decisions</span>
+              </div>
+              <StatusPill tone="neutral">Open choices</StatusPill>
+            </summary>
+            <div className="settings-human-review-details-content">
+              <div className="table-scroll">
+                <table className="data-table settings-human-review-table">
+                  <thead>
+                    <tr>
+                      <th>Requirement</th>
+                      <th>Evidence</th>
+                      <th>Suggested status</th>
+                      <th>Human review</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {humanReviewPreview.requirements.map((requirement) => (
+                      <tr key={requirement.key}>
+                        <td>{requirement.label}</td>
+                        <td>{requirement.evidence}</td>
+                        <td><StatusPill tone={requirement.tone}>{requirement.statusLabel}</StatusPill></td>
+                        <td>
+                          <div
+                            className="settings-human-review-decision-group"
+                            role="radiogroup"
+                            aria-label={`Human review choice for ${requirement.label}`}
                           >
-                            <input
-                              checked={humanReviewDecisions[requirement.key] === option.value}
-                              name={`caseproof-review-${requirement.key}`}
-                              onChange={() => setHumanReviewDecision(requirement.key, option.value)}
-                              type="radio"
-                            />
-                            <span>{option.label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                            {caseProofHumanReviewDecisionOptions.map((option) => (
+                              <label
+                                className={`settings-human-review-decision settings-human-review-decision--${option.value}`}
+                                key={option.value}
+                              >
+                                <input
+                                  checked={humanReviewDecisions[requirement.key] === option.value}
+                                  name={`caseproof-review-${requirement.key}`}
+                                  onChange={() => setHumanReviewDecision(requirement.key, option.value)}
+                                  type="radio"
+                                />
+                                <span>{option.label}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 

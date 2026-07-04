@@ -3177,6 +3177,7 @@ label.ai-filled {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 10px 14px;
   margin-bottom: 14px;
@@ -3184,6 +3185,10 @@ label.ai-filled {
   border-radius: 8px;
   background: var(--ccm-selected-field);
   font-weight: 650;
+}
+
+.update-banner span {
+  line-height: 1.4;
 }
 
 .case-slip-scan-status {

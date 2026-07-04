@@ -116,6 +116,16 @@ function buildLabelFromEnv(value: unknown): string {
 
 const webBuildLabel = buildLabelFromEnv(import.meta.env.VITE_BUILD_COMMIT);
 
+interface WebBuildMetadata {
+  buildId: string;
+  buildCommit?: string;
+}
+
+function buildLabelFromVersionMetadata(value: WebBuildMetadata): string {
+  const commitLabel = buildLabelFromEnv(value.buildCommit);
+  return commitLabel === "local build" ? `build ${value.buildId}` : commitLabel;
+}
+
 function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[] {
   const byKey = new Map<string, PatientEnvelope>();
 
@@ -238,7 +248,7 @@ function AppContent({
   const [turnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
   const [outboxCount, setOutboxCount] = useState(0);
   const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<WebBuildMetadata | null>(null);
 
   // Long-lived tabs and installed PWAs keep running stale bundles forever.
   // Poll the build stamp the static host serves and offer a one-tap reload
@@ -251,9 +261,12 @@ function AppContent({
       try {
         const response = await fetch("/version.json", { cache: "no-store" });
         if (!response.ok) return;
-        const data = (await response.json()) as { buildId?: string };
+        const data = (await response.json()) as Partial<WebBuildMetadata>;
         if (!cancelled && data.buildId && data.buildId !== currentBuildId) {
-          setUpdateAvailable(true);
+          setAvailableUpdate({
+            buildId: data.buildId,
+            buildCommit: typeof data.buildCommit === "string" ? data.buildCommit : undefined
+          });
         }
       } catch {
         // Offline or transient failure - try again next interval.
@@ -1042,9 +1055,12 @@ function AppContent({
       pendingUpdate={pendingFormUpdate}
       outboxCount={outboxCount}
     >
-      {updateAvailable ? (
+      {availableUpdate ? (
         <div className="update-banner" role="status">
-          <span>A new version of Clinic Case Manager is available.</span>
+          <span>
+            <strong>New web build available.</strong> Current build {webBuildLabel}; available build{" "}
+            {buildLabelFromVersionMetadata(availableUpdate)}.
+          </span>
           <button type="button" onClick={applyUpdate}>Update now</button>
         </div>
       ) : null}

@@ -124,11 +124,13 @@ function PatientListMismatchNotice({
   dashboardPatientCount,
   caseFallbackCandidateCount,
   patientListStatus,
+  lastRefreshedAt,
   webBuildLabel
 }: {
   dashboardPatientCount: number;
   caseFallbackCandidateCount: number;
   patientListStatus: PatientListLoadStatus;
+  lastRefreshedAt: string | null;
   webBuildLabel: string;
 }) {
   return (
@@ -138,7 +140,7 @@ function PatientListMismatchNotice({
         <strong>Patient list mismatch:</strong> Dashboard reports {dashboardPatientCount} patient records, but this view
         has 0 visible rows. The dashboard count is snapshot-only; rows require the patient endpoint or active CDL
         identifiers. Endpoint: {patientListStatusLabel(patientListStatus)}; case fallback candidates:{" "}
-        {caseFallbackCandidateCount}; web build: {webBuildLabel}.
+        {caseFallbackCandidateCount}; web build: {webBuildLabel}; last refresh: {compactDateTime(lastRefreshedAt)}.
       </span>
     </div>
   );
@@ -500,6 +502,7 @@ export function PatientsPage({
           dashboardPatientCount={dashboardPatientCount}
           caseFallbackCandidateCount={caseFallbackCandidateCount}
           patientListStatus={patientListStatus}
+          lastRefreshedAt={lastRefreshedAt}
           webBuildLabel={webBuildLabel}
         />
       ) : null}

@@ -399,6 +399,26 @@ describe("Clinic Case Manager web app", () => {
     expect(oidcHandlers.signIn).toHaveBeenCalledTimes(1);
   });
 
+  it("shows current and available build evidence in the update banner", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        buildId: "new-build-id",
+        buildCommit: "future123",
+        buildTimestamp: "2026-07-04T12:00:00.000Z"
+      })
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveTextContent(/New web build available/i);
+    expect(banner).toHaveTextContent(/Current build .+; available build future123\./i);
+    expect(within(banner).getByRole("button", { name: "Update now" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/version.json", { cache: "no-store" });
+  });
+
   it("handles OIDC callback, stores session token in session storage, and uses /v1/me role", async () => {
     window.history.replaceState({}, "", "/auth/callback");
     const api = makeApi({
@@ -1242,6 +1262,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sourceStatus).getByText("No rendered rows")).toBeInTheDocument();
     const mismatchNotice = screen.getByText(/Patient list mismatch:/i).closest(".conflict-panel");
     expect(mismatchNotice?.textContent).toContain("The dashboard count is snapshot-only");
+    expect(mismatchNotice?.textContent).toMatch(/last refresh: (?!Not refreshed yet).+/i);
     expect(screen.getByText(/this page needs patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
@@ -1361,7 +1382,7 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     const mismatchNotice = screen.getByText(/Patient list mismatch:/i).closest(".conflict-panel");
     expect(mismatchNotice?.textContent).toMatch(/Dashboard reports 453 patient records, but this view\s+has 0 visible rows/i);
-    expect(mismatchNotice?.textContent).toMatch(/Endpoint: No rows; case fallback candidates: 0; web build: \S+/i);
+    expect(mismatchNotice?.textContent).toMatch(/Endpoint: No rows; case fallback candidates: 0; web build: \S+; last refresh: (?!Not refreshed yet).+/i);
     expect(screen.getByText(/Dashboard snapshot reports 453 patient records/i)).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
@@ -8476,7 +8497,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sourceStatus).getByText("Web Build")).toBeInTheDocument();
     expect(within(sourceStatus).getByText(/Refreshed /i)).toBeInTheDocument();
     const mismatchNotice = screen.getByText(/Patient list mismatch:/i).closest(".conflict-panel");
-    expect(mismatchNotice?.textContent).toMatch(/Endpoint: Load error; case fallback candidates: 0; web build: \S+/i);
+    expect(mismatchNotice?.textContent).toMatch(/Endpoint: Load error; case fallback candidates: 0; web build: \S+; last refresh: (?!Not refreshed yet).+/i);
     expect(screen.getByText(/Patient records could not be loaded from the backend/i)).toBeInTheDocument();
     expect(screen.getByText(/not proof that no patients exist/i)).toBeInTheDocument();
     expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();

@@ -124,12 +124,18 @@ function PatientListMismatchNotice({
   dashboardPatientCount,
   caseFallbackCandidateCount,
   patientListStatus,
+  patientEndpointActiveCount,
+  patientEndpointArchivedCount,
+  patientEndpointTotalCount,
   lastRefreshedAt,
   webBuildLabel
 }: {
   dashboardPatientCount: number;
   caseFallbackCandidateCount: number;
   patientListStatus: PatientListLoadStatus;
+  patientEndpointActiveCount: number | null;
+  patientEndpointArchivedCount: number | null;
+  patientEndpointTotalCount: number | null;
   lastRefreshedAt: string | null;
   webBuildLabel: string;
 }) {
@@ -139,8 +145,15 @@ function PatientListMismatchNotice({
       <span>
         <strong>Patient list mismatch:</strong> Dashboard reports {dashboardPatientCount} patient records, but this view
         has 0 visible rows. The dashboard count is snapshot-only; rows require the patient endpoint or active CDL
-        identifiers. Endpoint: {patientListStatusLabel(patientListStatus)}; case fallback candidates:{" "}
-        {caseFallbackCandidateCount}; web build: {webBuildLabel}; last refresh: {compactDateTime(lastRefreshedAt)}.
+        identifiers. Endpoint: {patientListStatusLabel(patientListStatus)}; endpoint rows:{" "}
+        {patientEndpointMismatchSummary(
+          patientEndpointActiveCount,
+          patientEndpointArchivedCount,
+          patientEndpointTotalCount
+        )}
+        {"; "}
+        case fallback candidates: {caseFallbackCandidateCount}; web build: {webBuildLabel}; last refresh:{" "}
+        {compactDateTime(lastRefreshedAt)}.
       </span>
     </div>
   );
@@ -175,6 +188,20 @@ function patientListStatusLabel(status: PatientListLoadStatus): string {
     error: "Load error"
   };
   return labels[status];
+}
+
+function patientEndpointRowSummary(active: number | null, archived: number | null, total: number | null): string {
+  if (active === null || archived === null || total === null) {
+    return "No endpoint payload";
+  }
+  return `${active} active; ${archived} archived`;
+}
+
+function patientEndpointMismatchSummary(active: number | null, archived: number | null, total: number | null): string {
+  if (active === null || archived === null || total === null) {
+    return "unavailable";
+  }
+  return `${active} active / ${archived} archived / ${total} total`;
 }
 
 function uniqueLinkedCaseCount(patients: PatientEnvelope[] | null, cases: CDLCaseSyncEnvelope[]): number {
@@ -411,6 +438,8 @@ export function PatientsPage({
 
   const riskFilters: RiskFilter[] = ["all", "low", "medium", "high"];
   const activePatientCount = patients ? patients.filter((p) => !p.sync.deletedAt).length : null;
+  const archivedPatientCount = patients ? patients.filter((p) => p.sync.deletedAt).length : null;
+  const patientEndpointTotalCount = patients ? patients.length : null;
   const activeTaskCount = taskItems ? taskItems.filter((item) => !item.sync.deletedAt).length : null;
   const linkedCaseCount = uniqueLinkedCaseCount(patients, cases);
   const visiblePatientCount = visiblePatients?.length ?? 0;
@@ -481,6 +510,11 @@ export function PatientsPage({
           <small>{caseDerived ? "Showing case-derived rows" : "Primary patient rows"}</small>
         </article>
         <article className="metric-card">
+          <span>Endpoint Rows</span>
+          <strong>{patientEndpointTotalCount ?? "--"}</strong>
+          <small>{patientEndpointRowSummary(activePatientCount, archivedPatientCount, patientEndpointTotalCount)}</small>
+        </article>
+        <article className="metric-card">
           <span>Case Fallback</span>
           <strong>{caseFallbackCandidateCount}</strong>
           <small>Active CDL identifiers</small>
@@ -502,6 +536,9 @@ export function PatientsPage({
           dashboardPatientCount={dashboardPatientCount}
           caseFallbackCandidateCount={caseFallbackCandidateCount}
           patientListStatus={patientListStatus}
+          patientEndpointActiveCount={activePatientCount}
+          patientEndpointArchivedCount={archivedPatientCount}
+          patientEndpointTotalCount={patientEndpointTotalCount}
           lastRefreshedAt={lastRefreshedAt}
           webBuildLabel={webBuildLabel}
         />

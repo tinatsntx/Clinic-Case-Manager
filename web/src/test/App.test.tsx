@@ -7846,12 +7846,16 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reviewRegion).getByText("No exchange action")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("Human review choices stay local to this Settings preview. They do not persist, transmit, publish, or change packet state.")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("7 clear, 1 needs review")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Needs review:")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Shade - Scalar field")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("6 confirmed, 0 corrected, 1 waived, 1 held")).toBeInTheDocument();
     const humanReviewChoicesSummary = within(reviewRegion).getByText("CaseProof human review choices");
     const humanReviewChoices = humanReviewChoicesSummary.closest("details") as HTMLDetailsElement | null;
     expect(humanReviewChoices).not.toBeNull();
     expect(humanReviewChoices?.open).toBe(false);
-    expect(within(reviewRegion).getByText("Collapsed by default; local-only checklist decisions")).toBeInTheDocument();
+    expect(
+      within(reviewRegion).getByText("Collapsed by default; requirement evidence and local-only decisions")
+    ).toBeInTheDocument();
 
     await userEvent.click(humanReviewChoicesSummary);
     expect(humanReviewChoices?.open).toBe(true);

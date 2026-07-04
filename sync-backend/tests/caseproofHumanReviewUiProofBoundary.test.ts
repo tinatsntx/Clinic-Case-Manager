@@ -72,7 +72,9 @@ describe("CaseProof human-review UI proof boundary", () => {
     expect(settings).toContain("initialCaseProofHumanReviewDecisions");
     expect(section).toContain('aria-label="CaseProof human review detail choices"');
     expect(section).toContain("CaseProof human review choices");
-    expect(section).toContain("Collapsed by default; local-only checklist decisions");
+    expect(section).toContain("humanReviewAttentionSummary");
+    expect(section).toContain("Needs review:");
+    expect(section).toContain("Collapsed by default; requirement evidence and local-only decisions");
     expect(section).toContain("radiogroup");
     expect(section).toContain("draftStateLabel");
     expect(section).toContain("exchangeLabel");

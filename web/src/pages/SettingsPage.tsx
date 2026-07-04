@@ -721,6 +721,14 @@ export function SettingsPage({
     () => summarizeCaseProofHumanReviewDecisions(humanReviewPreview, humanReviewDecisions),
     [humanReviewPreview, humanReviewDecisions]
   );
+  const humanReviewAttentionSummary = useMemo(
+    () =>
+      humanReviewPreview.requirements
+        .filter((requirement) => requirement.status === "missing")
+        .map((requirement) => `${requirement.label} - ${requirement.evidence}`)
+        .join("; "),
+    [humanReviewPreview]
+  );
   const [syntheticProofLadderOpen, setSyntheticProofLadderOpen] = useState(false);
   const [selectedPreviewAccountId, setSelectedPreviewAccountId] = useState<string | null>(null);
   const accountScopePreview = useMemo(
@@ -3865,6 +3873,12 @@ export function SettingsPage({
               <span className="settings-label">Checklist:</span>
               <span>{humanReviewSummary.cleared} clear, {humanReviewSummary.attention} needs review</span>
             </div>
+            {humanReviewAttentionSummary ? (
+              <div className="settings-info-row">
+                <span className="settings-label">Needs review:</span>
+                <span>{humanReviewAttentionSummary}</span>
+              </div>
+            ) : null}
             <div className="settings-info-row">
               <span className="settings-label">Local decisions:</span>
               <span>{formatCaseProofHumanReviewDecisionSummary(humanReviewDecisionSummary)}</span>
@@ -3874,7 +3888,7 @@ export function SettingsPage({
             <summary className="settings-human-review-details-summary">
               <div>
                 <span className="settings-human-review-details-title">CaseProof human review choices</span>
-                <span>Collapsed by default; local-only checklist decisions</span>
+                <span>Collapsed by default; requirement evidence and local-only decisions</span>
               </div>
               <StatusPill tone="neutral">Open choices</StatusPill>
             </summary>

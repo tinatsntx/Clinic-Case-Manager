@@ -991,6 +991,7 @@ export function SettingsPage({
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
       { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
+      { label: "Checklist", status: "Visible", targetId: "caseproof-readiness-checklist" },
       {
         label: "Synthetic proof",
         status: syntheticProofLadderOpen ? "Open" : "Collapsed",
@@ -1174,7 +1175,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, proof, accounts, labs, review</span>
+            <span>Readiness, checklist, proof, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
@@ -1264,7 +1265,11 @@ export function SettingsPage({
             </div>
           </section>
 
-      <section className="content-band" aria-label="CaseProof readiness checklist">
+      <section
+        className="content-band"
+        aria-label="CaseProof readiness checklist"
+        id="caseproof-readiness-checklist"
+      >
         <div className="section-heading">
           <div>
             <h2>CaseProof readiness checklist</h2>

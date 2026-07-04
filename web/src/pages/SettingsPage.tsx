@@ -962,6 +962,7 @@ export function SettingsPage({
         label: "Freshness evidence",
         status: lastRefreshedAt ? "Captured" : "Waiting",
         tone: lastRefreshedAt ? "good" : "neutral",
+        anchorId: "caseproof-freshness-evidence",
         detail: lastRefreshedAt
           ? "Use these labels to compare this browser session with CI evidence before changing patient data flow."
           : "Refresh web data before treating this browser session as current live-bundle evidence.",
@@ -980,6 +981,7 @@ export function SettingsPage({
         label: "Next setup action",
         status: "Next",
         tone: caseProofStatus.tone,
+        anchorId: "caseproof-next-setup-action",
         detail: readinessNextAction
       }
     ];
@@ -1002,6 +1004,12 @@ export function SettingsPage({
     () => [
       { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
       { label: "Placement", status: "Settings only", targetId: "caseproof-placement-status" },
+      {
+        label: "Freshness",
+        status: lastRefreshedAt ? "Captured" : "Waiting",
+        targetId: "caseproof-freshness-evidence"
+      },
+      { label: "Next action", status: "Next", targetId: "caseproof-next-setup-action" },
       { label: "Checklist", status: "Visible", targetId: "caseproof-readiness-checklist" },
       {
         label: "Synthetic proof",
@@ -1014,7 +1022,7 @@ export function SettingsPage({
           caseProofAccountScopes === null
             ? "Unavailable"
             : caseProofAccountScopes.length > 0
-              ? "Visible"
+              ? `${caseProofAccountScopes.length} active`
               : "Empty",
         targetId: "caseproof-account-scopes",
         disabled: caseProofAccountScopes === null
@@ -1028,13 +1036,13 @@ export function SettingsPage({
             : caseProofLabDirectoryEntries === null
               ? "Disabled"
               : caseProofLabDirectoryEntries.length > 0
-                ? "Visible"
+                ? countText(caseProofLabDirectoryEntries.length, "entry")
                 : "Empty",
         targetId: "caseproof-lab-directory"
       },
       { label: "Human review", status: "Visible", targetId: "caseproof-human-review" }
     ],
-    [caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError, syntheticProofLadderOpen]
+    [caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError, lastRefreshedAt, syntheticProofLadderOpen]
   );
 
   function scrollToCaseProofSection(targetId: string): void {
@@ -1186,7 +1194,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, placement, checklist, proof, accounts, labs, review</span>
+            <span>Readiness, placement, freshness, next action, checklist, proof, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>

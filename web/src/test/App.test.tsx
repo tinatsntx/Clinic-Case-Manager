@@ -971,6 +971,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home in Settings.")).toBeInTheDocument();
     expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Freshness evidence")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-freshness-evidence")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
         /Use these labels to compare this browser session with CI evidence before changing patient data flow|Refresh web data before treating this browser session as current live-bundle evidence/i
@@ -985,6 +986,7 @@ describe("Clinic Case Manager web app", () => {
       within(readinessOverview).getByText("Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off.")
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Next setup action")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-next-setup-action")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("Enable the local/dev account-scope route with synthetic memberships.")
     ).toBeInTheDocument();
@@ -998,7 +1000,7 @@ describe("Clinic Case Manager web app", () => {
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(
-      within(sectionMapRegion).getByText("Readiness, placement, checklist, proof, accounts, labs, review")
+      within(sectionMapRegion).getByText("Readiness, placement, freshness, next action, checklist, proof, accounts, labs, review")
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
@@ -1009,6 +1011,8 @@ describe("Clinic Case Manager web app", () => {
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Next action\s+Next/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
     await userEvent.click(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i }));
     expect(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Open/i })).toBeEnabled();
@@ -3243,9 +3247,11 @@ describe("Clinic Case Manager web app", () => {
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
     expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Next action\s+Next/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Visible/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+1 active/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+1 entry/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
     expect(within(sectionMapRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
@@ -8126,7 +8132,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
-    expect(screen.queryByText("Readiness, placement, checklist, proof, accounts, labs, review")).not.toBeInTheDocument();
+    expect(screen.queryByText("Readiness, placement, freshness, next action, checklist, proof, accounts, labs, review")).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings table of contents only/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/no main-screen tiles/i)).not.toBeInTheDocument();

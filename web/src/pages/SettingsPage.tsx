@@ -1042,6 +1042,7 @@ export function SettingsPage({
       },
       { label: "Workflow", status: "Visible", targetId: "caseproof-demo-workflow" },
       { label: "Packet", status: "Visible", targetId: "caseproof-packet-detail" },
+      { label: "Packet overview", status: "Visible", targetId: "caseproof-packet-overview" },
       { label: "Requirements", status: "Visible", targetId: "caseproof-packet-requirements" },
       {
         label: "Account scopes",
@@ -1239,7 +1240,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, requirements, accounts, labs, review</span>
+            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
@@ -1499,7 +1500,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof packet overview summary">
+      <section className="content-band" aria-label="CaseProof packet overview summary" id="caseproof-packet-overview">
         <div className="section-heading">
           <div>
             <h2>CaseProof packet overview summary</h2>

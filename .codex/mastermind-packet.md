@@ -16,13 +16,13 @@ Updated: 2026-07-03
 
 The latest product-visible Settings slice, current Patients fallback work, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
-- Latest local implementation slice in this working tree: Web build freshness header hardening for `/version.json` no-store deployment headers.
-- Latest CI-verified active implementation slice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796` (`fix: hydrate patient fallback from cases`), with Web Sync CI run `28606086643` passed.
+- Latest local and CI-verified implementation slice in this working tree: Web build freshness header hardening for `/version.json` no-store deployment headers at `fe6d8a02ec7350bcc526f074ce371fbc55cc1de4` (`fix: keep web build freshness stamp non-cacheable`), with Web Sync CI run `28688513239` passed.
+- Latest CI-verified Patients implementation slice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796` (`fix: hydrate patient fallback from cases`), with Web Sync CI run `28606086643` passed.
 - Latest CI-verified Patients source-status diagnostic: `eb62d7daa60dbb16afb67024189419f9a60c58d8` (`feat: show patient source status`), with Web Sync CI run `28604994876` passed.
 - Latest CI-verified Patients response-shape/load-status diagnostic: `d224c27da4114ba326bb157a784df5c0f73f1854` (`fix: diagnose patient list response states`), with Web Sync CI run `28604133643` passed.
 - Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb` (`feat: show CaseProof freshness evidence in Settings`), with Web Sync CI run `28601473327` passed.
-- Latest status-only slice in this working tree: Patients case-fallback hydration CI evidence refresh.
-- Latest current coordination/status marker: `6a3cc448b22c8b52327ee3ffc132c2c79d869330` (`docs: record CaseProof freshness evidence ci`), with Web Sync CI run `28601771517` passed.
+- Latest status-only slice in this working tree: Web build freshness header hardening CI evidence refresh.
+- Latest coordination/status marker before this Web build freshness header CI evidence refresh: `6a3cc448b22c8b52327ee3ffc132c2c79d869330` (`docs: record CaseProof freshness evidence ci`), with Web Sync CI run `28601771517` passed.
 - Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a` (`docs: clarify CaseProof coordination currency`), with Web Sync CI run `28585035008` passed.
 - Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
 - Previous pushed coordination/status marker before this cleanup: `3e508cd8e4a8a92d167ddfd30e6c7afca91a220f` (`docs: record executive report payload cleanup ci`). No Web Sync CI run was expected for that marker because it touched coordination/status files outside the workflow path filters.
@@ -38,8 +38,9 @@ This bounded deployment-config slice strengthens the stale-bundle diagnostic pat
 - `deploy/render/web-sync-render.yaml`, `deploy/render/web-sync-prod-rehearsal.yaml`, and `deploy/render/web-sync-phi-production.yaml` now declare `Cache-Control: no-store` for `/version.json`.
 - `web/src/test/securityHeaders.test.ts` pins the nginx route and all Render web blueprints so the build-stamp file remains non-cacheable.
 - Local verification passed: focused web security header suite (1 file / 4 tests), web build with the known large chunk warning, focused backend docs/static guards (2 files / 11 tests), Docker Compose config, `git diff --check` with CRLF warnings only, and changed-line strict secret-shaped scan with no matches.
+- Hosted verification passed: Web Sync CI run `28688513239` passed for `fe6d8a02ec7350bcc526f074ce371fbc55cc1de4`, with `backend`, `web`, `compose-config`, `artifact-guard`, and `security-scan` jobs successful.
 - Known risk: this still proves repo configuration and tests only. GitHub deployment records do not prove that `cliniccasemanager.app` is serving the newest bundle, and Web Sync CI has no deploy job.
-- Recommended next slice: if Tina can provide the visible sidebar `Web build` label and Patients `Patient source status` strip, compare them against the latest CI-verified commits. Otherwise return to owner-held docs/static PHI go/no-go continuation instead of adding more patient UI.
+- Recommended next slice: if Tina can provide the visible sidebar `Web build` label and Patients `Patient source status` strip, compare them against the latest CI-verified commits. Otherwise, make the Settings-owned CaseProof proof ladder easier to scan without moving CaseProof back to Dashboard or Executive Report.
 - Boundaries: no backend route, API method, API call, patient row derivation change, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
 
 #### Current Patients Case-Fallback Hydration CI Evidence Refresh

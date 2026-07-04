@@ -1042,6 +1042,30 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listTaskItems).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps patient source status visible while patient rows are loading", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
+      listPatients: vi.fn(() => new Promise<PatientEnvelope[] | null>(() => {})),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
+    expect(within(sourceStatus).getByText("Dashboard Snapshot")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("453")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Patient Endpoint")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Waiting")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Visible Rows")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("0")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("No rendered rows")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Web Build")).toBeInTheDocument();
+    expect(screen.getByText("Loading patient records...")).toBeInTheDocument();
+  });
+
   it("opens dashboard patients when task sync is temporarily unavailable", async () => {
     const api = makeApi({
       getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),

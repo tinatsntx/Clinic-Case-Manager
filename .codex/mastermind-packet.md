@@ -14,8 +14,9 @@ Updated: 2026-07-03
 
 #### Current Coordination Currency Marker
 
-The latest product-visible Settings slice, current Patients fallback work, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
+The latest product-visible Settings slice, current Patients loading/source-status work, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
+- Current local implementation slice in this working tree: Patients loading source-status visibility. The Patients page now keeps the read-only `Patient source status` strip visible even while patient rows are loading, so Dashboard snapshot count, patient endpoint state, case-fallback candidate count, visible rows, and web build evidence are visible before any empty-state copy appears.
 - Latest pushed and CI-verified implementation slice in this working tree: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a` (`feat: collapse CaseProof human review choices`), with Web Sync CI run `28689484797` passed.
 - Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f` (`feat: collapse CaseProof settings proof ladder`), with Web Sync CI run `28689140874` passed.
 - Latest CI-verified Patients implementation slice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796` (`fix: hydrate patient fallback from cases`), with Web Sync CI run `28606086643` passed.
@@ -30,6 +31,18 @@ The latest product-visible Settings slice, current Patients fallback work, curre
 - Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
 - Latest Patients-facing visibility/refresh fix before the response-shape diagnostic is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit. The CI-verified Patients response-shape/load-status diagnostic adds raw-array response parsing and explicit load-error copy to reduce blank-list ambiguity. The CI-verified Patients source-status diagnostic adds an always-visible read-only source strip on the Patients page.
 - Boundaries for the current Patients fallback/diagnostic work: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+
+#### Current Patients Loading Source-Status Visibility
+
+This bounded Patients visibility slice reduces the blank-page feeling during slow or stale patient sync without changing data flow.
+
+- `web/src/pages/PatientsPage.tsx` now always renders the read-only `Patient source status` strip, including while `loading` is true.
+- The strip continues to show Dashboard snapshot count, patient endpoint state, case-fallback candidate count, visible rows, and web build/refresh evidence from existing app state.
+- `web/src/test/App.test.tsx` pins the loading state: navigating from the Dashboard Patients card still shows the Patients heading, the source-status strip, `Waiting` endpoint state, visible row count `0`, `No rendered rows`, web build evidence, and the existing loading message.
+- Local verification passed: focused Patients/App suite (1 file / 10 tests, 110 skipped), focused backend docs/static guard (1 file / 7 tests), full web suite (22 files / 357 tests), web build with the known large chunk warning, full backend suite (205 files / 1712 tests), backend build, Docker Compose config, and `git diff --check` with CRLF warnings only.
+- Known risk: this still does not prove deployed `cliniccasemanager.app` bundle freshness. If Tina's live page lacks the `Patient source status` strip, current repo evidence points to stale deployed/static bundle behavior rather than this current source.
+- Recommended next slice: push this visibility fix; after that, use Tina's visible sidebar `Web build` and Patients `Patient source status` to diagnose any remaining live blank-list report before changing data flow.
+- Boundaries: no backend route, API endpoint, API method, auth integration change, patient row derivation change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
 
 #### Current Settings CaseProof Human-Review Choices Disclosure
 
@@ -97,7 +110,7 @@ This CCM-visible runtime fix addresses the live shape where Dashboard reports sy
 
 This CCM-visible diagnostic makes the Patients page explain what source it is using before the user has to infer it from blank-state copy.
 
-- `web/src/pages/PatientsPage.tsx` now renders a read-only `Patient source status` strip after the page header when loading is complete.
+- `web/src/pages/PatientsPage.tsx` renders a read-only `Patient source status` strip after the page header; the current loading-visibility slice keeps it visible even while patient rows are still loading.
 - The strip shows Dashboard snapshot count, patient endpoint state, case-fallback candidate count, visible rendered rows, and the current web build plus last web refresh time from existing app state.
 - `web/src/App.tsx` threads the existing `lastRefreshedAt` and `webBuildLabel` values into `PatientsPage`; no new API method, fetch, route, storage, URL state, or write path is added.
 - `web/src/test/App.test.tsx` pins the strip for both case-derived rows and patient endpoint load-error states.

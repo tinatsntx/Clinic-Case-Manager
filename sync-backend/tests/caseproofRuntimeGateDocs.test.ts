@@ -313,6 +313,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f`, with Web Sync CI run `28689140874` passed.");
     expect(handoff).toContain("Latest status-only slice in this working tree: Web build freshness header hardening CI evidence refresh.");
     expect(handoff).toContain("Latest coordination/status marker before this Web build freshness header CI evidence refresh: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
+    expect(handoff).toContain("Current local Patients loading source-status visibility:");
+    expect(handoff).toContain("Patient source status");
+    expect(handoff).toContain("Waiting");
     expect(handoff).toContain("Current Settings CaseProof human-review choices disclosure:");
     expect(handoff).toContain("CaseProof human review choices");
     expect(handoff).toContain("Previous Settings CaseProof synthetic proof ladder disclosure:");
@@ -339,6 +342,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Current CI-verified Patients response-shape/load-status diagnostic:");
     expect(handoff).toContain("Web Sync CI run `28604133643` passed for `d224c27da4114ba326bb157a784df5c0f73f1854`");
     expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: Web build freshness header hardening CI evidence refresh");
+    expect(readRepoFile("session-status.md")).toContain("Current Patients loading source-status visibility:");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Patients Loading Source-Status Visibility");
+    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("Patients loading source-status visibility current local status");
     expect(readRepoFile("session-status.md")).toContain("Latest pushed and CI-verified implementation slice in this working tree: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a`");
     expect(readRepoFile("session-status.md")).toContain("Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure.");
     expect(readRepoFile("session-status.md")).toContain("Current Settings CaseProof human-review choices disclosure:");

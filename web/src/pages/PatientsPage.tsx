@@ -433,35 +433,33 @@ export function PatientsPage({
         </div>
       ) : null}
 
-      {!loading ? (
-        <section className="metric-grid" aria-label="Patient source status">
-          <article className="metric-card">
-            <span>Dashboard Snapshot</span>
-            <strong>{dashboardPatientCount ?? "--"}</strong>
-            <small>iPhone patient count</small>
-          </article>
-          <article className="metric-card">
-            <span>Patient Endpoint</span>
-            <strong>{patientListStatusLabel(patientListStatus)}</strong>
-            <small>{caseDerived ? "Showing case-derived rows" : "Primary patient rows"}</small>
-          </article>
-          <article className="metric-card">
-            <span>Case Fallback</span>
-            <strong>{caseFallbackCandidateCount}</strong>
-            <small>Active CDL identifiers</small>
-          </article>
-          <article className="metric-card">
-            <span>Visible Rows</span>
-            <strong>{visiblePatientCount}</strong>
-            <small>{patients === null ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
-          </article>
-          <article className="metric-card">
-            <span>Web Build</span>
-            <strong>{webBuildLabel}</strong>
-            <small>Refreshed {compactDateTime(lastRefreshedAt)}</small>
-          </article>
-        </section>
-      ) : null}
+      <section className="metric-grid" aria-label="Patient source status">
+        <article className="metric-card">
+          <span>Dashboard Snapshot</span>
+          <strong>{dashboardPatientCount ?? "--"}</strong>
+          <small>iPhone patient count</small>
+        </article>
+        <article className="metric-card">
+          <span>Patient Endpoint</span>
+          <strong>{patientListStatusLabel(patientListStatus)}</strong>
+          <small>{caseDerived ? "Showing case-derived rows" : "Primary patient rows"}</small>
+        </article>
+        <article className="metric-card">
+          <span>Case Fallback</span>
+          <strong>{caseFallbackCandidateCount}</strong>
+          <small>Active CDL identifiers</small>
+        </article>
+        <article className="metric-card">
+          <span>Visible Rows</span>
+          <strong>{visiblePatientCount}</strong>
+          <small>{patients === null ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
+        </article>
+        <article className="metric-card">
+          <span>Web Build</span>
+          <strong>{webBuildLabel}</strong>
+          <small>Refreshed {compactDateTime(lastRefreshedAt)}</small>
+        </article>
+      </section>
 
       {loading ? (
         <div className="empty-state">Loading patient records...</div>

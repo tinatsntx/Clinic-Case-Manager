@@ -949,6 +949,14 @@ export function SettingsPage({
           "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
       },
       {
+        label: "Current home",
+        status: "Settings",
+        tone: "good",
+        anchorId: "caseproof-current-home",
+        detail:
+          "CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations."
+      },
+      {
         label: "Placement status",
         status: "Settings only",
         tone: "good",
@@ -1010,6 +1018,7 @@ export function SettingsPage({
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
       { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
+      { label: "Current home", status: "Settings", targetId: "caseproof-current-home" },
       {
         label: "Backend",
         status: backendConnected ? "Connected" : "Unavailable",
@@ -1217,7 +1226,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review</span>
+            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>

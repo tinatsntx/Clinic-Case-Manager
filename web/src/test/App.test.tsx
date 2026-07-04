@@ -958,6 +958,14 @@ describe("Clinic Case Manager web app", () => {
         "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
       )
     ).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Current home")).toBeInTheDocument();
+    expect(within(readinessOverview).getAllByText("Settings").length).toBeGreaterThan(0);
+    expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
+    expect(
+      within(readinessOverview).getByText(
+        "CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations."
+      )
+    ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
@@ -1005,7 +1013,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        "Readiness, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review"
+        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review"
       )
     ).toBeInTheDocument();
     expect(
@@ -1013,9 +1021,10 @@ describe("Clinic Case Manager web app", () => {
         /Settings table of contents only:\s*CaseProof setup proof stays here with no main-screen tiles, account switches,\s*or packet actions\./
       )
     ).toBeInTheDocument();
-    expect(within(sectionMapRegion).getByText("Settings")).toBeInTheDocument();
+    expect(within(sectionMapRegion).getAllByText("Settings").length).toBeGreaterThan(0);
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
@@ -3207,6 +3216,14 @@ describe("Clinic Case Manager web app", () => {
         "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
       )
     ).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Current home")).toBeInTheDocument();
+    expect(within(readinessOverview).getAllByText("Settings").length).toBeGreaterThan(0);
+    expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
+    expect(
+      within(readinessOverview).getByText(
+        "CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations."
+      )
+    ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
@@ -3267,6 +3284,7 @@ describe("Clinic Case Manager web app", () => {
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
@@ -8159,7 +8177,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
     expect(
       screen.queryByText(
-        "Readiness, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review"
+        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review"
       )
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Disabled safeguards")).not.toBeInTheDocument();
@@ -8167,6 +8185,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/Settings table of contents only/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/no main-screen tiles/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Current home")).not.toBeInTheDocument();
+    expect(screen.queryByText("CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations.")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();
     expect(screen.queryByText("Placement status")).not.toBeInTheDocument();

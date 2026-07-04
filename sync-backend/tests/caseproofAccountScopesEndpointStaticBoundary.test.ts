@@ -104,6 +104,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain('aria-label="CaseProof dashboard summary"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Account scope");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Setup overview");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Current home");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-current-home");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof setup, readiness, and synthetic proof live in Settings");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement status");
@@ -142,6 +145,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('anchorId: "caseproof-backend-availability"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-placement-status"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('anchorId: "caseproof-placement-status"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-current-home"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('anchorId: "caseproof-current-home"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-freshness-evidence"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('anchorId: "caseproof-freshness-evidence"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-external-exchange-draft-status"');
@@ -156,6 +161,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-account-scopes"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-lab-directory"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup overview");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Current home");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof setup, readiness, and synthetic proof live in Settings");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Placement status");
@@ -171,6 +178,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Freshness evidence");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Current home");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-current-home");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("CaseProof setup, readiness, and synthetic proof live in Settings");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-backend-availability");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-freshness-evidence");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-external-exchange-draft-status");

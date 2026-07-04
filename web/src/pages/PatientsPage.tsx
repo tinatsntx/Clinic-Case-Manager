@@ -204,6 +204,63 @@ function patientEndpointMismatchSummary(active: number | null, archived: number 
   return `${active} active / ${archived} archived / ${total} total`;
 }
 
+function patientSourceNextCheck({
+  loading,
+  caseDerived,
+  patientListStatus,
+  dashboardPatientCount,
+  caseFallbackCandidateCount,
+  activePatientCount,
+  archivedPatientCount,
+  visiblePatientCount,
+  hasActiveFilters
+}: {
+  loading: boolean;
+  caseDerived: boolean;
+  patientListStatus: PatientListLoadStatus;
+  dashboardPatientCount: number | null;
+  caseFallbackCandidateCount: number;
+  activePatientCount: number | null;
+  archivedPatientCount: number | null;
+  visiblePatientCount: number;
+  hasActiveFilters: boolean;
+}): { label: string; detail: string } {
+  if (loading) {
+    return { label: "Refreshing", detail: "Waiting for patient endpoint" };
+  }
+  if (caseDerived && visiblePatientCount > 0) {
+    return { label: "Case fallback active", detail: "Rows came from active CDL identifiers" };
+  }
+  if (visiblePatientCount > 0) {
+    return { label: "Rows visible", detail: "Patient list is rendering" };
+  }
+  if (hasActiveFilters) {
+    return { label: "Clear filters", detail: "Search or risk filter hides rows" };
+  }
+  if (patientListStatus === "error") {
+    return { label: "Retry refresh", detail: "Patient endpoint load failed" };
+  }
+  if (patientListStatus === "disabled") {
+    return { label: "Enable patient sync", detail: "Patient endpoint unavailable" };
+  }
+  if (activePatientCount === 0 && archivedPatientCount !== null && archivedPatientCount > 0) {
+    return { label: "Archived only", detail: "Endpoint has no active patient rows" };
+  }
+  if (patientListStatus === "empty" && dashboardPatientCount !== null && dashboardPatientCount > 0) {
+    return {
+      label: "Endpoint has no rows",
+      detail:
+        caseFallbackCandidateCount > 0
+          ? "Check active CDL identifier fallback"
+          : "No patient endpoint rows or CDL identifiers"
+    };
+  }
+  if (patientListStatus === "idle") {
+    return { label: "Waiting", detail: "Patient endpoint has not reported yet" };
+  }
+  return { label: "No active rows", detail: "No patient rows render for this view" };
+}
+
 function uniqueLinkedCaseCount(patients: PatientEnvelope[] | null, cases: CDLCaseSyncEnvelope[]): number {
   if (!patients) return 0;
   const patientKeys = new Set(
@@ -457,6 +514,18 @@ export function PatientsPage({
     : null;
   const selectedLinkedTasks = selected ? linkedTasksFor(selected.record.id) : [];
   const selectedLinkedCases = selected ? linkedCasesFor(selected.record.displayKey) : [];
+  const hasActivePatientFilters = Boolean(lowerQuery) || riskFilter !== "all";
+  const nextSourceCheck = patientSourceNextCheck({
+    loading,
+    caseDerived,
+    patientListStatus,
+    dashboardPatientCount,
+    caseFallbackCandidateCount,
+    activePatientCount,
+    archivedPatientCount,
+    visiblePatientCount,
+    hasActiveFilters: hasActivePatientFilters
+  });
   const shouldShowPatientListMismatch =
     !loading &&
     !caseDerived &&
@@ -523,6 +592,11 @@ export function PatientsPage({
           <span>Visible Rows</span>
           <strong>{visiblePatientCount}</strong>
           <small>{visiblePatientCount === 0 ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
+        </article>
+        <article className="metric-card">
+          <span>Next Check</span>
+          <strong>{nextSourceCheck.label}</strong>
+          <small>{nextSourceCheck.detail}</small>
         </article>
         <article className="metric-card">
           <span>Web Build</span>

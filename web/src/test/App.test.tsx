@@ -952,23 +952,23 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getByText("Settings-owned")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
+        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "Dashboard and Executive Report stay focused on synced operations; CaseProof setup and proof stay in Settings until a dedicated workflow is explicitly approved."
+        "The main Dashboard and Executive Report stay focused on synced operations; CaseProof setup and read-only proof stay in Settings until a dedicated workflow is explicitly approved."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Placement status details");
-    expect(within(placementDetails).getByText("Dashboard")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("No CaseProof tile, shortcut, or summary band.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Main Dashboard")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("No CaseProof tile, shortcut, or summary band appears on the main Dashboard.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Executive Report")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Operations report stays CaseProof-free.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Settings")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home in Settings.")).toBeInTheDocument();
     expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Freshness evidence")).toBeInTheDocument();
     expect(
@@ -1002,7 +1002,7 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        "Settings setup only: these are in-page jumps, not Dashboard tiles, account switches, or packet actions."
+        "Settings setup only: these are in-page jumps, not main-screen tiles, account switches, or packet actions."
       )
     ).toBeInTheDocument();
     expect(within(sectionMapRegion).getByText("Settings")).toBeInTheDocument();
@@ -3144,23 +3144,23 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getByText("Settings-owned")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
+        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "Dashboard and Executive Report stay focused on synced operations; CaseProof setup and proof stay in Settings until a dedicated workflow is explicitly approved."
+        "The main Dashboard and Executive Report stay focused on synced operations; CaseProof setup and read-only proof stay in Settings until a dedicated workflow is explicitly approved."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Placement status details");
-    expect(within(placementDetails).getByText("Dashboard")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("No CaseProof tile, shortcut, or summary band.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Main Dashboard")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("No CaseProof tile, shortcut, or summary band appears on the main Dashboard.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Executive Report")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Operations report stays CaseProof-free.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Settings")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home in Settings.")).toBeInTheDocument();
     expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Off")).toBeInTheDocument();
@@ -8092,15 +8092,16 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
     expect(screen.queryByText("Readiness, placement, checklist, proof, accounts, labs, review")).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/not Dashboard tiles/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not main-screen tiles/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();
     expect(screen.queryByText("Placement status")).not.toBeInTheDocument();
     expect(screen.queryByText("Settings only")).not.toBeInTheDocument();
-    expect(screen.queryByText("No CaseProof tile, shortcut, or summary band.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No CaseProof tile, shortcut, or summary band appears on the main Dashboard.")).not.toBeInTheDocument();
     expect(screen.queryByText("Operations report stays CaseProof-free.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Current setup, readiness, and synthetic proof home.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Current setup, readiness, and synthetic proof home in Settings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Main Dashboard")).not.toBeInTheDocument();
     expect(screen.queryByText("Dashboard remains outside CaseProof")).not.toBeInTheDocument();
     expect(screen.queryByText("3 active scopes visible: VA clinic, Doctor office, Dental lab.")).not.toBeInTheDocument();
     expect(screen.queryByText("2 directory entries visible: CaseProof lab, Unmanaged lab.")).not.toBeInTheDocument();

@@ -110,6 +110,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-placement-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("No CaseProof tile, shortcut, or summary band");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("read-only proof");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Operations report stays CaseProof-free");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Current setup, readiness, and synthetic proof home");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof section map");
@@ -117,6 +118,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof readiness checklist");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings setup only");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard tiles");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("main-screen tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof synthetic proof ladder");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof human review choices");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard remains outside CaseProof");
@@ -124,7 +126,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof section map"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof setup sections"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup only");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("not Dashboard tiles");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("not main-screen tiles");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-readiness"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-placement-status"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('anchorId: "caseproof-placement-status"');
@@ -135,12 +138,15 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Placement status");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("No CaseProof tile, shortcut, or summary band");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("No CaseProof tile, shortcut, or summary band appears on the main Dashboard");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Operations report stays CaseProof-free");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Current setup, readiness, and synthetic proof home");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Current setup, readiness, and synthetic proof home in Settings");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof synthetic proof ladder");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof human review choices");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Dashboard remains outside CaseProof");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup panel");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("The main Dashboard and Executive Report stay focused on synced operations");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("read-only proof");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Freshness evidence");

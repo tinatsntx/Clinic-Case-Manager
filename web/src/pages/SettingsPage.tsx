@@ -943,7 +943,7 @@ export function SettingsPage({
         status: "Settings-owned",
         tone: "neutral",
         detail:
-          "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay Settings-owned for setup; Dashboard remains outside CaseProof."
+          "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
       },
       {
         label: "Placement status",
@@ -951,11 +951,11 @@ export function SettingsPage({
         tone: "good",
         anchorId: "caseproof-placement-status",
         detail:
-          "Dashboard and Executive Report stay focused on synced operations; CaseProof setup and proof stay in Settings until a dedicated workflow is explicitly approved.",
+          "The main Dashboard and Executive Report stay focused on synced operations; CaseProof setup and read-only proof stay in Settings until a dedicated workflow is explicitly approved.",
         evidenceRows: [
-          { label: "Dashboard", value: "No CaseProof tile, shortcut, or summary band." },
+          { label: "Main Dashboard", value: "No CaseProof tile, shortcut, or summary band appears on the main Dashboard." },
           { label: "Executive Report", value: "Operations report stays CaseProof-free." },
-          { label: "Settings", value: "Current setup, readiness, and synthetic proof home." }
+          { label: "Settings", value: "Current setup, readiness, and synthetic proof home in Settings." }
         ]
       },
       {
@@ -1191,7 +1191,7 @@ export function SettingsPage({
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
         <p className="settings-caseproof-section-map-note">
-          Settings setup only: these are in-page jumps, not Dashboard tiles, account switches, or packet actions.
+          Settings setup only: these are in-page jumps, not main-screen tiles, account switches, or packet actions.
         </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
           {caseProofSectionMapItems.map((item) => (

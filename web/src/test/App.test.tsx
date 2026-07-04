@@ -1013,7 +1013,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review"
+        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, requirements, accounts, labs, review"
       )
     ).toBeInTheDocument();
     expect(
@@ -1033,9 +1033,15 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Safeguards\s+Off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Next action\s+Next/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Workflow\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Packet\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Requirements\s+Visible/i })).toBeEnabled();
     await userEvent.click(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i }));
     expect(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Open/i })).toBeEnabled();
     expect((document.getElementById("caseproof-synthetic-proof-ladder") as HTMLDetailsElement | null)?.open).toBe(true);
+    expect(document.getElementById("caseproof-demo-workflow")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-detail")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-requirements")).toBeInTheDocument();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Unavailable/i })).toBeDisabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Disabled/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
@@ -1058,6 +1064,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+  });
+
+  it("opens the collapsed CaseProof proof ladder from direct section-map proof jumps", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+          listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByRole("heading", { name: "Clinic Case Manager" });
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    const sectionMap = within(
+      screen.getByRole("region", { name: "CaseProof section map" })
+    ).getByRole("group", { name: "CaseProof setup sections" });
+    const proofLadder = document.getElementById("caseproof-synthetic-proof-ladder") as HTMLDetailsElement | null;
+    expect(proofLadder?.open).toBe(false);
+
+    await userEvent.click(within(sectionMap).getByRole("button", { name: /Workflow\s+Visible/i }));
+
+    await waitFor(() => expect(proofLadder?.open).toBe(true));
+    expect(await screen.findByRole("region", { name: "CaseProof demo workflow" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof packet detail preview" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof packet requirements" })).toBeInTheDocument();
+    expect(document.getElementById("caseproof-demo-workflow")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-detail")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-requirements")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
   });
 
   it("renders iPhone dashboard snapshot counts when available", async () => {
@@ -1084,7 +1121,7 @@ describe("Clinic Case Manager web app", () => {
       return card as HTMLElement;
     };
     expect(within(snapshotCard("Patients")).getByText("453")).toBeInTheDocument();
-    expect(within(snapshotCard("Patients")).getByText("Active records")).toBeInTheDocument();
+    expect(within(snapshotCard("Patients")).getByText("Snapshot count")).toBeInTheDocument();
     expect(within(snapshotCard("Open Tasks")).getByText("0")).toBeInTheDocument();
     const casesOpenCard = screen.getByRole("button", { name: "Open active queue" });
     expect(within(casesOpenCard).getByText("67")).toBeInTheDocument();

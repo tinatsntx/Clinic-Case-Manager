@@ -1040,6 +1040,9 @@ export function SettingsPage({
         status: syntheticProofLadderOpen ? "Open" : "Collapsed",
         targetId: "caseproof-synthetic-proof-ladder"
       },
+      { label: "Workflow", status: "Visible", targetId: "caseproof-demo-workflow" },
+      { label: "Packet", status: "Visible", targetId: "caseproof-packet-detail" },
+      { label: "Requirements", status: "Visible", targetId: "caseproof-packet-requirements" },
       {
         label: "Account scopes",
         status:
@@ -1078,14 +1081,24 @@ export function SettingsPage({
   );
 
   function scrollToCaseProofSection(targetId: string): void {
-    if (targetId === "caseproof-synthetic-proof-ladder") {
+    const scrollToTarget = () => {
+      const target = document.getElementById(targetId);
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+    };
+
+    if (
+      targetId === "caseproof-synthetic-proof-ladder" ||
+      targetId.startsWith("caseproof-demo-") ||
+      targetId.startsWith("caseproof-packet-")
+    ) {
       setSyntheticProofLadderOpen(true);
+      window.setTimeout(scrollToTarget, 0);
+      return;
     }
 
-    const target = document.getElementById(targetId);
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ block: "start", behavior: "smooth" });
-    }
+    scrollToTarget();
   }
 
   function setHumanReviewDecision(requirementKey: string, decision: CaseProofHumanReviewDecision): void {
@@ -1226,7 +1239,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, accounts, labs, review</span>
+            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, requirements, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
@@ -1267,7 +1280,7 @@ export function SettingsPage({
           <StatusPill tone="neutral">Open details</StatusPill>
         </summary>
         <div className="settings-proof-ladder-content">
-          <section className="content-band" aria-label="CaseProof demo workflow">
+          <section className="content-band" aria-label="CaseProof demo workflow" id="caseproof-demo-workflow">
             <div className="section-heading">
               <div>
                 <h2>CaseProof demo workflow</h2>
@@ -1358,7 +1371,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof packet detail preview">
+      <section className="content-band" aria-label="CaseProof packet detail preview" id="caseproof-packet-detail">
         <div className="section-heading">
           <div>
             <h2>CaseProof packet detail preview</h2>
@@ -1377,7 +1390,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof packet requirements">
+      <section className="content-band" aria-label="CaseProof packet requirements" id="caseproof-packet-requirements">
         <div className="section-heading">
           <div>
             <h2>CaseProof packet requirements</h2>

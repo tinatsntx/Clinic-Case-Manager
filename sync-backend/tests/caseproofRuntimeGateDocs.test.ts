@@ -328,9 +328,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Previous CI-verified implementation slice before the Patients mismatch notice: Settings CaseProof section map setup clarification at `1e893e68340eaa1a7f912caaceb43d25e88665f1`");
     expect(handoff).toContain("Latest pushed and CI-verified Settings slice before this Patients visibility slice: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a`");
     expect(handoff).toContain("Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f`, with Web Sync CI run `28689140874` passed.");
-    expect(handoff).toContain("Current local Settings CaseProof human-review attention summary slice:");
+    expect(handoff).toContain("Current pushed and hosted-CI Settings CaseProof human-review attention summary slice:");
     expect(handoff).toContain("Shade - Scalar field");
     expect(handoff).toContain("Collapsed by default; requirement evidence and local-only decisions");
+    expect(handoff).toContain("Hosted verification passed: Web Sync CI run `28710321481` passed for `890f86103a5241afa8b1440111f97003692ffe5d`");
     expect(handoff).toContain("Current pushed and hosted-CI Settings CaseProof synthetic proof ladder summary slice:");
     expect(handoff).toContain("workflow, checklist, packet, handoff, and route-summary proof");
     expect(handoff).toContain("Latest pushed status-only slice before this local work: proof-ladder CI evidence refresh at `f1bf0e2636f73345098feb2702dcdc2327559d33`.");
@@ -378,8 +379,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Current CI-verified Patients response-shape/load-status diagnostic:");
     expect(handoff).toContain("Web Sync CI run `28604133643` passed for `d224c27da4114ba326bb157a784df5c0f73f1854`");
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof synthetic proof ladder summary slice:");
-    expect(readRepoFile("session-status.md")).toContain("Current local Settings CaseProof human-review attention summary slice:");
+    expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof human-review attention summary slice:");
     expect(readRepoFile("session-status.md")).toContain("Shade - Scalar field");
+    expect(readRepoFile("session-status.md")).toContain("Hosted verification passed: Web Sync CI run `28710321481` passed for `890f86103a5241afa8b1440111f97003692ffe5d`");
     expect(readRepoFile("session-status.md")).toContain("workflow, checklist, packet, handoff, and route-summary proof");
     expect(readRepoFile("session-status.md")).toContain("Latest pushed status-only slice before this local work: proof-ladder CI evidence refresh at `f1bf0e2636f73345098feb2702dcdc2327559d33`.");
     expect(readRepoFile("session-status.md")).toContain("Previous status-only slice before that: checklist-map CI evidence refresh at `97a992b8d8e34dcd708a4afa7a6a6978fe94a9eb`.");
@@ -430,11 +432,11 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Hosted verification passed: Web Sync CI run `28688513239` passed for `fe6d8a02ec7350bcc526f074ce371fbc55cc1de4`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Handoff/Status Pointer Cleanup");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current product-visible Settings slice: Settings CaseProof synthetic proof ladder summary");
-    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current local Settings CaseProof human-review attention summary slice:");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current pushed and hosted-CI Settings CaseProof human-review attention summary slice:");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Shade - Scalar field");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current pushed and hosted-CI Settings CaseProof synthetic proof ladder summary slice:");
     expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Latest current product-visible Settings slice: Settings CaseProof synthetic proof ladder summary");
-    expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Current local Settings CaseProof human-review attention summary slice:");
+    expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Current pushed and hosted-CI Settings CaseProof human-review attention summary slice:");
     expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Current pushed and hosted-CI Settings CaseProof synthetic proof ladder summary slice:");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Previous CI-verified Patients implementation slice before the mismatch notice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Patients Case-Fallback Hydration CI Evidence Refresh");
@@ -445,7 +447,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("CURRENT PRIORITY OVERRIDE addendum as of 2026-07-04 Settings CaseProof human-review attention summary scanability");
     expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("CURRENT PRIORITY OVERRIDE addendum as of 2026-07-04 Settings CaseProof synthetic proof ladder summary scanability");
     expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("workflow, checklist, packet, handoff, and route-summary proof");
-    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("2026-07-04 Settings CaseProof human-review attention summary current local status");
+    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("2026-07-04 Settings CaseProof human-review attention summary current pushed and hosted-CI status");
     expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("2026-07-04 Settings CaseProof synthetic proof ladder summary current pushed and hosted-CI status");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Current Settings-owned scanability continuation");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Shade - Scalar field");

@@ -1082,55 +1082,64 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof demo workflow">
-        <div className="section-heading">
+      <details className="settings-proof-ladder" aria-label="CaseProof synthetic proof ladder">
+        <summary className="settings-proof-ladder-summary">
           <div>
-            <h2>CaseProof demo workflow</h2>
-            <span>{demoWorkflowSummary.ready} ready, {demoWorkflowSummary.attention} needs review</span>
+            <h2>CaseProof synthetic proof ladder</h2>
+            <span>Collapsed by default; read-only synthetic packet proof</span>
           </div>
-          <StatusPill tone={demoWorkflowPreview.readinessTone}>{demoWorkflowPreview.readinessLabel}</StatusPill>
-        </div>
-        <div className="settings-demo-workflow-preview">
-          <div className="settings-demo-workflow-summary" role="group" aria-label="CaseProof demo workflow summary">
-            <div className="settings-info-row">
-              <span className="settings-label">Packet:</span>
-              <code>{demoWorkflowPreview.packetLabel}</code>
+          <StatusPill tone="neutral">Open details</StatusPill>
+        </summary>
+        <div className="settings-proof-ladder-content">
+          <section className="content-band" aria-label="CaseProof demo workflow">
+            <div className="section-heading">
+              <div>
+                <h2>CaseProof demo workflow</h2>
+                <span>{demoWorkflowSummary.ready} ready, {demoWorkflowSummary.attention} needs review</span>
+              </div>
+              <StatusPill tone={demoWorkflowPreview.readinessTone}>{demoWorkflowPreview.readinessLabel}</StatusPill>
             </div>
-            <div className="settings-info-row">
-              <span className="settings-label">Account:</span>
-              <span>{demoWorkflowPreview.accountLabel}</span>
+            <div className="settings-demo-workflow-preview">
+              <div className="settings-demo-workflow-summary" role="group" aria-label="CaseProof demo workflow summary">
+                <div className="settings-info-row">
+                  <span className="settings-label">Packet:</span>
+                  <code>{demoWorkflowPreview.packetLabel}</code>
+                </div>
+                <div className="settings-info-row">
+                  <span className="settings-label">Account:</span>
+                  <span>{demoWorkflowPreview.accountLabel}</span>
+                </div>
+                <div className="settings-info-row">
+                  <span className="settings-label">Lab:</span>
+                  <span>{demoWorkflowPreview.labLabel}</span>
+                </div>
+                <div className="settings-info-row">
+                  <span className="settings-label">Route:</span>
+                  <span>{demoWorkflowPreview.routeLabel}</span>
+                </div>
+              </div>
+              <div className="table-scroll">
+                <table className="data-table settings-demo-workflow-table">
+                  <thead>
+                    <tr>
+                      <th>Step</th>
+                      <th>Status</th>
+                      <th>What this proves</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {demoWorkflowPreview.steps.map((step) => (
+                      <tr key={step.key}>
+                        <td>{step.label}</td>
+                        <td><StatusPill tone={step.tone}>{step.statusLabel}</StatusPill></td>
+                        <td>{step.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="settings-info-row">
-              <span className="settings-label">Lab:</span>
-              <span>{demoWorkflowPreview.labLabel}</span>
-            </div>
-            <div className="settings-info-row">
-              <span className="settings-label">Route:</span>
-              <span>{demoWorkflowPreview.routeLabel}</span>
-            </div>
-          </div>
-          <div className="table-scroll">
-            <table className="data-table settings-demo-workflow-table">
-              <thead>
-                <tr>
-                  <th>Step</th>
-                  <th>Status</th>
-                  <th>What this proves</th>
-                </tr>
-              </thead>
-              <tbody>
-                {demoWorkflowPreview.steps.map((step) => (
-                  <tr key={step.key}>
-                    <td>{step.label}</td>
-                    <td><StatusPill tone={step.tone}>{step.statusLabel}</StatusPill></td>
-                    <td>{step.detail}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
+          </section>
 
       <section className="content-band" aria-label="CaseProof readiness checklist">
         <div className="section-heading">
@@ -3558,6 +3567,9 @@ export function SettingsPage({
           </div>
         </div>
       </section>
+
+        </div>
+      </details>
 
       {caseProofAccountScopes !== null ? (
         <section className="content-band" aria-label="CaseProof account scopes">

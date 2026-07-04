@@ -16,11 +16,12 @@ Updated: 2026-07-03
 
 The latest product-visible Settings slice, current Patients fallback work, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
-- Latest local and CI-verified implementation slice in this working tree: Web build freshness header hardening for `/version.json` no-store deployment headers at `fe6d8a02ec7350bcc526f074ce371fbc55cc1de4` (`fix: keep web build freshness stamp non-cacheable`), with Web Sync CI run `28688513239` passed.
+- Latest local implementation slice in this working tree: Settings CaseProof synthetic proof ladder disclosure; local verification passed and hosted CI should be checked after push.
+- Latest CI-verified implementation slice before this Settings disclosure: Web build freshness header hardening for `/version.json` no-store deployment headers at `fe6d8a02ec7350bcc526f074ce371fbc55cc1de4` (`fix: keep web build freshness stamp non-cacheable`), with Web Sync CI run `28688513239` passed.
 - Latest CI-verified Patients implementation slice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796` (`fix: hydrate patient fallback from cases`), with Web Sync CI run `28606086643` passed.
 - Latest CI-verified Patients source-status diagnostic: `eb62d7daa60dbb16afb67024189419f9a60c58d8` (`feat: show patient source status`), with Web Sync CI run `28604994876` passed.
 - Latest CI-verified Patients response-shape/load-status diagnostic: `d224c27da4114ba326bb157a784df5c0f73f1854` (`fix: diagnose patient list response states`), with Web Sync CI run `28604133643` passed.
-- Latest current product-visible Settings slice: `2fc47a66207b6c6bdd90eb0ad785c677c56750cb` (`feat: show CaseProof freshness evidence in Settings`), with Web Sync CI run `28601473327` passed.
+- Latest current product-visible Settings slice: Settings CaseProof synthetic proof ladder disclosure, locally verified; previous CI-verified Settings slice is `2fc47a66207b6c6bdd90eb0ad785c677c56750cb` (`feat: show CaseProof freshness evidence in Settings`), with Web Sync CI run `28601473327` passed.
 - Latest status-only slice in this working tree: Web build freshness header hardening CI evidence refresh.
 - Latest coordination/status marker before this Web build freshness header CI evidence refresh: `6a3cc448b22c8b52327ee3ffc132c2c79d869330` (`docs: record CaseProof freshness evidence ci`), with Web Sync CI run `28601771517` passed.
 - Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a` (`docs: clarify CaseProof coordination currency`), with Web Sync CI run `28585035008` passed.
@@ -29,6 +30,20 @@ The latest product-visible Settings slice, current Patients fallback work, curre
 - Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
 - Latest Patients-facing visibility/refresh fix before the response-shape diagnostic is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit. The CI-verified Patients response-shape/load-status diagnostic adds raw-array response parsing and explicit load-error copy to reduce blank-list ambiguity. The CI-verified Patients source-status diagnostic adds an always-visible read-only source strip on the Patients page.
 - Boundaries for the current Patients fallback/diagnostic work: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+
+#### Current Settings CaseProof Synthetic Proof Ladder Disclosure
+
+This bounded Settings visibility slice makes the existing CaseProof proof ladder easier to scan without moving CaseProof back to Dashboard or Executive Report.
+
+- `web/src/pages/SettingsPage.tsx` wraps the long synthetic packet/demo proof ladder in a native collapsed-by-default disclosure labelled `CaseProof synthetic proof ladder`.
+- The always-visible CaseProof readiness overview, next setup action, account scopes, lab directory, and human-review proof remain Settings-owned and read-only.
+- `web/src/styles/app.css` adds disclosure styling using the existing Settings visual language.
+- `web/src/test/App.test.tsx` proves the proof ladder starts closed and can be opened before the existing synthetic proof assertions run.
+- `sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` keeps the new proof-ladder label out of Dashboard while requiring it in Settings.
+- Local verification passed: focused web CaseProof App tests (1 file / 22 tests), focused backend static guards (2 files / 11 tests), full web suite (22 files / 356 tests), web build with the known large chunk warning, full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, and changed-added-line strict secret scan with no matches.
+- Known risk: this is a local repo/UI improvement until pushed and hosted CI is checked; it does not prove deployed `cliniccasemanager.app` bundle freshness.
+- Recommended next slice: if Tina provides visible Patients `Web build` / `Patient source status`, use that evidence; otherwise continue small Settings-owned CaseProof usability improvements, likely making the human-review proof similarly easier to scan, without moving CaseProof to Dashboard or Executive Report.
+- Boundaries: no backend route, API method, API call, patient row derivation change, auth integration change, storage/URL state, write path, production flag enablement, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
 
 #### Current Web Build Freshness Header Hardening
 

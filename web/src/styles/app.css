@@ -2874,6 +2874,45 @@ label.ai-filled {
   font-size: 0.9rem;
 }
 
+.settings-proof-ladder {
+  display: grid;
+  gap: 14px;
+}
+
+.settings-proof-ladder-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 20px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-proof-ladder-summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-proof-ladder-summary h2 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.settings-proof-ladder-summary span {
+  display: block;
+  margin-top: 4px;
+  color: var(--ccm-secondary-text);
+  font-size: 0.88rem;
+}
+
+.settings-proof-ladder-content {
+  display: grid;
+  gap: 14px;
+}
+
 .table-scroll {
   overflow-x: auto;
   max-width: 100%;

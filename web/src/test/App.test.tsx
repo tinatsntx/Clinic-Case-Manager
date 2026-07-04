@@ -3373,6 +3373,15 @@ describe("Clinic Case Manager web app", () => {
     const initialLocation = window.location.href;
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
 
+    const proofLadderSummary = await screen.findByText("CaseProof synthetic proof ladder");
+    const proofLadder = proofLadderSummary.closest("details") as HTMLDetailsElement | null;
+    expect(proofLadder).not.toBeNull();
+    expect(proofLadder?.open).toBe(false);
+    expect(screen.queryByRole("region", { name: "CaseProof account scopes" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "CaseProof lab directory" })).toBeInTheDocument();
+
+    await userEvent.click(proofLadderSummary);
+    expect(proofLadder?.open).toBe(true);
     const workflowRegion = await screen.findByRole("region", { name: "CaseProof demo workflow" });
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
 

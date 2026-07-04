@@ -105,10 +105,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Account scope");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Setup overview");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Freshness evidence");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof synthetic proof ladder");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof readiness overview"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup overview");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Freshness evidence");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof synthetic proof ladder");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);

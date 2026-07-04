@@ -419,6 +419,14 @@ describe("Clinic Case Manager web app", () => {
     expect(fetchMock).toHaveBeenCalledWith("/version.json", { cache: "no-store" });
   });
 
+  it("uses route-neutral app shell branding outside the Dashboard page title", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+
+    expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("CDL sync workspace")).toBeInTheDocument();
+    expect(screen.queryByText("CDL sync dashboard")).not.toBeInTheDocument();
+  });
+
   it("handles OIDC callback, stores session token in session storage, and uses /v1/me role", async () => {
     window.history.replaceState({}, "", "/auth/callback");
     const api = makeApi({
@@ -1013,7 +1021,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, accounts, labs, review"
+        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, next steps, timeline, accounts, labs, review"
       )
     ).toBeInTheDocument();
     expect(
@@ -1037,6 +1045,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Packet\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Packet overview\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Requirements\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Next steps\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Timeline\s+Visible/i })).toBeEnabled();
     await userEvent.click(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i }));
     expect(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Open/i })).toBeEnabled();
     expect((document.getElementById("caseproof-synthetic-proof-ladder") as HTMLDetailsElement | null)?.open).toBe(true);
@@ -1044,6 +1054,8 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-packet-detail")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-overview")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-requirements")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-next-steps")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-progress-timeline")).toBeInTheDocument();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Unavailable/i })).toBeDisabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Disabled/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
@@ -1087,17 +1099,21 @@ describe("Clinic Case Manager web app", () => {
     const proofLadder = document.getElementById("caseproof-synthetic-proof-ladder") as HTMLDetailsElement | null;
     expect(proofLadder?.open).toBe(false);
 
-    await userEvent.click(within(sectionMap).getByRole("button", { name: /Packet overview\s+Visible/i }));
+    await userEvent.click(within(sectionMap).getByRole("button", { name: /Timeline\s+Visible/i }));
 
     await waitFor(() => expect(proofLadder?.open).toBe(true));
     expect(await screen.findByRole("region", { name: "CaseProof demo workflow" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CaseProof packet detail preview" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "CaseProof packet overview summary" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CaseProof packet requirements" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof packet next steps" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof packet progress timeline" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof packet overview summary" })).toBeInTheDocument();
     expect(document.getElementById("caseproof-demo-workflow")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-detail")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-overview")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-requirements")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-next-steps")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-progress-timeline")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
   });
 
@@ -8218,7 +8234,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
     expect(
       screen.queryByText(
-        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, accounts, labs, review"
+        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, next steps, timeline, accounts, labs, review"
       )
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Disabled safeguards")).not.toBeInTheDocument();

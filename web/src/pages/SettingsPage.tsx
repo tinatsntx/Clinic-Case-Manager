@@ -1044,6 +1044,8 @@ export function SettingsPage({
       { label: "Packet", status: "Visible", targetId: "caseproof-packet-detail" },
       { label: "Packet overview", status: "Visible", targetId: "caseproof-packet-overview" },
       { label: "Requirements", status: "Visible", targetId: "caseproof-packet-requirements" },
+      { label: "Next steps", status: "Visible", targetId: "caseproof-packet-next-steps" },
+      { label: "Timeline", status: "Visible", targetId: "caseproof-packet-progress-timeline" },
       {
         label: "Account scopes",
         status:
@@ -1240,7 +1242,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, accounts, labs, review</span>
+            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, next steps, timeline, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
@@ -1428,7 +1430,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof packet next steps">
+      <section className="content-band" aria-label="CaseProof packet next steps" id="caseproof-packet-next-steps">
         <div className="section-heading">
           <div>
             <h2>CaseProof packet next steps</h2>
@@ -1465,7 +1467,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof packet progress timeline">
+      <section className="content-band" aria-label="CaseProof packet progress timeline" id="caseproof-packet-progress-timeline">
         <div className="section-heading">
           <div>
             <h2>CaseProof packet progress timeline</h2>

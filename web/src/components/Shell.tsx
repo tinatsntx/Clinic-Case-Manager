@@ -51,7 +51,7 @@ export function Shell({
           <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />
           <div>
             <div className="brand-title">Clinic Case Manager</div>
-            <div className="brand-subtitle">CDL sync dashboard</div>
+            <div className="brand-subtitle">CDL sync workspace</div>
           </div>
         </div>
         <nav className="nav-stack" aria-label="Primary">

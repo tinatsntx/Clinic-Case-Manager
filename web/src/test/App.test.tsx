@@ -937,8 +937,14 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Freshness evidence")).toBeInTheDocument();
     expect(
-      within(readinessOverview).getByText(/Web data refresh (?:captured at|is not captured yet).+web build:/i)
+      within(readinessOverview).getByText(
+        /Use these labels to compare this browser session with CI evidence before changing patient data flow|Refresh web data before treating this browser session as current live-bundle evidence/i
+      )
     ).toBeInTheDocument();
+    const freshnessDetails = within(readinessOverview).getByLabelText("Freshness evidence details");
+    expect(within(freshnessDetails).getByText("Web build")).toBeInTheDocument();
+    expect(within(freshnessDetails).getByText("Last web refresh")).toBeInTheDocument();
+    expect(freshnessDetails).toHaveTextContent(/Web build.+Last web refresh/s);
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText("Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off.")
@@ -7934,6 +7940,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
+    expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();
     expect(screen.queryByText("Dashboard remains outside CaseProof")).not.toBeInTheDocument();
     expect(screen.queryByText("3 active scopes visible: VA clinic, Doctor office, Dental lab.")).not.toBeInTheDocument();
     expect(screen.queryByText("2 directory entries visible: CaseProof lab, Unmanaged lab.")).not.toBeInTheDocument();

@@ -14,8 +14,9 @@ Updated: 2026-07-03
 
 #### Current Coordination Currency Marker
 
-The latest CI-verified Patients loading/source-status slice, latest product-visible Settings slice, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
+The current local Settings CaseProof freshness evidence scanability slice, latest CI-verified Patients loading/source-status slice, latest product-visible Settings slice, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
+- Current local implementation slice in this working tree: Settings CaseProof freshness evidence scanability. The Settings-only `Freshness evidence` readiness card now splits `Web build` and `Last web refresh` into labeled read-only evidence rows so Tina can compare the browser session against CI evidence without changing patient data flow.
 - Latest pushed and CI-verified implementation slice in this working tree: Patients loading source-status visibility at `8bffe3e5be4b794860179871806831029cb4184d` (`feat: keep patient source status visible`), with Web Sync CI run `28689940210` passed.
 - Latest pushed and CI-verified Settings slice before this Patients visibility slice: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a` (`feat: collapse CaseProof human review choices`), with Web Sync CI run `28689484797` passed.
 - Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f` (`feat: collapse CaseProof settings proof ladder`), with Web Sync CI run `28689140874` passed.
@@ -32,6 +33,20 @@ The latest CI-verified Patients loading/source-status slice, latest product-visi
 - Latest CaseProof pilot-readiness feature marker remains Slice 454 at `3296e0fe2ef3bef46e17d4fa79f9e0dbc3489dc7`, with Web Sync CI run `28553612987` passed; that is historical feature provenance, not the latest runtime cleanup.
 - Latest Patients-facing visibility/refresh fix before the response-shape diagnostic is `c8f3b671019bad51c66bafebb6e56f7a1b86ca41`, with Web Sync CI run `28558296838` passed; repo/GitHub evidence still does not prove the deployed `cliniccasemanager.app` bundle is serving that commit. The CI-verified Patients response-shape/load-status diagnostic adds raw-array response parsing and explicit load-error copy to reduce blank-list ambiguity. The CI-verified Patients source-status diagnostic adds an always-visible read-only source strip on the Patients page.
 - Boundaries for the current Patients fallback/diagnostic work: no backend route, API endpoint, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
+
+#### Current Settings CaseProof Freshness Evidence Scanability
+
+This bounded Settings usability slice makes the existing freshness evidence easier to scan while keeping CaseProof out of Dashboard and Executive Report.
+
+- `web/src/pages/SettingsPage.tsx` extends the readiness item model with optional read-only evidence rows and uses them only for the existing Settings-owned `Freshness evidence` card.
+- The card now shows a short comparison-oriented note plus labeled `Web build` and `Last web refresh` rows from the existing `webBuildLabel` and `lastRefreshedAt` props.
+- `web/src/styles/app.css` adds compact definition-list styling so long build labels wrap without resizing the readiness grid.
+- `web/src/test/App.test.tsx` pins the labeled rows in Settings and keeps `Freshness evidence` / `Last web refresh` absent after returning to Dashboard.
+- `sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` keeps the new label out of `DashboardPage.tsx` and requires it in `SettingsPage.tsx`; Executive Report remains CaseProof-free under the existing guard.
+- Local verification passed: focused web Settings/Dashboard tests (1 file / 6 tests, 114 skipped), focused backend static/docs guards (2 files / 11 tests), full web suite (22 files / 357 tests), web build with the known large chunk warning, full backend suite (205 files / 1712 tests), backend build, Docker Compose config, `git diff --check` with CRLF warnings only, strict secret scan with no matches, and Dashboard/Executive source scan showing the freshness evidence labels only in Settings.
+- Known risk: this still does not prove deployed `cliniccasemanager.app` bundle freshness. It only makes the existing build/refresh evidence easier for Tina to compare.
+- Recommended next slice after verification: if Tina provides current live `Web build` / `Patient source status` evidence, use it for the Patients blank-list diagnosis; otherwise continue small Settings-owned CaseProof usability cleanup without Dashboard or Executive Report expansion.
+- Boundaries: no backend route, API method, API call, patient row derivation change, auth integration change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, CaseProof runtime expansion, Dashboard CaseProof surface, Executive Report CaseProof surface, pilot approval/start, or PHI behavior.
 
 #### Current Patients Loading Source-Status Visibility
 

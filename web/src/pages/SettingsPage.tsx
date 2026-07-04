@@ -188,6 +188,10 @@ interface ReadinessItem {
   status: string;
   detail: string;
   tone: ReadinessTone;
+  evidenceRows?: ReadonlyArray<{
+    label: string;
+    value: string;
+  }>;
 }
 
 export function SettingsPage({
@@ -928,7 +932,13 @@ export function SettingsPage({
         label: "Freshness evidence",
         status: lastRefreshedAt ? "Captured" : "Waiting",
         tone: lastRefreshedAt ? "good" : "neutral",
-        detail: `Web data refresh ${lastRefreshedAt ? "captured at" : "is"} ${formatFreshnessDate(lastRefreshedAt)}; web build: ${webBuildLabel}.`
+        detail: lastRefreshedAt
+          ? "Use these labels to compare this browser session with CI evidence before changing patient data flow."
+          : "Refresh web data before treating this browser session as current live-bundle evidence.",
+        evidenceRows: [
+          { label: "Web build", value: webBuildLabel },
+          { label: "Last web refresh", value: formatFreshnessDate(lastRefreshedAt) }
+        ]
       },
       {
         label: "Disabled safeguards",
@@ -1062,6 +1072,16 @@ export function SettingsPage({
                 <StatusPill tone={item.tone}>{item.status}</StatusPill>
               </div>
               <p>{item.detail}</p>
+              {item.evidenceRows ? (
+                <dl className="settings-readiness-evidence" aria-label={`${item.label} details`}>
+                  {item.evidenceRows.map((row) => (
+                    <div className="settings-readiness-evidence-row" key={row.label}>
+                      <dt>{row.label}</dt>
+                      <dd>{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
             </div>
           ))}
         </div>

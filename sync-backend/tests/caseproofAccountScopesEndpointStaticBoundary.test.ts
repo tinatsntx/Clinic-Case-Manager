@@ -107,6 +107,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement status");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-placement-status");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("No CaseProof tile, shortcut, or summary band");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Operations report stays CaseProof-free");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Current setup, readiness, and synthetic proof home");
@@ -124,6 +126,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup only");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("not Dashboard tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-readiness"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-placement-status"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('anchorId: "caseproof-placement-status"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-readiness-checklist"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-account-scopes"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-lab-directory"');

@@ -3,7 +3,7 @@
 Generated: 2026-06-18
 Status: proposed owner-approved direction, docs-first implementation plan.
 
-Current Settings-owned scanability continuation: after the proof-ladder summary slice, the Settings-only `CaseProof human review` proof now surfaces its existing synthetic `Needs review` item (`Shade - Scalar field`) before the local-only choices are opened, without adding routes, actions, Dashboard/Executive surfaces, writes, AI, uploads, sends, production enablement, or PHI behavior. The old Dashboard/Executive CaseProof roadmap items remain historical provenance only; current product placement keeps CaseProof setup/readiness/proof in Settings unless Tina explicitly approves a dedicated CaseProof workflow surface.
+Current Settings-owned scanability continuation: after the human-review attention summary slice surfaced the existing synthetic `Needs review` item (`Shade - Scalar field`), the Settings-only `CaseProof section map` now includes a `Placement` jump to the existing `Placement status` readout, using the stable `caseproof-placement-status` anchor and summary copy `Readiness, placement, checklist, proof, accounts, labs, review`. This keeps the Dashboard/Executive placement answer discoverable in Settings without adding routes, actions, Dashboard/Executive surfaces, writes, AI, uploads, sends, production enablement, or PHI behavior. The old Dashboard/Executive CaseProof roadmap items remain historical provenance only; current product placement keeps CaseProof setup/readiness/proof in Settings unless Tina explicitly approves a dedicated CaseProof workflow surface.
 
 ## One-line strategy
 

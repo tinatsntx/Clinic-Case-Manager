@@ -969,6 +969,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(placementDetails).getByText("Operations report stays CaseProof-free.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Settings")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home.")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Freshness evidence")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
@@ -996,7 +997,9 @@ describe("Clinic Case Manager web app", () => {
     );
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
-    expect(within(sectionMapRegion).getByText("Readiness, checklist, proof, accounts, labs, review")).toBeInTheDocument();
+    expect(
+      within(sectionMapRegion).getByText("Readiness, placement, checklist, proof, accounts, labs, review")
+    ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
         "Settings setup only: these are in-page jumps, not Dashboard tiles, account switches, or packet actions."
@@ -1005,6 +1008,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMapRegion).getByText("Settings")).toBeInTheDocument();
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
     await userEvent.click(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Collapsed/i }));
     expect(within(sectionMap).getByRole("button", { name: /Synthetic proof\s+Open/i })).toBeEnabled();
@@ -3157,6 +3161,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(placementDetails).getByText("Operations report stays CaseProof-free.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Settings")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home.")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Off")).toBeInTheDocument();
     expect(
@@ -3201,6 +3206,7 @@ describe("Clinic Case Manager web app", () => {
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Visible/i })).toBeEnabled();
@@ -8077,7 +8083,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
-    expect(screen.queryByText("Readiness, checklist, proof, accounts, labs, review")).not.toBeInTheDocument();
+    expect(screen.queryByText("Readiness, placement, checklist, proof, accounts, labs, review")).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/not Dashboard tiles/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();

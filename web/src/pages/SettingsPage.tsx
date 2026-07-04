@@ -188,6 +188,7 @@ interface ReadinessItem {
   status: string;
   detail: string;
   tone: ReadinessTone;
+  anchorId?: string;
   evidenceRows?: ReadonlyArray<{
     label: string;
     value: string;
@@ -948,6 +949,7 @@ export function SettingsPage({
         label: "Placement status",
         status: "Settings only",
         tone: "good",
+        anchorId: "caseproof-placement-status",
         detail:
           "Dashboard and Executive Report stay focused on synced operations; CaseProof setup and proof stay in Settings until a dedicated workflow is explicitly approved.",
         evidenceRows: [
@@ -999,6 +1001,7 @@ export function SettingsPage({
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
       { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
+      { label: "Placement", status: "Settings only", targetId: "caseproof-placement-status" },
       { label: "Checklist", status: "Visible", targetId: "caseproof-readiness-checklist" },
       {
         label: "Synthetic proof",
@@ -1143,7 +1146,7 @@ export function SettingsPage({
         </p>
         <div className="settings-readiness-overview" role="group" aria-label="CaseProof readiness overview">
           {readinessOverviewItems.map((item) => (
-            <div className="settings-readiness-overview-item" key={item.label}>
+            <div className="settings-readiness-overview-item" id={item.anchorId} key={item.label}>
               <div className="settings-readiness-overview-title">
                 <div className="settings-readiness-label">{item.label}</div>
                 <StatusPill tone={item.tone}>{item.status}</StatusPill>
@@ -1183,7 +1186,7 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, checklist, proof, accounts, labs, review</span>
+            <span>Readiness, placement, checklist, proof, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>

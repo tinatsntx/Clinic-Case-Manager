@@ -14,16 +14,17 @@ Updated: 2026-07-03
 
 #### Current Coordination Currency Marker
 
-The latest product-visible Settings slice, current Patients loading/source-status work, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
+The latest CI-verified Patients loading/source-status slice, latest product-visible Settings slice, current web build freshness header hardening, and the prior coordination cleanup are recorded here so the next session can resume from current evidence instead of historical Dashboard/Executive Report work.
 
-- Current local implementation slice in this working tree: Patients loading source-status visibility. The Patients page now keeps the read-only `Patient source status` strip visible even while patient rows are loading, so Dashboard snapshot count, patient endpoint state, case-fallback candidate count, visible rows, and web build evidence are visible before any empty-state copy appears.
-- Latest pushed and CI-verified implementation slice in this working tree: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a` (`feat: collapse CaseProof human review choices`), with Web Sync CI run `28689484797` passed.
+- Latest pushed and CI-verified implementation slice in this working tree: Patients loading source-status visibility at `8bffe3e5be4b794860179871806831029cb4184d` (`feat: keep patient source status visible`), with Web Sync CI run `28689940210` passed.
+- Latest pushed and CI-verified Settings slice before this Patients visibility slice: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a` (`feat: collapse CaseProof human review choices`), with Web Sync CI run `28689484797` passed.
 - Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f` (`feat: collapse CaseProof settings proof ladder`), with Web Sync CI run `28689140874` passed.
 - Latest CI-verified Patients implementation slice: Patients case-fallback hydration fix at `636da1ad372e8b3bd6fcb2dcb307f8cc3f373796` (`fix: hydrate patient fallback from cases`), with Web Sync CI run `28606086643` passed.
 - Latest CI-verified Patients source-status diagnostic: `eb62d7daa60dbb16afb67024189419f9a60c58d8` (`feat: show patient source status`), with Web Sync CI run `28604994876` passed.
 - Latest CI-verified Patients response-shape/load-status diagnostic: `d224c27da4114ba326bb157a784df5c0f73f1854` (`fix: diagnose patient list response states`), with Web Sync CI run `28604133643` passed.
 - Latest current product-visible Settings slice: Settings CaseProof human-review choices disclosure, CI-verified at `cf2886462c4ec601444c5c773abd2d4c11fe433a` with Web Sync CI run `28689484797` passed; previous CI-verified Settings slice is `bb7e2e81b49078ea49abe09c500888c5bb590d5f` (`feat: collapse CaseProof settings proof ladder`), with Web Sync CI run `28689140874` passed.
-- Latest status-only slice in this working tree: Web build freshness header hardening CI evidence refresh.
+- Latest status-only slice in this working tree: Patients loading source-status CI evidence refresh.
+- Previous status-only slice in this working tree: Web build freshness header hardening CI evidence refresh.
 - Latest coordination/status marker before this Web build freshness header CI evidence refresh: `6a3cc448b22c8b52327ee3ffc132c2c79d869330` (`docs: record CaseProof freshness evidence ci`), with Web Sync CI run `28601771517` passed.
 - Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a` (`docs: clarify CaseProof coordination currency`), with Web Sync CI run `28585035008` passed.
 - Latest current CaseProof runtime cleanup: Executive Report domain CaseProof payload cleanup at `5b6dd022bf9949ac5d7c34e31e704ec8af43a94b`, with Web Sync CI run `28584154750` passed.
@@ -40,8 +41,9 @@ This bounded Patients visibility slice reduces the blank-page feeling during slo
 - The strip continues to show Dashboard snapshot count, patient endpoint state, case-fallback candidate count, visible rows, and web build/refresh evidence from existing app state.
 - `web/src/test/App.test.tsx` pins the loading state: navigating from the Dashboard Patients card still shows the Patients heading, the source-status strip, `Waiting` endpoint state, visible row count `0`, `No rendered rows`, web build evidence, and the existing loading message.
 - Local verification passed: focused Patients/App suite (1 file / 10 tests, 110 skipped), focused backend docs/static guard (1 file / 7 tests), full web suite (22 files / 357 tests), web build with the known large chunk warning, full backend suite (205 files / 1712 tests), backend build, Docker Compose config, and `git diff --check` with CRLF warnings only.
+- Hosted verification passed: Web Sync CI run `28689940210` passed for `8bffe3e5be4b794860179871806831029cb4184d`, with backend, web, compose-config, security-scan, and artifact-guard jobs successful.
 - Known risk: this still does not prove deployed `cliniccasemanager.app` bundle freshness. If Tina's live page lacks the `Patient source status` strip, current repo evidence points to stale deployed/static bundle behavior rather than this current source.
-- Recommended next slice: push this visibility fix; after that, use Tina's visible sidebar `Web build` and Patients `Patient source status` to diagnose any remaining live blank-list report before changing data flow.
+- Recommended next slice: use Tina's visible sidebar `Web build` and Patients `Patient source status` to diagnose any remaining live blank-list report before changing patient data flow, or continue small Settings-owned CaseProof usability cleanup without moving CaseProof to Dashboard or Executive Report.
 - Boundaries: no backend route, API endpoint, API method, auth integration change, patient row derivation change, storage/URL state, write path, production flag, deploy execution, upload/storage, send, AI/model call, lab exchange, public link, account switching, account-scoped authorization/filtering, CaseProof runtime expansion, pilot approval/start, row invention from counts, or PHI behavior.
 
 #### Current Settings CaseProof Human-Review Choices Disclosure

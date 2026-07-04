@@ -309,7 +309,7 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Current Continuation Note$/mu)?.[0];
     expect(currentNoteHeader).toBeDefined();
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
-    expect(handoff).toContain("Latest local implementation slice in this working tree: Settings CaseProof human-review choices disclosure");
+    expect(handoff).toContain("Latest pushed and CI-verified implementation slice in this working tree: Settings CaseProof human-review choices disclosure");
     expect(handoff).toContain("Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f`, with Web Sync CI run `28689140874` passed.");
     expect(handoff).toContain("Latest status-only slice in this working tree: Web build freshness header hardening CI evidence refresh.");
     expect(handoff).toContain("Latest coordination/status marker before this Web build freshness header CI evidence refresh: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
@@ -339,7 +339,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Current CI-verified Patients response-shape/load-status diagnostic:");
     expect(handoff).toContain("Web Sync CI run `28604133643` passed for `d224c27da4114ba326bb157a784df5c0f73f1854`");
     expect(readRepoFile("session-status.md")).toContain("Latest status-only slice in this working tree: Web build freshness header hardening CI evidence refresh");
-    expect(readRepoFile("session-status.md")).toContain("Latest local implementation slice in this working tree: Settings CaseProof human-review choices disclosure.");
+    expect(readRepoFile("session-status.md")).toContain("Latest pushed and CI-verified implementation slice in this working tree: Settings CaseProof human-review choices disclosure at `cf2886462c4ec601444c5c773abd2d4c11fe433a`");
     expect(readRepoFile("session-status.md")).toContain("Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure.");
     expect(readRepoFile("session-status.md")).toContain("Current Settings CaseProof human-review choices disclosure:");
     expect(readRepoFile("session-status.md")).toContain("CaseProof human review choices");
@@ -360,7 +360,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Settings CaseProof Human-Review Choices Disclosure");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Previous Settings CaseProof Synthetic Proof Ladder Disclosure");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Web Build Freshness Header Hardening");
-    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest local implementation slice in this working tree: Settings CaseProof human-review choices disclosure");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest pushed and CI-verified implementation slice in this working tree: Settings CaseProof human-review choices disclosure");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest CI-verified implementation slice before this Settings disclosure: Settings CaseProof synthetic proof ladder disclosure at `bb7e2e81b49078ea49abe09c500888c5bb590d5f`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Hosted verification passed: Web Sync CI run `28688513239` passed for `fe6d8a02ec7350bcc526f074ce371fbc55cc1de4`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Handoff/Status Pointer Cleanup");

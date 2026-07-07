@@ -925,6 +925,7 @@ describe("Clinic Case Manager web app", () => {
     const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
     expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("14 readiness signals")).toBeInTheDocument();
     expect(within(readinessRegion).getAllByText("Read-only").length).toBeGreaterThan(0);
     expect(
       within(readinessRegion).getByText(

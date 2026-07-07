@@ -365,12 +365,17 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Current pushed and hosted-CI Settings CaseProof counted section-map groups slice:");
     expect(handoff).toContain("`Setup status (9)`, `Packet proof (10)`, and `Connections and review (3)`");
     expect(handoff).toContain("Web Sync CI run `28870157842` passed for `2da67895b13e82e55948f65a12cc5d42dbf09a10`");
+    expect(handoff).toContain("Current local Settings CaseProof readiness signal-count slice:");
+    expect(handoff).toContain("`14 readiness signals`");
+    expect(handoff).toContain("Hosted CI evidence is pending until this slice is pushed.");
     expect(handoff).toContain("Current pushed and hosted-CI Settings CaseProof grouped section map slice:");
     expect(handoff).toContain("grouping the existing `CaseProof section map` into `Setup status`, `Packet proof`, and `Connections and review`");
     expect(handoff).toContain("The packet group now exposes `Readiness checkpoints` instead of the vague `Rollup` map label");
     expect(handoff).toContain("Hosted verification passed: Web Sync CI run `28869081926` passed for `a668dfed1e4eb218babf88a3d067907a000b489c`");
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof grouped section map slice:");
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof counted section-map groups slice:");
+    expect(readRepoFile("session-status.md")).toContain("Current local Settings CaseProof readiness signal-count slice:");
+    expect(readRepoFile("session-status.md")).toContain("`14 readiness signals`");
     expect(readRepoFile("session-status.md")).toContain("`Setup status (9)`, `Packet proof (10)`, and `Connections and review (3)`");
     expect(readRepoFile("session-status.md")).toContain("Readiness checkpoints");
     expect(readRepoFile("session-status.md")).toContain("Web Sync CI run `28869081926` passed for `a668dfed1e4eb218babf88a3d067907a000b489c`");
@@ -384,6 +389,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain(
       "Current pushed and hosted-CI Web update refresh-status signal slice:"
     );
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current local Settings CaseProof readiness signal-count slice");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current local Settings CaseProof readiness signal-count slice:");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current pushed and hosted-CI Settings CaseProof counted section-map groups slice");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current pushed and hosted-CI Settings CaseProof counted section-map groups slice:");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current pushed and hosted-CI Settings CaseProof grouped section map slice");
@@ -546,6 +553,9 @@ describe("CaseProof runtime gate planning docs", () => {
     );
     expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain(
       `Web Sync CI run \`${latestCiParts?.run}\` passed for \`${latestCiParts?.sha}\``
+    );
+    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain(
+      "Settings CaseProof readiness signal-count current local status"
     );
     const packet = readRepoFile(".codex/mastermind-packet.md");
     expect(packet).toContain(`Slice ${latestCiParts?.slice}`);

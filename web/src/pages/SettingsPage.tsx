@@ -1018,6 +1018,7 @@ export function SettingsPage({
     readinessNextAction,
     webBuildLabel
   ]);
+  const readinessOverviewSignalCount = countText(readinessOverviewItems.length, "readiness signal");
 
   useEffect(() => {
     setSelectedPreviewAccountId(null);
@@ -1226,7 +1227,10 @@ export function SettingsPage({
             <h2>CaseProof readiness</h2>
             <span>Always visible, read-only, synthetic-safe</span>
           </div>
-          <StatusPill tone="neutral">Read-only</StatusPill>
+          <div className="status-cluster">
+            <StatusPill tone="neutral">{readinessOverviewSignalCount}</StatusPill>
+            <StatusPill tone="neutral">Read-only</StatusPill>
+          </div>
         </div>
         <p className="settings-readiness-boundary">
           This Settings-only panel always renders with backend availability, account-scope status, lab-directory

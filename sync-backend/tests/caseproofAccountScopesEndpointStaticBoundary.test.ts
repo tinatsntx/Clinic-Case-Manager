@@ -140,6 +140,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof Setup status (9) sections");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof Packet proof (10) sections");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof Connections and review (3) sections");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("readiness signal");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("main-screen tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof synthetic proof ladder");
@@ -151,6 +152,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings read-only table of contents");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Grouped read-only map for setup status");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("const groupLabel = `${group.label} (${groupItems.length})`;");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
+      'const readinessOverviewSignalCount = countText(readinessOverviewItems.length, "readiness signal");'
+    );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("{readinessOverviewSignalCount}");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof ${groupLabel} sections");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup status");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Packet proof");
@@ -236,6 +241,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain(
       "CaseProof Connections and review (3) sections"
     );
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("readiness signal");
     expect(readRepoFile("web/src/domain/executiveReportMetrics.ts")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
   });

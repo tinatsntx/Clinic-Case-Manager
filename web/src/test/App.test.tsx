@@ -1209,6 +1209,7 @@ describe("Clinic Case Manager web app", () => {
       "Self-Guided Review",
       "Controlled Staging Readiness",
       "Production Pilot Path",
+      "Pilot Evidence Checklist",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -1465,6 +1466,45 @@ describe("Clinic Case Manager web app", () => {
     expect(within(productionPilotPath).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(productionPilotPath).queryByRole("combobox")).not.toBeInTheDocument();
     expect(productionPilotPath.querySelector("form")).not.toBeInTheDocument();
+
+    const pilotEvidenceChecklist = within(mainSurface).getByRole("region", {
+      name: "CaseProof pilot evidence checklist section"
+    });
+    expect(
+      within(pilotEvidenceChecklist).getByRole("heading", { name: "Pilot Evidence Checklist" })
+    ).toBeInTheDocument();
+    expect(
+      within(pilotEvidenceChecklist).getByText("Read-only proof list for what an owner would review before a pilot.")
+    ).toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).getByText("Evidence only")).toBeInTheDocument();
+    const pilotEvidenceSurface = within(pilotEvidenceChecklist).getByRole("region", {
+      name: "CaseProof pilot evidence checklist surface"
+    });
+    expect(within(pilotEvidenceSurface).getByRole("heading", { name: "Evidence Checklist" })).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Demo proof")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Available")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Staging proof")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("PHI gate proof")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Rollback/support proof")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Required")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByRole("heading", { name: "Handoff Boundaries" })).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Owner GO")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Not granted")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Pilot start")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Blocked")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Production flag")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Runtime path")).toBeInTheDocument();
+    expect(within(pilotEvidenceSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(pilotEvidenceChecklist.querySelector("form")).not.toBeInTheDocument();
 
     const guidedOnboarding = within(mainSurface).getByRole("region", {
       name: "CaseProof guided onboarding section"

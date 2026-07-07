@@ -34,7 +34,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
+The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
 
 The visible path is intentionally passive:
 
@@ -50,6 +50,7 @@ The visible path is intentionally passive:
 - answer review prompts that ask whether the flow is followable, synthetic-only, visibly blocked where needed, and human-owned for the next action;
 - inspect controlled staging readiness that shows demo review evidence, workspace scope, account/lab proof, route posture, owner staging decision, synthetic-only data boundary, unavailable runtime actions, and separate pilot promotion gates;
 - inspect the production pilot path that shows staging outcome required first, owner go/no-go not granted, one-case pilot scope, owner-held evidence package, closed PHI approval, production flag off, unavailable operational exchange, and rollback/support required;
+- inspect the pilot evidence checklist that shows demo proof available, staging proof owner-held, PHI gate proof closed, rollback/support proof required, owner GO not granted, pilot start blocked, production flag off, and runtime path unavailable;
 - see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates.
 - follow static first-visit guidance for where to start, how to walk the synthetic demo, how to read minimized lab/account posture, and how to hand off closed gates for owner review.
 

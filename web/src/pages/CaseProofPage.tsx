@@ -315,6 +315,7 @@ export function CaseProofPage({
     "Self-Guided Review",
     "Controlled Staging Readiness",
     "Production Pilot Path",
+    "Pilot Evidence Checklist",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -783,6 +784,60 @@ export function CaseProofPage({
       detail: "Support owner, rollback path, and audit evidence must exist before any controlled production pilot."
     }
   ];
+  const pilotEvidenceChecklist: CaseProofSignal[] = [
+    {
+      label: "Demo proof",
+      status: "Available",
+      tone: "good",
+      detail:
+        "Trial Evaluation, Self-Guided Review, Controlled Staging Readiness, and Production Pilot Path show the demo review story without real data."
+    },
+    {
+      label: "Staging proof",
+      status: "Owner-held",
+      tone: "warn",
+      detail: "No staging result, owner decision, or pilot approval is saved or submitted from this module."
+    },
+    {
+      label: "PHI gate proof",
+      status: "Closed",
+      tone: "warn",
+      detail: "No PHI approval, real patient data, files, photos, identifiers, or live cases are available here."
+    },
+    {
+      label: "Rollback/support proof",
+      status: "Required",
+      tone: "warn",
+      detail: "Support owner, rollback path, audit evidence, and one-case scope must be reviewed before any pilot."
+    }
+  ];
+  const pilotEvidenceBoundaries: CaseProofSignal[] = [
+    {
+      label: "Owner GO",
+      status: "Not granted",
+      tone: "warn",
+      detail: "This checklist does not approve a pilot, open an entry window, or clear any production gate."
+    },
+    {
+      label: "Pilot start",
+      status: "Blocked",
+      tone: "warn",
+      detail: "No controlled staging start, production pilot start, or PHI entry can happen here."
+    },
+    {
+      label: "Production flag",
+      status: "Off",
+      tone: "neutral",
+      detail: "No runtime flag, backend route, environment setting, or deployment state is changed."
+    },
+    {
+      label: "Runtime path",
+      status: "Unavailable",
+      tone: "neutral",
+      detail:
+        "No write path, invite delivery, account provisioning, sending, uploads, public links, exchange, or AI runtime exists."
+    }
+  ];
   const guidedOnboarding: CaseProofSignal[] = [
     {
       label: "First screen",
@@ -1212,6 +1267,46 @@ export function CaseProofPage({
             <h3>Pilot Gates</h3>
             <div className="caseproof-mini-list">
               {productionPilotGates.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof pilot evidence checklist section">
+        <div className="section-heading">
+          <div>
+            <h2>Pilot Evidence Checklist</h2>
+            <span>Read-only proof list for what an owner would review before a pilot.</span>
+          </div>
+          <StatusPill tone="warn">Evidence only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof pilot evidence checklist surface">
+          <div className="caseproof-mini-group">
+            <h3>Evidence Checklist</h3>
+            <div className="caseproof-mini-list">
+              {pilotEvidenceChecklist.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Handoff Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {pilotEvidenceBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

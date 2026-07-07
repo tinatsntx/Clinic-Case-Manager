@@ -154,6 +154,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof production pilot path surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof pilot evidence checklist section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof pilot evidence checklist surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof guided onboarding section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof gates and next safe action"');
@@ -169,6 +175,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Path"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Evidence Checklist"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Guided Onboarding"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Next Safe Action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -259,6 +266,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production flag");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Operational exchange");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Rollback/support");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Read-only proof list for what an owner would review before a pilot."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evidence Checklist");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Handoff Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("PHI gate proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Rollback/support proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner GO");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot start");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Static first-visit guidance");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First screen");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo walkthrough");

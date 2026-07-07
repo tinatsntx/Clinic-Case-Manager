@@ -1740,7 +1740,7 @@ enum LabCaseCardScanService {
     private static func isLayoutOnlyPatientNameValue(_ value: String) -> Bool {
         let tokens = normalizedPatientSearchText(value).split(separator: " ").map(String.init)
         guard !tokens.isEmpty else { return true }
-        let layoutTokens: Set<String> = ["LAST", "FIRST", "MIDDLE", "MI"]
+        let layoutTokens: Set<String> = ["PATIENT", "PATIENTS", "NAME", "LAST", "FIRST", "MIDDLE", "MI"]
         return tokens.allSatisfy { layoutTokens.contains($0) }
     }
 

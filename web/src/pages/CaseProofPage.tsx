@@ -311,6 +311,7 @@ export function CaseProofPage({
     "Static Help",
     "Trial Workspace",
     "Trial Execution State",
+    "Trial Evaluation",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -560,6 +561,58 @@ export function CaseProofPage({
       status: "Off",
       tone: "neutral",
       detail: "Static help is available; AI help and case-packet review remain future, docs-grounded, human-reviewed, and non-diagnostic."
+    }
+  ];
+  const trialEvaluationGuide: CaseProofSignal[] = [
+    {
+      label: "What should I evaluate?",
+      status: "Demo clarity",
+      tone: "good",
+      detail: "Judge whether the synthetic workflow, setup checklist, packet readiness, missing-info state, and closed gates are understandable."
+    },
+    {
+      label: "What evidence should I inspect?",
+      status: "Synthetic proof",
+      tone: "good",
+      detail: `${packetRequirementsSummary.ready} packet requirements ready / ${packetRequirementsSummary.attention} review item; no real case data is used.`
+    },
+    {
+      label: "What questions remain?",
+      status: "Trial fit",
+      tone: "warn",
+      detail: "Use the visible account, lab, route blocker, and gate posture to decide what a controlled staging slice would need."
+    },
+    {
+      label: "Who owns the next step?",
+      status: "Owner review",
+      tone: "warn",
+      detail: "Tina or an owner scopes any future invite, workspace creation, staging proof, or production pilot outside this read-only module."
+    }
+  ];
+  const trialEvaluationReadout: CaseProofSignal[] = [
+    {
+      label: "Demo value",
+      status: "Reviewable",
+      tone: "good",
+      detail: "A lab can evaluate the product story without Tina narrating every section."
+    },
+    {
+      label: "Data safety",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The evaluation path displays generated proof only and avoids real accounts, cases, files, and PHI."
+    },
+    {
+      label: "Trial execution",
+      status: "Not started",
+      tone: "warn",
+      detail: "The demo can be judged, but it cannot create accounts, deliver invites, exchange packets, or start staging."
+    },
+    {
+      label: "Go-live path",
+      status: "Closed gate",
+      tone: "warn",
+      detail: "Production pilot remains separate from evaluation and requires explicit owner, safety, PHI, and governance approval."
     }
   ];
   const guidedOnboarding: CaseProofSignal[] = [
@@ -831,6 +884,46 @@ export function CaseProofPage({
             <h3>Controlled Pilot Gates</h3>
             <div className="caseproof-mini-list">
               {controlledPilotGates.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial evaluation section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Evaluation</h2>
+            <span>Lab-facing readout for judging the synthetic demo without starting trial execution.</span>
+          </div>
+          <StatusPill tone="good">Reviewable demo</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial evaluation surface">
+          <div className="caseproof-mini-group">
+            <h3>Evaluation Guide</h3>
+            <div className="caseproof-mini-list">
+              {trialEvaluationGuide.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Evaluation Readout</h3>
+            <div className="caseproof-mini-list">
+              {trialEvaluationReadout.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

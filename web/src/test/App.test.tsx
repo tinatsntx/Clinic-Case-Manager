@@ -1205,6 +1205,7 @@ describe("Clinic Case Manager web app", () => {
       "Static Help",
       "Trial Workspace",
       "Trial Execution State",
+      "Trial Evaluation",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -1315,6 +1316,42 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialExecution).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialExecution).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(trialExecution).queryByRole("radio")).not.toBeInTheDocument();
+
+    const trialEvaluation = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial evaluation section"
+    });
+    expect(within(trialEvaluation).getByRole("heading", { name: "Trial Evaluation" })).toBeInTheDocument();
+    expect(
+      within(trialEvaluation).getByText("Lab-facing readout for judging the synthetic demo without starting trial execution.")
+    ).toBeInTheDocument();
+    expect(within(trialEvaluation).getByText("Reviewable demo")).toBeInTheDocument();
+    const trialEvaluationGuide = within(trialEvaluation).getByRole("region", {
+      name: "CaseProof trial evaluation surface"
+    });
+    expect(within(trialEvaluationGuide).getByRole("heading", { name: "Evaluation Guide" })).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("What should I evaluate?")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Demo clarity")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("What evidence should I inspect?")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Synthetic proof")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("What questions remain?")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Trial fit")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Who owns the next step?")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Owner review")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByRole("heading", { name: "Evaluation Readout" })).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Demo value")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Reviewable")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Data safety")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Trial execution")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Not started")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Go-live path")).toBeInTheDocument();
+    expect(within(trialEvaluationGuide).getByText("Closed gate")).toBeInTheDocument();
+    expect(within(trialEvaluation).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialEvaluation).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialEvaluation).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialEvaluation).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialEvaluation).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialEvaluation).queryByRole("combobox")).not.toBeInTheDocument();
 
     const guidedOnboarding = within(mainSurface).getByRole("region", {
       name: "CaseProof guided onboarding section"

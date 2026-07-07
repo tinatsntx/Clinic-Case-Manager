@@ -130,6 +130,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof controlled trial execution state"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial evaluation section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial evaluation surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof guided onboarding section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof gates and next safe action"');
@@ -141,6 +147,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Static Help"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Guided Onboarding"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Next Safe Action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -184,6 +191,14 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Not started");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Controlled staging");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("External exchange");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evaluation Guide");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evaluation Readout");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("What should I evaluate?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo clarity");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Synthetic proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial fit");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Who owns the next step?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("evaluation path displays generated proof only");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Static first-visit guidance");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First screen");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo walkthrough");

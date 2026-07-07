@@ -1204,6 +1204,7 @@ describe("Clinic Case Manager web app", () => {
       "Getting Started",
       "Static Help",
       "Trial Workspace",
+      "Trial Execution State",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -1282,6 +1283,38 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialWorkspace).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("radio")).not.toBeInTheDocument();
+
+    const trialExecution = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial execution state section"
+    });
+    expect(within(trialExecution).getByRole("heading", { name: "Trial Execution State" })).toBeInTheDocument();
+    expect(
+      within(trialExecution).getByText("Closed-gate view of what a trial can inspect versus what is still not started.")
+    ).toBeInTheDocument();
+    expect(within(trialExecution).getAllByText("Not started")).toHaveLength(2);
+    const controlledTrialState = within(trialExecution).getByRole("region", {
+      name: "CaseProof controlled trial execution state"
+    });
+    expect(within(controlledTrialState).getByRole("heading", { name: "Execution State" })).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Trial scope")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Demo workspace only")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Trial account")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Not provisioned")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Trial user landing")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Guided only")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Execution state")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByRole("heading", { name: "Controlled Pilot Gates" })).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Controlled staging")).toBeInTheDocument();
+    expect(within(controlledTrialState).getAllByText("Closed gate")).toHaveLength(2);
+    expect(within(controlledTrialState).getByText("External exchange")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("AI help/runtime")).toBeInTheDocument();
+    expect(within(controlledTrialState).getByText("Off")).toBeInTheDocument();
+    expect(within(trialExecution).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialExecution).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialExecution).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialExecution).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialExecution).queryByRole("radio")).not.toBeInTheDocument();
 
     const guidedOnboarding = within(mainSurface).getByRole("region", {
       name: "CaseProof guided onboarding section"

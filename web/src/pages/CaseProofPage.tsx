@@ -310,6 +310,7 @@ export function CaseProofPage({
     "Getting Started",
     "Static Help",
     "Trial Workspace",
+    "Trial Execution State",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -507,6 +508,58 @@ export function CaseProofPage({
       status: "Closed gate",
       tone: "warn",
       detail: "Controlled staging and PHI production pilot entry still require separate owner-approved gates."
+    }
+  ];
+  const trialExecutionState: CaseProofSignal[] = [
+    {
+      label: "Trial scope",
+      status: "Demo workspace only",
+      tone: "good",
+      detail: "Execution state is based on synthetic proof; no real lab workspace is created."
+    },
+    {
+      label: "Trial account",
+      status: "Not provisioned",
+      tone: "neutral",
+      detail: "No invite acceptance, account provisioning, or account switching path is present."
+    },
+    {
+      label: "Trial user landing",
+      status: "Guided only",
+      tone: "good",
+      detail: "A trial user can read onboarding, setup, help, and demo walkthrough before any runtime invite flow exists."
+    },
+    {
+      label: "Execution state",
+      status: "Not started",
+      tone: "warn",
+      detail: "The module explains the path but does not start staging, exchange, delivery, or pilot activity."
+    }
+  ];
+  const controlledPilotGates: CaseProofSignal[] = [
+    {
+      label: "Controlled staging",
+      status: "Closed gate",
+      tone: "warn",
+      detail: "Requires separate owner-approved staging evidence before any non-demo trial execution."
+    },
+    {
+      label: "Production pilot",
+      status: "Closed gate",
+      tone: "warn",
+      detail: "Requires separate PHI, production, safety, and governance approval before any live pilot."
+    },
+    {
+      label: "External exchange",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No sending, automatic email, upload/storage, public link, or lab exchange runtime exists here."
+    },
+    {
+      label: "AI help/runtime",
+      status: "Off",
+      tone: "neutral",
+      detail: "Static help is available; AI help and case-packet review remain future, docs-grounded, human-reviewed, and non-diagnostic."
     }
   ];
   const guidedOnboarding: CaseProofSignal[] = [
@@ -738,6 +791,46 @@ export function CaseProofPage({
             <h3>Trial Gate Checklist</h3>
             <div className="caseproof-mini-list">
               {trialGateChecklist.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial execution state section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Execution State</h2>
+            <span>Closed-gate view of what a trial can inspect versus what is still not started.</span>
+          </div>
+          <StatusPill tone="warn">Not started</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof controlled trial execution state">
+          <div className="caseproof-mini-group">
+            <h3>Execution State</h3>
+            <div className="caseproof-mini-list">
+              {trialExecutionState.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Controlled Pilot Gates</h3>
+            <div className="caseproof-mini-list">
+              {controlledPilotGates.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

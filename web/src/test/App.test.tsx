@@ -8641,6 +8641,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(secondDetail).getByText("Linked Tasks (0)")).toBeInTheDocument();
   });
 
+  it("opens patient detail from the dashboard Patients tile without reloading the list", async () => {
+    const listPatients = vi
+      .fn()
+      .mockResolvedValueOnce(syntheticPatientsForTests)
+      .mockImplementation(() => new Promise<PatientEnvelope[] | null>(() => {}));
+
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients,
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+        })}
+        initialSession={viewerSession}
+      />
+    );
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+
+    await userEvent.click(patientButton);
+
+    await screen.findByRole("heading", { name: "Patients" });
+    await screen.findByRole("button", { name: "Open patient SYNTHETIC, P5001" });
+    await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Open patient SYNTHETIC, P5001" }));
+
+    const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, P5001" });
+    expect(within(detail).getByRole("heading", { name: "SYNTHETIC, P5001" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading patient records...")).not.toBeInTheDocument();
+    await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(1));
+  });
+
   it("links patient detail to matching CDL cases by display key", async () => {
     const matchingPatient: PatientEnvelope = {
       ...syntheticPatientsForTests[0],

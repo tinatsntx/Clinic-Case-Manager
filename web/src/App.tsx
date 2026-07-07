@@ -647,12 +647,13 @@ function AppContent({
   }, [apiClient, route.name]);
 
   useEffect(() => {
-    if (route.name !== "device-records" && route.name !== "patients" && route.name !== "tasks") {
+    const syncViewRouteName = route.name;
+    if (syncViewRouteName !== "device-records" && syncViewRouteName !== "patients" && syncViewRouteName !== "tasks") {
       return;
     }
     let cancelled = false;
     (async () => {
-      if (route.name === "device-records") {
+      if (syncViewRouteName === "device-records") {
         const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
           loadPatientsForSyncView(),
           loadOptionalSyncList(apiClient.listTaskItems()),
@@ -663,7 +664,7 @@ function AppContent({
           setSyncTaskItems(taskItemsResult);
           setSyncOperationalAssets(operationalAssetsResult);
         }
-      } else if (route.name === "patients") {
+      } else if (syncViewRouteName === "patients") {
         const patientsResult = await loadPatientsForSyncView();
         if (cancelled) {
           return;
@@ -674,7 +675,7 @@ function AppContent({
         if (!cancelled) {
           setSyncTaskItems(taskItemsResult);
         }
-      } else if (route.name === "tasks") {
+      } else if (syncViewRouteName === "tasks") {
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
         if (cancelled) {
           return;
@@ -690,7 +691,7 @@ function AppContent({
     return () => {
       cancelled = true;
     };
-  }, [apiClient, loadPatientsForSyncView, route]);
+  }, [apiClient, loadPatientsForSyncView, route.name]);
 
   useEffect(() => {
     if (route.name !== "settings") {

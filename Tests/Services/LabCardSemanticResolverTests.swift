@@ -116,7 +116,7 @@ final class LabCardSemanticResolverTests: XCTestCase {
         XCTAssertNil(result.patientResolution)
     }
 
-    func testFixedProsthodonticsHeaderWithLabeledIdentifierCreatesOnlyPartialPatientHint() {
+    func testFixedProsthodonticsHeaderWithLabeledIdentifierDoesNotCreatePatientIdentity() {
         let result = LabCardSemanticResolver.resolve(
             evidence: [
                 evidence(.patientName, "Fixed Prosthodontics"),
@@ -127,14 +127,12 @@ final class LabCardSemanticResolverTests: XCTestCase {
             knownDoctors: ["PHU TRAN"]
         )
 
-        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "UNKNOWN, ?7481")
-        XCTAssertNil(result.patientResolution?.canonicalPatientID)
-        XCTAssertFalse(result.patientResolution?.matchedExistingPatient ?? true)
+        XCTAssertNil(result.patientResolution)
         XCTAssertEqual(result.doctorName, "PHU TRAN")
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
-    func testApplianceDescriptionWithLabeledIdentifierCreatesOnlyPartialPatientHint() {
+    func testApplianceDescriptionWithLabeledIdentifierDoesNotCreatePatientIdentity() {
         let result = LabCardSemanticResolver.resolve(
             evidence: [
                 evidence(.patientName, "Appliance Description U L Implant Denture"),
@@ -145,9 +143,7 @@ final class LabCardSemanticResolverTests: XCTestCase {
             knownDoctors: ["Dr Bhavani Venkatachalam"]
         )
 
-        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "UNKNOWN, ?2294")
-        XCTAssertNil(result.patientResolution?.canonicalPatientID)
-        XCTAssertFalse(result.patientResolution?.matchedExistingPatient ?? true)
+        XCTAssertNil(result.patientResolution)
         XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
         XCTAssertTrue(result.matchedKnownDoctor)
     }

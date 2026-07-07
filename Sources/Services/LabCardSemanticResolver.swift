@@ -101,14 +101,6 @@ enum LabCardSemanticResolver {
         }
 
         guard !names.isEmpty else {
-            if let visibleLast4 = identifier.last4,
-               let partialResolution = LabPatientLinkService.partialIdentifierResolution(last4: visibleLast4) {
-                return (
-                    partialResolution,
-                    "Patient name still needs confirmation.",
-                    averageConfidence(patientIdentifierEvidence)
-                )
-            }
             return (nil, "Patient needs confirmation.", nil)
         }
 

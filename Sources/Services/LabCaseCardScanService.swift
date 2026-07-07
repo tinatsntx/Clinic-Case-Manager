@@ -841,9 +841,38 @@ enum LabCaseCardScanService {
     }
 
     private static func partialPatientIdentifierResolution(from ocrText: String) -> LabPatientResolution? {
+        guard allowsPartialPatientIdentifierHint(from: ocrText) else { return nil }
         let candidates = explicitPatientLast4Candidates(from: ocrText, includeUnlabeledLongIdentifiers: false)
         guard candidates.count == 1, let last4 = candidates.first else { return nil }
         return LabPatientLinkService.partialIdentifierResolution(last4: last4)
+    }
+
+    private static func allowsPartialPatientIdentifierHint(from ocrText: String) -> Bool {
+        let normalizedText = ocrText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        let lines = normalizedText
+            .components(separatedBy: .newlines)
+            .map { normalizedCandidate($0) }
+            .filter { !$0.isEmpty }
+
+        var hasLayoutOnlyPatientNameField = false
+        var hasLabWorkDescriptor = false
+
+        for line in lines {
+            if patientNameFromLabeledLine(line) != nil {
+                return false
+            }
+            if isPatientNameLabel(line) {
+                hasLayoutOnlyPatientNameField = true
+            }
+            if isLabWorkDescriptorLine(line) {
+                hasLabWorkDescriptor = true
+            }
+        }
+
+        return hasLayoutOnlyPatientNameField && hasLabWorkDescriptor
     }
 
     private static func explicitPatientLast4Candidates(
@@ -1683,6 +1712,29 @@ enum LabCaseCardScanService {
             "AUG", "AUGUST", "SEP", "SEPT", "SEPTEMBER", "OCT", "OCTOBER", "NOV", "NOVEMBER",
             "DEC", "DECEMBER"
         ]
+    }
+
+    private static var labWorkDescriptorTokens: Set<String> {
+        [
+            "DENTAL", "LABORATORY", "CARD",
+            "COMPLETE", "PARTIAL", "PARTIA", "DENTURES", "DENTURE", "FIXED", "PROSTHODONTICS",
+            "PROSTHODONTIC", "APPLIANCE", "DESCRIPTION", "IMPLANT", "LAB", "PROCEDURES",
+            "PROCEDURE", "DIAGNOSTIC", "CUSTOM", "TRAYS", "TRAY", "WORKING", "CASTS",
+            "CAST", "ALTERED", "OCCLUSION", "RIMS", "RIM", "WAX", "ARTICULATION",
+            "SET", "FINISHING", "POLISHING", "ACRYLIC"
+        ]
+    }
+
+    private static func isLabWorkDescriptorLine(_ value: String) -> Bool {
+        let tokens = normalizedPatientSearchText(value).split(separator: " ").map(String.init)
+        guard !tokens.isEmpty else { return false }
+        let descriptorCount = tokens.filter { labWorkDescriptorTokens.contains($0) }.count
+        if descriptorCount >= 2 {
+            return true
+        }
+        return tokens.contains { token in
+            ["APPLIANCE", "DENTURE", "DENTURES", "PROSTHODONTICS", "PROSTHODONTIC"].contains(token)
+        }
     }
 
     private static func isLayoutOnlyPatientNameValue(_ value: String) -> Bool {

@@ -240,6 +240,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Web Sync CI run `28870157842` for `2da67895b13e82e55948f65a12cc5d42dbf09a10`");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).toContain("Settings CaseProof section-map signal statuses current pushed and hosted-CI status");
+    expect(visionLoopStatus).toContain("Readiness` now shows `14 readiness signals`");
+    expect(visionLoopStatus).toContain("Human review` now shows `1 needs review`");
+    expect(visionLoopStatus).toContain("Web Sync CI run `28872777568` for `f0ab4bb77b0c473ee70656ce6009a9c9649759b8`");
     expect(visionLoopStatus).toContain("Settings CaseProof counted section-map groups current pushed and hosted-CI status");
     expect(visionLoopStatus).toContain("Setup status (9)");
     expect(visionLoopStatus).toContain("Packet proof (10)");
@@ -365,6 +369,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Current pushed and hosted-CI Settings CaseProof counted section-map groups slice:");
     expect(handoff).toContain("`Setup status (9)`, `Packet proof (10)`, and `Connections and review (3)`");
     expect(handoff).toContain("Web Sync CI run `28870157842` passed for `2da67895b13e82e55948f65a12cc5d42dbf09a10`");
+    expect(handoff).toContain("Current pushed and hosted-CI Settings CaseProof section-map signal statuses slice:");
+    expect(handoff).toContain("`Readiness` now shows `14 readiness signals`");
+    expect(handoff).toContain("`Human review` now shows `1 needs review`");
+    expect(handoff).toContain("Web Sync CI run `28872777568` passed for `f0ab4bb77b0c473ee70656ce6009a9c9649759b8`");
     expect(handoff).toContain("Current pushed and hosted-CI Settings CaseProof readiness signal-count slice:");
     expect(handoff).toContain("`14 readiness signals`");
     expect(handoff).toContain("Web Sync CI run `28871563840` passed for `575e9908d943d90134de489821d714f9bbe08a3a`");
@@ -374,7 +382,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Hosted verification passed: Web Sync CI run `28869081926` passed for `a668dfed1e4eb218babf88a3d067907a000b489c`");
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof grouped section map slice:");
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof counted section-map groups slice:");
+    expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof section-map signal statuses slice:");
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Settings CaseProof readiness signal-count slice:");
+    expect(readRepoFile("session-status.md")).toContain("`Human review` now shows `1 needs review`");
+    expect(readRepoFile("session-status.md")).toContain("Web Sync CI run `28872777568` passed for `f0ab4bb77b0c473ee70656ce6009a9c9649759b8`");
     expect(readRepoFile("session-status.md")).toContain("`14 readiness signals`");
     expect(readRepoFile("session-status.md")).toContain("`Setup status (9)`, `Packet proof (10)`, and `Connections and review (3)`");
     expect(readRepoFile("session-status.md")).toContain("Readiness checkpoints");
@@ -389,6 +400,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain(
       "Current pushed and hosted-CI Web update refresh-status signal slice:"
     );
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current pushed and hosted-CI Settings CaseProof section-map signal statuses slice");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current pushed and hosted-CI Settings CaseProof section-map signal statuses slice:");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("`Human review` now shows `1 needs review`");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Web Sync CI run `28872777568` passed for `f0ab4bb77b0c473ee70656ce6009a9c9649759b8`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current pushed and hosted-CI Settings CaseProof readiness signal-count slice");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current pushed and hosted-CI Settings CaseProof readiness signal-count slice:");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current pushed and hosted-CI Settings CaseProof counted section-map groups slice");
@@ -397,6 +412,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current pushed and hosted-CI Settings CaseProof grouped section map slice:");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Dashboard/Executive source scan with no CaseProof strings in those pages/domains");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Web Sync CI run `28869081926` passed for `a668dfed1e4eb218babf88a3d067907a000b489c`");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Current Settings-owned scanability continuation");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Readiness 14 readiness signals");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Human review 1 needs review");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Web Sync CI run `28872777568` for `f0ab4bb77b0c473ee70656ce6009a9c9649759b8`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain(
       "Web Sync CI run `28867997475` passed for `aeaa4837077d381af0867da2359ade561d269f8f`"
     );

@@ -12,6 +12,10 @@ enum LabPatientLinkService {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
+        if let partialResolution = partialIdentifierResolution(fromInput: trimmed) {
+            return partialResolution
+        }
+
         let canonicalPatientID =
             PatientIdentityFormatter.canonicalPatientID(from: trimmed)
             ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(trimmed)
@@ -40,6 +44,21 @@ enum LabPatientLinkService {
             canonicalPatientID: canonicalPatientID,
             matchedExistingPatient: false
         )
+    }
+
+    static func partialIdentifierResolution(last4 rawValue: String?) -> LabPatientResolution? {
+        let digits = String((rawValue ?? "").filter(\.isNumber).suffix(4))
+        guard digits.count == 4 else { return nil }
+        return LabPatientResolution(
+            patientRecordID: nil,
+            patientDisplayKey: "UNKNOWN, ?\(digits)",
+            canonicalPatientID: nil,
+            matchedExistingPatient: false
+        )
+    }
+
+    static func isPartialIdentifierResolution(_ resolution: LabPatientResolution?) -> Bool {
+        partialIdentifierLast4(from: resolution?.patientDisplayKey) != nil
     }
 
     static func matches(_ row: LabWorkLog, patient: Patient) -> Bool {
@@ -143,10 +162,44 @@ enum LabPatientLinkService {
         return parts.joined(separator: " ")
     }
 
+    private static func partialIdentifierResolution(fromInput value: String) -> LabPatientResolution? {
+        guard let last4 = partialIdentifierLast4(from: value) else { return nil }
+        return partialIdentifierResolution(last4: last4)
+    }
+
+    private static func partialIdentifierLast4(from value: String?) -> String? {
+        let normalized = (value ?? "")
+            .uppercased()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let groups = firstMatchGroups(
+            in: normalized,
+            pattern: #"^\s*UNKNOWN\s*,?\s*\??\s*([0-9]{4})\s*$"#
+        ), groups.count >= 1 else {
+            return nil
+        }
+        return groups[0]
+    }
+
     private static func normalizedLastName(_ value: String?) -> String? {
         let normalized = (value ?? "")
             .uppercased()
             .replacingOccurrences(of: #"[^\p{L}]"#, with: "", options: .regularExpression)
         return normalized.isEmpty ? nil : normalized
+    }
+
+    private static func firstMatchGroups(in text: String, pattern: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let nsText = text as NSString
+        guard let match = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: nsText.length)) else {
+            return nil
+        }
+        var groups: [String] = []
+        for index in 1..<match.numberOfRanges {
+            let range = match.range(at: index)
+            if range.location != NSNotFound {
+                groups.append(nsText.substring(with: range))
+            }
+        }
+        return groups
     }
 }

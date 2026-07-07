@@ -69,9 +69,10 @@ struct AIExtractionResult {
     var metadata: [AIExtractionField: AIExtractionFieldMetadata]
     var patientIdentityHint: PatientIdentityHint?
     var patientIdentityMetadata: AIExtractionFieldMetadata?
+    var patientLast4Hint: String?
 
     var isEmpty: Bool {
-        values.isEmpty && patientIdentityHint == nil
+        values.isEmpty && patientIdentityHint == nil && patientLast4Hint == nil
     }
 }
 

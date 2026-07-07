@@ -1016,15 +1016,7 @@ private struct QuickLogSection: View {
         var parts: [String] = []
 
         if let patientResolution = result.patientResolution {
-            parts.append(
-                patientResolution.matchedExistingPatient
-                    ? (
-                        patientResolution.canonicalPatientID == nil
-                            ? "Patient name matched; patient ID still needs confirmation."
-                            : "Patient matched to an existing patient."
-                    )
-                    : "Patient filled in CDL format."
-            )
+            parts.append(caseCardScanPatientSuccessMessage(patientResolution))
         } else if existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             parts.append("Patient ID still needs confirmation.")
         }
@@ -2430,15 +2422,7 @@ private struct LabWorkDetailView: View {
         var parts: [String] = []
 
         if let patientResolution = result.patientResolution {
-            parts.append(
-                patientResolution.matchedExistingPatient
-                    ? (
-                        patientResolution.canonicalPatientID == nil
-                            ? "Patient name matched; patient ID still needs confirmation."
-                            : "Patient matched to an existing patient."
-                    )
-                    : "Patient filled in CDL format."
-            )
+            parts.append(caseCardScanPatientSuccessMessage(patientResolution))
         } else if existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             parts.append("Patient ID still needs confirmation.")
         }
@@ -2455,6 +2439,18 @@ private struct LabWorkDetailView: View {
 
         return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
     }
+}
+
+private func caseCardScanPatientSuccessMessage(_ patientResolution: LabPatientResolution) -> String {
+    if LabPatientLinkService.isPartialIdentifierResolution(patientResolution) {
+        return "Patient last 4 filled; patient name still needs confirmation."
+    }
+    if patientResolution.matchedExistingPatient {
+        return patientResolution.canonicalPatientID == nil
+            ? "Patient name matched; patient ID still needs confirmation."
+            : "Patient matched to an existing patient."
+    }
+    return "Patient filled in CDL format."
 }
 
 private func caseCardScanCanApplyValue(

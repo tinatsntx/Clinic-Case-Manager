@@ -601,7 +601,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.doctorName, "Preeti Naik")
     }
 
-    func testScanResultDoesNotBuildPatientFromFixedProsthodonticsHeaderAndVisibleLast4() {
+    func testScanResultUsesLabeledSSNAsPartialPatientHintWhenNameIsUnreadable() {
         let ocrText = """
         DENTAL LABORATORY CARD
         Fixed - Prosthodontics
@@ -616,12 +616,14 @@ final class LabCaseCardScanServiceTests: XCTestCase {
             knownDoctors: ["PHU TRAN"]
         )
 
-        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "UNKNOWN, ?7481")
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertFalse(result.patientResolution?.matchedExistingPatient ?? true)
         XCTAssertEqual(result.doctorName, "PHU TRAN")
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
-    func testScanResultDoesNotBuildPatientFromApplianceDescriptionAndVisibleLast4() {
+    func testScanResultUsesApplianceDescriptionSSNAsPartialPatientHintOnly() {
         let ocrText = """
         DENTAL LABORATORY CARD
         Patient Name
@@ -636,7 +638,9 @@ final class LabCaseCardScanServiceTests: XCTestCase {
             knownDoctors: ["Dr Bhavani Venkatachalam"]
         )
 
-        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "UNKNOWN, ?2294")
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertFalse(result.patientResolution?.matchedExistingPatient ?? true)
         XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
         XCTAssertTrue(result.matchedKnownDoctor)
     }

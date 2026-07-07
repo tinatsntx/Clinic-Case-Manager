@@ -14,7 +14,8 @@ final class AIExtractionServiceTests: XCTestCase {
             values: [:],
             metadata: [:],
             patientIdentityHint: nil,
-            patientIdentityMetadata: nil
+            patientIdentityMetadata: nil,
+            patientLast4Hint: nil
         )
         XCTAssertTrue(empty.isEmpty)
 
@@ -22,7 +23,8 @@ final class AIExtractionServiceTests: XCTestCase {
             values: [.doctor: "Dr Test"],
             metadata: [:],
             patientIdentityHint: nil,
-            patientIdentityMetadata: nil
+            patientIdentityMetadata: nil,
+            patientLast4Hint: nil
         )
         XCTAssertFalse(withValue.isEmpty)
 
@@ -30,8 +32,18 @@ final class AIExtractionServiceTests: XCTestCase {
             values: [:],
             metadata: [:],
             patientIdentityHint: PatientIdentityHint(lastName: "DOE", firstInitial: "J", last4: "1234"),
-            patientIdentityMetadata: nil
+            patientIdentityMetadata: nil,
+            patientLast4Hint: nil
         )
         XCTAssertFalse(withPatientHint.isEmpty)
+
+        let withPatientLast4Hint = AIExtractionResult(
+            values: [:],
+            metadata: [:],
+            patientIdentityHint: nil,
+            patientIdentityMetadata: nil,
+            patientLast4Hint: "1234"
+        )
+        XCTAssertFalse(withPatientLast4Hint.isEmpty)
     }
 }

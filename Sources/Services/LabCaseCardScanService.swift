@@ -108,7 +108,9 @@ enum LabCaseCardScanService {
             knownDoctors: knownDoctors
         )
 
-        if structured.patientResolution != nil, structured.doctorName != nil {
+        if structured.patientResolution != nil,
+           !LabPatientLinkService.isPartialIdentifierResolution(structured.patientResolution),
+           structured.doctorName != nil {
             return LabCaseCardScanResult(
                 patientResolution: structured.patientResolution,
                 doctorName: structured.doctorName,
@@ -146,7 +148,10 @@ enum LabCaseCardScanService {
         )
 
         if structured.patientResolution != nil || structured.doctorName != nil {
-            let mergedPatientResolution = structured.patientResolution ?? fallback.patientResolution
+            let mergedPatientResolution = preferredPatientResolution([
+                structured.patientResolution,
+                fallback.patientResolution
+            ])
             let mergedDoctorResolution =
                 structuredDoctorResolution(
                     doctorName: structured.doctorName,
@@ -154,7 +159,7 @@ enum LabCaseCardScanService {
                 )
                 ?? fallback.doctorResolution
             let usedFallback =
-                structured.patientResolution == nil && fallback.patientResolution != nil
+                mergedPatientResolution == fallback.patientResolution && fallback.patientResolution != nil
                     || structured.doctorName == nil && fallback.doctorResolution != nil
 
             return LabCaseCardScanResult(
@@ -223,6 +228,10 @@ enum LabCaseCardScanService {
                 return existingPatient
             }
             return bestResolution
+        }
+
+        if let partialResolution = partialPatientIdentifierResolution(from: ocrText) {
+            return partialResolution
         }
 
         return existingPatient
@@ -471,6 +480,7 @@ enum LabCaseCardScanService {
             )
 
             let resolvedPatientResolution: LabPatientResolution?
+            let aiLast4Resolution = LabPatientLinkService.partialIdentifierResolution(last4: result.patientLast4Hint)
             if let aiPatientID = normalizedAIValue(result.values[.patientID]) {
                 resolvedPatientResolution =
                     validatedAIPatientResolution(
@@ -480,6 +490,7 @@ enum LabCaseCardScanService {
                         metadata: result.metadata[.patientID],
                         patientIdentityHint: result.patientIdentityHint
                     )
+                    ?? aiLast4Resolution
                     ?? localPatientResolution
             } else if let aiPatientHint = result.patientIdentityHint {
                 resolvedPatientResolution =
@@ -488,9 +499,10 @@ enum LabCaseCardScanService {
                         patients: patients,
                         metadata: result.patientIdentityMetadata
                     )
+                    ?? aiLast4Resolution
                     ?? localPatientResolution
             } else {
-                resolvedPatientResolution = localPatientResolution
+                resolvedPatientResolution = aiLast4Resolution ?? localPatientResolution
             }
 
             let resolvedDoctorResolution: DoctorResolution?
@@ -828,7 +840,16 @@ enum LabCaseCardScanService {
         return false
     }
 
-    private static func explicitPatientLast4Candidates(from ocrText: String) -> Set<String> {
+    private static func partialPatientIdentifierResolution(from ocrText: String) -> LabPatientResolution? {
+        let candidates = explicitPatientLast4Candidates(from: ocrText, includeUnlabeledLongIdentifiers: false)
+        guard candidates.count == 1, let last4 = candidates.first else { return nil }
+        return LabPatientLinkService.partialIdentifierResolution(last4: last4)
+    }
+
+    private static func explicitPatientLast4Candidates(
+        from ocrText: String,
+        includeUnlabeledLongIdentifiers: Bool = true
+    ) -> Set<String> {
         let normalizedText = ocrText
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -860,8 +881,10 @@ enum LabCaseCardScanService {
                 append(firstFourDigitToken(in: line), priority: 20)
             }
 
-            for last4 in longPatientIdentifierLast4Candidates(in: line) {
-                append(last4, priority: 10)
+            if includeUnlabeledLongIdentifiers {
+                for last4 in longPatientIdentifierLast4Candidates(in: line) {
+                    append(last4, priority: 10)
+                }
             }
         }
 

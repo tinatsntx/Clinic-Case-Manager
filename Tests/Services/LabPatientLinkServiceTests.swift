@@ -43,6 +43,19 @@ final class LabPatientLinkServiceTests: XCTestCase {
         XCTAssertEqual(resolution?.matchedExistingPatient, true)
     }
 
+    func testResolvePreservesPartialLast4HintWithoutCanonicalPatientID() {
+        let resolution = LabPatientLinkService.resolve(
+            input: "UNKNOWN, ?4443",
+            patients: []
+        )
+
+        XCTAssertEqual(resolution?.patientRecordID, nil)
+        XCTAssertEqual(resolution?.patientDisplayKey, "UNKNOWN, ?4443")
+        XCTAssertNil(resolution?.canonicalPatientID)
+        XCTAssertEqual(resolution?.matchedExistingPatient, false)
+        XCTAssertTrue(LabPatientLinkService.isPartialIdentifierResolution(resolution))
+    }
+
     func testMatchesFallsBackToCanonicalPatientIdentityForOlderRows() {
         let patient = Patient(firstName: "J", lastName: "JOFFRION", last4: "1980")
         let row = LabWorkLog(

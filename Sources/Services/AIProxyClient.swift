@@ -466,7 +466,8 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
             values: values,
             metadata: metadata,
             patientIdentityHint: patientIdentityHint,
-            patientIdentityMetadata: patientIdentityMetadata
+            patientIdentityMetadata: patientIdentityMetadata,
+            patientLast4Hint: normalizedPatientLast4(payload.patientLast4)
         )
     }
 
@@ -489,5 +490,10 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         }
 
         return canonical
+    }
+
+    private func normalizedPatientLast4(_ value: String?) -> String? {
+        let digits = String((value ?? "").filter(\.isNumber).suffix(4))
+        return digits.count == 4 ? digits : nil
     }
 }

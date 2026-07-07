@@ -7,6 +7,7 @@ export type AppRoute =
   | { name: "doctors" }
   | { name: "executive-report" }
   | { name: "reports" }
+  | { name: "caseproof" }
   | { name: "detail"; id: string }
   | { name: "new" }
   | { name: "edit"; id: string }

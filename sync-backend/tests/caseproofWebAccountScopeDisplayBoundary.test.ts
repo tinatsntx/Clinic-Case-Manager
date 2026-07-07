@@ -186,16 +186,21 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     );
   });
 
-  it("keeps account-scope loading Settings-only and non-selective", () => {
+  it("keeps account-scope loading limited to Settings and the CaseProof module, without account selection", () => {
     const appSource = readRepoFile("web/src/App.tsx");
 
-    expect(appSource).toContain('if (route.name !== "settings")');
+    expect(appSource).toContain('if (route.name !== "settings" && route.name !== "caseproof")');
     expect(appSource).toContain("setCaseProofAccountScopes(null);");
     expect(appSource).toContain(".listCaseProofAccountScopes()");
     expect(appSource).not.toMatch(
       /\b(?:activeAccount|selectedAccount|switchAccount|setActiveAccount|accountChoice|setAccount|caseProofAccountRoute|caseProofAccountParam)\b/u
     );
-    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/routes/routes.ts")).toContain('{ name: "caseproof" }');
+    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Account scope");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).not.toMatch(
+      /\b(?:activeAccount|selectedAccount|switchAccount|setActiveAccount|accountChoice|setAccount|localStorage|sessionStorage|URLSearchParams|location\.search)\b/u
+    );
   });
 
   it("keeps runtime web source free of account-switching, persisted account choice, and account query parameters", () => {

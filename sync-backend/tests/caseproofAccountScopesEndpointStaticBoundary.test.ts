@@ -93,13 +93,34 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(offenders.sort()).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
+      "web/src/components/Shell.tsx",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
+      "web/src/pages/CaseProofPage.tsx",
       "web/src/pages/SettingsPage.tsx",
+      "web/src/routes/routes.ts",
       "web/src/types.ts"
     ]);
-    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/routes/routes.ts")).toContain('{ name: "caseproof" }');
+    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/api/client.ts")).toContain('"/v1/caseproof/account-scopes"');
+    expect(readRepoFile("web/src/components/Shell.tsx")).toContain("ShieldCheck");
+    expect(readRepoFile("web/src/components/Shell.tsx")).toContain("CaseProof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof module summary"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof readiness status"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof synthetic packet summary"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof workflow boundaries"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No writes or create/update/delete calls.");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "No sending, dispatch, lab exchange, uploads, storage, or public links."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No AI/model calls or diagnostic behavior.");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "No production flag enablement, account switching, or PHI behavior."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).not.toMatch(
+      /\b(?:createCase|updateCase|deleteCase|createPatient|updatePatient|deletePatient|extractCaseFields|aiExtractAvailable|commitIphoneBackup|fetch|localStorage|sessionStorage)\b/u
+    );
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain('aria-label="CaseProof dashboard summary"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Account scope");
@@ -168,7 +189,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup status");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Packet proof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Connections and review");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("no navigation shortcuts");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
+      "no account switches, writes, sends, uploads, or packet actions"
+    );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no navigation shortcuts");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Settings setup only");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
@@ -210,16 +234,23 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-account-scopes"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-lab-directory"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup overview");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Current home");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof setup, readiness, and synthetic proof live in Settings");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("This is a Settings-only setup/status panel");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Module home");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
+      "CaseProof now has its own primary navigation module; detailed setup proof remains available in Settings"
+    );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("This Settings setup/status panel");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("This is not the main Dashboard");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Patients source status");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Compare Patient source status");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Visible surface");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup/status panel");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
+      "Primary navigation tab for overview and readiness"
+    );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
+      "Settings retains deeper read-only setup/proof detail"
+    );
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Synced clinical operations stay separate from setup proof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Operations reporting stays separate from CaseProof setup proof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Placement status");
@@ -228,8 +259,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Current setup, readiness, and synthetic proof home in Settings");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof synthetic proof ladder");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof human review choices");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup panel");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof readiness stays read-only in Settings");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup/status panel");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
+      "CaseProof readiness is visible in its own read-only module"
+    );
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("The main Dashboard and Executive Report stay focused on synced operations");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');

@@ -382,7 +382,13 @@ export function PatientsPage({
     patients && selectedPatientId
       ? patients.find((p) => !p.sync.deletedAt && patientMatchesSelection(p, selectedPatientId)) ?? null
       : null;
-  const selected = selectedPatientId ? routedSelected : localSelected;
+  const locallySelected =
+    localSelected && selectedPatientId && patientMatchesSelection(localSelected, selectedPatientId) && !localSelected.sync.deletedAt
+      ? localSelected
+      : null;
+  const selected = selectedPatientId
+    ? routedSelected ?? (loading || caseDerived || patients === null ? locallySelected : null)
+    : localSelected;
 
   function taskCountFor(patientId: string): number {
     if (!taskItems) return 0;

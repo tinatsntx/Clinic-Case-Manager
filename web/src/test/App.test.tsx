@@ -870,11 +870,13 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" })).toBeInTheDocument();
+    const mainSurface = screen.getByRole("main");
     expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof demo workflow" })).not.toBeInTheDocument();
-    expect(screen.queryByText("CaseProof")).not.toBeInTheDocument();
-    expect(screen.queryByText("CaseProof Demo")).not.toBeInTheDocument();
-    expect(screen.queryByText("SYN-WORKFLOW-001 - Demo readiness only")).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByText("CaseProof")).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByText("CaseProof Demo")).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByText("SYN-WORKFLOW-001 - Demo readiness only")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Archived CaseProof dashboard proof details")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard account-scope snapshot" })).not.toBeInTheDocument();
@@ -962,30 +964,32 @@ describe("Clinic Case Manager web app", () => {
       within(readinessOverview).getByText("Settings display, read-only probes, and the synthetic demo workflow.")
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Setup overview")).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Settings-owned")).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Settings detail")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
+        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay available in this Settings setup detail."
       )
     ).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Current home")).toBeInTheDocument();
-    expect(within(readinessOverview).getAllByText("Settings").length).toBeGreaterThan(0);
+    expect(within(readinessOverview).getByText("Module home")).toBeInTheDocument();
+    expect(within(readinessOverview).getAllByText("CaseProof tab").length).toBeGreaterThan(0);
     expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof setup, readiness, and synthetic proof live in Settings."
+        "CaseProof now has its own primary navigation module; detailed setup proof remains available in Settings."
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Visible surface")).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
+    expect(within(readinessOverview).getAllByText("CaseProof tab").length).toBeGreaterThan(0);
     expect(
       within(readinessOverview).getByText(
-        "CaseProof readiness stays read-only in Settings until a dedicated workflow is explicitly approved."
+        "CaseProof readiness is visible in its own read-only module without adding Dashboard or report clutter."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Visible surface details");
-    expect(within(placementDetails).getByText("CaseProof home")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Settings setup/status panel.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("CaseProof module")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Primary navigation tab for overview and readiness.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Setup proof")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Settings retains deeper read-only setup/proof detail.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Operational screens")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Synced clinical operations stay separate from setup proof.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Reports")).toBeInTheDocument();
@@ -1034,7 +1038,7 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        /Settings read-only table of contents:\s*CaseProof setup proof stays here with grouped setup, packet, and\s*connection\/review sections; no navigation shortcuts, account switches, or packet actions\./
+        /Settings read-only table of contents:\s*detailed CaseProof setup proof stays here with grouped setup, packet,\s*and connection\/review sections; no account switches, writes, sends, uploads, or packet actions\./
       )
     ).toBeInTheDocument();
     expect(within(sectionMapRegion).getAllByText("Settings").length).toBeGreaterThan(0);
@@ -1054,9 +1058,9 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(within(sectionMap).getByText("Account scope, lab directory, and human-review proof.")).toBeInTheDocument();
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+14 readiness signals/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Module home\s+CaseProof tab/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Surface\s+Settings only/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Surface\s+CaseProof tab/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Draft gate\s+Gated off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Gates\s+Partly off/i })).toBeEnabled();
@@ -1104,6 +1108,128 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+  });
+
+  it("opens the CaseProof module tab as a read-only visible surface", async () => {
+    const scopes = [
+      {
+        accountId: "acct-synthetic-clinic",
+        accountKind: "doctor_office",
+        userId: "synthetic-operator",
+        membershipRole: "operator",
+        patientData: "SYNTHETIC, S1234",
+        caseData: "SYN-CASE-DO-NOT-RENDER",
+        rawDbRow: "raw-row-do-not-render",
+        phi: "phi-do-not-render"
+      }
+    ] as unknown as CaseProofAccountScope[];
+    const labEntries = [
+      {
+        id: "lab.synthetic-ready",
+        entryKind: "caseproof_lab",
+        displayName: "Synthetic Ready Lab",
+        connectionStatus: "connected",
+        caseProofVerificationStatus: "verified",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: true,
+        synthetic: true,
+        patientData: "SYNTHETIC, S5678",
+        attachmentData: "attachment-do-not-render",
+        ocrText: "ocr-do-not-render",
+        aiResult: "ai-do-not-render"
+      }
+    ] as unknown as CaseProofLabDirectoryEntry[];
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(labEntries)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
+    expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
+
+    const primaryNav = screen.getByRole("navigation", { name: "Primary" });
+    await userEvent.click(within(primaryNav).getByRole("button", { name: "CaseProof" }));
+
+    const mainSurface = screen.getByRole("main");
+    expect(await within(mainSurface).findByRole("heading", { name: "CaseProof" })).toBeInTheDocument();
+    expect(within(mainSurface).getByText("Doctor-office module")).toBeInTheDocument();
+    await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+
+    const summary = within(mainSurface).getByRole("region", { name: "CaseProof module summary" });
+    expect(within(summary).getByText("Visible surface")).toBeInTheDocument();
+    expect(within(summary).getByText("CaseProof tab")).toBeInTheDocument();
+    expect(within(summary).getByText("Primary navigation module, not a Dashboard tile.")).toBeInTheDocument();
+    expect(within(summary).getByText("Next setup action")).toBeInTheDocument();
+
+    const readiness = within(mainSurface).getByRole("region", { name: "CaseProof readiness status" });
+    expect(within(readiness).getByText("CaseProof readiness")).toBeInTheDocument();
+    expect(within(readiness).getByText("Local/dev visible")).toBeInTheDocument();
+    expect(within(readiness).getByText("Backend")).toBeInTheDocument();
+    expect(within(readiness).getByText("Connected")).toBeInTheDocument();
+    expect(within(readiness).getByText("Account scope")).toBeInTheDocument();
+    expect(within(readiness).getByText("1 active")).toBeInTheDocument();
+    expect(within(readiness).getByText("Lab directory")).toBeInTheDocument();
+    expect(within(readiness).getByText("1 entry")).toBeInTheDocument();
+    expect(within(readiness).getByText("Draft exchange")).toBeInTheDocument();
+    expect(within(readiness).getByText("Gated off")).toBeInTheDocument();
+    expect(within(readiness).getByText("Safeguards")).toBeInTheDocument();
+    expect(within(readiness).getByText("Locked")).toBeInTheDocument();
+
+    const packetSummary = within(mainSurface).getByRole("region", { name: "CaseProof synthetic packet summary" });
+    expect(within(packetSummary).getByText("Synthetic packet proof")).toBeInTheDocument();
+    expect(within(packetSummary).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(packetSummary).getByText("Workflow")).toBeInTheDocument();
+    expect(within(packetSummary).getByText("Packet overview")).toBeInTheDocument();
+    expect(within(packetSummary).getByText("Human review")).toBeInTheDocument();
+
+    const boundaries = within(mainSurface).getByRole("region", { name: "CaseProof workflow boundaries" });
+    expect(within(boundaries).getByText("No writes or create/update/delete calls.")).toBeInTheDocument();
+    expect(within(boundaries).getByText("No sending, dispatch, lab exchange, uploads, storage, or public links.")).toBeInTheDocument();
+    expect(within(boundaries).getByText("No AI/model calls or diagnostic behavior.")).toBeInTheDocument();
+    expect(within(boundaries).getByText("No production flag enablement, account switching, or PHI behavior.")).toBeInTheDocument();
+
+    for (const deniedText of [
+      "SYNTHETIC, S1234",
+      "SYNTHETIC, S5678",
+      "SYN-CASE-DO-NOT-RENDER",
+      "raw-row-do-not-render",
+      "attachment-do-not-render",
+      "ocr-do-not-render",
+      "ai-do-not-render",
+      "phi-do-not-render"
+    ]) {
+      expect(within(mainSurface).queryByText(deniedText), deniedText).not.toBeInTheDocument();
+    }
+
+    expect(api.createCase).not.toHaveBeenCalled();
+    expect(api.updateCase).not.toHaveBeenCalled();
+    expect(api.deleteCase).not.toHaveBeenCalled();
+    expect(api.createPatient).not.toHaveBeenCalled();
+    expect(api.updatePatient).not.toHaveBeenCalled();
+    expect(api.deletePatient).not.toHaveBeenCalled();
+    expect(api.extractCaseFields).not.toHaveBeenCalled();
+    expect(api.aiExtractAvailable).not.toHaveBeenCalled();
+    expect(api.commitIphoneBackup).not.toHaveBeenCalled();
+    expect(within(mainSurface).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(mainSurface).getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
+      "Open setup details"
+    ]);
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|account|lab|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|account|lab|packet/i.test(String(key)))).toBe(false);
+
+    await userEvent.click(within(summary).getByRole("button", { name: "Open setup details" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+
+    storageSet.mockRestore();
+    storageRemove.mockRestore();
   });
 
   it("opens the collapsed CaseProof proof ladder from direct section-map proof jumps", async () => {
@@ -1597,8 +1723,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Synced CDL rows").length).toBeGreaterThan(0);
     expect(screen.getAllByText("iPhone snapshot").length).toBeGreaterThan(0);
     expect(screen.getByText(/No backend report history, automatic email send, or row-level lab write/i)).toBeInTheDocument();
-    expect(screen.queryByText(/CaseProof/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /Executive CaseProof/i })).not.toBeInTheDocument();
+    const executiveSurface = screen.getByRole("main");
+    expect(within(executiveSurface).queryByText(/CaseProof/i)).not.toBeInTheDocument();
+    expect(within(executiveSurface).queryByRole("region", { name: /Executive CaseProof/i })).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -3203,7 +3330,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
     expect(
       within(readinessRegion).getByText(
-        "This is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
+        "This Settings setup/status panel always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
       )
     ).toBeInTheDocument();
     expect(within(readinessRegion).getAllByText("Backend availability").length).toBeGreaterThan(0);
@@ -3263,7 +3390,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
     expect(
       within(readinessRegion).getByText(
-        "This is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
+        "This Settings setup/status panel always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
       )
     ).toBeInTheDocument();
     const readinessOverview = within(readinessRegion).getByRole("group", { name: "CaseProof readiness overview" });
@@ -3299,30 +3426,32 @@ describe("Clinic Case Manager web app", () => {
       within(readinessOverview).getByText("Settings display, read-only probes, and the synthetic demo workflow.")
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Setup overview")).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Settings-owned")).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Settings detail")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
+        "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay available in this Settings setup detail."
       )
     ).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Current home")).toBeInTheDocument();
-    expect(within(readinessOverview).getAllByText("Settings").length).toBeGreaterThan(0);
+    expect(within(readinessOverview).getByText("Module home")).toBeInTheDocument();
+    expect(within(readinessOverview).getAllByText("CaseProof tab").length).toBeGreaterThan(0);
     expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof setup, readiness, and synthetic proof live in Settings."
+        "CaseProof now has its own primary navigation module; detailed setup proof remains available in Settings."
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Visible surface")).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
+    expect(within(readinessOverview).getAllByText("CaseProof tab").length).toBeGreaterThan(0);
     expect(
       within(readinessOverview).getByText(
-        "CaseProof readiness stays read-only in Settings until a dedicated workflow is explicitly approved."
+        "CaseProof readiness is visible in its own read-only module without adding Dashboard or report clutter."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Visible surface details");
-    expect(within(placementDetails).getByText("CaseProof home")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Settings setup/status panel.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("CaseProof module")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Primary navigation tab for overview and readiness.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Setup proof")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Settings retains deeper read-only setup/proof detail.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Operational screens")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Synced clinical operations stay separate from setup proof.")).toBeInTheDocument();
     expect(within(placementDetails).getByText("Reports")).toBeInTheDocument();
@@ -3373,9 +3502,9 @@ describe("Clinic Case Manager web app", () => {
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
     const sectionMapRegion = screen.getByRole("region", { name: "CaseProof section map" });
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
-    expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Module home\s+CaseProof tab/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Surface\s+Settings only/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Surface\s+CaseProof tab/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Draft gate\s+Gated off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Gates\s+Routes responding/i })).toBeEnabled();
@@ -3698,7 +3827,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("raw-payload-do-not-render")).not.toBeInTheDocument();
   });
 
-  it("renders a Settings-only synthetic CaseProof demo workflow without actions, persistence, or extra APIs", async () => {
+  it("renders the synthetic CaseProof demo workflow without actions, persistence, or extra APIs", async () => {
     const storageSet = vi.spyOn(Storage.prototype, "setItem");
     const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
     const api = makeApi({
@@ -8184,7 +8313,7 @@ describe("Clinic Case Manager web app", () => {
     storageRemove.mockRestore();
   });
 
-  it("keeps CaseProof account and lab probe detail Settings-owned after returning to Dashboard", async () => {
+  it("keeps CaseProof account and lab probe detail out of Dashboard after returning from Settings", async () => {
     const scopes: CaseProofAccountScope[] = [
       {
         accountId: "acct-va",
@@ -8276,15 +8405,18 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/Settings read-only table of contents/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/no navigation shortcuts/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
-    expect(screen.queryByText("Current home")).not.toBeInTheDocument();
-    expect(screen.queryByText("CaseProof setup, readiness, and synthetic proof live in Settings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Module home")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("CaseProof now has its own primary navigation module; detailed setup proof remains available in Settings.")
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();
     expect(screen.queryByText("Patients source status")).not.toBeInTheDocument();
     expect(screen.queryByText(/Compare Patient source status, Endpoint Rows, Next Check, and Patient list mismatch/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Visible surface")).not.toBeInTheDocument();
-    expect(screen.queryByText("Settings only")).not.toBeInTheDocument();
-    expect(screen.queryByText("Settings setup/status panel.")).not.toBeInTheDocument();
+    expect(screen.queryByText("CaseProof tab")).not.toBeInTheDocument();
+    expect(screen.queryByText("Primary navigation tab for overview and readiness.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Settings retains deeper read-only setup/proof detail.")).not.toBeInTheDocument();
     expect(screen.queryByText("Synced clinical operations stay separate from setup proof.")).not.toBeInTheDocument();
     expect(screen.queryByText("Operations reporting stays separate from CaseProof setup proof.")).not.toBeInTheDocument();
     expect(screen.queryByText("Main Dashboard")).not.toBeInTheDocument();
@@ -8639,6 +8771,38 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByLabelText("Open details for SYNTHETIC, P5002")).toHaveAttribute("aria-selected", "true");
     expect(within(secondDetail).getByRole("heading", { name: "SYNTHETIC, P5002" })).toBeInTheDocument();
     expect(within(secondDetail).getByText("Linked Tasks (0)")).toBeInTheDocument();
+  });
+
+  it("keeps an opened patient detail visible when the patient source falls back", async () => {
+    const listPatients = vi
+      .fn()
+      .mockResolvedValueOnce(syntheticPatientsForTests)
+      .mockResolvedValueOnce([]);
+
+    render(
+      <App
+        apiClient={makeApi({
+          listCases: vi.fn().mockResolvedValue(cases),
+          listPatients,
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+        })}
+        initialSession={viewerSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+    await userEvent.click(screen.getByRole("button", { name: "Open patient SYNTHETIC, P5001" }));
+
+    const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, P5001" });
+    expect(within(detail).getByRole("heading", { name: "SYNTHETIC, P5001" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Refresh web data/i }));
+
+    expect(await screen.findByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Patient detail: SYNTHETIC, P5001" })).toBeInTheDocument();
+    await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(2));
   });
 
   it("opens patient detail from the dashboard Patients tile without reloading the list", async () => {

@@ -1,4 +1,4 @@
-import { Activity, ChartBar, ClipboardCheck, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Settings, Smartphone, Stethoscope, Upload, Users } from "lucide-react";
+import { Activity, ChartBar, ClipboardCheck, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Settings, ShieldCheck, Smartphone, Stethoscope, Upload, Users } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
@@ -72,6 +72,9 @@ export function Shell({
           </button>
           <button className={route.name === "reports" ? "active" : ""} onClick={() => setRoute({ name: "reports" })}>
             <FileText size={18} /> Reports
+          </button>
+          <button className={route.name === "caseproof" ? "active" : ""} onClick={() => setRoute({ name: "caseproof" })}>
+            <ShieldCheck size={18} /> CaseProof
           </button>
           <button className={route.name === "sync-review" ? "active" : ""} onClick={() => setRoute({ name: "sync-review" })}>
             <GitMerge size={18} /> Sync Review

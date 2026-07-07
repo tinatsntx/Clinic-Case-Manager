@@ -199,7 +199,7 @@ describe("CaseProof web account-scope display boundary", () => {
     ]);
   });
 
-  it("keeps the web display limited to App state and Settings", () => {
+  it("keeps the web display limited to App state, Settings, and the CaseProof module", () => {
     const matches = matchingFileTokens(webSurfaceFiles(), [
       { label: "CaseProof UI token", pattern: /\bCaseProof\b/u },
       { label: "caseproof route token", pattern: /caseproof|case-proof/iu },
@@ -216,14 +216,20 @@ describe("CaseProof web account-scope display boundary", () => {
 
     expect(files).toEqual([
       "web/src/App.tsx",
-      "web/src/pages/SettingsPage.tsx"
+      "web/src/components/Shell.tsx",
+      "web/src/pages/CaseProofPage.tsx",
+      "web/src/pages/SettingsPage.tsx",
+      "web/src/routes/routes.ts"
     ]);
-    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/routes/routes.ts")).toContain('| { name: "caseproof" }');
+    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toMatch(/\bCaseProof\b/u);
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof readiness status"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toMatch(/\b(?:activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).not.toMatch(/\b(?:activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
   });
 
   it("keeps web source free of local or session account-scope persistence", () => {

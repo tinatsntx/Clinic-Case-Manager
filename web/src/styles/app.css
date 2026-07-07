@@ -462,6 +462,40 @@ label {
   outline-offset: 3px;
 }
 
+.caseproof-module .page-header {
+  border-bottom: 1px solid var(--ccm-divider);
+  padding-bottom: 4px;
+}
+
+.caseproof-summary-card {
+  display: grid;
+  gap: 14px;
+}
+
+.caseproof-proof-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.caseproof-boundary-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.caseproof-boundary-list span {
+  display: grid;
+  align-content: center;
+  min-height: 54px;
+  padding: 11px 12px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-selected-field);
+  color: var(--ccm-secondary-text);
+  font-weight: 700;
+}
+
 .metric-card,
 .content-band,
 .timeline-band,

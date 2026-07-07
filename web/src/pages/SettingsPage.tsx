@@ -956,26 +956,27 @@ export function SettingsPage({
       },
       {
         label: "Setup overview",
-        status: "Settings-owned",
+        status: "Settings detail",
         tone: "neutral",
         detail:
-          "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay in this Settings setup panel."
+          "Account scope, lab directory, draft gates, synthetic workflow, and human review proof stay available in this Settings setup detail."
       },
       {
-        label: "Current home",
-        status: "Settings",
+        label: "Module home",
+        status: "CaseProof tab",
         tone: "good",
         anchorId: "caseproof-current-home",
-        detail: "CaseProof setup, readiness, and synthetic proof live in Settings."
+        detail: "CaseProof now has its own primary navigation module; detailed setup proof remains available in Settings."
       },
       {
         label: "Visible surface",
-        status: "Settings only",
+        status: "CaseProof tab",
         tone: "good",
         anchorId: "caseproof-placement-status",
-        detail: "CaseProof readiness stays read-only in Settings until a dedicated workflow is explicitly approved.",
+        detail: "CaseProof readiness is visible in its own read-only module without adding Dashboard or report clutter.",
         evidenceRows: [
-          { label: "CaseProof home", value: "Settings setup/status panel." },
+          { label: "CaseProof module", value: "Primary navigation tab for overview and readiness." },
+          { label: "Setup proof", value: "Settings retains deeper read-only setup/proof detail." },
           { label: "Operational screens", value: "Synced clinical operations stay separate from setup proof." },
           { label: "Reports", value: "Operations reporting stays separate from CaseProof setup proof." }
         ]
@@ -1034,7 +1035,7 @@ export function SettingsPage({
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
       { label: "Readiness", status: readinessOverviewSignalCount, targetId: "caseproof-readiness", group: "Setup status" },
-      { label: "Current home", status: "Settings", targetId: "caseproof-current-home", group: "Setup status" },
+      { label: "Module home", status: "CaseProof tab", targetId: "caseproof-current-home", group: "Setup status" },
       {
         label: "Backend",
         status: backendConnected ? "Connected" : "Unavailable",
@@ -1043,7 +1044,7 @@ export function SettingsPage({
       },
       {
         label: "Surface",
-        status: "Settings only",
+        status: "CaseProof tab",
         targetId: "caseproof-placement-status",
         group: "Setup status"
       },
@@ -1244,9 +1245,9 @@ export function SettingsPage({
           </div>
         </div>
         <p className="settings-readiness-boundary">
-          This is a Settings-only setup/status panel. It always renders with backend availability, account-scope
-          status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup
-          action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement.
+          This Settings setup/status panel always renders with backend availability, account-scope status,
+          lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It
+          exposes no writes, PHI behavior, sending, uploads, AI, or production enablement.
         </p>
         <div className="settings-readiness-overview" role="group" aria-label="CaseProof readiness overview">
           {readinessOverviewItems.map((item) => (
@@ -1295,8 +1296,8 @@ export function SettingsPage({
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
         <p className="settings-caseproof-section-map-note">
-          Settings read-only table of contents: CaseProof setup proof stays here with grouped setup, packet, and
-          connection/review sections; no navigation shortcuts, account switches, or packet actions.
+          Settings read-only table of contents: detailed CaseProof setup proof stays here with grouped setup, packet,
+          and connection/review sections; no account switches, writes, sends, uploads, or packet actions.
         </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
           {caseProofSectionMapGroups.map((group) => {

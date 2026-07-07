@@ -23,6 +23,7 @@ import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
 import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { CaseProofPage } from "./pages/CaseProofPage";
 import { SyncReviewPage } from "./pages/SyncReviewPage";
 import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
 import { PatientsPage, type PatientListLoadStatus } from "./pages/PatientsPage";
@@ -694,7 +695,7 @@ function AppContent({
   }, [apiClient, loadPatientsForSyncView, route.name]);
 
   useEffect(() => {
-    if (route.name !== "settings") {
+    if (route.name !== "settings" && route.name !== "caseproof") {
       return;
     }
     let cancelled = false;
@@ -1001,6 +1002,19 @@ function AppContent({
           const patientsResult = await loadPatientsForSyncView();
           setSyncPatients(patientsResult);
         }}
+      />
+    );
+  } else if (route.name === "caseproof") {
+    page = (
+      <CaseProofPage
+        backendConnected={health?.ok === true}
+        backendService={health?.service ?? null}
+        accountScopes={caseProofAccountScopes}
+        labDirectoryEntries={caseProofLabDirectoryEntries}
+        labDirectoryError={caseProofLabDirectoryError}
+        lastRefreshedAt={lastRefreshedAt}
+        webBuildLabel={webBuildLabel}
+        onOpenSettings={() => setRoute({ name: "settings" })}
       />
     );
   } else if (route.name === "settings") {

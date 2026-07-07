@@ -412,7 +412,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current pushed and hosted-CI Settings CaseProof grouped section map slice:");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Dashboard/Executive source scan with no CaseProof strings in those pages/domains");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Web Sync CI run `28869081926` passed for `a668dfed1e4eb218babf88a3d067907a000b489c`");
-    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Current Settings-owned scanability continuation");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Current Phase 2 placement update");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("CaseProof moves to its own primary module");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Historical Settings-owned scanability continuation");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Readiness 14 readiness signals");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Human review 1 needs review");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Web Sync CI run `28872777568` for `f0ab4bb77b0c473ee70656ce6009a9c9649759b8`");
@@ -549,7 +551,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("workflow, checklist, packet, handoff, and route-summary proof");
     expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("2026-07-04 Settings CaseProof human-review attention summary current pushed and hosted-CI status");
     expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("2026-07-04 Settings CaseProof synthetic proof ladder summary current pushed and hosted-CI status");
-    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Current Settings-owned scanability continuation");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Historical Settings-owned scanability continuation");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Shade - Scalar field");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest coordination/status marker before this Web build freshness header CI evidence refresh: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a`");
@@ -645,7 +647,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false");
   });
 
-  it("registers only the approved backend account-scope, lab-directory, and disabled external-exchange routes and no web CaseProof route", () => {
+  it("registers only the approved backend routes and approved web CaseProof tab route", () => {
     const routePattern = /caseproof|case-proof|caseProof|CASEPROOF_|lab-exchange/i;
     const runtimeRouteFiles = [
       "sync-backend/src/app.ts",
@@ -663,7 +665,8 @@ describe("CaseProof runtime gate planning docs", () => {
       "sync-backend/src/routes/caseProofExternalExchange.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts",
       "web/src/App.tsx",
-      "web/src/api/client.ts"
+      "web/src/api/client.ts",
+      "web/src/routes/routes.ts"
     ]);
     expect(readRepoFile("sync-backend/src/routes/caseProofAccountScopes.ts")).toContain(
       "/v1/caseproof/account-scopes"
@@ -671,7 +674,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts")).toContain(
       "/v1/caseproof/external-exchange/drafts"
     );
-    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/routes/routes.ts")).toContain('| { name: "caseproof" }');
+    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
   });
 
   it("keeps the risk register anchored on the future runtime risk categories", () => {

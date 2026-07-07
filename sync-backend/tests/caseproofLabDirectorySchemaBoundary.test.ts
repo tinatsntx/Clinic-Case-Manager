@@ -252,6 +252,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
           "web/src/App.tsx",
           "web/src/api/client.ts",
           "web/src/pages/DashboardPage.tsx",
+          "web/src/pages/CaseProofPage.tsx",
           "web/src/pages/SettingsPage.tsx",
           "web/src/types.ts"
         ].includes(relativePath)

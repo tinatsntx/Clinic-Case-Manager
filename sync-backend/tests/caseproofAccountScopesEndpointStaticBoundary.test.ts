@@ -142,6 +142,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof self-guided trial review surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof controlled staging readiness section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof controlled staging readiness surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof guided onboarding section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof gates and next safe action"');
@@ -155,6 +161,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Guided Onboarding"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Next Safe Action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -219,6 +226,19 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Are blockers understandable?");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Is the next action clear?");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("nothing is saved or submitted");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Closed-gate checklist for what must be true before a controlled staging demo."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging Readiness");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging Gates");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo review evidence");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace scope");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Account/lab proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner staging decision");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Data boundary");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime actions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot promotion");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No backend staging route");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Static first-visit guidance");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First screen");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo walkthrough");

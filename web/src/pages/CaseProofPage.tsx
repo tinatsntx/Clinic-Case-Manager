@@ -313,6 +313,7 @@ export function CaseProofPage({
     "Trial Execution State",
     "Trial Evaluation",
     "Self-Guided Review",
+    "Controlled Staging Readiness",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -674,6 +675,61 @@ export function CaseProofPage({
       detail: "A person reviews the readout and decides the next controlled staging question outside this module."
     }
   ];
+  const controlledStagingReadiness: CaseProofSignal[] = [
+    {
+      label: "Demo review evidence",
+      status: "Review first",
+      tone: "good",
+      detail: "Trial Evaluation and Self-Guided Review are the evidence a lab inspects before any staging ask."
+    },
+    {
+      label: "Workspace scope",
+      status: "Not provisioned",
+      tone: "warn",
+      detail: "Trial workspace creation and invite delivery remain future owner-scoped work, not active runtime."
+    },
+    {
+      label: "Account/lab proof",
+      status:
+        accountScopes === null || labDirectoryEntries === undefined || labDirectoryEntries === null
+          ? "Check setup"
+          : `${countText(accountScopes.length, "scope")} / ${countText(labDirectoryEntries.length, "lab")}`,
+      tone: accountScopes?.length && Array.isArray(labDirectoryEntries) && labDirectoryEntries.length ? "good" : "warn",
+      detail: "Only minimized account and lab-directory posture is visible; no account switch or lab connection is created."
+    },
+    {
+      label: "Route posture",
+      status: `${routeChoicesSummary.clear} preview / ${exchangeBlockersSummary.blocked} blocked`,
+      tone: "warn",
+      detail: "Route choices are review-only and cannot dispatch, email, publish, upload, store, or exchange a packet."
+    }
+  ];
+  const controlledStagingGates: CaseProofSignal[] = [
+    {
+      label: "Owner staging decision",
+      status: "Required",
+      tone: "warn",
+      detail: "A controlled staging demo still needs explicit owner scope, evidence review, and rollback expectations."
+    },
+    {
+      label: "Data boundary",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "No real cases, files, patient identifiers, account identifiers, or PHI are part of this staging-readiness view."
+    },
+    {
+      label: "Runtime actions",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No backend staging route, form, write path, invite delivery, account provisioning, public link, or exchange action exists."
+    },
+    {
+      label: "Pilot promotion",
+      status: "Separate gate",
+      tone: "warn",
+      detail: "Production pilot remains separate from staging readiness and requires PHI, safety, governance, and owner approval."
+    }
+  ];
   const guidedOnboarding: CaseProofSignal[] = [
     {
       label: "First screen",
@@ -1023,6 +1079,46 @@ export function CaseProofPage({
             <h3>Review Prompts</h3>
             <div className="caseproof-mini-list">
               {selfGuidedReviewPrompts.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof controlled staging readiness section">
+        <div className="section-heading">
+          <div>
+            <h2>Controlled Staging Readiness</h2>
+            <span>Closed-gate checklist for what must be true before a controlled staging demo.</span>
+          </div>
+          <StatusPill tone="warn">Closed gate</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof controlled staging readiness surface">
+          <div className="caseproof-mini-group">
+            <h3>Staging Readiness</h3>
+            <div className="caseproof-mini-list">
+              {controlledStagingReadiness.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Staging Gates</h3>
+            <div className="caseproof-mini-list">
+              {controlledStagingGates.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

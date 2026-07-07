@@ -1207,6 +1207,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Execution State",
       "Trial Evaluation",
       "Self-Guided Review",
+      "Controlled Staging Readiness",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -1384,6 +1385,46 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selfGuidedReview).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("combobox")).not.toBeInTheDocument();
+
+    const controlledStagingReadiness = within(mainSurface).getByRole("region", {
+      name: "CaseProof controlled staging readiness section"
+    });
+    expect(
+      within(controlledStagingReadiness).getByRole("heading", { name: "Controlled Staging Readiness" })
+    ).toBeInTheDocument();
+    expect(
+      within(controlledStagingReadiness).getByText(
+        "Closed-gate checklist for what must be true before a controlled staging demo."
+      )
+    ).toBeInTheDocument();
+    expect(within(controlledStagingReadiness).getByText("Closed gate")).toBeInTheDocument();
+    const controlledStagingSurface = within(controlledStagingReadiness).getByRole("region", {
+      name: "CaseProof controlled staging readiness surface"
+    });
+    expect(within(controlledStagingSurface).getByRole("heading", { name: "Staging Readiness" })).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Demo review evidence")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Review first")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Workspace scope")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Not provisioned")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Account/lab proof")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("1 scope / 1 lab")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Route posture")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByRole("heading", { name: "Staging Gates" })).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Owner staging decision")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Required")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Data boundary")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Runtime actions")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Pilot promotion")).toBeInTheDocument();
+    expect(within(controlledStagingSurface).getByText("Separate gate")).toBeInTheDocument();
+    expect(within(controlledStagingReadiness).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(controlledStagingReadiness).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(controlledStagingReadiness).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(controlledStagingReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(controlledStagingReadiness).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(controlledStagingReadiness).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(controlledStagingReadiness.querySelector("form")).not.toBeInTheDocument();
 
     const guidedOnboarding = within(mainSurface).getByRole("region", {
       name: "CaseProof guided onboarding section"

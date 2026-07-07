@@ -54,7 +54,7 @@ CaseProof must treat onboarding and trial readiness as product requirements, not
 
 Required product behavior:
 
-- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, case packets, missing info, external-exchange drafts, trial execution state, trial evaluation, self-guided review, gates/setup, and next safe action. The main Dashboard may contain one compact CaseProof pointer, but the workflow itself belongs in the CaseProof module and deeper setup/proof belongs in Settings.
+- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, case packets, missing info, external-exchange drafts, trial execution state, trial evaluation, self-guided review, controlled staging readiness, gates/setup, and next safe action. The main Dashboard may contain one compact CaseProof pointer, but the workflow itself belongs in the CaseProof module and deeper setup/proof belongs in Settings.
 - Tina must be able to create or invite a lab trial account/workspace through a controlled workspace/invite/demo flow before the product is considered sellable.
 - Trial users must land in guided onboarding, not a blank technical settings page.
 - Demo mode must use synthetic data only.
@@ -267,7 +267,7 @@ The initial AI model should produce:
 ### Trial Onboarding Loop
 
 - **Goal:** Make a trial lab workspace understandable and demoable with minimal Tina handholding.
-- **Loop:** show trial workspace/invite posture -> land in guided onboarding -> review setup checklist -> inspect synthetic demo workflow -> inspect controlled trial execution state -> review trial evaluation readout -> follow the self-guided review script -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo.
+- **Loop:** show trial workspace/invite posture -> land in guided onboarding -> review setup checklist -> inspect synthetic demo workflow -> inspect controlled trial execution state -> review trial evaluation readout -> follow the self-guided review script -> inspect controlled staging readiness -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo.
 - **Can say no:** real PHI, unclear trial account scope, missing synthetic-only mode, missing setup checklist, missing static help, risky production flag, public link issuance, upload/storage path, real lab exchange, AI runtime on real cases, or external data sharing.
 
 ### Production PHI Loop

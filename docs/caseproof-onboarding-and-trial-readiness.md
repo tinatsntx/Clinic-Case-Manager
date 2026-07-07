@@ -34,7 +34,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
+The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
 
 The visible path is intentionally passive:
 
@@ -48,6 +48,7 @@ The visible path is intentionally passive:
 - review a lab-facing evaluation readout that names what to judge, which synthetic evidence to inspect, what trial-fit questions remain, and why trial execution and go-live stay closed;
 - follow a self-guided review script that orients to the demo workspace, walks packet readiness, inspects lab route posture, confirms closed gates, and decides trial fit;
 - answer review prompts that ask whether the flow is followable, synthetic-only, visibly blocked where needed, and human-owned for the next action;
+- inspect controlled staging readiness that shows demo review evidence, workspace scope, account/lab proof, route posture, owner staging decision, synthetic-only data boundary, unavailable runtime actions, and separate pilot promotion gates;
 - see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates.
 - follow static first-visit guidance for where to start, how to walk the synthetic demo, how to read minimized lab/account posture, and how to hand off closed gates for owner review.
 

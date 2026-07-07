@@ -34,7 +34,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
+The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
 
 The visible path is intentionally passive:
 
@@ -49,6 +49,7 @@ The visible path is intentionally passive:
 - follow a self-guided review script that orients to the demo workspace, walks packet readiness, inspects lab route posture, confirms closed gates, and decides trial fit;
 - answer review prompts that ask whether the flow is followable, synthetic-only, visibly blocked where needed, and human-owned for the next action;
 - inspect controlled staging readiness that shows demo review evidence, workspace scope, account/lab proof, route posture, owner staging decision, synthetic-only data boundary, unavailable runtime actions, and separate pilot promotion gates;
+- inspect the production pilot path that shows staging outcome required first, owner go/no-go not granted, one-case pilot scope, owner-held evidence package, closed PHI approval, production flag off, unavailable operational exchange, and rollback/support required;
 - see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates.
 - follow static first-visit guidance for where to start, how to walk the synthetic demo, how to read minimized lab/account posture, and how to hand off closed gates for owner review.
 
@@ -129,7 +130,8 @@ The product path is:
 1. Synthetic demo workspace.
 2. Trial lab onboarding.
 3. Controlled staging demo.
-4. Production pilot gate.
-5. Owner-approved limited production pilot.
+4. Production Pilot Path visibility.
+5. Production pilot gate.
+6. Owner-approved limited production pilot.
 
 Each step must make the next gate visible without enabling the next gate accidentally.

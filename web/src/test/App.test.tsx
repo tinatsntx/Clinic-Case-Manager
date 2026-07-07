@@ -1208,6 +1208,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Evaluation",
       "Self-Guided Review",
       "Controlled Staging Readiness",
+      "Production Pilot Path",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -1425,6 +1426,45 @@ describe("Clinic Case Manager web app", () => {
     expect(within(controlledStagingReadiness).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(controlledStagingReadiness).queryByRole("combobox")).not.toBeInTheDocument();
     expect(controlledStagingReadiness.querySelector("form")).not.toBeInTheDocument();
+
+    const productionPilotPath = within(mainSurface).getByRole("region", {
+      name: "CaseProof production pilot path section"
+    });
+    expect(within(productionPilotPath).getByRole("heading", { name: "Production Pilot Path" })).toBeInTheDocument();
+    expect(
+      within(productionPilotPath).getByText(
+        "Closed production path for what must be proven after staging before any pilot."
+      )
+    ).toBeInTheDocument();
+    expect(within(productionPilotPath).getByText("Pilot closed")).toBeInTheDocument();
+    const productionPilotSurface = within(productionPilotPath).getByRole("region", {
+      name: "CaseProof production pilot path surface"
+    });
+    expect(within(productionPilotSurface).getByRole("heading", { name: "Pilot Path" })).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Staging outcome")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Required first")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Owner go/no-go")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Not granted")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Pilot scope")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("One-case gate")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Evidence package")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByRole("heading", { name: "Pilot Gates" })).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("PHI approval")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Production flag")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Operational exchange")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Rollback/support")).toBeInTheDocument();
+    expect(within(productionPilotSurface).getByText("Required")).toBeInTheDocument();
+    expect(within(productionPilotPath).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(productionPilotPath).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(productionPilotPath).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(productionPilotPath).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(productionPilotPath).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(productionPilotPath).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(productionPilotPath.querySelector("form")).not.toBeInTheDocument();
 
     const guidedOnboarding = within(mainSurface).getByRole("region", {
       name: "CaseProof guided onboarding section"

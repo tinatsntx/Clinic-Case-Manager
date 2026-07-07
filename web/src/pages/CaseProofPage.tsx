@@ -314,6 +314,7 @@ export function CaseProofPage({
     "Trial Evaluation",
     "Self-Guided Review",
     "Controlled Staging Readiness",
+    "Production Pilot Path",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -730,6 +731,58 @@ export function CaseProofPage({
       detail: "Production pilot remains separate from staging readiness and requires PHI, safety, governance, and owner approval."
     }
   ];
+  const productionPilotPath: CaseProofSignal[] = [
+    {
+      label: "Staging outcome",
+      status: "Required first",
+      tone: "warn",
+      detail: "A controlled staging demo must be reviewed outside this module before any production pilot question."
+    },
+    {
+      label: "Owner go/no-go",
+      status: "Not granted",
+      tone: "warn",
+      detail: "No owner GO, pilot start, PHI entry, or production flag change is recorded by this read-only view."
+    },
+    {
+      label: "Pilot scope",
+      status: "One-case gate",
+      tone: "warn",
+      detail: "Any future pilot must be separately scoped, rollback-owned, and limited before real-case entry."
+    },
+    {
+      label: "Evidence package",
+      status: "Owner-held",
+      tone: "neutral",
+      detail: "Production readiness proof stays outside the app until a separately approved pilot package exists."
+    }
+  ];
+  const productionPilotGates: CaseProofSignal[] = [
+    {
+      label: "PHI approval",
+      status: "Closed",
+      tone: "warn",
+      detail: "No PHI approval, real patient data, files, photos, or live identifiers are part of this module."
+    },
+    {
+      label: "Production flag",
+      status: "Off",
+      tone: "neutral",
+      detail: "This section does not enable, request, or imply any production runtime flag."
+    },
+    {
+      label: "Operational exchange",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No sending, public links, uploads, storage, automatic email, lab exchange, or AI runtime is available."
+    },
+    {
+      label: "Rollback/support",
+      status: "Required",
+      tone: "warn",
+      detail: "Support owner, rollback path, and audit evidence must exist before any controlled production pilot."
+    }
+  ];
   const guidedOnboarding: CaseProofSignal[] = [
     {
       label: "First screen",
@@ -1119,6 +1172,46 @@ export function CaseProofPage({
             <h3>Staging Gates</h3>
             <div className="caseproof-mini-list">
               {controlledStagingGates.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof production pilot path section">
+        <div className="section-heading">
+          <div>
+            <h2>Production Pilot Path</h2>
+            <span>Closed production path for what must be proven after staging before any pilot.</span>
+          </div>
+          <StatusPill tone="warn">Pilot closed</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof production pilot path surface">
+          <div className="caseproof-mini-group">
+            <h3>Pilot Path</h3>
+            <div className="caseproof-mini-list">
+              {productionPilotPath.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Pilot Gates</h3>
+            <div className="caseproof-mini-list">
+              {productionPilotGates.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

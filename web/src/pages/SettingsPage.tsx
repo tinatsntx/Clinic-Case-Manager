@@ -1284,20 +1284,22 @@ export function SettingsPage({
           connection/review sections; no main-screen tiles, account switches, or packet actions.
         </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
-          {caseProofSectionMapGroups.map((group) => (
-            <div
-              className="settings-caseproof-section-map-group"
-              key={group.label}
-              role="group"
-              aria-label={`CaseProof ${group.label} sections`}
-            >
-              <div className="settings-caseproof-section-map-group-title">
-                <span>{group.label}</span>
-                <small>{group.detail}</small>
-              </div>
-              {caseProofSectionMapItems
-                .filter((item) => item.group === group.label)
-                .map((item) => (
+          {caseProofSectionMapGroups.map((group) => {
+            const groupItems = caseProofSectionMapItems.filter((item) => item.group === group.label);
+            const groupLabel = `${group.label} (${groupItems.length})`;
+
+            return (
+              <div
+                className="settings-caseproof-section-map-group"
+                key={group.label}
+                role="group"
+                aria-label={`CaseProof ${groupLabel} sections`}
+              >
+                <div className="settings-caseproof-section-map-group-title">
+                  <span>{groupLabel}</span>
+                  <small>{group.detail}</small>
+                </div>
+                {groupItems.map((item) => (
                   <button
                     className="settings-caseproof-section-map-item"
                     disabled={item.disabled}
@@ -1311,8 +1313,9 @@ export function SettingsPage({
                     </StatusPill>
                   </button>
                 ))}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       </section>
 

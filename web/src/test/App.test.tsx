@@ -1032,9 +1032,11 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(within(sectionMapRegion).getAllByText("Settings").length).toBeGreaterThan(0);
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
-    expect(within(sectionMap).getByRole("group", { name: "CaseProof Setup status sections" })).toBeInTheDocument();
-    expect(within(sectionMap).getByRole("group", { name: "CaseProof Packet proof sections" })).toBeInTheDocument();
-    expect(within(sectionMap).getByRole("group", { name: "CaseProof Connections and review sections" })).toBeInTheDocument();
+    expect(within(sectionMap).getByRole("group", { name: "CaseProof Setup status (9) sections" })).toBeInTheDocument();
+    expect(within(sectionMap).getByRole("group", { name: "CaseProof Packet proof (10) sections" })).toBeInTheDocument();
+    expect(
+      within(sectionMap).getByRole("group", { name: "CaseProof Connections and review (3) sections" })
+    ).toBeInTheDocument();
     expect(
       within(sectionMap).getByText("Backend, placement, freshness, gates, safeguards, and next setup action.")
     ).toBeInTheDocument();

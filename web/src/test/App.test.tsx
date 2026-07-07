@@ -1381,9 +1381,9 @@ describe("Clinic Case Manager web app", () => {
     expect(mismatchNotice?.textContent).toContain("The dashboard count is snapshot-only");
     expect(mismatchNotice?.textContent).toMatch(/endpoint rows: 0 active \/ 0 archived \/ 0 total/i);
     expect(mismatchNotice?.textContent).toMatch(/last refresh: (?!Not refreshed yet).+/i);
-    expect(screen.getByText(/this page needs active patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
+    expect(screen.getByText(/visible rows can come only from active patient endpoint rows or active CDL cases/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Use Web Build and last refresh in Patient source status to confirm this screen is current\./i)
+      screen.getByText(/Endpoint Rows, Case Fallback, Web Build, and last refresh in Patient source status/i)
     ).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
@@ -1412,7 +1412,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sourceStatus).getByText(/Refreshed /i)).toBeInTheDocument();
     expect(
       screen.getByText(
-        /No patient rows are visible yet\. Check Patient source status for dashboard snapshot, endpoint rows, next check, and Web Build and Refreshed evidence\./i
+        /No patient rows are visible yet\. Patient source status shows whether the endpoint returned rows, whether case fallback is available, and which Web Build and refresh are loaded\./i
       )
     ).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
@@ -1544,7 +1544,7 @@ describe("Clinic Case Manager web app", () => {
     );
     expect(screen.getByText(/Dashboard snapshot reports 453 patient records/i)).toBeInTheDocument();
     expect(screen.getByText(/Endpoint evidence shows 2 total patient rows, but 2 are archived and 0 are active/i)).toBeInTheDocument();
-    expect(screen.getByText(/this page needs active patient endpoint rows or active CDL identifiers/i)).toBeInTheDocument();
+    expect(screen.getByText(/visible rows can come only from active patient endpoint rows or active CDL cases/i)).toBeInTheDocument();
     expect(screen.getByText(/No active synced CDL cases with patient identifiers/i)).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();
   });
@@ -8716,6 +8716,7 @@ describe("Clinic Case Manager web app", () => {
       /Endpoint: Load error; endpoint rows: unavailable; case fallback candidates: 0; web build: \S+; last refresh: (?!Not refreshed yet).+/i
     );
     expect(screen.getByText(/Patient records could not be loaded from the backend/i)).toBeInTheDocument();
+    expect(screen.getByText(/compare Patient source status/i)).toBeInTheDocument();
     expect(screen.getByText(/not proof that no patients exist/i)).toBeInTheDocument();
     expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();
   });

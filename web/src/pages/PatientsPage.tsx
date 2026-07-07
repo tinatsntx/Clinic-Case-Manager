@@ -89,8 +89,8 @@ function EndpointErrorHint({
       {dashboardPatientCount && dashboardPatientCount > 0 ? (
         <>
           {" "}
-          The dashboard snapshot reports {dashboardPatientCount} patient records, so this is a patient-list load issue,
-          not proof that no patients exist.
+          The dashboard snapshot reports {dashboardPatientCount} patient records, so compare Patient source status:
+          this is a patient-list load issue, not proof that no patients exist.
           <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
         </>
       ) : null}
@@ -131,9 +131,9 @@ function EmptyPatientListHint({
         ) : (
           <>The patient list endpoint returned no active patient rows. </>
         )}
-        The dashboard count is snapshot-only; this page needs active patient endpoint rows or active CDL identifiers
-        before it can list patients. Check <code>PATIENT_SYNC_ENABLED</code> and confirm patient records have been pushed
-        to the backend. Use Web Build and last refresh in Patient source status to confirm this screen is current.
+        The dashboard count is snapshot-only; visible rows can come only from active patient endpoint rows or active CDL
+        cases with usable patient identifiers. Check <code>PATIENT_SYNC_ENABLED</code>, Endpoint Rows, Case Fallback, Web
+        Build, and last refresh in Patient source status before changing patient data flow.
         <CaseFallbackUnavailableHint caseFallbackCandidateCount={caseFallbackCandidateCount} />
       </div>
     );
@@ -141,8 +141,8 @@ function EmptyPatientListHint({
 
   return (
     <div className="empty-state">
-      No patient rows are visible yet. Check Patient source status for dashboard snapshot, endpoint rows, next check,
-      and Web Build and Refreshed evidence.
+      No patient rows are visible yet. Patient source status shows whether the endpoint returned rows, whether case
+      fallback is available, and which Web Build and refresh are loaded.
     </div>
   );
 }
@@ -171,8 +171,9 @@ function PatientListMismatchNotice({
       <AlertTriangle size={18} />
       <span>
         <strong>Patient list mismatch:</strong> Dashboard reports {dashboardPatientCount} patient records, but this view
-        has 0 visible rows. The dashboard count is snapshot-only; rows require the patient endpoint or active CDL
-        identifiers. Endpoint: {patientListStatusLabel(patientListStatus)}; endpoint rows:{" "}
+        has 0 visible rows. The dashboard count is snapshot-only; the current Patients data sources need active endpoint
+        rows or active CDL identifiers before rows can render. Endpoint: {patientListStatusLabel(patientListStatus)};
+        endpoint rows:{" "}
         {patientEndpointMismatchSummary(
           patientEndpointActiveCount,
           patientEndpointArchivedCount,

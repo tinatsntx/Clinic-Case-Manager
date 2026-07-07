@@ -107,6 +107,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Current home");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-current-home");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof setup, readiness, and synthetic proof live in Settings");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("This is not the main Dashboard");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement status");
@@ -208,6 +209,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup overview");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Current home");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof setup, readiness, and synthetic proof live in Settings");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("This is not the main Dashboard; it is a Settings-only setup/status panel");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Last web refresh");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Placement status");
@@ -226,6 +228,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Current home");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-current-home");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("CaseProof setup, readiness, and synthetic proof live in Settings");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("This is not the main Dashboard");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-backend-availability");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-freshness-evidence");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-external-exchange-draft-status");

@@ -967,7 +967,7 @@ export function SettingsPage({
         tone: "good",
         anchorId: "caseproof-current-home",
         detail:
-          "CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations."
+          "CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations."
       },
       {
         label: "Placement status",
@@ -1242,9 +1242,10 @@ export function SettingsPage({
           </div>
         </div>
         <p className="settings-readiness-boundary">
-          This Settings-only panel always renders with backend availability, account-scope status, lab-directory
-          status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no
-          writes, PHI behavior, sending, uploads, AI, or production enablement.
+          This is not the main Dashboard; it is a Settings-only setup/status panel. It always renders with backend
+          availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate
+          status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production
+          enablement.
         </p>
         <div className="settings-readiness-overview" role="group" aria-label="CaseProof readiness overview">
           {readinessOverviewItems.map((item) => (

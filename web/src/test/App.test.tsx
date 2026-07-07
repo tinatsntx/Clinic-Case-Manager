@@ -973,7 +973,7 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations."
+        "CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations."
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
@@ -3195,7 +3195,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
     expect(
       within(readinessRegion).getByText(
-        "This Settings-only panel always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
+        "This is not the main Dashboard; it is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
       )
     ).toBeInTheDocument();
     expect(within(readinessRegion).getAllByText("Backend availability").length).toBeGreaterThan(0);
@@ -3255,7 +3255,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
     expect(
       within(readinessRegion).getByText(
-        "This Settings-only panel always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
+        "This is not the main Dashboard; it is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
       )
     ).toBeInTheDocument();
     const readinessOverview = within(readinessRegion).getByRole("group", { name: "CaseProof readiness overview" });
@@ -3302,7 +3302,7 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations."
+        "CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations."
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
@@ -8269,7 +8269,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/no main-screen tiles/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Current home")).not.toBeInTheDocument();
-    expect(screen.queryByText("CaseProof setup, readiness, and synthetic proof live in Settings; Dashboard and Executive stay focused on synced operations.")).not.toBeInTheDocument();
+    expect(screen.queryByText("CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations.")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();
     expect(screen.queryByText("Placement status")).not.toBeInTheDocument();

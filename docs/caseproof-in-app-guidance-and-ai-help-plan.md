@@ -24,6 +24,12 @@ Before any AI help assistant exists, CaseProof should provide static guidance:
 
 Static help should be available inside the CaseProof module and may link to docs or render concise docs-backed copy. It should avoid giant marketing text; the goal is operational guidance.
 
+## Current Module Guidance Surface
+
+The current CaseProof module includes a read-only Getting Started checklist, Static Help section, Trial Onboarding Path, and Trial Gate Checklist. These surfaces explain safe demo use, synthetic packet readiness, next setup action, and closed gates before any AI help runtime exists.
+
+They are guidance only. They do not create accounts, deliver invites, send email, upload/store files, issue public links, exchange with labs, call AI, turn on production flags, switch accounts, or process PHI.
+
 ## Future AI Help Assistant Boundary
 
 AI help is separate from AI case-packet review.
@@ -80,4 +86,3 @@ The CaseProof module should eventually answer:
 ## Guardrails
 
 In-app guidance must not become a hidden write path or support surface for risky runtime behavior. Help copy, static panels, and future AI help planning must not enable PHI, production flags, sending, upload/storage, public links, automatic email, real lab exchange, AI runtime on real cases, or VA/external data sharing.
-

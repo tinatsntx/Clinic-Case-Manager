@@ -147,6 +147,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Lab invite path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Guided onboarding");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Controlled staging demo");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof trial onboarding path"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial Onboarding Path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open demo workspace");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review setup checklist");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Inspect packet readiness");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Confirm next setup action");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial Gate Checklist");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace creation");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Not enabled");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Invite delivery");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Exchange actions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed gate");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No writes or create/update/delete calls.");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "No sending, dispatch, lab exchange, uploads, storage, or public links."

@@ -32,6 +32,20 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 9. Controlled staging demo.
 10. Production pilot gate.
 
+## Current Visible Module State
+
+The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path` and `Trial Gate Checklist`.
+
+The visible path is intentionally passive:
+
+- open the synthetic demo workspace;
+- review the setup checklist;
+- inspect synthetic packet readiness;
+- confirm the next human-owned setup action;
+- see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates.
+
+This makes the trial runway easier to understand without creating accounts, delivering invites, sending email, issuing public links, uploading/storing files, calling AI, exchanging with labs, enabling production flags, switching accounts, or introducing PHI behavior.
+
 ## Trial Workspace Model
 
 A trial workspace should be separate from Tina's VA/clinic workspace and from production doctor-office/lab accounts.
@@ -111,4 +125,3 @@ The product path is:
 5. Owner-approved limited production pilot.
 
 Each step must make the next gate visible without enabling the next gate accidentally.
-

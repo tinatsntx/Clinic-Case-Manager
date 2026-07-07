@@ -1256,9 +1256,26 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialWorkspace).getByText("Guided onboarding")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Checklist first")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Demo mode")).toBeInTheDocument();
-    expect(within(trialWorkspace).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialWorkspace).getAllByText("Synthetic only")).toHaveLength(2);
     expect(within(trialWorkspace).getByText("Controlled staging demo")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Future gate")).toBeInTheDocument();
+    const trialPath = within(trialWorkspace).getByRole("region", {
+      name: "CaseProof trial onboarding path"
+    });
+    expect(within(trialPath).getByRole("heading", { name: "Trial Onboarding Path" })).toBeInTheDocument();
+    expect(within(trialPath).getByText("Open demo workspace")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Review setup checklist")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Inspect packet readiness")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Confirm next setup action")).toBeInTheDocument();
+    expect(within(trialPath).getByRole("heading", { name: "Trial Gate Checklist" })).toBeInTheDocument();
+    expect(within(trialPath).getByText("Workspace creation")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Not enabled")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Invite delivery")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Disabled")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Exchange actions")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Blocked")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Production pilot")).toBeInTheDocument();
+    expect(within(trialPath).getByText("Closed gate")).toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("button")).not.toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("textbox")).not.toBeInTheDocument();

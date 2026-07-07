@@ -456,6 +456,58 @@ export function CaseProofPage({
       detail: "Staging evidence and production pilot approval are still separate closed gates."
     }
   ];
+  const trialOnboardingPath: CaseProofSignal[] = [
+    {
+      label: "Open demo workspace",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Start in the CaseProof module with demo packet proof and no real lab data."
+    },
+    {
+      label: "Review setup checklist",
+      status: "Guided",
+      tone: "good",
+      detail: "Use Getting Started to see account scope, lab directory, draft gates, help, and pilot state."
+    },
+    {
+      label: "Inspect packet readiness",
+      status: "Demo proof",
+      tone: "good",
+      detail: "Follow the synthetic workflow, packet requirements, missing-info row, and route blocker summary."
+    },
+    {
+      label: "Confirm next setup action",
+      status: "Human-owned",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    }
+  ];
+  const trialGateChecklist: CaseProofSignal[] = [
+    {
+      label: "Workspace creation",
+      status: "Not enabled",
+      tone: "neutral",
+      detail: "The path describes a trial workspace without creating accounts or switching active scope."
+    },
+    {
+      label: "Invite delivery",
+      status: "Disabled",
+      tone: "neutral",
+      detail: "No email, public link, token redemption, or external sharing is available from this module."
+    },
+    {
+      label: "Exchange actions",
+      status: "Blocked",
+      tone: "warn",
+      detail: "Sending, lab exchange, uploads, storage, and AI runtime remain outside the demo flow."
+    },
+    {
+      label: "Production pilot",
+      status: "Closed gate",
+      tone: "warn",
+      detail: "Controlled staging and PHI production pilot entry still require separate owner-approved gates."
+    }
+  ];
 
   return (
     <div className="page-stack caseproof-module">
@@ -581,6 +633,36 @@ export function CaseProofPage({
               tone={item.tone}
             />
           ))}
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial onboarding path">
+          <div className="caseproof-mini-group">
+            <h3>Trial Onboarding Path</h3>
+            <div className="caseproof-mini-list">
+              {trialOnboardingPath.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Trial Gate Checklist</h3>
+            <div className="caseproof-mini-list">
+              {trialGateChecklist.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

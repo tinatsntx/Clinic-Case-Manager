@@ -1230,7 +1230,7 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
     expect(within(sourceStatus).getByRole("heading", { name: "Patient source status" })).toBeInTheDocument();
-    expect(within(sourceStatus).getByText("Source evidence behind the visible patient rows.")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText(/Freshness: web build .+; last web refresh .+\./i)).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Dashboard Snapshot")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("453")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Patient Endpoint")).toBeInTheDocument();

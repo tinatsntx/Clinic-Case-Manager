@@ -226,15 +226,15 @@ struct DashboardView: View {
                     Button("Open Agent") { openTab(.agent) }
                 }
 
-                Section("Leadership Reporting") {
+                Section("Reports") {
                     Button {
                         openTab(.summary)
                     } label: {
                         VStack(alignment: .leading, spacing: 8) {
-                            Label("Executive Reports and PDF", systemImage: "doc.richtext.fill")
+                            Label("Reports and PDF", systemImage: "doc.richtext.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(ClinicVAColor.navy)
-                            Text("Generate polished Week / Month / Quarter / Year reports and copy a leadership-ready brief.")
+                            Text("Generate polished Week / Month / Quarter / Year reports and copy a shareable brief.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 

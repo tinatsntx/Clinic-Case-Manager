@@ -599,7 +599,9 @@ export function PatientsPage({
         <div className="section-heading">
           <div>
             <h2 id="patient-source-status-heading">Patient source status</h2>
-            <span>Source evidence behind the visible patient rows.</span>
+            <span>
+              Freshness: web build {webBuildLabel}; last web refresh {compactDateTime(lastRefreshedAt)}.
+            </span>
           </div>
         </div>
         <div className="metric-grid">

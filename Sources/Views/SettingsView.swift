@@ -178,7 +178,7 @@ struct SettingsView: View {
     private var executiveReportExtraRecipientsValidationMessage: String? {
         let invalid = ExecutiveReportDeliverySettingsService.invalidEmailTokens(executiveReportDelivery.extraRecipientsText)
         guard !invalid.isEmpty else { return nil }
-        return "Enter valid executive report emails separated by commas: \(invalid.joined(separator: ", "))"
+        return "Enter valid report emails separated by commas: \(invalid.joined(separator: ", "))"
     }
 
     private var doctorReportDeliveryValidationMessage: String? {
@@ -614,8 +614,8 @@ struct SettingsView: View {
     }
 
     private var executiveReportDeliverySection: some View {
-        Section("Executive report delivery") {
-            TextField("Extra executive emails (comma-separated)", text: $executiveReportDelivery.extraRecipientsText)
+        Section("Report delivery") {
+            TextField("Extra report emails (comma-separated)", text: $executiveReportDelivery.extraRecipientsText)
                 .textInputAutocapitalization(.never)
                 .keyboardType(.emailAddress)
             Button("Save") { saveExecutiveReportDeliverySettings() }
@@ -626,7 +626,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else {
-                Text("Monthly executive report email includes every doctor contact with Email To, plus these extra leaders.")
+                Text("Monthly report email includes every doctor contact with Email To, plus these extra recipients.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

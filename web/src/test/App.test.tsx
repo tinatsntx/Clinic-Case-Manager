@@ -1166,6 +1166,21 @@ describe("Clinic Case Manager web app", () => {
     expect(within(summary).getByText("Primary navigation module, not a Dashboard tile.")).toBeInTheDocument();
     expect(within(summary).getByText("Next setup action")).toBeInTheDocument();
 
+    const moduleSections = within(mainSurface).getByRole("region", { name: "CaseProof module sections" });
+    for (const sectionLabel of [
+      "Overview/Readiness",
+      "Accounts",
+      "Labs",
+      "Synthetic Demo Workflow",
+      "Case Packets",
+      "Missing Info",
+      "External Exchange Drafts",
+      "Gates/Setup",
+      "Next Safe Action"
+    ]) {
+      expect(within(moduleSections).getByText(sectionLabel)).toBeInTheDocument();
+    }
+
     const readiness = within(mainSurface).getByRole("region", { name: "CaseProof readiness status" });
     expect(within(readiness).getByText("CaseProof readiness")).toBeInTheDocument();
     expect(within(readiness).getByText("Local/dev visible")).toBeInTheDocument();
@@ -1180,12 +1195,51 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readiness).getByText("Safeguards")).toBeInTheDocument();
     expect(within(readiness).getByText("Locked")).toBeInTheDocument();
 
+    const accountsAndLabs = within(mainSurface).getByRole("region", { name: "CaseProof accounts and labs" });
+    const accounts = within(accountsAndLabs).getByRole("region", { name: "CaseProof accounts section" });
+    expect(within(accounts).getByRole("heading", { name: "Accounts" })).toBeInTheDocument();
+    expect(within(accounts).getByText("doctor office")).toBeInTheDocument();
+    expect(within(accounts).getByText("operator")).toBeInTheDocument();
+    const labs = within(accountsAndLabs).getByRole("region", { name: "CaseProof labs section" });
+    expect(within(labs).getByRole("heading", { name: "Labs" })).toBeInTheDocument();
+    expect(within(labs).getByText("1 verified / 1 manual packet / 1 seamless candidate")).toBeInTheDocument();
+    expect(within(labs).getByText("Read-only")).toBeInTheDocument();
+
+    const workflow = within(mainSurface).getByRole("region", { name: "CaseProof synthetic demo workflow section" });
+    expect(within(workflow).getByRole("heading", { name: "Synthetic Demo Workflow" })).toBeInTheDocument();
+    expect(within(workflow).getByText("Clinic capture")).toBeInTheDocument();
+    expect(within(workflow).getByText("Completeness review")).toBeInTheDocument();
+    expect(within(workflow).getByText("Manual packet candidate")).toBeInTheDocument();
+    expect(within(workflow).getByText("Universal packet preview")).toBeInTheDocument();
+
     const packetSummary = within(mainSurface).getByRole("region", { name: "CaseProof synthetic packet summary" });
     expect(within(packetSummary).getByText("Synthetic packet proof")).toBeInTheDocument();
     expect(within(packetSummary).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(packetSummary).getByText("Workflow")).toBeInTheDocument();
     expect(within(packetSummary).getByText("Packet overview")).toBeInTheDocument();
     expect(within(packetSummary).getByText("Human review")).toBeInTheDocument();
+
+    const casePackets = within(mainSurface).getByRole("region", { name: "CaseProof case packets section" });
+    expect(within(casePackets).getByRole("heading", { name: "Case Packets" })).toBeInTheDocument();
+    expect(within(casePackets).getByText("Packet stage")).toBeInTheDocument();
+    expect(within(casePackets).getByText("Material choice")).toBeInTheDocument();
+    expect(within(casePackets).getByText("Review note")).toBeInTheDocument();
+
+    const missingAndDrafts = within(mainSurface).getByRole("region", { name: "CaseProof missing info and exchange drafts" });
+    const missingInfo = within(missingAndDrafts).getByRole("region", { name: "CaseProof missing info section" });
+    expect(within(missingInfo).getByRole("heading", { name: "Missing Info" })).toBeInTheDocument();
+    expect(within(missingInfo).getByText("Shade")).toBeInTheDocument();
+    expect(within(missingInfo).getByText("Missing-info draft only")).toBeInTheDocument();
+    const exchangeDrafts = within(missingAndDrafts).getByRole("region", { name: "CaseProof external exchange drafts section" });
+    expect(within(exchangeDrafts).getByRole("heading", { name: "External Exchange Drafts" })).toBeInTheDocument();
+    expect(within(exchangeDrafts).getByText("Route choices")).toBeInTheDocument();
+    expect(within(exchangeDrafts).getByText("Route blockers")).toBeInTheDocument();
+
+    const gatesAndNext = within(mainSurface).getByRole("region", { name: "CaseProof gates and next safe action" });
+    expect(within(gatesAndNext).getByRole("region", { name: "CaseProof gates and setup section" })).toBeInTheDocument();
+    expect(within(gatesAndNext).getByRole("region", { name: "CaseProof next safe action section" })).toBeInTheDocument();
+    expect(within(gatesAndNext).getByText("Manual packet")).toBeInTheDocument();
+    expect(within(gatesAndNext).getByText("Inspect only")).toBeInTheDocument();
 
     const boundaries = within(mainSurface).getByRole("region", { name: "CaseProof workflow boundaries" });
     expect(within(boundaries).getByText("No writes or create/update/delete calls.")).toBeInTheDocument();
@@ -1342,7 +1396,7 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listTaskItems).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps patient source status visible while patient rows are loading", async () => {
+  it("shows drillable case-derived patients while patient endpoint rows are loading", async () => {
     const api = makeApi({
       getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
       listPatients: vi.fn(() => new Promise<PatientEnvelope[] | null>(() => {})),
@@ -1361,14 +1415,23 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sourceStatus).getByText("453")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Patient Endpoint")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Waiting")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Showing case-derived rows")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Visible Rows")).toBeInTheDocument();
-    expect(within(sourceStatus).getByText("0")).toBeInTheDocument();
-    expect(within(sourceStatus).getByText("No rendered rows")).toBeInTheDocument();
+    expect(within(sourceStatus).getAllByText("2").length).toBeGreaterThan(0);
+    expect(within(sourceStatus).getByText("Case-derived rows")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Next Check")).toBeInTheDocument();
-    expect(within(sourceStatus).getByText("Refreshing")).toBeInTheDocument();
-    expect(within(sourceStatus).getByText("Waiting for patient endpoint")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Case fallback active")).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Rows came from active CDL identifiers")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Web Build")).toBeInTheDocument();
-    expect(screen.getByText("Loading patient records...")).toBeInTheDocument();
+    expect(screen.getByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByText(/the patient record endpoint is still loading/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open patient SYNTHETIC, S0000" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading patient records...")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Open patient SYNTHETIC, S0000" }));
+    const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, S0000" });
+    expect(within(detail).getByRole("heading", { name: "SYNTHETIC, S0000" })).toBeInTheDocument();
+    expect(within(detail).getByText("Linked CDL Cases (1)")).toBeInTheDocument();
   });
 
   it("opens dashboard patients when task sync is temporarily unavailable", async () => {
@@ -8801,6 +8864,37 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: /Refresh web data/i }));
 
     expect(await screen.findByText(/Showing patient rows derived from synced CDL cases/i)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Patient detail: SYNTHETIC, P5001" })).toBeInTheDocument();
+    await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps an opened patient detail visible when a refreshed endpoint page omits it", async () => {
+    const listPatients = vi
+      .fn()
+      .mockResolvedValueOnce(syntheticPatientsForTests)
+      .mockResolvedValueOnce([syntheticPatientsForTests[1]]);
+
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients,
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+        })}
+        initialSession={viewerSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+    await userEvent.click(screen.getByRole("button", { name: "Open patient SYNTHETIC, P5001" }));
+
+    const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, P5001" });
+    expect(within(detail).getByRole("heading", { name: "SYNTHETIC, P5001" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Refresh web data/i }));
+
+    expect(await screen.findByText("SYNTHETIC, P5002")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Patient detail: SYNTHETIC, P5001" })).toBeInTheDocument();
     await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(2));
   });

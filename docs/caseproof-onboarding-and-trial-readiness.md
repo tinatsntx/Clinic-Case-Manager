@@ -1,0 +1,114 @@
+# CaseProof Onboarding And Trial Readiness
+
+Generated: 2026-07-07
+
+## Purpose
+
+CaseProof is not sellable until a new lab can enter a trial workspace, understand the synthetic demo workflow, see what to do next, and use in-app guidance without Tina manually explaining the product.
+
+This plan is product-source-of-truth guidance only. It does not enable PHI, production behavior, sending, uploads/storage, public links, automatic email, real lab exchange, AI runtime on real cases, or VA/external data sharing.
+
+## Trial Readiness Requirements
+
+1. CaseProof must be a visible web module/tab, not hidden infrastructure.
+2. Tina must be able to create or invite a lab trial account/workspace through a controlled workspace/invite/demo flow.
+3. Trial users must land in guided onboarding.
+4. Demo mode must use synthetic data only.
+5. The product must include a Getting Started / Setup Checklist.
+6. The CaseProof module must explain what is enabled, disabled, missing, and next.
+7. A trial lab must be able to understand the clinic-to-lab demo workflow without production setup.
+8. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+
+## Visible Product Ladder
+
+1. CaseProof module/tab.
+2. CaseProof readiness panel.
+3. Synthetic demo workflow.
+4. Trial workspace model.
+5. Lab invite/onboarding flow.
+6. Setup checklist.
+7. Static help center.
+8. AI help assistant plan.
+9. Controlled staging demo.
+10. Production pilot gate.
+
+## Trial Workspace Model
+
+A trial workspace should be separate from Tina's VA/clinic workspace and from production doctor-office/lab accounts.
+
+Minimum future fields:
+
+- workspace kind: `trial_lab`, `demo_lab`, `doctor_office`, or `production_lab`;
+- account scope: server-derived, never supplied by query/body/header;
+- invite state: draft, invited, accepted, expired, revoked;
+- demo mode: synthetic-only and visible in the UI;
+- setup checklist state: read-only until a write-scope slice is explicitly approved;
+- staging readiness: blocked until checklist, gates, and owner evidence are satisfied.
+
+## Guided Onboarding
+
+A trial user should land on a CaseProof onboarding surface that answers:
+
+- What is CaseProof?
+- What can I safely try right now?
+- What data is synthetic?
+- What is disabled?
+- What setup is missing?
+- What should I do next?
+- What would be required before a controlled staging demo?
+- What would be required before production pilot?
+
+The onboarding surface should not expose PHI, production data, real lab exchange, public links, uploads, automatic email, or AI runtime on real cases.
+
+## Getting Started / Setup Checklist
+
+The checklist should be visible inside the CaseProof module and should include:
+
+- Demo workspace visible.
+- Synthetic demo data loaded.
+- Account scope understood.
+- Lab directory visible.
+- Case packet preview visible.
+- Missing-info state explained.
+- External-exchange drafts disabled or gated.
+- Static help available.
+- AI help not enabled.
+- Production pilot blocked until owner/governance gate.
+
+## Demo Mode
+
+Demo mode must be synthetic-only.
+
+Demo mode can show:
+
+- synthetic accounts and memberships;
+- synthetic lab directory rows;
+- synthetic case packet requirements;
+- synthetic missing-info examples;
+- synthetic draft exchange blockers and route choices;
+- synthetic setup checklist status.
+
+Demo mode must not show:
+
+- real patient identifiers;
+- PHI;
+- real case photos or attachments;
+- production lab exchange;
+- public/no-login links;
+- upload/storage paths;
+- automatic email;
+- AI runtime on real cases;
+- VA or external data sharing.
+
+## Production Path
+
+The product path is:
+
+1. Synthetic demo workspace.
+2. Trial lab onboarding.
+3. Controlled staging demo.
+4. Production pilot gate.
+5. Owner-approved limited production pilot.
+
+Each step must make the next gate visible without enabling the next gate accidentally.
+

@@ -5,6 +5,10 @@ Status: proposed owner-approved direction, docs-first implementation plan.
 
 Current Phase 2 placement update: CaseProof is now intended to be visible as its own primary web navigation tab/read-only doctor-office module, not as Dashboard clutter. Dashboard and Executive remain CaseProof-free; Settings keeps deeper setup/proof details. The module is synthetic-safe and read-only: account-scope status, lab-directory status, external-exchange draft/gate status, backend availability, synthetic packet proof, workflow boundaries, and next setup action only, with no writes, sending, uploads, AI/model calls, public links, production flag enablement, account switching, or PHI behavior.
 
+Current Phase 2 module-section update: the CaseProof primary tab now visibly carries the requested module map and read-only product sections: Overview/Readiness, Accounts, Labs, Synthetic Demo Workflow, Case Packets, Missing Info, External Exchange Drafts, Gates/Setup, and Next Safe Action. The section expansion reuses existing synthetic proof and minimized account/lab DTOs only. It adds no backend route, API method, API call, Dashboard source change, Executive Report source change, write path, storage/URL state, production flag, upload/storage, send, AI/model call, lab exchange, public link, account switching, or PHI behavior. The next visible product work should stay inside the CaseProof module and make the setup checklist, onboarding state, static help, and demo-safe next actions clearer.
+
+Current Phase 2 trial-readiness requirement update: CaseProof is not sellable until a new lab can enter a synthetic trial workspace, understand the demo workflow, see what is enabled/disabled/missing/next, and use in-app guidance without Tina explaining the product manually. `docs/caseproof-onboarding-and-trial-readiness.md` and `docs/caseproof-in-app-guidance-and-ai-help-plan.md` are now source-of-truth planning docs for the onboarding, trial workspace, setup checklist, static help, AI help boundary, and production pilot ladder. Future slices should prioritize visible module progress, onboarding, invite/workspace readiness, setup checklist clarity, static help, and docs-grounded AI-help planning over more invisible guard-only work unless a guard is failing. Hard boundaries remain unchanged: no PHI, production enablement, sending, uploads/storage, public links, AI runtime on real cases, automatic email, real lab exchange, or VA/external data sharing.
+
 Historical Settings-owned scanability continuation and placement guard: the pushed and hosted-CI Settings section-map signal statuses slice kept CaseProof setup proof in Settings and made the existing `CaseProof section map` more scanable with `Readiness 14 readiness signals` and `Human review 1 needs review`; it passed Web Sync CI run `28872777568` for `f0ab4bb77b0c473ee70656ce6009a9c9649759b8`. The pushed and hosted-CI Settings shell/packet checkpoint clarity slice changed the global app-shell subtitle from `CDL sync dashboard` to `CDL sync workspace` so non-Dashboard routes no longer read like the Dashboard, added direct Settings-only `Next steps` and `Timeline` jumps to existing packet sections anchored at `caseproof-packet-next-steps` and `caseproof-packet-progress-timeline`, and passed Web Sync CI run `28716017510` for `d0daa022b02b70126a1ea2a1c158b619df147576`. The pushed and hosted-CI Settings packet-overview map slice kept CaseProof setup proof in Settings while adding a direct `Packet overview` jump to the existing `CaseProof section map`, anchored at `caseproof-packet-overview`; it passed Web Sync CI run `28715605895` for `43d926dd274e0b29a8607ae6aa6e6e974ab44fba`. The pushed and hosted-CI Settings proof-map and Dashboard Patients snapshot-label slice kept CaseProof setup proof in Settings while adding direct `Workflow`, `Packet`, and `Requirements` jumps to the existing collapsed synthetic proof ladder, and changed the Dashboard Patients note to `Snapshot count` so the iPhone dashboard count is not mistaken for proof of active patient endpoint rows; it passed Web Sync CI run `28715187502` for `c672f7b6920a26447133c3fdf45d91a74a7d47d0`. After Tina asked why CaseProof seemed to be on the Dashboard, the pushed and hosted-CI Settings current-home cue made the then-current Settings-owned home explicit with a passive `Current home` readiness card and section-map jump anchored at `caseproof-current-home`, while Dashboard and Executive source remained CaseProof-free; it passed Web Sync CI run `28714794201` for `e2f143387201b4d5ad2078b0128d55b8aa90dfcf`. The pushed and hosted-CI Patients freshness/source-evidence wording polish kept Patients read-only while pointing blank states to `Web Build`, last refresh, endpoint rows, and next-check evidence before any patient data-flow change; it passed Web Sync CI run `28714421719` for `ac5c2174fca9afc19bbecda2fca854bf5db3bcfe`. The pushed and hosted-CI direct page placement guard directly mounted `DashboardPage` and `ExecutiveReportPage` in `web/src/test/caseProofPlacementPages.test.tsx`, proved those surfaces contain no CaseProof text, region, or button, and passed Web Sync CI run `28714066359` for `0f39905e6e9419a61ce8a104889a7a82a7742b4d`. The pushed and hosted-CI Settings guard-map slice kept the `CaseProof section map` Settings-only while adding direct `Backend`, `Draft gate`, `Gates`, and `Safeguards` jumps to the existing backend availability, external-exchange draft status, feature flag/gate status, and disabled safeguards cards; it passed Web Sync CI run `28713732907` for `17a57fd4796978119b000c546653e5c4d4456685`. The previous pushed evidence-map slice already anchored `Freshness` and `Next action`, preserved the human-review continuity marker for `Shade - Scalar field`, and passed Web Sync CI run `28713235909` for `dd042c7ce40520e210fec12c52195275054fe795`. This historical work kept Patients/source/build evidence and CaseProof backend/gate/safeguard evidence easier to reach before any Patients data-flow change, without adding routes, actions, Dashboard/Executive surfaces, writes, AI, uploads, sends, production enablement, or PHI behavior. The old Dashboard/Executive CaseProof roadmap items remain historical provenance only; current product placement keeps Dashboard and Executive CaseProof-free while CaseProof moves to its own primary module and Settings keeps deeper setup/proof details.
 
 ## One-line strategy
@@ -13,7 +17,7 @@ Build CaseProof as a platform with **Clinic Case Manager** as the doctor-office 
 
 ## Product thesis
 
-Doctor offices need one place to create, send, track, receive, and report lab cases across all labs. Dental labs need one place to review incoming cases, hold incomplete cases, request missing info, and document remake/rework causes.
+Doctor offices need one place to create, prepare, track, receive, and report lab cases across all labs. Dental labs need one place to review incoming cases, hold incomplete cases, request missing info, and document remake/rework causes.
 
 The product becomes uniquely valuable when it verifies the case packet before handoff:
 
@@ -30,7 +34,7 @@ CaseProof Platform
 |
 |-- Clinic Case Manager module
 |   |-- doctor-office dashboard
-|   |-- any-lab send
+|   |-- any-lab routing
 |   |-- case packet preview/export
 |   |-- missing-info responses
 |   |-- receive/rework/remake tracking
@@ -63,6 +67,41 @@ CaseProof Platform
 
 Do not start by building AI or a public marketplace. Start by making the current app safe for multi-account, any-lab routing, and deterministic completeness checks.
 
+### Current Phase 2 visible product ladder
+
+**Goal:** Make CaseProof visible, demoable, and trial-ready before enabling risky production behavior.
+
+Product ladder:
+
+1. CaseProof module/tab.
+2. CaseProof readiness panel.
+3. Synthetic demo workflow.
+4. Trial workspace model.
+5. Lab invite/onboarding flow.
+6. Setup checklist.
+7. Static help center.
+8. AI help assistant plan.
+9. Controlled staging demo.
+10. Production pilot gate.
+
+Exit criteria:
+
+- Tina can create or invite a lab trial workspace in a controlled, synthetic-safe flow.
+- A trial user lands in guided onboarding instead of a hidden settings/debug surface.
+- Demo mode is synthetic-only and explains the clinic-to-lab workflow.
+- The CaseProof module explains enabled, disabled, missing, and next setup state.
+- Static in-app help exists before any AI help assistant runtime.
+- AI help remains docs/workflow-grounded only, while AI case-packet review stays future, human-reviewed, non-diagnostic, gated, and never automatic approval.
+- The product has a controlled staging demo path and a separate production pilot gate.
+
+Hard boundaries:
+
+- No PHI.
+- No production enablement.
+- No sending, uploads/storage, public links, automatic email, or real lab exchange.
+- No AI runtime on real cases.
+- No VA or external data sharing.
+
 ### Phase 0 — Product direction documentation
 
 **Goal:** Get Codex and future agents aligned.
@@ -74,6 +113,7 @@ Deliverables:
 - Add this roadmap.
 - Add account/lab routing contract.
 - Add AI case-packet review contract.
+- Add onboarding/trial readiness and in-app guidance/AI help planning docs.
 - Append handoff entry.
 
 Risk: low, docs-only.
@@ -110,7 +150,7 @@ Exit criteria:
 
 ### Phase 2 — Universal lab directory and routing
 
-**Goal:** A clinic can choose any destination lab.
+**Goal:** A clinic can choose any destination lab and understand the approved, gated route for that lab.
 
 Deliverables:
 
@@ -123,8 +163,9 @@ Deliverables:
 Unmanaged lab behavior:
 
 - create packet;
-- download/copy/print/email manually;
+- prepare packet preview/export candidate;
 - track sent/received/promised/late manually.
+- keep email handoff, public/no-login links, real packet export, and production delivery disabled until separate owner, PHI, production, and safety gates approve them.
 
 CaseProof lab behavior:
 
@@ -156,14 +197,14 @@ Exit criteria:
 
 - A synthetic case can show required items, missing items, waived items, and packet readiness.
 
-### Phase 4 — Unmanaged lab send MVP
+### Phase 4 — Unmanaged lab routing MVP
 
 **Goal:** Make CCM useful with any lab even before labs adopt CaseProof.
 
 Deliverables:
 
 - Case packet preview.
-- Download/copy text packet.
+- Download/copy text packet only after explicit export/PHI gates approve that behavior.
 - Manual delivery record.
 - Manual status update.
 - Follow-up reminder.
@@ -177,11 +218,11 @@ Owner gates:
 
 Exit criteria:
 
-- User can create a case, choose an unmanaged lab, generate a packet, mark sent, and track follow-up using synthetic data.
+- User can create a case, choose an unmanaged lab, understand the packet workflow, mark a synthetic handoff state, and track follow-up using synthetic data.
 
 ### Phase 5 — CaseProof lab exchange MVP
 
-**Goal:** Make routing automatic when the lab uses CaseProof Dental.
+**Goal:** Make routing structured only after both sides use CaseProof Dental and all disabled-by-default exchange gates are satisfied.
 
 Deliverables:
 
@@ -194,7 +235,7 @@ Deliverables:
 
 Exit criteria:
 
-- Synthetic clinic sends to synthetic lab.
+- Synthetic clinic prepares an exchange handoff for synthetic lab.
 - Lab holds for missing info.
 - Clinic sees request.
 - Clinic answers.
@@ -837,7 +878,7 @@ Do not keep building this direction if:
 
 Double down if:
 
-- a clinic can send to any lab with less work than the current process;
+- a clinic can prepare an approved route for any lab with less work than the current process;
 - a lab can place/clear missing-info holds faster than phone/text/email;
 - AI catches obvious missing packet items that staff would otherwise miss;
 - staff trust AI as a checklist assistant rather than a black-box decision maker;

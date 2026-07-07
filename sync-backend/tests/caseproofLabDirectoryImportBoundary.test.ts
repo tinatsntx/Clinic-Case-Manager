@@ -370,6 +370,8 @@ describe("CaseProof lab-directory import boundary", () => {
       { relativePath: "web/src/App.tsx", token: "labDirectoryEntries" },
       { relativePath: "web/src/App.tsx", token: "listCaseProofLabDirectoryEntries" },
       { relativePath: "web/src/pages/CaseProofPage.tsx", token: "labDirectoryEntries" },
+      { relativePath: "web/src/pages/CaseProofPage.tsx", token: "manualPacketAllowed" },
+      { relativePath: "web/src/pages/CaseProofPage.tsx", token: "seamlessExchangeEligible" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "CaseProof lab directory" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "manualPacketAllowed" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "seamlessExchangeEligible" },

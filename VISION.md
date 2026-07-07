@@ -11,20 +11,24 @@ Clinic Case Manager started as the doctor-office / clinic-side command center fo
 
 The platform has two named modules:
 
-- **Clinic Case Manager (CCM):** doctor-office / clinic-side module for creating, sending, tracking, receiving, reporting, and reconciling lab cases.
+- **Clinic Case Manager (CCM):** doctor-office / clinic-side module for creating, preparing, tracking, receiving, reporting, and reconciling lab cases.
 - **CaseProof Dental:** dental-lab-side module for intake review, required-information validation, missing-info holds, production readiness, remake/rework documentation, and dentist scorecards.
 
-The platform must let a clinic send a case to **any lab**. If the destination lab has CaseProof Dental, the handoff is structured, automatic, and bidirectional. If the destination lab does not have CaseProof, CCM still works through a universal send packet: printable/downloadable PDF, email/mailto handoff, manual tracking, and optional no-login response links where safe.
+The platform must eventually let a clinic route a case to **any lab** through explicit, gated workflows. If the destination lab has CaseProof Dental, a future owner-approved handoff can become structured and bidirectional. If the destination lab does not have CaseProof, CCM should support a universal packet workflow, but email handoff, public/no-login links, real lab exchange, production packet export, and any PHI behavior remain disabled until separate owner, PHI, production, and safety gates approve them.
 
 The platform must eventually use AI to help verify that a case packet is complete before it is shipped or accepted: not as diagnosis, not as treatment planning, and not as an unreviewed automatic decision, but as a human-reviewed operational completeness assistant.
 
+CaseProof is not complete or sellable while it remains hidden infrastructure. The product must become a visible web module that a trial lab can enter, understand, and evaluate with minimal Tina handholding. A new lab should be able to land in a trial workspace, see a guided synthetic demo workflow, understand what is enabled, disabled, missing, and next, and use in-app guidance before Tina has to explain the product manually.
+
 ## North Star
 
-A doctor office can create a lab case once, send it to any lab, and know exactly what is missing, what was sent, what was accepted, what is late, what came back, and what needs rework.
+A doctor office can create a lab case once, route it through the approved workflow for any lab, and know exactly what is missing, what was prepared, what was accepted, what is late, what came back, and what needs rework.
 
 A dental lab can receive a complete case packet, block production when required information is missing, request missing information without side-channel chaos, and document remake/rework causes without blame games.
 
 A technician, assistant, doctor, scheduler, lab manager, and owner can see the same case truth through the module that matches their job.
+
+A trial lab can accept an invite, enter a synthetic/demo-safe CaseProof workspace, follow a Getting Started checklist, inspect the demo workflow, and know the next setup step without PHI, production exchange, sending, uploads, public links, or AI runtime on real cases.
 
 ## Product Promise
 
@@ -41,7 +45,25 @@ A feature is not complete because a screen exists. A feature is complete when th
 - safe routing to CaseProof and non-CaseProof labs;
 - a checklist or AI-assisted review path where appropriate;
 - an audit trail that does not overshare PHI;
+- onboarding, setup, and in-app guidance clear enough for a trial user;
 - tests, flags, or gates that can push back when the loop is wrong.
+
+## Trial Readiness And In-App Guidance
+
+CaseProof must treat onboarding and trial readiness as product requirements, not later polish.
+
+Required product behavior:
+
+- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, case packets, missing info, external-exchange drafts, gates/setup, and next safe action.
+- Tina must be able to create or invite a lab trial account/workspace through a controlled workspace/invite/demo flow before the product is considered sellable.
+- Trial users must land in guided onboarding, not a blank technical settings page.
+- Demo mode must use synthetic data only.
+- The product must include a Getting Started / Setup Checklist that names what is enabled, disabled, missing, and next.
+- Static in-app help comes before AI help: plain help panels, setup copy, workflow explanations, and docs-backed guidance should exist before any assistant runtime.
+- Future AI help may answer only from CaseProof docs, workflow guidance, setup instructions, and product boundaries. It must not answer clinical, diagnostic, treatment-planning, or patient-specific questions.
+- AI case-packet review remains future, human-reviewed, non-diagnostic, gated, and never automatic approval.
+
+The overall CaseProof goal is not complete until the product is visible, demoable, trial-ready, and has a controlled path to production pilot.
 
 ## Product Modules
 
@@ -53,8 +75,8 @@ It should support:
 
 - quick case capture;
 - patient/case/provider/lab tracking;
-- sending cases to any lab;
-- tracking cases sent to unmanaged labs;
+- preparing any-lab case packets through approved workflows;
+- tracking cases routed to unmanaged labs;
 - seamless exchange with CaseProof labs;
 - receiving returned cases;
 - rework/remake awareness;
@@ -112,7 +134,7 @@ CCM must support separate accounts/workspaces.
 ### Required account types
 
 - **VA clinic account:** Tina's VA/clinic workflow. This account must be isolated from all commercial, test, or other doctor-office accounts. It must not share data with external labs unless an explicit owner/legal/compliance gate approves that route.
-- **Doctor office account:** a private practice, group practice, or clinic that uses CCM to send/track lab cases.
+- **Doctor office account:** a private practice, group practice, or clinic that uses CCM to prepare and track lab cases.
 - **Dental lab account:** a lab using CaseProof Dental to receive, review, produce, and report cases.
 - **Platform/admin account:** support/admin surfaces, if ever added, must be least-privilege and metadata-first.
 
@@ -126,25 +148,24 @@ CCM must support separate accounts/workspaces.
 
 ## Universal Lab Routing
 
-A doctor office must be able to send to any lab.
+A doctor office must eventually be able to route a case to any lab through explicit, gated workflows. Current trial/demo slices must remain synthetic and must not enable PHI, production exchange, sending, uploads/storage, public links, automatic email, or real lab exchange.
 
 ### Route type A: unmanaged lab
 
 For labs that do not use CaseProof Dental:
 
 - clinic creates a case in CCM;
-- CCM creates a case packet;
-- user can print/download/copy/email the packet;
+- CCM prepares a reviewed case packet workflow;
+- any real packet export, email handoff, public/no-login link, or production delivery path requires separate owner-approved PHI and production gates;
 - status is tracked manually by the clinic;
-- late-case follow-up remains office-side;
-- optional no-login response link can allow the lab to acknowledge, promise return, or request missing information if owner-approved.
+- late-case follow-up remains office-side.
 
 ### Route type B: CaseProof lab
 
 For labs using CaseProof Dental:
 
-- clinic creates/sends case in CCM;
-- lab receives structured case in CaseProof Dental;
+- clinic creates a case in CCM;
+- an owner-approved future exchange path can hand off structured case metadata to CaseProof Dental;
 - lab reviews requirements;
 - lab can accept, place on missing-info hold, return status updates, or request clarification;
 - missing-info requests appear back in CCM;
@@ -174,6 +195,8 @@ The AI feature should answer operational completeness questions such as:
 
 The AI feature must **not** claim to diagnose, treatment plan, judge clinical acceptability, or make final autonomous decisions.
 
+AI help inside the app is a separate future capability from AI case-packet review. Help-assistant behavior must be docs/workflow-grounded only and must refuse clinical, diagnostic, treatment-planning, patient-specific, or external-data-sharing requests.
+
 The initial AI model should produce:
 
 - observations;
@@ -186,8 +209,8 @@ The initial AI model should produce:
 ## Core Jobs To Be Done
 
 1. **Quick case capture.** Logging must be faster than paper cleanup, memory recall, or spreadsheet tracking.
-2. **Universal lab send.** A clinic can send to any lab, whether or not that lab uses CaseProof.
-3. **CaseProof lab exchange.** If the lab uses CaseProof, routing, status, missing-info requests, and acceptance become structured and automatic.
+2. **Universal lab routing.** A clinic can prepare the approved workflow for any lab, whether or not that lab uses CaseProof.
+3. **CaseProof lab exchange.** If the lab uses CaseProof, future owner-approved routing, status, missing-info requests, and acceptance can become structured.
 4. **Account isolation.** VA, doctor-office, lab, and test accounts remain separate, scoped, and safe.
 5. **Case packet completeness.** Required information is visible before a case leaves the office or enters production.
 6. **AI-assisted packet review.** AI helps identify missing/unclear case evidence from photos/files, but human review stays in control.
@@ -195,6 +218,7 @@ The initial AI model should produce:
 8. **Doctor and lab reporting.** Doctors, office leaders, and labs can see late cases, missing information, rework/remake patterns, and improvement opportunities.
 9. **Web/iOS capability parity.** Web remains the cross-platform fallback and future primary surface, while iPhone stays valuable for fast capture and device-native workflows.
 10. **Security by default.** PHI, credentials, photos, OCR dumps, logs, exports, and AI payloads are sensitive by default.
+11. **Trial onboarding.** A lab can understand and evaluate CaseProof in a synthetic trial workspace without Tina manually narrating every step.
 
 ## Goal Loops
 
@@ -210,16 +234,16 @@ The initial AI model should produce:
 - **Loop:** choose organization -> authorize role/membership -> query only scoped records -> audit safe action -> verify no cross-account leakage.
 - **Can say no:** missing organization ID, ambiguous active account, VA/commercial mixing, unscoped backend route, unscoped local cache, or tests missing cross-tenant denial cases.
 
-### Universal Lab Send Loop
+### Universal Lab Routing Loop
 
-- **Goal:** Send a case to any lab without forcing every lab to adopt CaseProof.
-- **Loop:** choose lab -> identify route type -> build packet -> validate packet -> user confirms send/export -> record delivery method -> track status.
-- **Can say no:** missing required fields, no safe delivery method, PHI policy not approved, unreviewed automatic email, unsupported attachments, or missing audit.
+- **Goal:** Prepare the approved workflow for any lab without forcing every lab to adopt CaseProof.
+- **Loop:** choose lab -> identify route type -> build packet -> validate packet -> user confirms gated handoff/export decision -> record approved delivery method -> track status.
+- **Can say no:** missing required fields, no safe delivery method, PHI policy not approved, unreviewed automatic email, public link request, unsupported attachments, real exchange request, or missing audit.
 
 ### CaseProof Lab Exchange Loop
 
-- **Goal:** Make CaseProof-to-CaseProof routing seamless and structured.
-- **Loop:** create case packet in CCM -> submit to CaseProof lab -> lab accepts or holds -> office responds -> status syncs -> return/remake closes loop.
+- **Goal:** Make future owner-approved CaseProof-to-CaseProof routing structured while keeping exchange disabled until its gates pass.
+- **Loop:** create case packet in CCM -> validate exchange gates -> hand off through approved route -> lab accepts or holds -> office responds -> status syncs -> return/remake closes loop.
 - **Can say no:** no clinic-lab connection, stale sync version, unresolved conflict, lab not authorized, missing requirement policy, or feature flag disabled.
 
 ### AI Case Packet Review Loop
@@ -240,6 +264,12 @@ The initial AI model should produce:
 - **Loop:** pick workflow -> define web data/safety contract -> build responsive flow -> test desktop/mobile -> prove phone-browser where owner-approved -> document gaps.
 - **Can say no:** missing mobile proof, unsupported browser API, unsafe PHI handling, offline gap, weak auth, or missing parity checklist.
 
+### Trial Onboarding Loop
+
+- **Goal:** Make a trial lab workspace understandable and demoable with minimal Tina handholding.
+- **Loop:** create/invite trial workspace -> land in guided onboarding -> review setup checklist -> inspect synthetic demo workflow -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo.
+- **Can say no:** real PHI, unclear trial account scope, missing synthetic-only mode, missing setup checklist, missing static help, risky production flag, public link issuance, upload/storage path, real lab exchange, AI runtime on real cases, or external data sharing.
+
 ### Production PHI Loop
 
 - **Goal:** Prevent prototype/rehearsal systems from being mistaken for PHI production.
@@ -255,6 +285,8 @@ The initial AI model should produce:
 - Do not replace official VA scheduling or appointment systems.
 - Do not make a giant shared spreadsheet the source of truth.
 - Do not enable real-PHI sync, public submission links, automatic email sending, attachment storage, AI review, or production data exchange without explicit gates.
+- Do not treat a hidden backend or Settings-only proof panel as sellable CaseProof.
+- Do not use AI help for clinical, diagnostic, treatment-planning, patient-specific, VA, external-data-sharing, or real-case workflow decisions.
 - Do not log secrets, bearer tokens, JWTs, credentialed URLs, raw payloads, raw AI responses, OCR dumps, screenshots with sensitive data, real patient identifiers, or case photos.
 - Do not refactor the existing iOS `CDLCaseLog` runtime recklessly; add adapters/contracts first.
 
@@ -270,6 +302,8 @@ The initial AI model should produce:
 8. **Audit without oversharing.** Record action metadata, not sensitive payloads.
 9. **Official systems stay official.** CCM augments scheduling and clinical workflows; it does not pretend to replace the official source of truth.
 10. **Every loop needs pushback.** Tests, role gates, conflict handling, validation, and preflights prevent product drift.
+11. **Visible before powerful.** Trial users need a guided visible product before risky runtime features are enabled.
+12. **Help before AI.** Static in-app guidance, setup checklists, and docs-backed workflow help come before assistant behavior.
 
 ## Current Priority Themes
 
@@ -280,20 +314,22 @@ The initial AI model should produce:
 5. **Build rule-based case-packet requirements before AI automation.** AI should sit on top of deterministic requirements.
 6. **Add AI case-packet review as an upgrade only after evidence/storage/audit contracts exist.** Start with synthetic examples and human confirmation.
 7. **Keep production PHI and AI review behind explicit owner gates.**
+8. **Prioritize visible onboarding and trial readiness over more invisible guard-only work unless a guard is failing.**
 
 ## Success Metrics
 
 - A clinic can track cases for multiple labs without side-channel status chaos.
-- A clinic can send a case packet to an unmanaged lab without losing the case in CCM.
+- A clinic can prepare an owner-approved unmanaged-lab packet workflow without losing the case in CCM.
 - A CaseProof lab can accept/hold/request info on a structured case without duplicate entry.
 - VA data remains isolated from all other accounts and routes.
-- Required-info gaps are visible before send/acceptance.
+- Required-info gaps are visible before handoff/acceptance.
 - AI review catches obvious missing/unclear case-packet items with human confirmation and low false-confidence behavior.
 - Doctor/lab scorecards identify repeated missing-info and remake/rework patterns.
-- Median case logging and sending time decreases.
+- Median case logging and routing-prep time decreases.
 - Fewer cases depend on memory, handwritten cards, screenshots, or text/email side channels.
 - Every owner-approved iOS workflow has a web parity status.
 - Real PHI use begins only after owner GO and recorded production-safety evidence.
+- A new lab can enter a synthetic trial workspace, understand the demo workflow, see setup status, and know what to do next without Tina manually explaining the product.
 
 ## Definition Of Done
 
@@ -307,5 +343,6 @@ A CaseProof/CCM change is done when it is useful, safe, and durable:
 - It includes tests, docs, gates, or validation appropriate to the risk.
 - It updates the roadmap/status and handoff when it changes current state or next steps.
 - It names the next unmet vision goal so Codex continues looping instead of stopping after one commit.
+- It improves visible trial readiness, onboarding, or workflow clarity when the current slice is user-facing.
 - For user-facing workflows, it states whether web, iOS, and phone-browser parity are complete, partial, blocked, or intentionally out of scope.
 - It can be explained clearly to Tina, a doctor, a scheduler, a technician, a lab owner, and the next implementation agent.

@@ -306,9 +306,12 @@ function AppContent({
   const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
   const caseDerivedPatientRows = syncPatientsDerivedFromCases ?? derivedPatientsFromCases;
   const activeSyncPatientRows = syncPatients?.filter((item) => !item.sync.deletedAt) ?? null;
-  const patientEndpointLoadedWithoutActiveRows =
-    syncPatientsLoadAttempted && (activeSyncPatientRows === null || activeSyncPatientRows.length === 0);
-  const showingCaseDerivedPatients = patientEndpointLoadedWithoutActiveRows && caseDerivedPatientRows.length > 0;
+  const patientEndpointHasNoActiveRows = activeSyncPatientRows === null || activeSyncPatientRows.length === 0;
+  const patientEndpointPendingWithoutActiveRows = syncPatientsLoading && patientEndpointHasNoActiveRows;
+  const patientEndpointLoadedWithoutActiveRows = syncPatientsLoadAttempted && patientEndpointHasNoActiveRows;
+  const showingCaseDerivedPatients =
+    (patientEndpointLoadedWithoutActiveRows || patientEndpointPendingWithoutActiveRows) &&
+    caseDerivedPatientRows.length > 0;
   const effectiveSyncPatients =
     activeSyncPatientRows && activeSyncPatientRows.length > 0
       ? syncPatients
@@ -971,7 +974,7 @@ function AppContent({
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         selectedPatientId={route.selectedPatientId ?? null}
         onSelectPatient={(id) => setRoute(id ? { name: "patients", selectedPatientId: id } : { name: "patients" })}
-        loading={syncPatientsLoading || (!syncPatientsLoadAttempted && syncPatients === null)}
+        loading={!showingCaseDerivedPatients && (syncPatientsLoading || (!syncPatientsLoadAttempted && syncPatients === null))}
         dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
         caseDerived={showingCaseDerivedPatients}
         patientListStatus={syncPatientsLoadStatus}

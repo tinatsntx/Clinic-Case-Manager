@@ -1,13 +1,24 @@
 import { ShieldCheck, Workflow } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import {
+  getSyntheticCaseProofDemoPacketDetails,
+  getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
+  getSyntheticCaseProofDemoPacketHandoffRouteChoices,
   getSyntheticCaseProofDemoPacketOverview,
+  getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoPacketReadinessRollup,
   getSyntheticCaseProofDemoPacketReleaseReadiness,
+  getSyntheticCaseProofDemoPacketTimeline,
+  getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketHandoffRouteBlockers,
+  summarizeCaseProofDemoPacketHandoffRouteChoices,
   summarizeCaseProofDemoPacketOverview,
+  summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoPacketReadinessRollup,
   summarizeCaseProofDemoPacketReleaseReadiness,
+  summarizeCaseProofDemoPacketTimeline,
+  summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
 import {
@@ -179,6 +190,61 @@ function nextSetupAction(signals: CaseProofSignal[]): string {
   return "Review the synthetic packet proof; exchange, sending, uploads, AI, public links, production flags, and PHI behavior remain disabled.";
 }
 
+function formatAccountKinds(accountScopes: CaseProofAccountScope[] | null): string {
+  if (!accountScopes?.length) {
+    return "No active scopes visible";
+  }
+  const kinds = Array.from(new Set(accountScopes.map((scope) => scope.accountKind.replace(/_/gu, " "))));
+  return kinds.join(", ");
+}
+
+function formatMembershipRoles(accountScopes: CaseProofAccountScope[] | null): string {
+  if (!accountScopes?.length) {
+    return "No memberships returned";
+  }
+  const roles = Array.from(new Set(accountScopes.map((scope) => scope.membershipRole.replace(/_/gu, " "))));
+  return roles.join(", ");
+}
+
+function formatLabRouteSummary(
+  labDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined,
+  labDirectoryError: boolean
+): string {
+  if (labDirectoryError) {
+    return "Lab route check failed closed.";
+  }
+  if (labDirectoryEntries === undefined) {
+    return "Lab route check is still loading.";
+  }
+  if (!labDirectoryEntries?.length) {
+    return "No route candidates visible.";
+  }
+  const verified = labDirectoryEntries.filter((entry) => entry.caseProofVerificationStatus === "verified").length;
+  const manual = labDirectoryEntries.filter((entry) => entry.manualPacketAllowed).length;
+  const seamless = labDirectoryEntries.filter((entry) => entry.seamlessExchangeEligible).length;
+  return `${countText(verified, "verified")} / ${countText(manual, "manual packet")} / ${countText(seamless, "seamless candidate")}`;
+}
+
+function MiniRow({
+  label,
+  status,
+  detail,
+  tone = "neutral"
+}: {
+  label: string;
+  status: string;
+  detail: string;
+  tone?: CaseProofTone;
+}) {
+  return (
+    <article className={`caseproof-mini-row caseproof-mini-row--${tone}`}>
+      <span>{label}</span>
+      <strong>{status}</strong>
+      <small>{detail}</small>
+    </article>
+  );
+}
+
 function SignalCard({ signal }: { signal: CaseProofSignal }) {
   return (
     <article className={`metric-card metric-card--${signal.tone}`}>
@@ -210,6 +276,13 @@ export function CaseProofPage({
 }) {
   const workflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
   const workflowSummary = summarizeCaseProofDemoWorkflowPreview(workflowPreview);
+  const workflowChecklist = getSyntheticCaseProofDemoWorkflowChecklist();
+  const workflowChecklistSummary = summarizeCaseProofDemoWorkflowChecklist(workflowChecklist);
+  const packetDetails = getSyntheticCaseProofDemoPacketDetails();
+  const packetRequirements = getSyntheticCaseProofDemoPacketRequirements();
+  const packetRequirementsSummary = summarizeCaseProofDemoPacketRequirements(packetRequirements);
+  const packetTimeline = getSyntheticCaseProofDemoPacketTimeline();
+  const packetTimelineSummary = summarizeCaseProofDemoPacketTimeline(packetTimeline);
   const packetOverview = getSyntheticCaseProofDemoPacketOverview();
   const packetOverviewSummary = summarizeCaseProofDemoPacketOverview(packetOverview);
   const readinessRollupSummary = summarizeCaseProofDemoPacketReadinessRollup(
@@ -218,8 +291,24 @@ export function CaseProofPage({
   const releaseReadinessSummary = summarizeCaseProofDemoPacketReleaseReadiness(
     getSyntheticCaseProofDemoPacketReleaseReadiness()
   );
+  const exchangeBlockers = getSyntheticCaseProofDemoPacketHandoffRouteBlockers();
+  const exchangeBlockersSummary = summarizeCaseProofDemoPacketHandoffRouteBlockers(exchangeBlockers);
+  const routeChoices = getSyntheticCaseProofDemoPacketHandoffRouteChoices();
+  const routeChoicesSummary = summarizeCaseProofDemoPacketHandoffRouteChoices(routeChoices);
   const humanReviewPreview = getSyntheticCaseProofHumanReviewPreview();
   const humanReviewSummary = summarizeCaseProofHumanReviewPreview(humanReviewPreview);
+  const missingInfoRequirements = humanReviewPreview.requirements.filter((item) => item.status === "missing");
+  const moduleSections = [
+    "Overview/Readiness",
+    "Accounts",
+    "Labs",
+    "Synthetic Demo Workflow",
+    "Case Packets",
+    "Missing Info",
+    "External Exchange Drafts",
+    "Gates/Setup",
+    "Next Safe Action"
+  ];
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError }),
     {
@@ -291,10 +380,108 @@ export function CaseProofPage({
         </div>
       </section>
 
+      <section className="content-band" aria-label="CaseProof module sections">
+        <div className="section-heading">
+          <div>
+            <h2>Module sections</h2>
+            <span>Readable map of the CaseProof work loop now visible in the primary tab.</span>
+          </div>
+          <StatusPill tone="neutral">{`${moduleSections.length} sections`}</StatusPill>
+        </div>
+        <div className="caseproof-section-map" role="list">
+          {moduleSections.map((section) => (
+            <span key={section} role="listitem">
+              {section}
+            </span>
+          ))}
+        </div>
+      </section>
+
       <section className="metric-grid" aria-label="CaseProof readiness status">
         {signals.map((signal) => (
           <SignalCard key={signal.label} signal={signal} />
         ))}
+      </section>
+
+      <section className="caseproof-two-column" aria-label="CaseProof accounts and labs">
+        <section className="content-band" aria-label="CaseProof accounts section">
+          <div className="section-heading">
+            <div>
+              <h2>Accounts</h2>
+              <span>Minimized read-only scope status; no account switching or saved selection.</span>
+            </div>
+            <StatusPill tone={accountScopes?.length ? "good" : "neutral"}>
+              {accountScopes === null ? "Unavailable" : countText(accountScopes.length, "scope")}
+            </StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            <MiniRow
+              label="Visible account kinds"
+              status={formatAccountKinds(accountScopes)}
+              detail="Derived from minimized account-scope DTOs without rendering account IDs."
+              tone={accountScopes?.length ? "good" : "neutral"}
+            />
+            <MiniRow
+              label="Membership roles"
+              status={formatMembershipRoles(accountScopes)}
+              detail="Read-only role labels only; active-account runtime state stays absent."
+              tone={accountScopes?.length ? "good" : "neutral"}
+            />
+          </div>
+        </section>
+
+        <section className="content-band" aria-label="CaseProof labs section">
+          <div className="section-heading">
+            <div>
+              <h2>Labs</h2>
+              <span>Read-only directory posture for CaseProof and unmanaged lab routes.</span>
+            </div>
+            <StatusPill tone={labDirectoryEntries?.length ? "good" : labDirectoryError ? "danger" : "neutral"}>
+              {labDirectoryStatus({ labDirectoryEntries, labDirectoryError }).status}
+            </StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            <MiniRow
+              label="Route posture"
+              status={formatLabRouteSummary(labDirectoryEntries, labDirectoryError)}
+              detail="Names and identifiers stay out of this module summary."
+              tone={labDirectoryEntries?.length ? "good" : labDirectoryError ? "danger" : "neutral"}
+            />
+            <MiniRow
+              label="Directory safety"
+              status="Read-only"
+              detail="No lab onboarding, lookup, connection approval, or exchange action is available here."
+            />
+          </div>
+        </section>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof synthetic demo workflow section">
+        <div className="section-heading">
+          <div>
+            <h2>Synthetic Demo Workflow</h2>
+            <span>Fake clinic-to-lab flow with staff review and route preview still parked.</span>
+          </div>
+          <StatusPill tone={workflowPreview.readinessTone}>{workflowPreview.readinessLabel}</StatusPill>
+        </div>
+        <div className="caseproof-flow-list">
+          {workflowPreview.steps.map((step) => (
+            <MiniRow key={step.key} label={step.label} status={step.statusLabel} detail={step.detail} tone={step.tone} />
+          ))}
+        </div>
+        <div className="caseproof-proof-grid">
+          <article className="detail-field">
+            <span>Workflow checklist</span>
+            <strong>
+              {workflowChecklistSummary.ready} ready / {workflowChecklistSummary.attention} attention /{" "}
+              {workflowChecklistSummary.locked} locked
+            </strong>
+          </article>
+          <article className="detail-field">
+            <span>Demo route</span>
+            <strong>{workflowPreview.routeLabel}</strong>
+          </article>
+        </div>
       </section>
 
       <section className="content-band" aria-label="CaseProof synthetic packet summary">
@@ -331,12 +518,137 @@ export function CaseProofPage({
             </strong>
           </article>
           <article className="detail-field">
+            <span>Timeline</span>
+            <strong>
+              {packetTimelineSummary.complete} complete / {packetTimelineSummary.review} review /{" "}
+              {packetTimelineSummary.waiting} waiting
+            </strong>
+          </article>
+          <article className="detail-field">
             <span>Human review</span>
             <strong>
               {humanReviewSummary.cleared} cleared / {humanReviewSummary.attention} needs review
             </strong>
           </article>
         </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof case packets section">
+        <div className="section-heading">
+          <div>
+            <h2>Case Packets</h2>
+            <span>Packet facts and requirement status are synthetic and read-only.</span>
+          </div>
+          <StatusPill tone="warn">
+            {`${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`}
+          </StatusPill>
+        </div>
+        <div className="caseproof-two-column">
+          <div className="caseproof-mini-list">
+            {packetDetails.map((item) => (
+              <MiniRow key={item.key} label={item.label} status={item.value} detail={item.detail} />
+            ))}
+          </div>
+          <div className="caseproof-mini-list">
+            {packetRequirements.map((item) => (
+              <MiniRow
+                key={item.key}
+                label={item.requirement}
+                status={item.statusLabel}
+                detail={`${item.sourceLabel}: ${item.detail}`}
+                tone={item.tone}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="caseproof-two-column" aria-label="CaseProof missing info and exchange drafts">
+        <section className="content-band" aria-label="CaseProof missing info section">
+          <div className="section-heading">
+            <div>
+              <h2>Missing Info</h2>
+              <span>Human-review gaps shown as draft-only staff work.</span>
+            </div>
+            <StatusPill tone={missingInfoRequirements.length ? "warn" : "good"}>
+              {countText(missingInfoRequirements.length, "open item")}
+            </StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            {missingInfoRequirements.length ? (
+              missingInfoRequirements.map((item) => (
+                <MiniRow
+                  key={item.key}
+                  label={item.label}
+                  status={item.statusLabel}
+                  detail={`${item.evidence}; draft stays unsent.`}
+                  tone={item.tone}
+                />
+              ))
+            ) : (
+              <MiniRow label="Draft state" status="No open items" detail="No missing-info rows are visible in the demo." tone="good" />
+            )}
+            <MiniRow label="Draft behavior" status={humanReviewPreview.draftStateLabel} detail="No backend write or delivery path is called." />
+          </div>
+        </section>
+
+        <section className="content-band" aria-label="CaseProof external exchange drafts section">
+          <div className="section-heading">
+            <div>
+              <h2>External Exchange Drafts</h2>
+              <span>Route candidates are visible, but sending and lab exchange remain disabled.</span>
+            </div>
+            <StatusPill tone="neutral">Gated off</StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            <MiniRow
+              label="Route choices"
+              status={`${routeChoicesSummary.clear} clear / ${routeChoicesSummary.blocked} blocked`}
+              detail="Synthetic routing posture only; no exchange draft persistence."
+            />
+            <MiniRow
+              label="Route blockers"
+              status={`${exchangeBlockersSummary.blocked} blocked / ${exchangeBlockersSummary.review} review`}
+              detail="Blocked states stay informational and cannot dispatch."
+              tone="warn"
+            />
+          </div>
+        </section>
+      </section>
+
+      <section className="caseproof-two-column" aria-label="CaseProof gates and next safe action">
+        <section className="content-band" aria-label="CaseProof gates and setup section">
+          <div className="section-heading">
+            <div>
+              <h2>Gates/Setup</h2>
+              <span>Local/dev visibility without production enablement.</span>
+            </div>
+            <StatusPill tone="neutral">Protected</StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            <MiniRow label="Manual packet" status={humanReviewPreview.manualPacketLabel} detail="No packet download, upload, storage, or email path is present." />
+            <MiniRow label="Exchange" status={humanReviewPreview.exchangeLabel} detail="No lab exchange or status-event write is available." />
+            <MiniRow label="Release readiness" status={`${releaseReadinessSummary.locked} locked`} detail="Production and PHI gates remain closed." />
+          </div>
+        </section>
+
+        <section className="content-band" aria-label="CaseProof next safe action section">
+          <div className="section-heading">
+            <div>
+              <h2>Next Safe Action</h2>
+              <span>What staff or a developer can safely inspect next.</span>
+            </div>
+            <StatusPill tone="warn">Read-only</StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            <MiniRow label="Next action" status="Inspect only" detail={nextSetupAction(signals)} tone="warn" />
+            <MiniRow
+              label="Do not do yet"
+              status="No protected action"
+              detail="No sending, uploads, AI review, public links, production flags, account switching, or PHI entry."
+            />
+          </div>
+        </section>
       </section>
 
       <section className="content-band" aria-label="CaseProof workflow boundaries">

@@ -387,7 +387,7 @@ export function PatientsPage({
       ? localSelected
       : null;
   const selected = selectedPatientId
-    ? routedSelected ?? (loading || caseDerived || patients === null ? locallySelected : null)
+    ? routedSelected ?? locallySelected
     : localSelected;
 
   function taskCountFor(patientId: string): number {
@@ -737,7 +737,9 @@ export function PatientsPage({
                   ? "the patient record endpoint could not be loaded."
                   : patientListStatus === "disabled"
                     ? "the patient record endpoint is unavailable in this environment."
-                    : "the patient record endpoint did not return patient rows."}
+                    : patientListStatus === "idle"
+                      ? "the patient record endpoint is still loading."
+                      : "the patient record endpoint did not return patient rows."}
               </span>
             </div>
           ) : null}

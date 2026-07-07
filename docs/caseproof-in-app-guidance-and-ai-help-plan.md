@@ -1,0 +1,83 @@
+# CaseProof In-App Guidance And AI Help Plan
+
+Generated: 2026-07-07
+
+## Purpose
+
+CaseProof needs in-app guidance before it needs AI help. Trial users should understand the product, setup state, demo workflow, and safety boundaries from visible UI and docs-backed help, without Tina manually explaining every screen.
+
+This plan is docs-only. It enables no AI runtime, no clinical behavior, no production behavior, no PHI use, no sending, no uploads/storage, no public links, no automatic email, no real lab exchange, and no VA/external data sharing.
+
+## Static Help First
+
+Before any AI help assistant exists, CaseProof should provide static guidance:
+
+- Getting Started / Setup Checklist.
+- Module overview explaining what CaseProof does.
+- Demo workflow guidance.
+- Account and lab setup guidance.
+- Missing-info and case-packet guidance.
+- External-exchange draft/gate guidance.
+- Production pilot readiness guidance.
+- Clear disabled-state explanations.
+- Next safe action.
+
+Static help should be available inside the CaseProof module and may link to docs or render concise docs-backed copy. It should avoid giant marketing text; the goal is operational guidance.
+
+## Future AI Help Assistant Boundary
+
+AI help is separate from AI case-packet review.
+
+A future AI help assistant may answer only from:
+
+- CaseProof docs;
+- workflow guidance;
+- setup checklist text;
+- product boundaries;
+- safe synthetic demo explanations;
+- controlled staging and production pilot requirements.
+
+It must refuse or redirect:
+
+- clinical or diagnostic questions;
+- treatment-planning questions;
+- patient-specific questions;
+- real-case interpretation;
+- VA or external data-sharing questions;
+- PHI handling outside approved production gates;
+- requests to send, upload, store, or exchange real case data;
+- requests to approve a case automatically.
+
+## AI Case-Packet Review Boundary
+
+AI case-packet review remains a future, gated capability.
+
+It must stay:
+
+- human-reviewed;
+- non-diagnostic;
+- non-treatment-planning;
+- deterministic-checklist-adjacent;
+- synthetic-first;
+- disabled by default;
+- not automatic approval;
+- unavailable for real cases until storage, audit, retention, vendor, PHI, and owner-go gates are satisfied.
+
+## In-App Guidance Requirements
+
+The CaseProof module should eventually answer:
+
+- What can I safely try now?
+- What is synthetic?
+- What is disabled?
+- What setup is missing?
+- What is the next safe action?
+- What is required for a trial lab workspace?
+- What is required for controlled staging?
+- What is required for a production pilot?
+- Where do I learn more without asking Tina?
+
+## Guardrails
+
+In-app guidance must not become a hidden write path or support surface for risky runtime behavior. Help copy, static panels, and future AI help planning must not enable PHI, production flags, sending, upload/storage, public links, automatic email, real lab exchange, AI runtime on real cases, or VA/external data sharing.
+

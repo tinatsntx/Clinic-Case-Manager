@@ -1206,6 +1206,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Workspace",
       "Trial Execution State",
       "Trial Evaluation",
+      "Self-Guided Review",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -1352,6 +1353,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialEvaluation).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(trialEvaluation).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialEvaluation).queryByRole("combobox")).not.toBeInTheDocument();
+
+    const selfGuidedReview = within(mainSurface).getByRole("region", {
+      name: "CaseProof self-guided review section"
+    });
+    expect(within(selfGuidedReview).getByRole("heading", { name: "Self-Guided Review" })).toBeInTheDocument();
+    expect(
+      within(selfGuidedReview).getByText("Step-by-step script for reviewing the synthetic trial without Tina narrating.")
+    ).toBeInTheDocument();
+    expect(within(selfGuidedReview).getByText("Self-guided")).toBeInTheDocument();
+    const selfGuidedReviewSurface = within(selfGuidedReview).getByRole("region", {
+      name: "CaseProof self-guided trial review surface"
+    });
+    expect(within(selfGuidedReviewSurface).getByRole("heading", { name: "Review Script" })).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("1. Orient to workspace")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("Demo workspace")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("2. Walk packet readiness")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("3. Inspect lab route posture")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("4. Confirm closed gates")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("5. Decide trial fit")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByRole("heading", { name: "Review Prompts" })).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("Can a lab follow the flow?")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("Is synthetic data obvious?")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("Are blockers understandable?")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("Is the next action clear?")).toBeInTheDocument();
+    expect(within(selfGuidedReviewSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(within(selfGuidedReview).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(selfGuidedReview).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(selfGuidedReview).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(selfGuidedReview).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(selfGuidedReview).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(selfGuidedReview).queryByRole("combobox")).not.toBeInTheDocument();
 
     const guidedOnboarding = within(mainSurface).getByRole("region", {
       name: "CaseProof guided onboarding section"

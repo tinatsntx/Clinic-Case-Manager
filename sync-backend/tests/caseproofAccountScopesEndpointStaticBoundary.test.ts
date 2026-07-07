@@ -136,6 +136,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof trial evaluation surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof self-guided review section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof self-guided trial review surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof guided onboarding section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof gates and next safe action"');
@@ -148,6 +154,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Guided Onboarding"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Next Safe Action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -199,6 +206,19 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial fit");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Who owns the next step?");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("evaluation path displays generated proof only");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Step-by-step script for reviewing the synthetic trial without Tina narrating.");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review Script");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review Prompts");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("1. Orient to workspace");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("2. Walk packet readiness");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("3. Inspect lab route posture");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("4. Confirm closed gates");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("5. Decide trial fit");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Can a lab follow the flow?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Is synthetic data obvious?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Are blockers understandable?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Is the next action clear?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("nothing is saved or submitted");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Static first-visit guidance");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First screen");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo walkthrough");

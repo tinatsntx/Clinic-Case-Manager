@@ -312,6 +312,7 @@ export function CaseProofPage({
     "Trial Workspace",
     "Trial Execution State",
     "Trial Evaluation",
+    "Self-Guided Review",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -613,6 +614,64 @@ export function CaseProofPage({
       status: "Closed gate",
       tone: "warn",
       detail: "Production pilot remains separate from evaluation and requires explicit owner, safety, PHI, and governance approval."
+    }
+  ];
+  const selfGuidedReviewScript: CaseProofSignal[] = [
+    {
+      label: "1. Orient to workspace",
+      status: "Demo workspace",
+      tone: "good",
+      detail: "Confirm CaseProof is the visible module, demo mode is synthetic, and runtime actions stay closed."
+    },
+    {
+      label: "2. Walk packet readiness",
+      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: "Review requirements, missing-info posture, human review, and why readiness is not approval to send."
+    },
+    {
+      label: "3. Inspect lab route posture",
+      status: `${routeChoicesSummary.clear} preview / ${exchangeBlockersSummary.review} review`,
+      tone: exchangeBlockersSummary.review > 0 ? "warn" : "good",
+      detail: "Check route choices and blockers; no packet delivery, email, exchange, storage, or public link occurs."
+    },
+    {
+      label: "4. Confirm closed gates",
+      status: `${releaseReadinessSummary.locked} locked`,
+      tone: "warn",
+      detail: "Controlled staging, production pilot, external exchange, and AI runtime remain closed until separate approval."
+    },
+    {
+      label: "5. Decide trial fit",
+      status: "Owner review",
+      tone: "warn",
+      detail: "Use Evaluation Readout to name questions for a future controlled staging demo; nothing is saved or submitted."
+    }
+  ];
+  const selfGuidedReviewPrompts: CaseProofSignal[] = [
+    {
+      label: "Can a lab follow the flow?",
+      status: "Reviewable",
+      tone: "good",
+      detail: "The script points from workspace orientation to packet readiness, route posture, gates, and trial-fit review."
+    },
+    {
+      label: "Is synthetic data obvious?",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Every review step stays generated/demo-safe and avoids real cases, files, accounts, and PHI."
+    },
+    {
+      label: "Are blockers understandable?",
+      status: "Visible",
+      tone: "warn",
+      detail: "Closed delivery, exchange, AI, staging, and production gates are shown before any action path exists."
+    },
+    {
+      label: "Is the next action clear?",
+      status: "Human-owned",
+      tone: "warn",
+      detail: "A person reviews the readout and decides the next controlled staging question outside this module."
     }
   ];
   const guidedOnboarding: CaseProofSignal[] = [
@@ -924,6 +983,46 @@ export function CaseProofPage({
             <h3>Evaluation Readout</h3>
             <div className="caseproof-mini-list">
               {trialEvaluationReadout.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof self-guided review section">
+        <div className="section-heading">
+          <div>
+            <h2>Self-Guided Review</h2>
+            <span>Step-by-step script for reviewing the synthetic trial without Tina narrating.</span>
+          </div>
+          <StatusPill tone="good">Self-guided</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof self-guided trial review surface">
+          <div className="caseproof-mini-group">
+            <h3>Review Script</h3>
+            <div className="caseproof-mini-list">
+              {selfGuidedReviewScript.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Review Prompts</h3>
+            <div className="caseproof-mini-list">
+              {selfGuidedReviewPrompts.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

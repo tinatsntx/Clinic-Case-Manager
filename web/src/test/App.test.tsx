@@ -8611,7 +8611,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/Patient sync is not enabled/i)).not.toBeInTheDocument();
   });
 
-  it("opens patient detail from an explicit patient row action", async () => {
+  it("opens patient detail from the display-key drill-in", async () => {
     render(
       <App
         apiClient={makeApi({
@@ -8625,12 +8625,20 @@ describe("Clinic Case Manager web app", () => {
 
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
     await screen.findByRole("heading", { name: "Patients" });
-    await userEvent.click(screen.getByRole("button", { name: "View SYNTHETIC, P5001" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open patient SYNTHETIC, P5001" }));
 
     const detail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, P5001" });
+    expect(screen.getByLabelText("Open details for SYNTHETIC, P5001")).toHaveAttribute("aria-selected", "true");
     expect(within(detail).getByRole("heading", { name: "SYNTHETIC, P5001" })).toBeInTheDocument();
     expect(within(detail).getByText("Linked CDL Cases (0)")).toBeInTheDocument();
     expect(within(detail).getByText("Linked Tasks (1)")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("Open details for SYNTHETIC, P5002"));
+
+    const secondDetail = await screen.findByRole("region", { name: "Patient detail: SYNTHETIC, P5002" });
+    expect(screen.getByLabelText("Open details for SYNTHETIC, P5002")).toHaveAttribute("aria-selected", "true");
+    expect(within(secondDetail).getByRole("heading", { name: "SYNTHETIC, P5002" })).toBeInTheDocument();
+    expect(within(secondDetail).getByText("Linked Tasks (0)")).toBeInTheDocument();
   });
 
   it("links patient detail to matching CDL cases by display key", async () => {

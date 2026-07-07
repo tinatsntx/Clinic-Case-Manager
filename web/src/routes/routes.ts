@@ -13,6 +13,6 @@ export type AppRoute =
   | { name: "import" }
   | { name: "sync-review" }
   | { name: "device-records" }
-  | { name: "patients" }
+  | { name: "patients"; selectedPatientId?: string }
   | { name: "tasks" }
   | { name: "settings" };

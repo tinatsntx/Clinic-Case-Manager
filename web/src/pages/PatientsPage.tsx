@@ -1,5 +1,5 @@
 import { AlertTriangle, RefreshCw, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, type ApiClient } from "../api/client";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
@@ -232,6 +232,10 @@ function patientEndpointMismatchSummary(active: number | null, archived: number 
   return `${active} active / ${archived} archived / ${total} total`;
 }
 
+function patientMatchesSelection(patient: PatientEnvelope, selectedPatientId: string): boolean {
+  return patient.record.id === selectedPatientId || patient.sync.stableId === selectedPatientId;
+}
+
 function patientSourceNextCheck({
   loading,
   caseDerived,
@@ -312,6 +316,8 @@ export function PatientsPage({
   userId,
   onRefreshPatients,
   onOpenCase,
+  selectedPatientId = null,
+  onSelectPatient,
   loading = false,
   dashboardPatientCount = null,
   caseDerived = false,
@@ -328,6 +334,8 @@ export function PatientsPage({
   userId: string | null;
   onRefreshPatients: () => Promise<void>;
   onOpenCase: (id: string) => void;
+  selectedPatientId?: string | null;
+  onSelectPatient?: (id: string | null) => void;
   loading?: boolean;
   dashboardPatientCount?: number | null;
   caseDerived?: boolean;
@@ -337,13 +345,15 @@ export function PatientsPage({
 }) {
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
-  const [selected, setSelected] = useState<PatientEnvelope | null>(null);
+  const [localSelected, setLocalSelected] = useState<PatientEnvelope | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PatientEnvelope | null>(null);
   const [saving, setSaving] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [detailFocusRequest, setDetailFocusRequest] = useState(0);
+  const detailPanelRef = useRef<HTMLElement | null>(null);
 
   // Create / edit form state
   const [formDisplayKey, setFormDisplayKey] = useState("");
@@ -368,6 +378,11 @@ export function PatientsPage({
           );
         })
     : null;
+  const routedSelected =
+    patients && selectedPatientId
+      ? patients.find((p) => !p.sync.deletedAt && patientMatchesSelection(p, selectedPatientId)) ?? null
+      : null;
+  const selected = selectedPatientId ? routedSelected : localSelected;
 
   function taskCountFor(patientId: string): number {
     if (!taskItems) return 0;
@@ -392,6 +407,11 @@ export function PatientsPage({
     return linkedCasesFor(displayKey).length;
   }
 
+  function clearSelectedPatient() {
+    setLocalSelected(null);
+    onSelectPatient?.(null);
+  }
+
   function openCreate() {
     setFormDisplayKey("");
     setFormLast4("");
@@ -400,7 +420,7 @@ export function PatientsPage({
     setErrorMsg(null);
     setShowCreate(true);
     setShowEdit(false);
-    setSelected(null);
+    clearSelectedPatient();
   }
 
   function openEdit(patient: PatientEnvelope) {
@@ -411,14 +431,17 @@ export function PatientsPage({
     setErrorMsg(null);
     setShowEdit(true);
     setShowCreate(false);
-    setSelected(patient);
+    setLocalSelected(patient);
+    onSelectPatient?.(patient.record.id);
   }
 
   function openPatient(patient: PatientEnvelope) {
-    setSelected(patient);
+    setLocalSelected(patient);
+    onSelectPatient?.(patient.record.id);
     setShowCreate(false);
     setShowEdit(false);
     setConflictMsg(null);
+    setDetailFocusRequest((value) => value + 1);
   }
 
   async function handleCreate() {
@@ -483,7 +506,7 @@ export function PatientsPage({
         return;
       }
       setShowEdit(false);
-      setSelected(null);
+      clearSelectedPatient();
       await onRefreshPatients();
     } catch (err) {
       if (isConflict409(err)) {
@@ -511,7 +534,7 @@ export function PatientsPage({
       }
       setDeleteTarget(null);
       if (selected?.sync.stableId === deleteTarget.sync.stableId) {
-        setSelected(null);
+        clearSelectedPatient();
         setShowEdit(false);
       }
       await onRefreshPatients();
@@ -562,6 +585,15 @@ export function PatientsPage({
     riskFilter === "all" &&
     visiblePatientCount === 0 &&
     Boolean(dashboardPatientCount && dashboardPatientCount > 0);
+
+  useEffect(() => {
+    if (!selected || showEdit) {
+      return;
+    }
+    const panel = detailPanelRef.current;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [detailFocusRequest, selected?.record.id, showEdit]);
 
   return (
     <div className="page-stack">
@@ -843,9 +875,17 @@ export function PatientsPage({
                       {visiblePatients.map((p) => (
                         <tr
                           key={p.record.id}
-                          className={selected?.record.id === p.record.id ? "selected-row" : ""}
+                          className={`patient-table-row${selected?.record.id === p.record.id ? " selected-row" : ""}`}
                           onClick={() => openPatient(p)}
-                          style={{ cursor: "pointer" }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              openPatient(p);
+                            }
+                          }}
+                          tabIndex={0}
+                          aria-label={`Open details for ${p.record.displayKey}`}
+                          aria-selected={selected?.record.id === p.record.id}
                         >
                           <td>
                             <button
@@ -878,7 +918,7 @@ export function PatientsPage({
                                   openPatient(p);
                                 }}
                               >
-                                View
+                                Open details
                               </button>
                               {canManagePatientRows ? (
                                 <button
@@ -916,7 +956,12 @@ export function PatientsPage({
             </section>
 
             {selected && !showEdit ? (
-              <section className="content-band" aria-label={`Patient detail: ${selected.record.displayKey}`}>
+              <section
+                ref={detailPanelRef}
+                className="content-band patient-detail-panel"
+                aria-label={`Patient detail: ${selected.record.displayKey}`}
+                tabIndex={-1}
+              >
                 <div className="section-heading">
                   <h2>{selected.record.displayKey}</h2>
                 </div>

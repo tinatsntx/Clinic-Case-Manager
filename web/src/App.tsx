@@ -967,6 +967,8 @@ function AppContent({
         apiClient={apiClient}
         userId={session?.userId ?? null}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
+        selectedPatientId={route.selectedPatientId ?? null}
+        onSelectPatient={(id) => setRoute(id ? { name: "patients", selectedPatientId: id } : { name: "patients" })}
         loading={syncPatientsLoading || (!syncPatientsLoadAttempted && syncPatients === null)}
         dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
         caseDerived={showingCaseDerivedPatients}

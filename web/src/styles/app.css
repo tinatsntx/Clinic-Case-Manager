@@ -422,6 +422,46 @@ label {
   gap: 12px;
 }
 
+.page-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.72fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.patient-table-row {
+  cursor: pointer;
+}
+
+.patient-table-row:hover,
+.patient-table-row:focus-visible {
+  background: var(--ccm-selected-field);
+}
+
+.patient-table-row:focus-visible {
+  outline: 3px solid rgba(0, 94, 162, 0.24);
+  outline-offset: -3px;
+}
+
+.patient-table-row.selected-row {
+  background: var(--ccm-selected-field);
+  box-shadow: inset 4px 0 0 var(--ccm-primary-blue);
+}
+
+.patient-detail-panel {
+  position: sticky;
+  top: 14px;
+  display: grid;
+  gap: 14px;
+  border-color: rgba(0, 94, 162, 0.3);
+  box-shadow: 0 12px 28px rgba(22, 46, 81, 0.1);
+}
+
+.patient-detail-panel:focus {
+  outline: 3px solid rgba(0, 94, 162, 0.22);
+  outline-offset: 3px;
+}
+
 .metric-card,
 .content-band,
 .timeline-band,
@@ -1972,6 +2012,15 @@ textarea {
 
   .doctor-list {
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+
+  .page-two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .patient-detail-panel {
+    position: static;
+    order: -1;
   }
 }
 

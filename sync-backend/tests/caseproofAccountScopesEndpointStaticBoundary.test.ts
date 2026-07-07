@@ -110,6 +110,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("This is not the main Dashboard");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Last web refresh");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Patients source status");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Compare Patient source status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-placement-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Placement");
@@ -212,6 +214,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("This is not the main Dashboard; it is a Settings-only setup/status panel");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Last web refresh");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Patients source status");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Compare Patient source status");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Placement status");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("No CaseProof tile, shortcut, or summary band appears on the main Dashboard");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Operations report stays CaseProof-free");
@@ -225,6 +229,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Freshness evidence");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Patients source status");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Compare Patient source status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Current home");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-current-home");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("CaseProof setup, readiness, and synthetic proof live in Settings");

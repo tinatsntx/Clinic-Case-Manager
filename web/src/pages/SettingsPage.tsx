@@ -988,11 +988,15 @@ export function SettingsPage({
         tone: lastRefreshedAt ? "good" : "neutral",
         anchorId: "caseproof-freshness-evidence",
         detail: lastRefreshedAt
-          ? "Use these labels to compare this browser session with CI evidence before changing patient data flow."
-          : "Refresh web data before treating this browser session as current live-bundle evidence.",
+          ? "Use these labels, then compare the Patients page's Patient source status, Endpoint Rows, Next Check, and Patient list mismatch before changing patient data flow."
+          : "Refresh web data, then compare the Patients page's Patient source status before treating this browser session as current live-bundle evidence.",
         evidenceRows: [
           { label: "Web build", value: webBuildLabel },
-          { label: "Last web refresh", value: formatFreshnessDate(lastRefreshedAt) }
+          { label: "Last web refresh", value: formatFreshnessDate(lastRefreshedAt) },
+          {
+            label: "Patients source status",
+            value: "Compare Patient source status, Endpoint Rows, Next Check, and Patient list mismatch before changing data flow."
+          }
         ]
       },
       {

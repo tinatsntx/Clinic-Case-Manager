@@ -995,13 +995,19 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-freshness-evidence")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        /Use these labels to compare this browser session with CI evidence before changing patient data flow|Refresh web data before treating this browser session as current live-bundle evidence/i
+        /Use these labels, then compare the Patients page's Patient source status, Endpoint Rows, Next Check, and Patient list mismatch before changing patient data flow|Refresh web data, then compare the Patients page's Patient source status before treating this browser session as current live-bundle evidence/i
       )
     ).toBeInTheDocument();
     const freshnessDetails = within(readinessOverview).getByLabelText("Freshness evidence details");
     expect(within(freshnessDetails).getByText("Web build")).toBeInTheDocument();
     expect(within(freshnessDetails).getByText("Last web refresh")).toBeInTheDocument();
-    expect(freshnessDetails).toHaveTextContent(/Web build.+Last web refresh/s);
+    expect(within(freshnessDetails).getByText("Patients source status")).toBeInTheDocument();
+    expect(
+      within(freshnessDetails).getByText(
+        "Compare Patient source status, Endpoint Rows, Next Check, and Patient list mismatch before changing data flow."
+      )
+    ).toBeInTheDocument();
+    expect(freshnessDetails).toHaveTextContent(/Web build.+Last web refresh.+Patients source status/s);
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(document.getElementById("caseproof-disabled-safeguards")).toBeInTheDocument();
     expect(
@@ -8274,6 +8280,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations.")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();
+    expect(screen.queryByText("Patients source status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Compare Patient source status, Endpoint Rows, Next Check, and Patient list mismatch/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Placement status")).not.toBeInTheDocument();
     expect(screen.queryByText("Settings only")).not.toBeInTheDocument();
     expect(screen.queryByText("No CaseProof tile, shortcut, or summary band appears on the main Dashboard.")).not.toBeInTheDocument();

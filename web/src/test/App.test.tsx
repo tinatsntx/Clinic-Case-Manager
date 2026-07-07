@@ -1022,16 +1022,28 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, rollup, release, requirements, next steps, timeline, accounts, labs, review"
+        "Grouped read-only map for setup status, packet proof, connections, and review"
       )
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        /Settings read-only table of contents:\s*CaseProof setup proof stays here with no main-screen tiles, account switches,\s*or packet actions\./
+        /Settings read-only table of contents:\s*CaseProof setup proof stays here with grouped setup, packet, and\s*connection\/review sections; no main-screen tiles, account switches, or packet actions\./
       )
     ).toBeInTheDocument();
     expect(within(sectionMapRegion).getAllByText("Settings").length).toBeGreaterThan(0);
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
+    expect(within(sectionMap).getByRole("group", { name: "CaseProof Setup status sections" })).toBeInTheDocument();
+    expect(within(sectionMap).getByRole("group", { name: "CaseProof Packet proof sections" })).toBeInTheDocument();
+    expect(within(sectionMap).getByRole("group", { name: "CaseProof Connections and review sections" })).toBeInTheDocument();
+    expect(
+      within(sectionMap).getByText("Backend, placement, freshness, gates, safeguards, and next setup action.")
+    ).toBeInTheDocument();
+    expect(
+      within(sectionMap).getByText(
+        "Synthetic checklist, workflow, packet, readiness checkpoints, timeline, and release proof."
+      )
+    ).toBeInTheDocument();
+    expect(within(sectionMap).getByText("Account scope, lab directory, and human-review proof.")).toBeInTheDocument();
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
@@ -1045,7 +1057,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Workflow\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Packet\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Packet overview\s+Visible/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Rollup\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Readiness checkpoints\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Release\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Requirements\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Next steps\s+Visible/i })).toBeEnabled();
@@ -3359,7 +3371,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Safeguards\s+Off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Next action\s+Next/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Rollup\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Readiness checkpoints\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Release\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+1 active/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+1 entry/i })).toBeEnabled();

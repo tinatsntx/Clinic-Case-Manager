@@ -182,6 +182,7 @@ function formatFreshnessDate(value: string | null): string {
 }
 
 type ReadinessTone = "neutral" | "good" | "warn" | "danger";
+type CaseProofSectionMapGroup = "Setup status" | "Packet proof" | "Connections and review";
 
 interface ReadinessItem {
   label: string;
@@ -199,8 +200,18 @@ interface CaseProofSectionMapItem {
   label: string;
   status: string;
   targetId: string;
+  group: CaseProofSectionMapGroup;
   disabled?: boolean;
 }
+
+const caseProofSectionMapGroups: ReadonlyArray<{
+  label: CaseProofSectionMapGroup;
+  detail: string;
+}> = Object.freeze([
+  { label: "Setup status", detail: "Backend, placement, freshness, gates, safeguards, and next setup action." },
+  { label: "Packet proof", detail: "Synthetic checklist, workflow, packet, readiness checkpoints, timeline, and release proof." },
+  { label: "Connections and review", detail: "Account scope, lab directory, and human-review proof." }
+]);
 
 export function SettingsPage({
   turnaroundSettings,
@@ -1017,37 +1028,55 @@ export function SettingsPage({
 
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
-      { label: "Readiness", status: "Visible", targetId: "caseproof-readiness" },
-      { label: "Current home", status: "Settings", targetId: "caseproof-current-home" },
+      { label: "Readiness", status: "Visible", targetId: "caseproof-readiness", group: "Setup status" },
+      { label: "Current home", status: "Settings", targetId: "caseproof-current-home", group: "Setup status" },
       {
         label: "Backend",
         status: backendConnected ? "Connected" : "Unavailable",
-        targetId: "caseproof-backend-availability"
+        targetId: "caseproof-backend-availability",
+        group: "Setup status"
       },
-      { label: "Placement", status: "Settings only", targetId: "caseproof-placement-status" },
+      {
+        label: "Placement",
+        status: "Settings only",
+        targetId: "caseproof-placement-status",
+        group: "Setup status"
+      },
       {
         label: "Freshness",
         status: lastRefreshedAt ? "Captured" : "Waiting",
-        targetId: "caseproof-freshness-evidence"
+        targetId: "caseproof-freshness-evidence",
+        group: "Setup status"
       },
-      { label: "Draft gate", status: "Gated off", targetId: "caseproof-external-exchange-draft-status" },
-      { label: "Gates", status: caseProofGateStatus, targetId: "caseproof-feature-gate-status" },
-      { label: "Safeguards", status: "Off", targetId: "caseproof-disabled-safeguards" },
-      { label: "Next action", status: "Next", targetId: "caseproof-next-setup-action" },
-      { label: "Checklist", status: "Visible", targetId: "caseproof-readiness-checklist" },
+      {
+        label: "Draft gate",
+        status: "Gated off",
+        targetId: "caseproof-external-exchange-draft-status",
+        group: "Setup status"
+      },
+      { label: "Gates", status: caseProofGateStatus, targetId: "caseproof-feature-gate-status", group: "Setup status" },
+      { label: "Safeguards", status: "Off", targetId: "caseproof-disabled-safeguards", group: "Setup status" },
+      { label: "Next action", status: "Next", targetId: "caseproof-next-setup-action", group: "Setup status" },
+      { label: "Checklist", status: "Visible", targetId: "caseproof-readiness-checklist", group: "Packet proof" },
       {
         label: "Synthetic proof",
         status: syntheticProofLadderOpen ? "Open" : "Collapsed",
-        targetId: "caseproof-synthetic-proof-ladder"
+        targetId: "caseproof-synthetic-proof-ladder",
+        group: "Packet proof"
       },
-      { label: "Workflow", status: "Visible", targetId: "caseproof-demo-workflow" },
-      { label: "Packet", status: "Visible", targetId: "caseproof-packet-detail" },
-      { label: "Packet overview", status: "Visible", targetId: "caseproof-packet-overview" },
-      { label: "Rollup", status: "Visible", targetId: "caseproof-packet-readiness-rollup" },
-      { label: "Release", status: "Visible", targetId: "caseproof-packet-release-readiness" },
-      { label: "Requirements", status: "Visible", targetId: "caseproof-packet-requirements" },
-      { label: "Next steps", status: "Visible", targetId: "caseproof-packet-next-steps" },
-      { label: "Timeline", status: "Visible", targetId: "caseproof-packet-progress-timeline" },
+      { label: "Workflow", status: "Visible", targetId: "caseproof-demo-workflow", group: "Packet proof" },
+      { label: "Packet", status: "Visible", targetId: "caseproof-packet-detail", group: "Packet proof" },
+      { label: "Packet overview", status: "Visible", targetId: "caseproof-packet-overview", group: "Packet proof" },
+      {
+        label: "Readiness checkpoints",
+        status: "Visible",
+        targetId: "caseproof-packet-readiness-rollup",
+        group: "Packet proof"
+      },
+      { label: "Release", status: "Visible", targetId: "caseproof-packet-release-readiness", group: "Packet proof" },
+      { label: "Requirements", status: "Visible", targetId: "caseproof-packet-requirements", group: "Packet proof" },
+      { label: "Next steps", status: "Visible", targetId: "caseproof-packet-next-steps", group: "Packet proof" },
+      { label: "Timeline", status: "Visible", targetId: "caseproof-packet-progress-timeline", group: "Packet proof" },
       {
         label: "Account scopes",
         status:
@@ -1057,6 +1086,7 @@ export function SettingsPage({
               ? `${caseProofAccountScopes.length} active`
               : "Empty",
         targetId: "caseproof-account-scopes",
+        group: "Connections and review",
         disabled: caseProofAccountScopes === null
       },
       {
@@ -1070,9 +1100,10 @@ export function SettingsPage({
               : caseProofLabDirectoryEntries.length > 0
                 ? countText(caseProofLabDirectoryEntries.length, "entry")
                 : "Empty",
-        targetId: "caseproof-lab-directory"
+        targetId: "caseproof-lab-directory",
+        group: "Connections and review"
       },
-      { label: "Human review", status: "Visible", targetId: "caseproof-human-review" }
+      { label: "Human review", status: "Visible", targetId: "caseproof-human-review", group: "Connections and review" }
     ],
     [
       backendConnected,
@@ -1244,28 +1275,43 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, rollup, release, requirements, next steps, timeline, accounts, labs, review</span>
+            <span>Grouped read-only map for setup status, packet proof, connections, and review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
         <p className="settings-caseproof-section-map-note">
-          Settings read-only table of contents: CaseProof setup proof stays here with no main-screen tiles, account switches,
-          or packet actions.
+          Settings read-only table of contents: CaseProof setup proof stays here with grouped setup, packet, and
+          connection/review sections; no main-screen tiles, account switches, or packet actions.
         </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
-          {caseProofSectionMapItems.map((item) => (
-            <button
-              className="settings-caseproof-section-map-item"
-              disabled={item.disabled}
-              key={item.label}
-              onClick={() => scrollToCaseProofSection(item.targetId)}
-              type="button"
+          {caseProofSectionMapGroups.map((group) => (
+            <div
+              className="settings-caseproof-section-map-group"
+              key={group.label}
+              role="group"
+              aria-label={`CaseProof ${group.label} sections`}
             >
-              <span>{item.label}</span>
-              <StatusPill tone={item.disabled ? "neutral" : item.status === "Visible" ? "good" : "neutral"}>
-                {item.status}
-              </StatusPill>
-            </button>
+              <div className="settings-caseproof-section-map-group-title">
+                <span>{group.label}</span>
+                <small>{group.detail}</small>
+              </div>
+              {caseProofSectionMapItems
+                .filter((item) => item.group === group.label)
+                .map((item) => (
+                  <button
+                    className="settings-caseproof-section-map-item"
+                    disabled={item.disabled}
+                    key={item.label}
+                    onClick={() => scrollToCaseProofSection(item.targetId)}
+                    type="button"
+                  >
+                    <span>{item.label}</span>
+                    <StatusPill tone={item.disabled ? "neutral" : item.status === "Visible" ? "good" : "neutral"}>
+                      {item.status}
+                    </StatusPill>
+                  </button>
+                ))}
+            </div>
           ))}
         </div>
       </section>

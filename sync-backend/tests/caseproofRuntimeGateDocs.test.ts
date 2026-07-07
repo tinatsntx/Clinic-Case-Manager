@@ -247,6 +247,12 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(visionLoopStatus).toContain("`ccb6df304a27816c668847a008048d1bf27f99a6`");
     expect(visionLoopStatus).toContain('`cache: "no-store"`');
     expect(visionLoopStatus).toContain("if those labels are still absent, treat deployment/cache freshness as unproved before changing patient data flow");
+    expect(visionLoopStatus).toContain("Settings CaseProof grouped section map current local status");
+    expect(visionLoopStatus).toContain("Setup status");
+    expect(visionLoopStatus).toContain("Packet proof");
+    expect(visionLoopStatus).toContain("Connections and review");
+    expect(visionLoopStatus).toContain("Readiness checkpoints");
+    expect(visionLoopStatus).toContain("without moving CaseProof to Dashboard or Executive Report");
     expect(visionLoopStatus).toContain("Web build freshness header hardening current local and hosted-CI status");
     expect(visionLoopStatus).toContain("the live Patients blocker is now deployment freshness evidence rather than another repo-side patient UI gap");
     expect(visionLoopStatus).toContain("`web/nginx.conf` serves `/version.json` with strict security headers and `Cache-Control: no-store`");
@@ -347,6 +353,11 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Current pushed and hosted-CI Patients stale app-shell refresh hardening slice:");
     expect(handoff).toContain("`web/public/sw.js` bumps the app-shell cache to `ccm-app-shell-v3`");
     expect(handoff).toContain("Web Sync CI run `28866843996` passed for `ccb6df304a27816c668847a008048d1bf27f99a6`");
+    expect(handoff).toContain("Current local Settings CaseProof grouped section map slice:");
+    expect(handoff).toContain("grouping the existing `CaseProof section map` into `Setup status`, `Packet proof`, and `Connections and review`");
+    expect(handoff).toContain("The packet group now exposes `Readiness checkpoints` instead of the vague `Rollup` map label");
+    expect(readRepoFile("session-status.md")).toContain("Current local Settings CaseProof grouped section map slice:");
+    expect(readRepoFile("session-status.md")).toContain("Readiness checkpoints");
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Web update refresh-status signal slice:");
     expect(readRepoFile("session-status.md")).toContain("New web updates available");
     expect(readRepoFile("session-status.md")).toContain(
@@ -357,6 +368,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain(
       "Current pushed and hosted-CI Web update refresh-status signal slice:"
     );
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current local Settings CaseProof grouped section map slice");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current local Settings CaseProof grouped section map slice:");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Dashboard/Executive source scan with no CaseProof strings in those pages/domains");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain(
       "Web Sync CI run `28867997475` passed for `aeaa4837077d381af0867da2359ade561d269f8f`"
     );

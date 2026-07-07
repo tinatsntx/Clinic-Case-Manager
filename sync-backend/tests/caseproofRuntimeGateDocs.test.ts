@@ -234,11 +234,13 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Web update refresh-status signal");
     expect(masterGoalPrompt).toContain("pendingUpdate={Boolean(availableUpdate) || pendingFormUpdate}");
     expect(masterGoalPrompt).toContain("footer update status");
+    expect(masterGoalPrompt).toContain("Web Sync CI run `28867997475` for `aeaa4837077d381af0867da2359ade561d269f8f`");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
-    expect(visionLoopStatus).toContain("Web update refresh-status signal current local status");
+    expect(visionLoopStatus).toContain("Web update refresh-status signal current pushed and hosted-CI status");
     expect(visionLoopStatus).toContain("New web updates available");
     expect(visionLoopStatus).toContain("focused App freshness/dirty-form/Patients tests");
+    expect(visionLoopStatus).toContain("Web Sync CI run `28867997475` for `aeaa4837077d381af0867da2359ade561d269f8f`");
     expect(visionLoopStatus).toContain("Patients stale app-shell refresh hardening current pushed and hosted-CI status");
     expect(visionLoopStatus).toContain("`ccm-app-shell-v3`");
     expect(visionLoopStatus).toContain("Web Sync CI run `28866843996`");
@@ -339,16 +341,25 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Current Continuation Note$/mu)?.[0];
     expect(currentNoteHeader).toBeDefined();
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
-    expect(handoff).toContain("Current local Web update refresh-status signal slice:");
+    expect(handoff).toContain("Current pushed and hosted-CI Web update refresh-status signal slice:");
     expect(handoff).toContain("pendingUpdate={Boolean(availableUpdate) || pendingFormUpdate}");
+    expect(handoff).toContain("Web Sync CI run `28867997475` passed for `aeaa4837077d381af0867da2359ade561d269f8f`");
     expect(handoff).toContain("Current pushed and hosted-CI Patients stale app-shell refresh hardening slice:");
     expect(handoff).toContain("`web/public/sw.js` bumps the app-shell cache to `ccm-app-shell-v3`");
     expect(handoff).toContain("Web Sync CI run `28866843996` passed for `ccb6df304a27816c668847a008048d1bf27f99a6`");
-    expect(readRepoFile("session-status.md")).toContain("Current local Web update refresh-status signal slice:");
+    expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Web update refresh-status signal slice:");
     expect(readRepoFile("session-status.md")).toContain("New web updates available");
+    expect(readRepoFile("session-status.md")).toContain(
+      "Web Sync CI run `28867997475` passed for `aeaa4837077d381af0867da2359ade561d269f8f`"
+    );
     expect(readRepoFile("session-status.md")).toContain("Current pushed and hosted-CI Patients stale app-shell refresh hardening slice:");
     expect(readRepoFile("session-status.md")).toContain("Web Sync CI run `28866843996` passed for `ccb6df304a27816c668847a008048d1bf27f99a6`");
-    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current local Web update refresh-status signal slice:");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain(
+      "Current pushed and hosted-CI Web update refresh-status signal slice:"
+    );
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain(
+      "Web Sync CI run `28867997475` passed for `aeaa4837077d381af0867da2359ade561d269f8f`"
+    );
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("current pushed and hosted-CI Patients stale app-shell refresh hardening slice");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Patients Stale App-Shell Refresh Hardening");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Web Sync CI run `28866843996` passed for `ccb6df304a27816c668847a008048d1bf27f99a6`");

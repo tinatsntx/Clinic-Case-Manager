@@ -1165,7 +1165,7 @@ describe("Clinic Case Manager web app", () => {
       return card as HTMLElement;
     };
     expect(within(snapshotCard("Patients")).getByText("453")).toBeInTheDocument();
-    expect(within(snapshotCard("Patients")).getByText("Snapshot count")).toBeInTheDocument();
+    expect(within(snapshotCard("Patients")).getByText("Snapshot count only")).toBeInTheDocument();
     expect(within(snapshotCard("Open Tasks")).getByText("0")).toBeInTheDocument();
     const casesOpenCard = screen.getByRole("button", { name: "Open active queue" });
     expect(within(casesOpenCard).getByText("67")).toBeInTheDocument();
@@ -1200,7 +1200,7 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
     const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
     expect(within(patientButton).getByText("453")).toBeInTheDocument();
-    expect(within(patientButton).getByText("Open patient list")).toBeInTheDocument();
+    expect(within(patientButton).getByText("Open source status")).toBeInTheDocument();
     await userEvent.click(patientButton);
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
@@ -1363,7 +1363,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={api} initialSession={operatorSession} />);
 
     const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
-    expect(within(patientButton).getByText("Open patient list")).toBeInTheDocument();
+    expect(within(patientButton).getByText("Open source status")).toBeInTheDocument();
     await userEvent.click(patientButton);
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();

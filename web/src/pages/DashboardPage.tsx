@@ -312,10 +312,10 @@ export function DashboardPage({
           <MetricCard
             title="Patients"
             value={iphoneCounts ? iphoneCounts.patients : "--"}
-            note={iphoneCounts ? "Snapshot count" : "Pending"}
+            note={iphoneCounts ? "Snapshot count only" : "Pending"}
             icon={<Users size={22} />}
             tone="default"
-            actionLabel="Open patient list"
+            actionLabel="Open source status"
             ariaLabel="Open synced patients"
             onClick={onOpenPatients}
           />

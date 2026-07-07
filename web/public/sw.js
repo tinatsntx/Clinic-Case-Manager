@@ -1,4 +1,4 @@
-const STATIC_CACHE_NAME = "ccm-app-shell-v2";
+const STATIC_CACHE_NAME = "ccm-app-shell-v3";
 const APP_SHELL_URLS = [
   "/",
   "/index.html",
@@ -52,6 +52,10 @@ function cacheFreshResponse(request, response) {
   return response;
 }
 
+function fetchFresh(request) {
+  return fetch(request, { cache: "no-store" });
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -62,14 +66,23 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetchFresh(request)
         .then((response) => cacheFreshResponse("/index.html", response))
         .catch(() => caches.match("/index.html")),
     );
     return;
   }
 
-  if (url.pathname.startsWith("/assets/") || APP_SHELL_URLS.includes(url.pathname)) {
+  if (APP_SHELL_URLS.includes(url.pathname)) {
+    event.respondWith(
+      fetchFresh(request)
+        .then((response) => cacheFreshResponse(request, response))
+        .catch(() => caches.match(request)),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith("/assets/")) {
     event.respondWith(
       caches
         .match(request)

@@ -229,6 +229,10 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("GitHub deployment records still do not prove hosted bundle freshness");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).toContain("Patients stale app-shell refresh hardening current local status");
+    expect(visionLoopStatus).toContain("`ccm-app-shell-v3`");
+    expect(visionLoopStatus).toContain('`cache: "no-store"`');
+    expect(visionLoopStatus).toContain("if those labels are still absent, treat deployment/cache freshness as unproved before changing patient data flow");
     expect(visionLoopStatus).toContain("Web build freshness header hardening current local and hosted-CI status");
     expect(visionLoopStatus).toContain("the live Patients blocker is now deployment freshness evidence rather than another repo-side patient UI gap");
     expect(visionLoopStatus).toContain("`web/nginx.conf` serves `/version.json` with strict security headers and `Cache-Control: no-store`");
@@ -323,6 +327,11 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Current Continuation Note$/mu)?.[0];
     expect(currentNoteHeader).toBeDefined();
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
+    expect(handoff).toContain("Current local Patients stale app-shell refresh hardening slice:");
+    expect(handoff).toContain("`web/public/sw.js` bumps the app-shell cache to `ccm-app-shell-v3`");
+    expect(readRepoFile("session-status.md")).toContain("Current local Patients stale app-shell refresh hardening slice:");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Patients Stale App-Shell Refresh Hardening");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain('fetch(request, { cache: "no-store" })');
     expect(handoff).toContain("Latest CI-verified Patients implementation slice: Patients dashboard/list mismatch notice at `75d8200b44ed98f4db19e4cd734bfd78f5a8b360`");
     expect(handoff).toContain("Web Sync CI run `28691900169` passed");
     expect(handoff).toContain("Previous CI-verified implementation slice before the Patients mismatch notice: Settings CaseProof section map setup clarification at `1e893e68340eaa1a7f912caaceb43d25e88665f1`");

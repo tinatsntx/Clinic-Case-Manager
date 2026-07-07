@@ -42,13 +42,15 @@ describe("PWA install and offline shell", () => {
   it("keeps the service worker scoped to app-shell GET requests", () => {
     const serviceWorker = readProjectFile("public/sw.js");
 
-    expect(serviceWorker).toContain('const STATIC_CACHE_NAME = "ccm-app-shell-v2"');
+    expect(serviceWorker).toContain('const STATIC_CACHE_NAME = "ccm-app-shell-v3"');
     expect(serviceWorker).toContain("url.origin !== self.location.origin");
     expect(serviceWorker).toContain('url.pathname === "/version.json"');
     expect(serviceWorker).toContain('url.pathname === "/sw.js"');
     expect(serviceWorker).toContain('url.pathname.startsWith("/v1/")');
     expect(serviceWorker).toContain('url.pathname.startsWith("/auth/")');
     expect(serviceWorker).toContain('request.mode === "navigate"');
+    expect(serviceWorker).toContain('fetch(request, { cache: "no-store" })');
+    expect(serviceWorker).toMatch(/APP_SHELL_URLS\.includes\(url\.pathname\)[\s\S]*fetchFresh\(request\)/);
     expect(serviceWorker).toContain('url.pathname.startsWith("/assets/")');
   });
 
@@ -74,7 +76,7 @@ describe("PWA install and offline shell", () => {
     let reloaded = false;
     const win = {
       caches: {
-        keys: async () => ["ccm-app-shell-v1", "ccm-app-shell-v2"],
+        keys: async () => ["ccm-app-shell-v1", "ccm-app-shell-v2", "ccm-app-shell-v3"],
         delete: async (key: string) => {
           deletedCaches.push(key);
           return true;
@@ -101,7 +103,7 @@ describe("PWA install and offline shell", () => {
 
     await applyPwaUpdate(win);
 
-    expect(deletedCaches).toEqual(["ccm-app-shell-v1", "ccm-app-shell-v2"]);
+    expect(deletedCaches).toEqual(["ccm-app-shell-v1", "ccm-app-shell-v2", "ccm-app-shell-v3"]);
     expect(unregisteredWorkers).toEqual(["old-worker"]);
     expect(reloaded).toBe(true);
   });

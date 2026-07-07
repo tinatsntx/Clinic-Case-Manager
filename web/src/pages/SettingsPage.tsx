@@ -741,6 +741,8 @@ export function SettingsPage({
         .join("; "),
     [humanReviewPreview]
   );
+  const humanReviewSectionStatus =
+    humanReviewSummary.attention > 0 ? `${humanReviewSummary.attention} needs review` : "All clear";
   const [syntheticProofLadderOpen, setSyntheticProofLadderOpen] = useState(false);
   const [selectedPreviewAccountId, setSelectedPreviewAccountId] = useState<string | null>(null);
   const accountScopePreview = useMemo(
@@ -1029,7 +1031,7 @@ export function SettingsPage({
 
   const caseProofSectionMapItems = useMemo<CaseProofSectionMapItem[]>(
     () => [
-      { label: "Readiness", status: "Visible", targetId: "caseproof-readiness", group: "Setup status" },
+      { label: "Readiness", status: readinessOverviewSignalCount, targetId: "caseproof-readiness", group: "Setup status" },
       { label: "Current home", status: "Settings", targetId: "caseproof-current-home", group: "Setup status" },
       {
         label: "Backend",
@@ -1104,7 +1106,12 @@ export function SettingsPage({
         targetId: "caseproof-lab-directory",
         group: "Connections and review"
       },
-      { label: "Human review", status: "Visible", targetId: "caseproof-human-review", group: "Connections and review" }
+      {
+        label: "Human review",
+        status: humanReviewSectionStatus,
+        targetId: "caseproof-human-review",
+        group: "Connections and review"
+      }
     ],
     [
       backendConnected,
@@ -1112,7 +1119,9 @@ export function SettingsPage({
       caseProofLabDirectoryEntries,
       caseProofLabDirectoryError,
       caseProofGateStatus,
+      humanReviewSectionStatus,
       lastRefreshedAt,
+      readinessOverviewSignalCount,
       syntheticProofLadderOpen
     ]
   );

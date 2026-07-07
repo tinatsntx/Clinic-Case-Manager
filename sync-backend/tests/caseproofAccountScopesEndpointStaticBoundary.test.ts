@@ -155,6 +155,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
       'const readinessOverviewSignalCount = countText(readinessOverviewItems.length, "readiness signal");'
     );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain(
+      '{ label: "Readiness", status: readinessOverviewSignalCount, targetId: "caseproof-readiness", group: "Setup status" }'
+    );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("const humanReviewSectionStatus =");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("status: humanReviewSectionStatus");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("{readinessOverviewSignalCount}");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof ${groupLabel} sections");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Setup status");

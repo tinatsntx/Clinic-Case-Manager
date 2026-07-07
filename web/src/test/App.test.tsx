@@ -1047,7 +1047,7 @@ describe("Clinic Case Manager web app", () => {
       )
     ).toBeInTheDocument();
     expect(within(sectionMap).getByText("Account scope, lab directory, and human-review proof.")).toBeInTheDocument();
-    expect(within(sectionMap).getByRole("button", { name: /Readiness\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Readiness\s+14 readiness signals/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
@@ -1078,7 +1078,7 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-packet-progress-timeline")).toBeInTheDocument();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+Unavailable/i })).toBeDisabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+Disabled/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Human review\s+1 needs review/i })).toBeEnabled();
     expect(within(sectionMapRegion).queryByRole("link")).not.toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
@@ -3378,7 +3378,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Release\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+1 active/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+1 entry/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Human review\s+1 needs review/i })).toBeEnabled();
     expect(within(sectionMapRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();

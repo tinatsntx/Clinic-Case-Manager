@@ -114,11 +114,27 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof synthetic packet summary"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof case packets section"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof missing info and exchange drafts"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof getting started and help"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof getting started checklist"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof static help section"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof gates and next safe action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof workflow boundaries"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Overview/Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"External Exchange Drafts"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Getting Started"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Static Help"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Next Safe Action"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Trial-readiness checklist for the visible CaseProof module."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Read-only checklist");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "In-app guidance before any AI help assistant is enabled."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Help first");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Future help must answer from CaseProof docs/workflow guidance only."
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No writes or create/update/delete calls.");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "No sending, dispatch, lab exchange, uploads, storage, or public links."

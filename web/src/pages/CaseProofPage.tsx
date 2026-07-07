@@ -306,6 +306,8 @@ export function CaseProofPage({
     "Case Packets",
     "Missing Info",
     "External Exchange Drafts",
+    "Getting Started",
+    "Static Help",
     "Gates/Setup",
     "Next Safe Action"
   ];
@@ -333,6 +335,86 @@ export function CaseProofPage({
       tone: "neutral",
       detail: "Writes, uploads, AI review, public links, production flags, and PHI behavior remain off."
     } satisfies CaseProofSignal
+  ];
+  const accountSignal = signals.find((signal) => signal.label === "Account scope") ?? accountStatus(accountScopes);
+  const labSignal =
+    signals.find((signal) => signal.label === "Lab directory") ??
+    labDirectoryStatus({ labDirectoryEntries, labDirectoryError });
+  const setupChecklist: CaseProofSignal[] = [
+    {
+      label: "Demo workspace",
+      status: "Visible",
+      tone: "good",
+      detail: "CaseProof opens as a primary tab with synthetic proof only."
+    },
+    {
+      label: "Synthetic demo data",
+      status: "Loaded",
+      tone: "good",
+      detail: `${workflowSummary.ready} workflow steps ready; no real cases or uploads are used.`
+    },
+    {
+      label: "Account scope",
+      status: accountSignal.status,
+      tone: accountSignal.tone,
+      detail: accountSignal.detail
+    },
+    {
+      label: "Lab directory",
+      status: labSignal.status,
+      tone: labSignal.tone,
+      detail: labSignal.detail
+    },
+    {
+      label: "Exchange drafts",
+      status: "Gated off",
+      tone: "neutral",
+      detail: "Draft posture is visible, but sending and lab exchange stay unavailable."
+    },
+    {
+      label: "Static help",
+      status: "Available",
+      tone: "good",
+      detail: "This module explains safe demo use before any AI help assistant exists."
+    },
+    {
+      label: "AI help",
+      status: "Planned only",
+      tone: "neutral",
+      detail: "Future help must answer from CaseProof docs/workflow guidance only."
+    },
+    {
+      label: "Production pilot",
+      status: "Blocked",
+      tone: "warn",
+      detail: "Owner, PHI, staging, production, and safety gates remain closed."
+    }
+  ];
+  const staticHelp: CaseProofSignal[] = [
+    {
+      label: "What can I try now?",
+      status: "Inspect demo",
+      tone: "good",
+      detail: "Review synthetic workflow, packet readiness, missing-info state, and gate posture."
+    },
+    {
+      label: "What is disabled?",
+      status: "Protected",
+      tone: "neutral",
+      detail: "Writes, sending, uploads, public links, AI runtime, real exchange, and PHI are off."
+    },
+    {
+      label: "What is missing?",
+      status: "Trial setup",
+      tone: "warn",
+      detail: "Trial workspace creation, lab invites, guided onboarding state, and controlled staging remain future slices."
+    },
+    {
+      label: "What comes next?",
+      status: "Setup checklist",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    }
   ];
 
   return (
@@ -395,6 +477,50 @@ export function CaseProofPage({
             </span>
           ))}
         </div>
+      </section>
+
+      <section className="caseproof-two-column" aria-label="CaseProof getting started and help">
+        <section className="content-band" aria-label="CaseProof getting started checklist">
+          <div className="section-heading">
+            <div>
+              <h2>Getting Started</h2>
+              <span>Trial-readiness checklist for the visible CaseProof module.</span>
+            </div>
+            <StatusPill tone="warn">Read-only checklist</StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            {setupChecklist.map((item) => (
+              <MiniRow
+                key={item.label}
+                label={item.label}
+                status={item.status}
+                detail={item.detail}
+                tone={item.tone}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="content-band" aria-label="CaseProof static help section">
+          <div className="section-heading">
+            <div>
+              <h2>Static Help</h2>
+              <span>In-app guidance before any AI help assistant is enabled.</span>
+            </div>
+            <StatusPill tone="neutral">Help first</StatusPill>
+          </div>
+          <div className="caseproof-mini-list">
+            {staticHelp.map((item) => (
+              <MiniRow
+                key={item.label}
+                label={item.label}
+                status={item.status}
+                detail={item.detail}
+                tone={item.tone}
+              />
+            ))}
+          </div>
+        </section>
       </section>
 
       <section className="metric-grid" aria-label="CaseProof readiness status">

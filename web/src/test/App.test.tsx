@@ -1175,11 +1175,45 @@ describe("Clinic Case Manager web app", () => {
       "Case Packets",
       "Missing Info",
       "External Exchange Drafts",
+      "Getting Started",
+      "Static Help",
       "Gates/Setup",
       "Next Safe Action"
     ]) {
       expect(within(moduleSections).getByText(sectionLabel)).toBeInTheDocument();
     }
+
+    const gettingStartedAndHelp = within(mainSurface).getByRole("region", {
+      name: "CaseProof getting started and help"
+    });
+    const gettingStarted = within(gettingStartedAndHelp).getByRole("region", {
+      name: "CaseProof getting started checklist"
+    });
+    expect(within(gettingStarted).getByRole("heading", { name: "Getting Started" })).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Trial-readiness checklist for the visible CaseProof module.")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Read-only checklist")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Demo workspace")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Visible")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Synthetic demo data")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Loaded")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("AI help")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Planned only")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Production pilot")).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Blocked")).toBeInTheDocument();
+    const staticHelp = within(gettingStartedAndHelp).getByRole("region", {
+      name: "CaseProof static help section"
+    });
+    expect(within(staticHelp).getByRole("heading", { name: "Static Help" })).toBeInTheDocument();
+    expect(within(staticHelp).getByText("In-app guidance before any AI help assistant is enabled.")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("Help first")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("What can I try now?")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("Inspect demo")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("What is disabled?")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("Protected")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("What is missing?")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("Trial setup")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("What comes next?")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("Setup checklist")).toBeInTheDocument();
 
     const readiness = within(mainSurface).getByRole("region", { name: "CaseProof readiness status" });
     expect(within(readiness).getByText("CaseProof readiness")).toBeInTheDocument();

@@ -417,6 +417,11 @@ label {
   gap: 14px;
 }
 
+.patient-source-status {
+  display: grid;
+  gap: 12px;
+}
+
 .metric-card,
 .content-band,
 .timeline-band,

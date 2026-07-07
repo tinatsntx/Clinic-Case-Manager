@@ -141,8 +141,8 @@ function EmptyPatientListHint({
 
   return (
     <div className="empty-state">
-      No patient rows are visible yet. Patient source status shows whether the endpoint returned rows, whether case
-      fallback is available, and which Web Build and refresh are loaded.
+      No patient rows are visible yet. Patient source status shows Endpoint Rows, Case Fallback, Web Build, and last
+      refresh evidence before assuming records are missing.
     </div>
   );
 }
@@ -595,42 +595,50 @@ export function PatientsPage({
         </div>
       ) : null}
 
-      <section className="metric-grid" aria-label="Patient source status">
-        <article className="metric-card">
-          <span>Dashboard Snapshot</span>
-          <strong>{dashboardPatientCount ?? "--"}</strong>
-          <small>iPhone patient count</small>
-        </article>
-        <article className="metric-card">
-          <span>Patient Endpoint</span>
-          <strong>{patientListStatusLabel(patientListStatus)}</strong>
-          <small>{caseDerived ? "Showing case-derived rows" : "Primary patient rows"}</small>
-        </article>
-        <article className="metric-card">
-          <span>Endpoint Rows</span>
-          <strong>{patientEndpointTotalCount ?? "--"}</strong>
-          <small>{patientEndpointRowSummary(activePatientCount, archivedPatientCount, patientEndpointTotalCount)}</small>
-        </article>
-        <article className="metric-card">
-          <span>Case Fallback</span>
-          <strong>{caseFallbackCandidateCount}</strong>
-          <small>Active CDL identifiers</small>
-        </article>
-        <article className="metric-card">
-          <span>Visible Rows</span>
-          <strong>{visiblePatientCount}</strong>
-          <small>{visiblePatientCount === 0 ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
-        </article>
-        <article className="metric-card">
-          <span>Next Check</span>
-          <strong>{nextSourceCheck.label}</strong>
-          <small>{nextSourceCheck.detail}</small>
-        </article>
-        <article className="metric-card">
-          <span>Web Build</span>
-          <strong>{webBuildLabel}</strong>
-          <small>Refreshed {compactDateTime(lastRefreshedAt)}</small>
-        </article>
+      <section className="patient-source-status" aria-labelledby="patient-source-status-heading">
+        <div className="section-heading">
+          <div>
+            <h2 id="patient-source-status-heading">Patient source status</h2>
+            <span>Source evidence behind the visible patient rows.</span>
+          </div>
+        </div>
+        <div className="metric-grid">
+          <article className="metric-card">
+            <span>Dashboard Snapshot</span>
+            <strong>{dashboardPatientCount ?? "--"}</strong>
+            <small>iPhone patient count</small>
+          </article>
+          <article className="metric-card">
+            <span>Patient Endpoint</span>
+            <strong>{patientListStatusLabel(patientListStatus)}</strong>
+            <small>{caseDerived ? "Showing case-derived rows" : "Primary patient rows"}</small>
+          </article>
+          <article className="metric-card">
+            <span>Endpoint Rows</span>
+            <strong>{patientEndpointTotalCount ?? "--"}</strong>
+            <small>{patientEndpointRowSummary(activePatientCount, archivedPatientCount, patientEndpointTotalCount)}</small>
+          </article>
+          <article className="metric-card">
+            <span>Case Fallback</span>
+            <strong>{caseFallbackCandidateCount}</strong>
+            <small>Active CDL identifiers</small>
+          </article>
+          <article className="metric-card">
+            <span>Visible Rows</span>
+            <strong>{visiblePatientCount}</strong>
+            <small>{visiblePatientCount === 0 ? "No rendered rows" : caseDerived ? "Case-derived rows" : "Patient rows"}</small>
+          </article>
+          <article className="metric-card">
+            <span>Next Check</span>
+            <strong>{nextSourceCheck.label}</strong>
+            <small>{nextSourceCheck.detail}</small>
+          </article>
+          <article className="metric-card">
+            <span>Web Build</span>
+            <strong>{webBuildLabel}</strong>
+            <small>Refreshed {compactDateTime(lastRefreshedAt)}</small>
+          </article>
+        </div>
       </section>
 
       {shouldShowPatientListMismatch && dashboardPatientCount ? (

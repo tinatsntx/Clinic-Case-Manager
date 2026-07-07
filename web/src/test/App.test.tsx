@@ -1223,6 +1223,8 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
     const sourceStatus = screen.getByRole("region", { name: "Patient source status" });
+    expect(within(sourceStatus).getByRole("heading", { name: "Patient source status" })).toBeInTheDocument();
+    expect(within(sourceStatus).getByText("Source evidence behind the visible patient rows.")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Dashboard Snapshot")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("453")).toBeInTheDocument();
     expect(within(sourceStatus).getByText("Patient Endpoint")).toBeInTheDocument();
@@ -1412,7 +1414,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sourceStatus).getByText(/Refreshed /i)).toBeInTheDocument();
     expect(
       screen.getByText(
-        /No patient rows are visible yet\. Patient source status shows whether the endpoint returned rows, whether case fallback is available, and which Web Build and refresh are loaded\./i
+        /No patient rows are visible yet\. Patient source status shows Endpoint Rows, Case Fallback, Web Build, and last refresh evidence before assuming records are missing\./i
       )
     ).toBeInTheDocument();
     expect(screen.queryByText(/No patients match this filter/i)).not.toBeInTheDocument();

@@ -11,6 +11,7 @@ import {
   FileText,
   History,
   Package,
+  ShieldCheck,
   Stethoscope,
   Users
 } from "lucide-react";
@@ -241,6 +242,7 @@ export function DashboardPage({
   onOpenCaseQueue,
   onOpenLab,
   onOpenPatients,
+  onOpenCaseProof,
   onOpenExecutiveReport,
   onOpenReports
 }: {
@@ -254,6 +256,7 @@ export function DashboardPage({
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
   onOpenLab: () => void;
   onOpenPatients: () => void;
+  onOpenCaseProof: () => void;
   onOpenExecutiveReport: () => void;
   onOpenReports: () => void;
 }) {
@@ -366,6 +369,18 @@ export function DashboardPage({
             actionLabel="Open reports"
             ariaLabel="Open reports"
             onClick={onOpenReports}
+          />
+          <MetricCard
+            title="CaseProof"
+            value="Read-only"
+            note="Demo, setup, help"
+            icon={<ShieldCheck size={22} />}
+            badge="Synthetic-safe"
+            badgeTone="good"
+            tone="good"
+            actionLabel="Open module"
+            ariaLabel="Open CaseProof module"
+            onClick={onOpenCaseProof}
           />
           <MetricCard
             title="Executive Report"

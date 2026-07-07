@@ -218,13 +218,16 @@ describe("CaseProof web account-scope display boundary", () => {
       "web/src/App.tsx",
       "web/src/components/Shell.tsx",
       "web/src/pages/CaseProofPage.tsx",
+      "web/src/pages/DashboardPage.tsx",
       "web/src/pages/SettingsPage.tsx",
       "web/src/routes/routes.ts"
     ]);
     expect(readRepoFile("web/src/routes/routes.ts")).toContain('| { name: "caseproof" }');
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
-    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toMatch(/\bCaseProof\b/u);
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('ariaLabel="Open CaseProof module"');
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('actionLabel="Open module"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open CaseProof readiness");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toMatch(/\b(?:accountScopes?|CaseProofAccountScope|activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof readiness status"');

@@ -973,7 +973,7 @@ export function SettingsPage({
         status: "CaseProof tab",
         tone: "good",
         anchorId: "caseproof-placement-status",
-        detail: "CaseProof readiness is visible in its own read-only module without adding Dashboard or report clutter.",
+        detail: "CaseProof readiness is visible in its own read-only module; Dashboard keeps only the compact module shortcut.",
         evidenceRows: [
           { label: "CaseProof module", value: "Primary navigation tab for overview and readiness." },
           { label: "Setup proof", value: "Settings retains deeper read-only setup/proof detail." },

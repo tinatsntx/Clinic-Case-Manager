@@ -872,9 +872,13 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" })).toBeInTheDocument();
     const mainSurface = screen.getByRole("main");
+    const caseProofShortcut = screen.getByRole("button", { name: "Open CaseProof module" });
+    expect(caseProofShortcut).toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("Read-only")).toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("Demo, setup, help")).toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("Synthetic-safe")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof demo workflow" })).not.toBeInTheDocument();
-    expect(within(mainSurface).queryByText("CaseProof")).not.toBeInTheDocument();
     expect(within(mainSurface).queryByText("CaseProof Demo")).not.toBeInTheDocument();
     expect(within(mainSurface).queryByText("SYN-WORKFLOW-001 - Demo readiness only")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();
@@ -911,6 +915,27 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("CDL row")).toBeInTheDocument();
     expect(screen.getByText("Live web refresh on")).toBeInTheDocument();
   }, 10000);
+
+  it("opens the CaseProof module from the compact Dashboard shortcut", async () => {
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByRole("heading", { name: "Clinic Case Manager" });
+    const caseProofShortcut = screen.getByRole("button", { name: "Open CaseProof module" });
+    expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
+    expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
+
+    await userEvent.click(caseProofShortcut);
+
+    const mainSurface = screen.getByRole("main");
+    expect(await within(mainSurface).findByRole("heading", { name: "CaseProof" })).toBeInTheDocument();
+    expect(within(mainSurface).getByRole("region", { name: "CaseProof module sections" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+  });
 
   it("opens the read-only CaseProof readiness panel from Settings navigation", async () => {
     const api = makeApi({
@@ -982,7 +1007,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getAllByText("CaseProof tab").length).toBeGreaterThan(0);
     expect(
       within(readinessOverview).getByText(
-        "CaseProof readiness is visible in its own read-only module without adding Dashboard or report clutter."
+        "CaseProof readiness is visible in its own read-only module; Dashboard keeps only the compact module shortcut."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Visible surface details");
@@ -1163,7 +1188,7 @@ describe("Clinic Case Manager web app", () => {
     const summary = within(mainSurface).getByRole("region", { name: "CaseProof module summary" });
     expect(within(summary).getByText("Visible surface")).toBeInTheDocument();
     expect(within(summary).getByText("CaseProof tab")).toBeInTheDocument();
-    expect(within(summary).getByText("Primary navigation module, not a Dashboard tile.")).toBeInTheDocument();
+    expect(within(summary).getByText("Primary navigation module with one compact Dashboard shortcut.")).toBeInTheDocument();
     expect(within(summary).getByText("Next setup action")).toBeInTheDocument();
 
     const moduleSections = within(mainSurface).getByRole("region", { name: "CaseProof module sections" });
@@ -3541,7 +3566,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getAllByText("CaseProof tab").length).toBeGreaterThan(0);
     expect(
       within(readinessOverview).getByText(
-        "CaseProof readiness is visible in its own read-only module without adding Dashboard or report clutter."
+        "CaseProof readiness is visible in its own read-only module; Dashboard keeps only the compact module shortcut."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Visible surface details");
@@ -8485,6 +8510,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
 
     await screen.findByText("CDL Dashboard");
+    expect(screen.getByRole("button", { name: "Open CaseProof module" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof section map" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof dashboard summary" })).not.toBeInTheDocument();

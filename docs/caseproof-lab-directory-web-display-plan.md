@@ -3,11 +3,11 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: approved read-only web display implemented. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, approved disabled-by-default internal API routes, read-only web API client method, and Settings display now exist. The Dashboard exposes no CaseProof readiness shortcut and does not summarize lab-directory probe results. This plan still does not add auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: approved read-only web display implemented. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, approved disabled-by-default internal API routes, read-only web API client method, and Settings display now exist. The Dashboard may expose only the compact `Open CaseProof module` shortcut and does not summarize lab-directory probe results. This plan still does not add auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-This plan defines the approved read-only web display for CaseProof lab-directory entries after the SQL migration, read-only Postgres store, and internal API routes were separately approved and implemented. The web display/client is implemented narrowly as a Settings display. The Dashboard exposes no CaseProof entry point and does not summarize lab-directory probe results.
+This plan defines the approved read-only web display for CaseProof lab-directory entries after the SQL migration, read-only Postgres store, and internal API routes were separately approved and implemented. The web display/client is implemented narrowly as a Settings display. The Dashboard may expose only the compact CaseProof module shortcut and does not summarize lab-directory probe results.
 
 The implemented location is:
 

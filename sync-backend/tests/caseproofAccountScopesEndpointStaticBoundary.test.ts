@@ -146,6 +146,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).not.toMatch(
       /\b(?:createCase|updateCase|deleteCase|createPatient|updatePatient|deletePatient|extractCaseFields|aiExtractAvailable|commitIphoneBackup|fetch|localStorage|sessionStorage)\b/u
     );
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('ariaLabel="Open CaseProof module"');
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('actionLabel="Open module"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain('aria-label="CaseProof dashboard summary"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Account scope");

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { defaultCdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import { DashboardPage } from "../pages/DashboardPage";
@@ -11,8 +11,10 @@ function expectCaseProofAbsent(container: HTMLElement) {
 }
 
 describe("CaseProof page placement boundaries", () => {
-  it("keeps the Dashboard directly mounted surface CaseProof-free", () => {
-    const { container } = render(
+  it("keeps the Dashboard directly mounted surface to one compact CaseProof module shortcut", () => {
+    const openCaseProof = vi.fn();
+
+    render(
       <DashboardPage
         cases={[]}
         turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
@@ -24,6 +26,7 @@ describe("CaseProof page placement boundaries", () => {
         onOpenCaseQueue={vi.fn()}
         onOpenLab={vi.fn()}
         onOpenPatients={vi.fn()}
+        onOpenCaseProof={openCaseProof}
         onOpenExecutiveReport={vi.fn()}
         onOpenReports={vi.fn()}
       />
@@ -31,7 +34,16 @@ describe("CaseProof page placement boundaries", () => {
 
     expect(screen.getByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open synced patients" })).toBeInTheDocument();
-    expectCaseProofAbsent(container);
+    const caseProofButton = screen.getByRole("button", { name: "Open CaseProof module" });
+    expect(caseProofButton).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /CaseProof/i })).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: /CaseProof/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
+    expect(screen.queryByText("Synthetic Demo Workflow")).not.toBeInTheDocument();
+    expect(screen.queryByText("External Exchange Drafts")).not.toBeInTheDocument();
+    expect(screen.queryByText("Getting Started")).not.toBeInTheDocument();
+    fireEvent.click(caseProofButton);
+    expect(openCaseProof).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the Executive Report directly mounted surface CaseProof-free", () => {

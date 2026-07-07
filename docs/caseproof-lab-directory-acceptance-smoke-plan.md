@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: synthetic acceptance smoke checks implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, internal read-only backend API routes, and Settings read-only web display/client now exist. The Dashboard exposes no CaseProof readiness shortcut, and this smoke proof does not add auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: synthetic acceptance smoke checks implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, internal read-only backend API routes, and Settings read-only web display/client now exist. The Dashboard may expose only the compact `Open CaseProof module` shortcut and no lab-directory detail, and this smoke proof does not add auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 

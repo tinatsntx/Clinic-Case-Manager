@@ -191,12 +191,15 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(runtimePlan).toContain("Explicit Non-Enablement");
     const roadmap = readRepoFile("docs/caseproof-platform-roadmap.md");
     expect(roadmap).toContain("approved Settings read-only lab directory web display/client");
-    expect(roadmap).toContain("No additional web client/UI beyond the approved Settings read-only display/client and synthetic human-review proof is enabled");
-    expect(roadmap).toContain("the Dashboard exposes no CaseProof readiness shortcut, lab-directory probe summary, or CaseProof demo surface");
+    expect(roadmap).toContain("exactly one compact CaseProof pointer card");
+    expect(roadmap).toContain("Dashboard source may contain only the compact `Open CaseProof module` pointer card");
+    expect(roadmap).toContain("No additional Dashboard CaseProof UI beyond the compact `Open CaseProof module` pointer is enabled");
+    expect(roadmap).toContain("The Dashboard still exposes no CaseProof readiness detail, lab-directory probe summary, CaseProof demo surface");
     expect(roadmap).toContain("Historical/superseded placement note");
     expect(roadmap).toContain("roadmap items 173-279 below are retained as completed provenance");
-    expect(roadmap).toContain("The active boundary keeps Dashboard and Executive Report CaseProof-free");
-    expect(roadmap).toContain("Settings is the approved setup/readiness/proof home");
+    expect(roadmap).toContain("The active boundary permits exactly one compact Dashboard pointer to the CaseProof module");
+    expect(roadmap).toContain("keeps rich CaseProof workflow/readiness/proof detail inside CaseProof or Settings");
+    expect(roadmap).toContain("keeps Executive Report CaseProof-free");
     expect(roadmap).not.toContain("docs-only read-only lab directory web display plan");
     expect(roadmap).not.toContain("absent runtime/web surfaces");
     expect(roadmap).not.toContain("web-unwired");
@@ -205,7 +208,11 @@ describe("CaseProof runtime gate planning docs", () => {
 
     const masterGoalPrompt = readRepoFile("MASTER_GOAL_PROMPT.md");
     expect(masterGoalPrompt).toContain("HISTORICAL CURRENT PRIORITY SNAPSHOT");
-    expect(masterGoalPrompt).toContain("superseded for Dashboard placement by the 2026-07-02 addendum below");
+    expect(masterGoalPrompt).toContain("compact Dashboard CaseProof module pointer");
+    expect(masterGoalPrompt).toContain("exactly one compact CaseProof pointer card");
+    expect(masterGoalPrompt).toContain("This pointer is a navigation doorway only");
+    expect(masterGoalPrompt).toContain("The CaseProof primary tab remains the visible product module and Settings remains the deeper setup/proof surface; Executive Report remains CaseProof-free");
+    expect(masterGoalPrompt).toContain("superseded for Dashboard placement by the 2026-07-07 compact Dashboard pointer addendum above");
     expect(masterGoalPrompt).toContain("Current Dashboard placement has no CaseProof tile, readiness shortcut, demo tile, or summary band");
     expect(masterGoalPrompt).toContain("aa24027c6f3f8425567f3b04493f8de9b61dc38a");
     expect(masterGoalPrompt).toContain("Web Sync CI run `28561639588` passed");
@@ -240,6 +247,11 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Web Sync CI run `28870157842` for `2da67895b13e82e55948f65a12cc5d42dbf09a10`");
     expect(masterGoalPrompt).not.toContain("CURRENT PRIORITY: the CaseProof account");
     const visionLoopStatus = readRepoFile("docs/vision-goal-loop-status.md");
+    expect(visionLoopStatus).toContain("CaseProof Dashboard module pointer current locally verified status");
+    expect(visionLoopStatus).toContain("exactly one compact Dashboard CaseProof card");
+    expect(visionLoopStatus).toContain("Open CaseProof module");
+    expect(visionLoopStatus).toContain("Detailed CaseProof sections remain in the CaseProof module or Settings");
+    expect(visionLoopStatus).toContain("Executive Report remains CaseProof-free");
     expect(visionLoopStatus).toContain("Settings CaseProof section-map signal statuses current pushed and hosted-CI status");
     expect(visionLoopStatus).toContain("Readiness` now shows `14 readiness signals`");
     expect(visionLoopStatus).toContain("Human review` now shows `1 needs review`");
@@ -413,7 +425,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Dashboard/Executive source scan with no CaseProof strings in those pages/domains");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Web Sync CI run `28869081926` passed for `a668dfed1e4eb218babf88a3d067907a000b489c`");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Current Phase 2 placement update");
-    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("CaseProof moves to its own primary module");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("exactly one compact CaseProof pointer card");
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("rich CaseProof surfaces in the CaseProof module and Settings");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Historical Settings-owned scanability continuation");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Readiness 14 readiness signals");
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain("Human review 1 needs review");

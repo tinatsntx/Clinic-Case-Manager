@@ -54,7 +54,7 @@ CaseProof must treat onboarding and trial readiness as product requirements, not
 
 Required product behavior:
 
-- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, case packets, missing info, external-exchange drafts, gates/setup, and next safe action.
+- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, case packets, missing info, external-exchange drafts, gates/setup, and next safe action. The main Dashboard may contain one compact CaseProof pointer, but the workflow itself belongs in the CaseProof module and deeper setup/proof belongs in Settings.
 - Tina must be able to create or invite a lab trial account/workspace through a controlled workspace/invite/demo flow before the product is considered sellable.
 - Trial users must land in guided onboarding, not a blank technical settings page.
 - Demo mode must use synthetic data only.

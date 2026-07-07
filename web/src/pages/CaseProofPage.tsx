@@ -447,7 +447,7 @@ export function CaseProofPage({
           <article className="metric-card metric-card--good">
             <span>Visible surface</span>
             <strong>CaseProof tab</strong>
-            <small>Primary navigation module, not a Dashboard tile.</small>
+            <small>Primary navigation module with one compact Dashboard shortcut.</small>
           </article>
           <article className="metric-card metric-card--neutral">
             <span>Freshness</span>

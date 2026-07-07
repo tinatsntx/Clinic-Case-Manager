@@ -259,7 +259,7 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(source).toContain("approved disabled-by-default internal read-only backend route");
     expect(source).toContain("approved web display reaches it only through");
     expect(source).toContain("approved read-only settings web display/client");
-    expect(source).toContain("dashboard exposes no caseproof readiness shortcut");
+    expect(source).toContain("dashboard may expose only the compact `open caseproof module` shortcut");
     expect(source).toContain("minimized, no-argument api client");
     expect(source).toContain("synthetic lab-directory acceptance smoke checks");
     expect(source).toContain("implemented as test-only proof");

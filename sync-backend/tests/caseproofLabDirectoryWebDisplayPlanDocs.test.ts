@@ -65,7 +65,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the approved Settings display and no-Dashboard locations", () => {
+  it("documents the approved Settings display and compact Dashboard shortcut boundary", () => {
     const source = readRepoFile(planDocPath);
     const purposeSection = section(source, "## Purpose", /\n## Allowed Display Fields/u);
 
@@ -74,7 +74,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(purposeSection).toContain("Settings -> CaseProof lab directory");
     expect(purposeSection).not.toContain("Dashboard -> CaseProof readiness shortcut");
     expect(purposeSection).toContain("after the SQL migration, read-only Postgres store, and internal API routes were separately approved and implemented");
-    expect(purposeSection).toContain("The web display/client is implemented narrowly as a Settings display. The Dashboard exposes no CaseProof entry point and does not summarize lab-directory probe results.");
+    expect(purposeSection).toContain("The web display/client is implemented narrowly as a Settings display. The Dashboard may expose only the compact CaseProof module shortcut and does not summarize lab-directory probe results.");
   });
 
   it("restricts approved display rendering to the minimized DTO fields", () => {

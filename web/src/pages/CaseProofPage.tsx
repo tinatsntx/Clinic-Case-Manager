@@ -307,6 +307,7 @@ export function CaseProofPage({
     "Case Packets",
     "Missing Info",
     "External Exchange Drafts",
+    "Trial Lab Start Here",
     "Getting Started",
     "Static Help",
     "Trial Workspace",
@@ -349,6 +350,59 @@ export function CaseProofPage({
   const labSignal =
     signals.find((signal) => signal.label === "Lab directory") ??
     labDirectoryStatus({ labDirectoryEntries, labDirectoryError });
+  const trialLabStartHere: CaseProofSignal[] = [
+    {
+      label: "First visit",
+      status: "Start here",
+      tone: "good",
+      detail: "Use this primary CaseProof tab as the trial landing page before opening Settings or setup details."
+    },
+    {
+      label: "Demo path",
+      status: "Walkthrough",
+      tone: "good",
+      detail: "Follow Synthetic Demo Workflow, Demo Walkthrough, Case Packets, Missing Info, and External Exchange Drafts."
+    },
+    {
+      label: "Evaluation path",
+      status: "Self-guided",
+      tone: "good",
+      detail:
+        "Use Trial Evaluation, Self-Guided Review, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
+    },
+    {
+      label: "Next safe action",
+      status: "Human-owned",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    }
+  ];
+  const trialLabClosedActions: CaseProofSignal[] = [
+    {
+      label: "Trial invite",
+      status: "Planned only",
+      tone: "neutral",
+      detail: "No invite creation, delivery, email, public link, redemption, or external sharing exists here."
+    },
+    {
+      label: "Workspace creation",
+      status: "Not enabled",
+      tone: "neutral",
+      detail: "No account provisioning, account switching, or trial workspace write path is available."
+    },
+    {
+      label: "Live data",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The landing guide uses generated demo proof only and never asks for real cases, files, or PHI."
+    },
+    {
+      label: "Pilot execution",
+      status: "Blocked",
+      tone: "warn",
+      detail: "Controlled staging, owner GO, production pilot, sending, exchange, uploads, and AI runtime remain closed."
+    }
+  ];
   const setupChecklist: CaseProofSignal[] = [
     {
       label: "Demo workspace",
@@ -982,6 +1036,46 @@ export function CaseProofPage({
               {section}
             </span>
           ))}
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial lab start here section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Lab Start Here</h2>
+            <span>First-visit landing guide for a lab evaluating the synthetic CaseProof demo.</span>
+          </div>
+          <StatusPill tone="good">Start here</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial lab start here surface">
+          <div className="caseproof-mini-group">
+            <h3>Start Path</h3>
+            <div className="caseproof-mini-list">
+              {trialLabStartHere.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Actions</h3>
+            <div className="caseproof-mini-list">
+              {trialLabClosedActions.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

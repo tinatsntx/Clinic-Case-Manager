@@ -1201,6 +1201,7 @@ describe("Clinic Case Manager web app", () => {
       "Case Packets",
       "Missing Info",
       "External Exchange Drafts",
+      "Trial Lab Start Here",
       "Getting Started",
       "Static Help",
       "Trial Workspace",
@@ -1216,6 +1217,42 @@ describe("Clinic Case Manager web app", () => {
     ]) {
       expect(within(moduleSections).getByText(sectionLabel)).toBeInTheDocument();
     }
+
+    const trialLabStartHere = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial lab start here section"
+    });
+    expect(within(trialLabStartHere).getByRole("heading", { name: "Trial Lab Start Here" })).toBeInTheDocument();
+    expect(
+      within(trialLabStartHere).getByText("First-visit landing guide for a lab evaluating the synthetic CaseProof demo.")
+    ).toBeInTheDocument();
+    expect(within(trialLabStartHere).getAllByText("Start here")).toHaveLength(2);
+    const trialLabStartHereSurface = within(trialLabStartHere).getByRole("region", {
+      name: "CaseProof trial lab start here surface"
+    });
+    expect(within(trialLabStartHereSurface).getByRole("heading", { name: "Start Path" })).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("First visit")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Demo path")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Walkthrough")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Evaluation path")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Self-guided")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Next safe action")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByRole("heading", { name: "Closed Actions" })).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Trial invite")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Planned only")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Workspace creation")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Not enabled")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Live data")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Pilot execution")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Blocked")).toBeInTheDocument();
+    expect(within(trialLabStartHere).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialLabStartHere).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialLabStartHere).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialLabStartHere).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialLabStartHere).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialLabStartHere).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialLabStartHere.querySelector("form")).not.toBeInTheDocument();
 
     const gettingStartedAndHelp = within(mainSurface).getByRole("region", {
       name: "CaseProof getting started and help"

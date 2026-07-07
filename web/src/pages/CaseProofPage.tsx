@@ -308,6 +308,8 @@ export function CaseProofPage({
     "External Exchange Drafts",
     "Getting Started",
     "Static Help",
+    "Trial Workspace",
+    "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
   ];
@@ -384,6 +386,12 @@ export function CaseProofPage({
       detail: "Future help must answer from CaseProof docs/workflow guidance only."
     },
     {
+      label: "Trial workspace",
+      status: "Visible shell",
+      tone: "warn",
+      detail: "The lab trial path is visible, but workspace creation and invite delivery remain disabled."
+    },
+    {
       label: "Production pilot",
       status: "Blocked",
       tone: "warn",
@@ -405,15 +413,47 @@ export function CaseProofPage({
     },
     {
       label: "What is missing?",
-      status: "Trial setup",
+      status: "Trial execution",
       tone: "warn",
-      detail: "Trial workspace creation, lab invites, guided onboarding state, and controlled staging remain future slices."
+      detail: "Workspace creation, invite delivery, account provisioning, and controlled staging remain future slices."
     },
     {
       label: "What comes next?",
       status: "Setup checklist",
       tone: "warn",
       detail: nextSetupAction(signals)
+    }
+  ];
+  const trialOnboarding: CaseProofSignal[] = [
+    {
+      label: "Synthetic trial workspace",
+      status: "Visible shell",
+      tone: "warn",
+      detail: "A lab can see the intended trial runway inside CaseProof without creating a real account."
+    },
+    {
+      label: "Lab invite path",
+      status: "Planned only",
+      tone: "neutral",
+      detail: "No invite creation, email, public link, account provisioning, or external sharing is available."
+    },
+    {
+      label: "Guided onboarding",
+      status: "Checklist first",
+      tone: "good",
+      detail: "Trial users should land on setup, demo workflow, help, and next-action guidance before Settings."
+    },
+    {
+      label: "Demo mode",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The visible flow uses demo packet proof only; real cases, uploads, and PHI stay out."
+    },
+    {
+      label: "Controlled staging demo",
+      status: "Future gate",
+      tone: "warn",
+      detail: "Staging evidence and production pilot approval are still separate closed gates."
     }
   ];
 
@@ -521,6 +561,27 @@ export function CaseProofPage({
             ))}
           </div>
         </section>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial workspace onboarding section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Workspace</h2>
+            <span>Read-only lab trial runway; visible onboarding without invite delivery or account creation.</span>
+          </div>
+          <StatusPill tone="warn">Visible shell</StatusPill>
+        </div>
+        <div className="caseproof-mini-list">
+          {trialOnboarding.map((item) => (
+            <MiniRow
+              key={item.label}
+              label={item.label}
+              status={item.status}
+              detail={item.detail}
+              tone={item.tone}
+            />
+          ))}
+        </div>
       </section>
 
       <section className="metric-grid" aria-label="CaseProof readiness status">

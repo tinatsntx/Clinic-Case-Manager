@@ -1202,6 +1202,8 @@ describe("Clinic Case Manager web app", () => {
       "External Exchange Drafts",
       "Getting Started",
       "Static Help",
+      "Trial Workspace",
+      "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
     ]) {
@@ -1236,9 +1238,32 @@ describe("Clinic Case Manager web app", () => {
     expect(within(staticHelp).getByText("What is disabled?")).toBeInTheDocument();
     expect(within(staticHelp).getByText("Protected")).toBeInTheDocument();
     expect(within(staticHelp).getByText("What is missing?")).toBeInTheDocument();
-    expect(within(staticHelp).getByText("Trial setup")).toBeInTheDocument();
+    expect(within(staticHelp).getByText("Trial execution")).toBeInTheDocument();
     expect(within(staticHelp).getByText("What comes next?")).toBeInTheDocument();
     expect(within(staticHelp).getByText("Setup checklist")).toBeInTheDocument();
+
+    const trialWorkspace = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial workspace onboarding section"
+    });
+    expect(within(trialWorkspace).getByRole("heading", { name: "Trial Workspace" })).toBeInTheDocument();
+    expect(
+      within(trialWorkspace).getByText("Read-only lab trial runway; visible onboarding without invite delivery or account creation.")
+    ).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Synthetic trial workspace")).toBeInTheDocument();
+    expect(within(trialWorkspace).getAllByText("Visible shell")).toHaveLength(2);
+    expect(within(trialWorkspace).getByText("Lab invite path")).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Planned only")).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Guided onboarding")).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Checklist first")).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Demo mode")).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Controlled staging demo")).toBeInTheDocument();
+    expect(within(trialWorkspace).getByText("Future gate")).toBeInTheDocument();
+    expect(within(trialWorkspace).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialWorkspace).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialWorkspace).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialWorkspace).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialWorkspace).queryByRole("radio")).not.toBeInTheDocument();
 
     const readiness = within(mainSurface).getByRole("region", { name: "CaseProof readiness status" });
     expect(within(readiness).getByText("CaseProof readiness")).toBeInTheDocument();

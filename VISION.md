@@ -14,7 +14,7 @@ The platform has two named modules:
 - **Clinic Case Manager (CCM):** doctor-office / clinic-side module for creating, preparing, tracking, receiving, reporting, and reconciling lab cases.
 - **CaseProof Dental:** dental-lab-side module for intake review, required-information validation, missing-info holds, production readiness, remake/rework documentation, and dentist scorecards.
 
-The platform must eventually let a clinic route a case to **any lab** through explicit, gated workflows. If the destination lab has CaseProof Dental, a future owner-approved handoff can become structured and bidirectional. If the destination lab does not have CaseProof, CCM should support a universal packet workflow, but email handoff, public/no-login links, real lab exchange, production packet export, and any PHI behavior remain disabled until separate owner, PHI, production, and safety gates approve them.
+The platform must eventually let a clinic route a case to **any lab** through explicit, gated workflows. If the destination lab has CaseProof Dental, a future owner-approved handoff can become structured and bidirectional. If the destination lab does not have CaseProof, CCM should support a universal packet-readiness workflow, while email handoff, public/no-login links, real lab exchange, production packet export, and any PHI behavior remain blocked concepts until separate owner, PHI, production, and safety gates approve them.
 
 The platform must eventually use AI to help verify that a case packet is complete before it is shipped or accepted: not as diagnosis, not as treatment planning, and not as an unreviewed automatic decision, but as a human-reviewed operational completeness assistant.
 
@@ -143,7 +143,7 @@ CCM must support separate accounts/workspaces.
 - No cross-account data access by default.
 - A user can belong to multiple organizations, but every request must be scoped to exactly one active organization.
 - VA data must never be mixed with commercial doctor-office or lab data.
-- Shared cases must be explicitly shared through a clinic-lab connection or case-specific token/link.
+- Shared cases must be explicitly shared through a clinic-lab connection or future gated share mechanism.
 - Audit logs must record account, organization, route, actor, and safe action labels without dumping sensitive payloads.
 
 ## Universal Lab Routing
@@ -156,7 +156,7 @@ For labs that do not use CaseProof Dental:
 
 - clinic creates a case in CCM;
 - CCM prepares a reviewed case packet workflow;
-- any real packet export, email handoff, public/no-login link, or production delivery path requires separate owner-approved PHI and production gates;
+- any real packet export, email handoff, public/no-login link, or production delivery path remains blocked until separate owner-approved PHI, production, and safety gates approve it;
 - status is tracked manually by the clinic;
 - late-case follow-up remains office-side.
 
@@ -237,13 +237,13 @@ The initial AI model should produce:
 ### Universal Lab Routing Loop
 
 - **Goal:** Prepare the approved workflow for any lab without forcing every lab to adopt CaseProof.
-- **Loop:** choose lab -> identify route type -> build packet -> validate packet -> user confirms gated handoff/export decision -> record approved delivery method -> track status.
+- **Loop:** choose lab -> identify route type -> build packet-readiness preview -> validate packet -> show gated handoff/export posture -> keep delivery and status tracking disabled until approved gates pass.
 - **Can say no:** missing required fields, no safe delivery method, PHI policy not approved, unreviewed automatic email, public link request, unsupported attachments, real exchange request, or missing audit.
 
 ### CaseProof Lab Exchange Loop
 
 - **Goal:** Make future owner-approved CaseProof-to-CaseProof routing structured while keeping exchange disabled until its gates pass.
-- **Loop:** create case packet in CCM -> validate exchange gates -> hand off through approved route -> lab accepts or holds -> office responds -> status syncs -> return/remake closes loop.
+- **Loop:** create case packet in CCM -> validate exchange gates -> prepare approved route -> future lab accepts or holds -> office responds -> status syncs -> return/remake closes loop after gates pass.
 - **Can say no:** no clinic-lab connection, stale sync version, unresolved conflict, lab not authorized, missing requirement policy, or feature flag disabled.
 
 ### AI Case Packet Review Loop
@@ -267,7 +267,7 @@ The initial AI model should produce:
 ### Trial Onboarding Loop
 
 - **Goal:** Make a trial lab workspace understandable and demoable with minimal Tina handholding.
-- **Loop:** create/invite trial workspace -> land in guided onboarding -> review setup checklist -> inspect synthetic demo workflow -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo.
+- **Loop:** show trial workspace/invite posture -> land in guided onboarding -> review setup checklist -> inspect synthetic demo workflow -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo.
 - **Can say no:** real PHI, unclear trial account scope, missing synthetic-only mode, missing setup checklist, missing static help, risky production flag, public link issuance, upload/storage path, real lab exchange, AI runtime on real cases, or external data sharing.
 
 ### Production PHI Loop

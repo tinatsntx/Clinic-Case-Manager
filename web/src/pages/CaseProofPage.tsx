@@ -508,6 +508,32 @@ export function CaseProofPage({
       detail: "Controlled staging and PHI production pilot entry still require separate owner-approved gates."
     }
   ];
+  const guidedOnboarding: CaseProofSignal[] = [
+    {
+      label: "First screen",
+      status: "Start here",
+      tone: "good",
+      detail: "A trial user can begin in CaseProof, then follow Getting Started before opening setup details."
+    },
+    {
+      label: "Demo walkthrough",
+      status: "Synthetic tour",
+      tone: "good",
+      detail: "Move from synthetic workflow to packet readiness, missing-info state, route blockers, and next action."
+    },
+    {
+      label: "Lab review posture",
+      status: "Minimized",
+      tone: "neutral",
+      detail: "Accounts and Labs show safe status without rendering account IDs, real lab exchange, or PHI."
+    },
+    {
+      label: "Owner handoff",
+      status: "Gate review",
+      tone: "warn",
+      detail: "Closed gates show what Tina or an owner must approve before any staging or production pilot step."
+    }
+  ];
 
   return (
     <div className="page-stack caseproof-module">
@@ -663,6 +689,27 @@ export function CaseProofPage({
               ))}
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof guided onboarding section">
+        <div className="section-heading">
+          <div>
+            <h2>Guided Onboarding</h2>
+            <span>Static first-visit guidance for a synthetic trial user.</span>
+          </div>
+          <StatusPill tone="good">Guided tour</StatusPill>
+        </div>
+        <div className="caseproof-flow-list">
+          {guidedOnboarding.map((item) => (
+            <MiniRow
+              key={item.label}
+              label={item.label}
+              status={item.status}
+              detail={item.detail}
+              tone={item.tone}
+            />
+          ))}
         </div>
       </section>
 

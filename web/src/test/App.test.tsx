@@ -1282,6 +1282,24 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialWorkspace).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("radio")).not.toBeInTheDocument();
 
+    const guidedOnboarding = within(mainSurface).getByRole("region", {
+      name: "CaseProof guided onboarding section"
+    });
+    expect(within(guidedOnboarding).getByRole("heading", { name: "Guided Onboarding" })).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Static first-visit guidance for a synthetic trial user.")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Guided tour")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("First screen")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Start here")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Demo walkthrough")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Synthetic tour")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Lab review posture")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Minimized")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Owner handoff")).toBeInTheDocument();
+    expect(within(guidedOnboarding).getByText("Gate review")).toBeInTheDocument();
+    expect(within(guidedOnboarding).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(guidedOnboarding).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(guidedOnboarding).queryByRole("textbox")).not.toBeInTheDocument();
+
     const readiness = within(mainSurface).getByRole("region", { name: "CaseProof readiness status" });
     expect(within(readiness).getByText("CaseProof readiness")).toBeInTheDocument();
     expect(within(readiness).getByText("Local/dev visible")).toBeInTheDocument();

@@ -34,7 +34,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path` and `Trial Gate Checklist`.
+The primary CaseProof tab currently exposes a read-only `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, and dedicated `Guided Onboarding` section.
 
 The visible path is intentionally passive:
 
@@ -43,6 +43,7 @@ The visible path is intentionally passive:
 - inspect synthetic packet readiness;
 - confirm the next human-owned setup action;
 - see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates.
+- follow static first-visit guidance for where to start, how to walk the synthetic demo, how to read minimized lab/account posture, and how to hand off closed gates for owner review.
 
 This makes the trial runway easier to understand without creating accounts, delivering invites, sending email, issuing public links, uploading/storing files, calling AI, exchanging with labs, enabling production flags, switching accounts, or introducing PHI behavior.
 

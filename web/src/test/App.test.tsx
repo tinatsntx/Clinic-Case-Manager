@@ -1197,6 +1197,7 @@ describe("Clinic Case Manager web app", () => {
       "Accounts",
       "Labs",
       "Synthetic Demo Workflow",
+      "Demo Walkthrough",
       "Case Packets",
       "Missing Info",
       "External Exchange Drafts",
@@ -1330,6 +1331,29 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflow).getByText("Completeness review")).toBeInTheDocument();
     expect(within(workflow).getByText("Manual packet candidate")).toBeInTheDocument();
     expect(within(workflow).getByText("Universal packet preview")).toBeInTheDocument();
+    const demoWalkthrough = within(workflow).getByRole("region", {
+      name: "CaseProof synthetic demo walkthrough"
+    });
+    expect(within(demoWalkthrough).getByRole("heading", { name: "Demo Walkthrough" })).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("1. Start in demo workspace")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("2. Check packet readiness")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("3. Review missing info")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("4. Preview route blockers")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("5. Confirm next safe action")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByRole("heading", { name: "Demo Guardrails" })).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("Demo data")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("Delivery")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("AI")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("Not running")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("Trial result")).toBeInTheDocument();
+    expect(within(demoWalkthrough).getByText("Readiness preview")).toBeInTheDocument();
+    expect(within(demoWalkthrough).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(demoWalkthrough).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(demoWalkthrough).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(demoWalkthrough).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(demoWalkthrough).queryByRole("radio")).not.toBeInTheDocument();
 
     const packetSummary = within(mainSurface).getByRole("region", { name: "CaseProof synthetic packet summary" });
     expect(within(packetSummary).getByText("Synthetic packet proof")).toBeInTheDocument();

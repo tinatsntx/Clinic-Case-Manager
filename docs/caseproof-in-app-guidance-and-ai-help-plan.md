@@ -26,7 +26,7 @@ Static help should be available inside the CaseProof module and may link to docs
 
 ## Current Module Guidance Surface
 
-The current CaseProof module includes a read-only Getting Started checklist, Static Help section, Trial Onboarding Path, Trial Gate Checklist, and Guided Onboarding section. These surfaces explain safe demo use, synthetic packet readiness, first-visit sequence, minimized lab/account posture, next setup action, and closed gates before any AI help runtime exists.
+The current CaseProof module includes a read-only Getting Started checklist, Static Help section, Trial Onboarding Path, Trial Gate Checklist, Guided Onboarding section, and passive Demo Walkthrough / Demo Guardrails lane. These surfaces explain safe demo use, synthetic packet readiness, first-visit sequence, minimized lab/account posture, missing-info review, route blockers, next setup action, closed gates, and demo-only guardrails before any AI help runtime exists.
 
 They are guidance only. They do not create accounts, deliver invites, send email, upload/store files, issue public links, exchange with labs, call AI, turn on production flags, switch accounts, or process PHI.
 

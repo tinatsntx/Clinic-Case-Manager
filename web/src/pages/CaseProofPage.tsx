@@ -303,6 +303,7 @@ export function CaseProofPage({
     "Accounts",
     "Labs",
     "Synthetic Demo Workflow",
+    "Demo Walkthrough",
     "Case Packets",
     "Missing Info",
     "External Exchange Drafts",
@@ -532,6 +533,64 @@ export function CaseProofPage({
       status: "Gate review",
       tone: "warn",
       detail: "Closed gates show what Tina or an owner must approve before any staging or production pilot step."
+    }
+  ];
+  const demoWalkthrough: CaseProofSignal[] = [
+    {
+      label: "1. Start in demo workspace",
+      status: "Synthetic",
+      tone: "good",
+      detail: "Open CaseProof to see generated packet proof; no real account, lab, or case is created."
+    },
+    {
+      label: "2. Check packet readiness",
+      status: `${workflowSummary.ready} ready / ${workflowSummary.attention} attention`,
+      tone: workflowSummary.attention > 0 ? "warn" : "good",
+      detail: "Clinic capture leads to completeness review, packet requirements, and human review."
+    },
+    {
+      label: "3. Review missing info",
+      status: countText(missingInfoRequirements.length, "attention item"),
+      tone: missingInfoRequirements.length ? "warn" : "good",
+      detail: "Shade stays as the synthetic missing-info example; no request is sent or saved."
+    },
+    {
+      label: "4. Preview route blockers",
+      status: `${routeChoicesSummary.clear} preview / ${exchangeBlockersSummary.review} review`,
+      tone: exchangeBlockersSummary.review > 0 ? "warn" : "good",
+      detail: "Choices and blockers explain why delivery and exchange remain closed."
+    },
+    {
+      label: "5. Confirm next safe action",
+      status: "Human-owned",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    }
+  ];
+  const demoGuardrails: CaseProofSignal[] = [
+    {
+      label: "Demo data",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Generated rows only; no real case, upload, photo, OCR, account ID, or PHI is displayed."
+    },
+    {
+      label: "Delivery",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No packet download, email, public link, lab exchange, or status-event write is available."
+    },
+    {
+      label: "AI",
+      status: "Not running",
+      tone: "neutral",
+      detail: "AI help and case-packet review remain planned, gated, human-reviewed, and non-diagnostic."
+    },
+    {
+      label: "Trial result",
+      status: "Readiness preview",
+      tone: "warn",
+      detail: "Ready or eligible labels are not approval to send, route, release, or pilot anything."
     }
   ];
 
@@ -784,6 +843,36 @@ export function CaseProofPage({
           {workflowPreview.steps.map((step) => (
             <MiniRow key={step.key} label={step.label} status={step.statusLabel} detail={step.detail} tone={step.tone} />
           ))}
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof synthetic demo walkthrough">
+          <div className="caseproof-mini-group">
+            <h3>Demo Walkthrough</h3>
+            <div className="caseproof-mini-list">
+              {demoWalkthrough.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Demo Guardrails</h3>
+            <div className="caseproof-mini-list">
+              {demoGuardrails.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
         </div>
         <div className="caseproof-proof-grid">
           <article className="detail-field">

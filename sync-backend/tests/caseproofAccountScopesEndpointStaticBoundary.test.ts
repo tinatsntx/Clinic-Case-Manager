@@ -128,11 +128,14 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-demo-workflow");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-packet-detail");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-packet-overview");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-packet-readiness-rollup");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-packet-release-readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-packet-requirements");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-packet-next-steps");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-packet-progress-timeline");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings setup only");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings table of contents only");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Settings read-only table of contents");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Dashboard tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("main-screen tiles");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof synthetic proof ladder");
@@ -141,7 +144,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof readiness overview"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof section map"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof setup sections"');
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings table of contents only");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings read-only table of contents");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Settings setup only");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
@@ -170,6 +173,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-packet-detail"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-packet-overview"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-packet-overview"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-packet-readiness-rollup"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-packet-readiness-rollup"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-packet-release-readiness"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-packet-release-readiness"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-packet-requirements"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('id="caseproof-packet-requirements"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('targetId: "caseproof-packet-next-steps"');
@@ -191,7 +198,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof human review choices");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("Settings setup panel");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("The main Dashboard and Executive Report stay focused on synced operations");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("read-only proof");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain("CaseProof readiness stays read-only in Settings");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
@@ -208,6 +215,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-demo-workflow");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-packet-detail");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-packet-overview");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-packet-readiness-rollup");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-packet-release-readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-packet-requirements");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-packet-next-steps");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-packet-progress-timeline");

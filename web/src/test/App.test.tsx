@@ -978,7 +978,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "The main Dashboard and Executive Report stay focused on synced operations; CaseProof setup and read-only proof stay in Settings until a dedicated workflow is explicitly approved."
+        "CaseProof readiness stays read-only in Settings. The main Dashboard and Executive Report stay focused on synced operations until a dedicated workflow is explicitly approved."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Placement status details");
@@ -1021,12 +1021,12 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMapRegion).getByRole("heading", { name: "CaseProof section map" })).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, next steps, timeline, accounts, labs, review"
+        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, rollup, release, requirements, next steps, timeline, accounts, labs, review"
       )
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        /Settings table of contents only:\s*CaseProof setup proof stays here with no main-screen tiles, account switches,\s*or packet actions\./
+        /Settings read-only table of contents:\s*CaseProof setup proof stays here with no main-screen tiles, account switches,\s*or packet actions\./
       )
     ).toBeInTheDocument();
     expect(within(sectionMapRegion).getAllByText("Settings").length).toBeGreaterThan(0);
@@ -1044,6 +1044,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Workflow\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Packet\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Packet overview\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Rollup\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Release\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Requirements\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Next steps\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Timeline\s+Visible/i })).toBeEnabled();
@@ -1053,6 +1055,8 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-demo-workflow")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-detail")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-overview")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-readiness-rollup")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-release-readiness")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-requirements")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-next-steps")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-progress-timeline")).toBeInTheDocument();
@@ -1108,9 +1112,13 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("region", { name: "CaseProof packet next steps" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CaseProof packet progress timeline" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CaseProof packet overview summary" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof packet readiness rollup" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof packet release-readiness summary" })).toBeInTheDocument();
     expect(document.getElementById("caseproof-demo-workflow")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-detail")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-overview")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-readiness-rollup")).toBeInTheDocument();
+    expect(document.getElementById("caseproof-packet-release-readiness")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-requirements")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-next-steps")).toBeInTheDocument();
     expect(document.getElementById("caseproof-packet-progress-timeline")).toBeInTheDocument();
@@ -3285,7 +3293,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "The main Dashboard and Executive Report stay focused on synced operations; CaseProof setup and read-only proof stay in Settings until a dedicated workflow is explicitly approved."
+        "CaseProof readiness stays read-only in Settings. The main Dashboard and Executive Report stay focused on synced operations until a dedicated workflow is explicitly approved."
       )
     ).toBeInTheDocument();
     const placementDetails = within(readinessOverview).getByLabelText("Placement status details");
@@ -3350,6 +3358,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Safeguards\s+Off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Next action\s+Next/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Checklist\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Rollup\s+Visible/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Release\s+Visible/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Account scopes\s+1 active/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Lab directory\s+1 entry/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Human review\s+Visible/i })).toBeEnabled();
@@ -8234,12 +8244,12 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
     expect(
       screen.queryByText(
-        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, next steps, timeline, accounts, labs, review"
+        "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, rollup, release, requirements, next steps, timeline, accounts, labs, review"
       )
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Disabled safeguards")).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Settings table of contents only/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Settings read-only table of contents/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/no main-screen tiles/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Current home")).not.toBeInTheDocument();

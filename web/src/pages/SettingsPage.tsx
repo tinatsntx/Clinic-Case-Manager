@@ -962,7 +962,7 @@ export function SettingsPage({
         tone: "good",
         anchorId: "caseproof-placement-status",
         detail:
-          "The main Dashboard and Executive Report stay focused on synced operations; CaseProof setup and read-only proof stay in Settings until a dedicated workflow is explicitly approved.",
+          "CaseProof readiness stays read-only in Settings. The main Dashboard and Executive Report stay focused on synced operations until a dedicated workflow is explicitly approved.",
         evidenceRows: [
           { label: "Main Dashboard", value: "No CaseProof tile, shortcut, or summary band appears on the main Dashboard." },
           { label: "Executive Report", value: "Operations report stays CaseProof-free." },
@@ -1043,6 +1043,8 @@ export function SettingsPage({
       { label: "Workflow", status: "Visible", targetId: "caseproof-demo-workflow" },
       { label: "Packet", status: "Visible", targetId: "caseproof-packet-detail" },
       { label: "Packet overview", status: "Visible", targetId: "caseproof-packet-overview" },
+      { label: "Rollup", status: "Visible", targetId: "caseproof-packet-readiness-rollup" },
+      { label: "Release", status: "Visible", targetId: "caseproof-packet-release-readiness" },
       { label: "Requirements", status: "Visible", targetId: "caseproof-packet-requirements" },
       { label: "Next steps", status: "Visible", targetId: "caseproof-packet-next-steps" },
       { label: "Timeline", status: "Visible", targetId: "caseproof-packet-progress-timeline" },
@@ -1242,12 +1244,12 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof section map</h2>
-            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, requirements, next steps, timeline, accounts, labs, review</span>
+            <span>Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, rollup, release, requirements, next steps, timeline, accounts, labs, review</span>
           </div>
           <StatusPill tone="neutral">Settings</StatusPill>
         </div>
         <p className="settings-caseproof-section-map-note">
-          Settings table of contents only: CaseProof setup proof stays here with no main-screen tiles, account switches,
+          Settings read-only table of contents: CaseProof setup proof stays here with no main-screen tiles, account switches,
           or packet actions.
         </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
@@ -1537,7 +1539,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof packet readiness rollup">
+      <section className="content-band" aria-label="CaseProof packet readiness rollup" id="caseproof-packet-readiness-rollup">
         <div className="section-heading">
           <div>
             <h2>CaseProof packet readiness rollup</h2>
@@ -1572,7 +1574,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof packet release-readiness summary">
+      <section className="content-band" aria-label="CaseProof packet release-readiness summary" id="caseproof-packet-release-readiness">
         <div className="section-heading">
           <div>
             <h2>CaseProof packet release-readiness summary</h2>

@@ -1052,7 +1052,7 @@ function AppContent({
       webBuildLabel={webBuildLabel}
       refreshState={refreshState}
       pollingEnabled={liveRefresh.pollingEnabled}
-      pendingUpdate={pendingFormUpdate}
+      pendingUpdate={Boolean(availableUpdate) || pendingFormUpdate}
       outboxCount={outboxCount}
     >
       {availableUpdate ? (

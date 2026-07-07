@@ -416,6 +416,7 @@ describe("Clinic Case Manager web app", () => {
     expect(banner).toHaveTextContent(/New web build available/i);
     expect(banner).toHaveTextContent(/Current build .+; available build future123\./i);
     expect(within(banner).getByRole("button", { name: "Update now" })).toBeInTheDocument();
+    expect(await screen.findByText("New web updates available")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/version.json", { cache: "no-store" });
   });
 

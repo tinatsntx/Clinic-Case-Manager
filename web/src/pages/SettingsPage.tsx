@@ -208,7 +208,7 @@ const caseProofSectionMapGroups: ReadonlyArray<{
   label: CaseProofSectionMapGroup;
   detail: string;
 }> = Object.freeze([
-  { label: "Setup status", detail: "Backend, placement, freshness, gates, safeguards, and next setup action." },
+  { label: "Setup status", detail: "Backend, surface, freshness, gates, safeguards, and next setup action." },
   { label: "Packet proof", detail: "Synthetic checklist, workflow, packet, readiness checkpoints, timeline, and release proof." },
   { label: "Connections and review", detail: "Account scope, lab directory, and human-review proof." }
 ]);
@@ -966,20 +966,18 @@ export function SettingsPage({
         status: "Settings",
         tone: "good",
         anchorId: "caseproof-current-home",
-        detail:
-          "CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations."
+        detail: "CaseProof setup, readiness, and synthetic proof live in Settings."
       },
       {
-        label: "Placement status",
+        label: "Visible surface",
         status: "Settings only",
         tone: "good",
         anchorId: "caseproof-placement-status",
-        detail:
-          "CaseProof readiness stays read-only in Settings. The main Dashboard and Executive Report stay focused on synced operations until a dedicated workflow is explicitly approved.",
+        detail: "CaseProof readiness stays read-only in Settings until a dedicated workflow is explicitly approved.",
         evidenceRows: [
-          { label: "Main Dashboard", value: "No CaseProof tile, shortcut, or summary band appears on the main Dashboard." },
-          { label: "Executive Report", value: "Operations report stays CaseProof-free." },
-          { label: "Settings", value: "Current setup, readiness, and synthetic proof home in Settings." }
+          { label: "CaseProof home", value: "Settings setup/status panel." },
+          { label: "Operational screens", value: "Synced clinical operations stay separate from setup proof." },
+          { label: "Reports", value: "Operations reporting stays separate from CaseProof setup proof." }
         ]
       },
       {
@@ -1044,7 +1042,7 @@ export function SettingsPage({
         group: "Setup status"
       },
       {
-        label: "Placement",
+        label: "Surface",
         status: "Settings only",
         targetId: "caseproof-placement-status",
         group: "Setup status"
@@ -1246,10 +1244,9 @@ export function SettingsPage({
           </div>
         </div>
         <p className="settings-readiness-boundary">
-          This is not the main Dashboard; it is a Settings-only setup/status panel. It always renders with backend
-          availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate
-          status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production
-          enablement.
+          This is a Settings-only setup/status panel. It always renders with backend availability, account-scope
+          status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup
+          action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement.
         </p>
         <div className="settings-readiness-overview" role="group" aria-label="CaseProof readiness overview">
           {readinessOverviewItems.map((item) => (
@@ -1299,7 +1296,7 @@ export function SettingsPage({
         </div>
         <p className="settings-caseproof-section-map-note">
           Settings read-only table of contents: CaseProof setup proof stays here with grouped setup, packet, and
-          connection/review sections; no main-screen tiles, account switches, or packet actions.
+          connection/review sections; no navigation shortcuts, account switches, or packet actions.
         </p>
         <div className="settings-caseproof-section-map" role="group" aria-label="CaseProof setup sections">
           {caseProofSectionMapGroups.map((group) => {

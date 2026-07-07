@@ -973,23 +973,23 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations."
+        "CaseProof setup, readiness, and synthetic proof live in Settings."
       )
     ).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Visible surface")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof readiness stays read-only in Settings. The main Dashboard and Executive Report stay focused on synced operations until a dedicated workflow is explicitly approved."
+        "CaseProof readiness stays read-only in Settings until a dedicated workflow is explicitly approved."
       )
     ).toBeInTheDocument();
-    const placementDetails = within(readinessOverview).getByLabelText("Placement status details");
-    expect(within(placementDetails).getByText("Main Dashboard")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("No CaseProof tile, shortcut, or summary band appears on the main Dashboard.")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Executive Report")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Operations report stays CaseProof-free.")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Settings")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home in Settings.")).toBeInTheDocument();
+    const placementDetails = within(readinessOverview).getByLabelText("Visible surface details");
+    expect(within(placementDetails).getByText("CaseProof home")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Settings setup/status panel.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Operational screens")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Synced clinical operations stay separate from setup proof.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Reports")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Operations reporting stays separate from CaseProof setup proof.")).toBeInTheDocument();
     expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Freshness evidence")).toBeInTheDocument();
     expect(document.getElementById("caseproof-freshness-evidence")).toBeInTheDocument();
@@ -1034,7 +1034,7 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(
       within(sectionMapRegion).getByText(
-        /Settings read-only table of contents:\s*CaseProof setup proof stays here with grouped setup, packet, and\s*connection\/review sections; no main-screen tiles, account switches, or packet actions\./
+        /Settings read-only table of contents:\s*CaseProof setup proof stays here with grouped setup, packet, and\s*connection\/review sections; no navigation shortcuts, account switches, or packet actions\./
       )
     ).toBeInTheDocument();
     expect(within(sectionMapRegion).getAllByText("Settings").length).toBeGreaterThan(0);
@@ -1045,7 +1045,7 @@ describe("Clinic Case Manager web app", () => {
       within(sectionMap).getByRole("group", { name: "CaseProof Connections and review (3) sections" })
     ).toBeInTheDocument();
     expect(
-      within(sectionMap).getByText("Backend, placement, freshness, gates, safeguards, and next setup action.")
+      within(sectionMap).getByText("Backend, surface, freshness, gates, safeguards, and next setup action.")
     ).toBeInTheDocument();
     expect(
       within(sectionMap).getByText(
@@ -1056,7 +1056,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(sectionMap).getByRole("button", { name: /Readiness\s+14 readiness signals/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Surface\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Draft gate\s+Gated off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Gates\s+Partly off/i })).toBeEnabled();
@@ -3203,7 +3203,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
     expect(
       within(readinessRegion).getByText(
-        "This is not the main Dashboard; it is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
+        "This is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
       )
     ).toBeInTheDocument();
     expect(within(readinessRegion).getAllByText("Backend availability").length).toBeGreaterThan(0);
@@ -3263,7 +3263,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
     expect(
       within(readinessRegion).getByText(
-        "This is not the main Dashboard; it is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
+        "This is a Settings-only setup/status panel. It always renders with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no writes, PHI behavior, sending, uploads, AI, or production enablement."
       )
     ).toBeInTheDocument();
     const readinessOverview = within(readinessRegion).getByRole("group", { name: "CaseProof readiness overview" });
@@ -3310,23 +3310,23 @@ describe("Clinic Case Manager web app", () => {
     expect(document.getElementById("caseproof-current-home")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations."
+        "CaseProof setup, readiness, and synthetic proof live in Settings."
       )
     ).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Placement status")).toBeInTheDocument();
+    expect(within(readinessOverview).getByText("Visible surface")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Settings only")).toBeInTheDocument();
     expect(
       within(readinessOverview).getByText(
-        "CaseProof readiness stays read-only in Settings. The main Dashboard and Executive Report stay focused on synced operations until a dedicated workflow is explicitly approved."
+        "CaseProof readiness stays read-only in Settings until a dedicated workflow is explicitly approved."
       )
     ).toBeInTheDocument();
-    const placementDetails = within(readinessOverview).getByLabelText("Placement status details");
-    expect(within(placementDetails).getByText("Main Dashboard")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("No CaseProof tile, shortcut, or summary band appears on the main Dashboard.")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Executive Report")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Operations report stays CaseProof-free.")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Settings")).toBeInTheDocument();
-    expect(within(placementDetails).getByText("Current setup, readiness, and synthetic proof home in Settings.")).toBeInTheDocument();
+    const placementDetails = within(readinessOverview).getByLabelText("Visible surface details");
+    expect(within(placementDetails).getByText("CaseProof home")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Settings setup/status panel.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Operational screens")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Synced clinical operations stay separate from setup proof.")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Reports")).toBeInTheDocument();
+    expect(within(placementDetails).getByText("Operations reporting stays separate from CaseProof setup proof.")).toBeInTheDocument();
     expect(document.getElementById("caseproof-placement-status")).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(document.getElementById("caseproof-disabled-safeguards")).toBeInTheDocument();
@@ -3375,7 +3375,7 @@ describe("Clinic Case Manager web app", () => {
     const sectionMap = within(sectionMapRegion).getByRole("group", { name: "CaseProof setup sections" });
     expect(within(sectionMap).getByRole("button", { name: /Current home\s+Settings/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
-    expect(within(sectionMap).getByRole("button", { name: /Placement\s+Settings only/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Surface\s+Settings only/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Freshness\s+(Captured|Waiting)/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Draft gate\s+Gated off/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Gates\s+Routes responding/i })).toBeEnabled();
@@ -8274,19 +8274,19 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Disabled safeguards")).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings setup only/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Settings read-only table of contents/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/no main-screen tiles/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no navigation shortcuts/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Setup overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Current home")).not.toBeInTheDocument();
-    expect(screen.queryByText("CaseProof setup, readiness, and synthetic proof live in Settings; the main Dashboard and Executive stay focused on synced operations.")).not.toBeInTheDocument();
+    expect(screen.queryByText("CaseProof setup, readiness, and synthetic proof live in Settings.")).not.toBeInTheDocument();
     expect(screen.queryByText("Freshness evidence")).not.toBeInTheDocument();
     expect(screen.queryByText("Last web refresh")).not.toBeInTheDocument();
     expect(screen.queryByText("Patients source status")).not.toBeInTheDocument();
     expect(screen.queryByText(/Compare Patient source status, Endpoint Rows, Next Check, and Patient list mismatch/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("Placement status")).not.toBeInTheDocument();
+    expect(screen.queryByText("Visible surface")).not.toBeInTheDocument();
     expect(screen.queryByText("Settings only")).not.toBeInTheDocument();
-    expect(screen.queryByText("No CaseProof tile, shortcut, or summary band appears on the main Dashboard.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Operations report stays CaseProof-free.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Current setup, readiness, and synthetic proof home in Settings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Settings setup/status panel.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Synced clinical operations stay separate from setup proof.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Operations reporting stays separate from CaseProof setup proof.")).not.toBeInTheDocument();
     expect(screen.queryByText("Main Dashboard")).not.toBeInTheDocument();
     expect(screen.queryByText("Dashboard remains outside CaseProof")).not.toBeInTheDocument();
     expect(screen.queryByText("3 active scopes visible: VA clinic, Doctor office, Dental lab.")).not.toBeInTheDocument();

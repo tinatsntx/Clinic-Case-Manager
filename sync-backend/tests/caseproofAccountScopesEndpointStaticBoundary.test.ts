@@ -204,6 +204,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Demo Walkthrough"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Synthetic Demo Journey"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readiness Questions"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Case Packet Evidence Preview"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"External Exchange Drafts"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Lab Start Here"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Demo Route Map"');
@@ -495,6 +496,15 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Readiness questions do not approve staging, pilot, routing, sending, exchange, AI runtime, or production."
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof case packet evidence preview"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Case Packet Evidence Preview");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evidence Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Requirement proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Timeline proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Human review cue");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Storage and sending");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Guardrails");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness preview");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No writes or create/update/delete calls.");

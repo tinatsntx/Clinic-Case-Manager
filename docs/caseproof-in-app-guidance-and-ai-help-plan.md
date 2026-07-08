@@ -18,6 +18,7 @@ Before any AI help assistant exists, CaseProof should provide static guidance:
 - Synthetic demo journey guidance.
 - Trial report-back checklist guidance.
 - Trial readiness questions guidance.
+- Case packet evidence preview guidance.
 - Trial demo route-map guidance.
 - Trial help center topics and AI-help boundaries.
 - Trial readout / progress snapshot guidance.
@@ -35,7 +36,7 @@ Static help should be available inside the CaseProof module and may link to docs
 
 ## Current Module Guidance Surface
 
-The current CaseProof module includes a read-only Trial Lab Start Here section, Trial Demo Route Map, Getting Started checklist, Static Help section, Trial Help Center, Trial Onboarding Path, Trial Gate Checklist, Trial Execution State section, Trial Evaluation section, Self-Guided Review section, Trial Readout section, Trial Decision Brief section, Controlled Staging Scope Brief section, Controlled Staging Readiness section, Production Pilot Path section, Pilot Evidence Checklist section, Trial Outcome Brief section, Guided Onboarding section, passive Demo Walkthrough / Demo Guardrails lane, Synthetic Demo Journey / Journey Boundaries surface, Trial Report-Back Checklist / Report-Back Boundaries surface, and Trial Readiness Questions / Question Boundaries surface. These surfaces explain safe demo use, synthetic packet readiness, first-visit sequence, the one-page synthetic demo route, help topics, AI-help boundaries, minimized lab/account posture, missing-info review, route blockers, next setup action, closed trial execution state, lab-facing evaluation criteria, self-guided review prompts, trial readout progress, owner decision-boundary interpretation, controlled staging scope, controlled staging readiness gates, closed production pilot path gates, pilot evidence handoff boundaries, final trial outcome posture, the fake clinic-to-lab journey, what a lab should report back after the demo, what questions a lab and owner should resolve before staging, closed invite/workspace/live-data/pilot actions, and demo-only guardrails before any AI help runtime exists.
+The current CaseProof module includes a read-only Trial Lab Start Here section, Trial Demo Route Map, Getting Started checklist, Static Help section, Trial Help Center, Trial Onboarding Path, Trial Gate Checklist, Trial Execution State section, Trial Evaluation section, Self-Guided Review section, Trial Readout section, Trial Decision Brief section, Controlled Staging Scope Brief section, Controlled Staging Readiness section, Production Pilot Path section, Pilot Evidence Checklist section, Trial Outcome Brief section, Guided Onboarding section, passive Demo Walkthrough / Demo Guardrails lane, Synthetic Demo Journey / Journey Boundaries surface, Trial Report-Back Checklist / Report-Back Boundaries surface, Trial Readiness Questions / Question Boundaries surface, and Case Packet Evidence Preview / Evidence Boundaries surface. These surfaces explain safe demo use, synthetic packet readiness, first-visit sequence, the one-page synthetic demo route, help topics, AI-help boundaries, minimized lab/account posture, missing-info review, generated packet facts, requirement proof, timeline proof, human-review cues, packet evidence boundaries, route blockers, next setup action, closed trial execution state, lab-facing evaluation criteria, self-guided review prompts, trial readout progress, owner decision-boundary interpretation, controlled staging scope, controlled staging readiness gates, closed production pilot path gates, pilot evidence handoff boundaries, final trial outcome posture, the fake clinic-to-lab journey, what a lab should report back after the demo, what questions a lab and owner should resolve before staging, closed invite/workspace/live-data/pilot actions, and demo-only guardrails before any AI help runtime exists.
 
 They are guidance and review only. They do not create accounts, start staging, deliver invites, save notes, send email, upload/store files, issue public links, exchange with labs, call AI, turn on production flags, switch accounts, grant owner GO, start a pilot, enter PHI, or process PHI.
 
@@ -46,6 +47,8 @@ The Synthetic Demo Journey is static workflow guidance only. It may describe the
 The Trial Report-Back Checklist is static trial guidance only. It may tell a lab what to report about workflow clarity, packet evidence, missing-info clarity, route blockers, owner follow-up, and data boundaries after the synthetic journey, but it must not save notes, acceptance, decisions, checklist state, staging requests, routing, delivery, exchange, support/chat, staging start, pilot start, or any real-case workflow.
 
 The Trial Readiness Questions guide is static trial guidance only. It may help a lab and owner ask whether the story is followable, which setup gaps remain, whether controlled staging is worth scoping, and what must stay closed after report-back, but it must not capture answers, save notes, acceptance, approvals, checklist state, staging requests, routing, delivery, exchange, support/chat, staging start, pilot start, or any real-case workflow.
+
+The Case Packet Evidence Preview is static packet guidance only. It may show generated packet facts, requirement proof, timeline proof, human-review cues, synthetic-only evidence source, not-granted approval, unavailable runtime path, and closed storage/sending boundaries, but it must not save review state, approve a packet, create a route, stage a case, deliver a packet, exchange with a lab, store files, download packets, call AI, or support any real-case workflow.
 
 The Trial Help Center is static guidance only. It may answer first-visit product questions and describe future AI-help boundaries, but it must not become chat, saved questions, support ticketing, clinical guidance, diagnostic interpretation, real-case guidance, AI runtime, routing, delivery, exchange, saved review state, or approval.
 
@@ -112,6 +115,7 @@ The CaseProof module should eventually answer:
 - What does the synthetic clinic-to-lab journey prove, and what stays parked?
 - What should a trial lab report back after reviewing the synthetic journey?
 - What readiness questions should a lab and owner resolve after report-back?
+- What generated packet evidence is visible, and why is it not approval to send?
 - What did the synthetic demo show, and what remains closed before staging?
 - What decision can an owner make next, and what is not saved?
 - What scope evidence would be needed before staging, and what is still excluded?

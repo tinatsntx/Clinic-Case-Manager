@@ -307,6 +307,7 @@ export function CaseProofPage({
     "Synthetic Demo Journey",
     "Trial Report-Back Checklist",
     "Trial Readiness Questions",
+    "Case Packet Evidence Preview",
     "Case Packets",
     "Missing Info",
     "External Exchange Drafts",
@@ -648,6 +649,58 @@ export function CaseProofPage({
       status: "Synthetic only",
       tone: "good",
       detail: "Questions refer only to generated demo proof and do not request real cases, files, account identifiers, or PHI."
+    }
+  ];
+  const packetEvidencePreview: CaseProofSignal[] = [
+    {
+      label: "Packet facts",
+      status: `${packetOverviewSummary.clear} clear / ${packetOverviewSummary.review} review`,
+      tone: packetOverviewSummary.review > 0 ? "warn" : "good",
+      detail: "Generated packet facts show what a lab can inspect before any real case workflow exists."
+    },
+    {
+      label: "Requirement proof",
+      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: "Requirement rows come from synthetic proof and do not authorize sending, routing, or exchange."
+    },
+    {
+      label: "Timeline proof",
+      status: `${packetTimelineSummary.complete} complete / ${packetTimelineSummary.review} review`,
+      tone: packetTimelineSummary.review > 0 ? "warn" : "good",
+      detail: `${packetTimelineSummary.waiting} waiting item remains demo-only context for explaining packet progress.`
+    },
+    {
+      label: "Human review cue",
+      status: `${humanReviewSummary.cleared} cleared / ${humanReviewSummary.attention} attention`,
+      tone: humanReviewSummary.attention > 0 ? "warn" : "good",
+      detail: "Attention labels guide a person to review missing info; no AI, diagnosis, or automatic approval runs."
+    }
+  ];
+  const packetEvidenceBoundaries: CaseProofSignal[] = [
+    {
+      label: "Evidence source",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The preview reuses generated demo packet proof and does not expose real identifiers, files, or PHI."
+    },
+    {
+      label: "Approval",
+      status: "Not granted",
+      tone: "warn",
+      detail: "Packet evidence clarity does not approve staging, pilot, sending, exchange, AI runtime, or production."
+    },
+    {
+      label: "Runtime path",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No backend route, new API call, form, account switch, lab action, or status-event write is connected."
+    },
+    {
+      label: "Storage and sending",
+      status: "Closed",
+      tone: "neutral",
+      detail: "No upload, storage, download, email, public link, automatic message, or lab exchange path is present."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -2462,6 +2515,36 @@ export function CaseProofPage({
           <StatusPill tone="warn">
             {`${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`}
           </StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof case packet evidence preview">
+          <div className="caseproof-mini-group">
+            <h3>Case Packet Evidence Preview</h3>
+            <div className="caseproof-mini-list">
+              {packetEvidencePreview.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Evidence Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {packetEvidenceBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
         </div>
         <div className="caseproof-two-column">
           <div className="caseproof-mini-list">

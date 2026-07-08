@@ -1201,6 +1201,7 @@ describe("Clinic Case Manager web app", () => {
       "Synthetic Demo Journey",
       "Trial Report-Back Checklist",
       "Trial Readiness Questions",
+      "Case Packet Evidence Preview",
       "Case Packets",
       "Missing Info",
       "External Exchange Drafts",
@@ -1956,6 +1957,30 @@ describe("Clinic Case Manager web app", () => {
 
     const casePackets = within(mainSurface).getByRole("region", { name: "CaseProof case packets section" });
     expect(within(casePackets).getByRole("heading", { name: "Case Packets" })).toBeInTheDocument();
+    const casePacketEvidencePreview = within(casePackets).getByRole("region", {
+      name: "CaseProof case packet evidence preview"
+    });
+    expect(
+      within(casePacketEvidencePreview).getByRole("heading", { name: "Case Packet Evidence Preview" })
+    ).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Packet facts")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Requirement proof")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Timeline proof")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Human review cue")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByRole("heading", { name: "Evidence Boundaries" })).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Evidence source")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Approval")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Runtime path")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Storage and sending")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Not granted")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Closed")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(casePacketEvidencePreview.querySelector("a,button,input,select,textarea,form")).toBeNull();
     expect(within(casePackets).getByText("Packet stage")).toBeInTheDocument();
     expect(within(casePackets).getByText("Material choice")).toBeInTheDocument();
     expect(within(casePackets).getByText("Review note")).toBeInTheDocument();

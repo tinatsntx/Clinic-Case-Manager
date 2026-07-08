@@ -212,6 +212,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Path"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Evidence Checklist"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Outcome Brief"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Guided Onboarding"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Next Safe Action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -418,6 +419,25 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner GO");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot start");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Read-only wrap-up of what the synthetic trial demonstrates and what still blocks staging or pilot."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Outcome Signals");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Still Blocked");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo outcome");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial fit");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evidence posture");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Approval");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("AI and clinical");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "No owner approval, go/no-go, trial acceptance, staging signoff, or pilot clearance is saved."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "No AI runtime, diagnostic guidance, treatment planning, or real-case interpretation is available."
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Static first-visit guidance");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First screen");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo walkthrough");

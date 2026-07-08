@@ -322,6 +322,7 @@ export function CaseProofPage({
     "Controlled Staging Readiness",
     "Production Pilot Path",
     "Pilot Evidence Checklist",
+    "Trial Outcome Brief",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -373,7 +374,7 @@ export function CaseProofPage({
       status: "Self-guided",
       tone: "good",
       detail:
-        "Use Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Scope Brief, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
+        "Use Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Scope Brief, Controlled Staging Readiness, Production Pilot Path, Pilot Evidence Checklist, and Trial Outcome Brief."
     },
     {
       label: "Next safe action",
@@ -1180,6 +1181,62 @@ export function CaseProofPage({
         "No write path, invite delivery, account provisioning, sending, uploads, public links, exchange, or AI runtime exists."
     }
   ];
+  const trialOutcomeSignals: CaseProofSignal[] = [
+    {
+      label: "Demo outcome",
+      status: "Reviewable",
+      tone: "good",
+      detail:
+        "The synthetic workflow now shows setup, packet readiness, missing-info, route blockers, staging scope, and pilot evidence in one module."
+    },
+    {
+      label: "Trial fit",
+      status: "Owner review",
+      tone: "warn",
+      detail:
+        "A lab or Tina can use this brief to decide what questions remain before controlled staging is scoped outside the app."
+    },
+    {
+      label: "Evidence posture",
+      status: "Synthetic proof",
+      tone: "good",
+      detail: `${packetRequirementsSummary.ready} packet items ready; ${humanReviewSummary.attention} generated attention item remains for review.`
+    },
+    {
+      label: "Staging path",
+      status: "Defined only",
+      tone: "warn",
+      detail:
+        "Controlled Staging Scope Brief and Controlled Staging Readiness describe prerequisites but do not request, schedule, or start staging."
+    }
+  ];
+  const trialOutcomeBlocked: CaseProofSignal[] = [
+    {
+      label: "Approval",
+      status: "Not granted",
+      tone: "warn",
+      detail: "No owner approval, go/no-go, trial acceptance, staging signoff, or pilot clearance is saved."
+    },
+    {
+      label: "Runtime",
+      status: "Unavailable",
+      tone: "neutral",
+      detail:
+        "No writes, sending, automatic email, upload/storage, public link, lab exchange, status event, or account provisioning exists."
+    },
+    {
+      label: "Production",
+      status: "Closed gate",
+      tone: "warn",
+      detail: "No production flag, PHI approval, real case entry, production pilot start, or deployment state changes."
+    },
+    {
+      label: "AI and clinical",
+      status: "Off",
+      tone: "neutral",
+      detail: "No AI runtime, diagnostic guidance, treatment planning, or real-case interpretation is available."
+    }
+  ];
   const guidedOnboarding: CaseProofSignal[] = [
     {
       label: "First screen",
@@ -1889,6 +1946,46 @@ export function CaseProofPage({
             <h3>Handoff Boundaries</h3>
             <div className="caseproof-mini-list">
               {pilotEvidenceBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial outcome brief section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Outcome Brief</h2>
+            <span>Read-only wrap-up of what the synthetic trial demonstrates and what still blocks staging or pilot.</span>
+          </div>
+          <StatusPill tone="warn">Outcome only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial outcome brief surface">
+          <div className="caseproof-mini-group">
+            <h3>Outcome Signals</h3>
+            <div className="caseproof-mini-list">
+              {trialOutcomeSignals.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Still Blocked</h3>
+            <div className="caseproof-mini-list">
+              {trialOutcomeBlocked.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

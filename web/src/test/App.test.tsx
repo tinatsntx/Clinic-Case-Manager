@@ -1216,6 +1216,7 @@ describe("Clinic Case Manager web app", () => {
       "Controlled Staging Readiness",
       "Production Pilot Path",
       "Pilot Evidence Checklist",
+      "Trial Outcome Brief",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -1735,6 +1736,45 @@ describe("Clinic Case Manager web app", () => {
     expect(within(pilotEvidenceChecklist).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(pilotEvidenceChecklist).queryByRole("combobox")).not.toBeInTheDocument();
     expect(pilotEvidenceChecklist.querySelector("form")).not.toBeInTheDocument();
+
+    const trialOutcomeBrief = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial outcome brief section"
+    });
+    expect(within(trialOutcomeBrief).getByRole("heading", { name: "Trial Outcome Brief" })).toBeInTheDocument();
+    expect(
+      within(trialOutcomeBrief).getByText(
+        "Read-only wrap-up of what the synthetic trial demonstrates and what still blocks staging or pilot."
+      )
+    ).toBeInTheDocument();
+    expect(within(trialOutcomeBrief).getByText("Outcome only")).toBeInTheDocument();
+    const trialOutcomeSurface = within(trialOutcomeBrief).getByRole("region", {
+      name: "CaseProof trial outcome brief surface"
+    });
+    expect(within(trialOutcomeSurface).getByRole("heading", { name: "Outcome Signals" })).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Demo outcome")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Reviewable")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Trial fit")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Owner review")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Evidence posture")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Synthetic proof")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Staging path")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Defined only")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByRole("heading", { name: "Still Blocked" })).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Approval")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Not granted")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Runtime")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Production")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Closed gate")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("AI and clinical")).toBeInTheDocument();
+    expect(within(trialOutcomeSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(trialOutcomeBrief).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialOutcomeBrief).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialOutcomeBrief).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialOutcomeBrief).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialOutcomeBrief).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialOutcomeBrief).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialOutcomeBrief.querySelector("form")).not.toBeInTheDocument();
 
     const guidedOnboarding = within(mainSurface).getByRole("region", {
       name: "CaseProof guided onboarding section"

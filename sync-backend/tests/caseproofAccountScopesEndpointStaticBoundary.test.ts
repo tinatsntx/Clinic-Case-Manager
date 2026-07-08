@@ -276,6 +276,19 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production packet");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot launch");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof pilot gate next action section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof pilot gate next action surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot Gate Next Action");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Next Action Packet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed Runtime Actions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Prepare outside app");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Saved next step");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot request");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime change");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof guided onboarding section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof gates and next safe action"');
@@ -321,6 +334,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Path"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Evidence Checklist"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Gate Review"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Gate Next Action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Outcome Brief"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Setup Handoff"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Prerequisites"');
@@ -816,6 +830,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Production Pilot Gate Review");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Gate Review Packet");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Launch Boundaries");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Pilot Gate Next Action");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Next Action Packet");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Closed Runtime Actions");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-next-setup-action");
@@ -916,6 +933,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Production Pilot Gate Review");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Gate Review Packet");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Launch Boundaries");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Pilot Gate Next Action");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Next Action Packet");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Closed Runtime Actions");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
@@ -1060,6 +1080,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Production Pilot Gate Review");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Gate Review Packet");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Launch Boundaries");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Pilot Gate Next Action");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Next Action Packet");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Closed Runtime Actions");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-next-setup-action");

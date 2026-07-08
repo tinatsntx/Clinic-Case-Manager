@@ -10,6 +10,8 @@ This package is the final owner decision checklist before any limited PHI pilot 
 
 **P0 warning: Do not enter PHI until owner GO is signed.**
 
+CaseProof `Pilot Gate Next Action` is a passive, read-only product guidance surface only. It may help an owner name the outside-app packet, missing proof, lab follow-up posture, closed runtime actions, and synthetic-only scope after `Production Pilot Gate Review`, but it does not approve PHI entry, release first-case entry, nominate a pilot candidate, create a pilot request, start a pilot, enable a production flag, write data, send, export, upload/store, call AI, exchange with labs, issue public links, or create runtime behavior.
+
 The public custom domains `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` now point to separate clean PHI production resources. The older non-PHI prod-rehearsal stack intentionally used synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. It remains proof that the mechanics worked; it must not receive PHI and must not be reused as the PHI database.
 
 The owner cannot sign `GO` until the clean PHI production stack, custom-domain cutover, preflight, smoke, restore/log posture, BAA/HIPAA/vendor posture, role/MFA roster, rollback owner, and pilot scope are reviewed and accepted.

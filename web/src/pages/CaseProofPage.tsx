@@ -336,6 +336,7 @@ export function CaseProofPage({
     "Production Pilot Path",
     "Pilot Evidence Checklist",
     "Production Pilot Gate Review",
+    "Pilot Gate Next Action",
     "Trial Outcome Brief",
     "Trial Setup Handoff",
     "Controlled Staging Prerequisites",
@@ -2016,6 +2017,62 @@ export function CaseProofPage({
         "No controlled staging start, production pilot start, sending, automatic email, upload/storage, public link, or AI runtime exists."
     }
   ];
+  const pilotGateNextAction: CaseProofSignal[] = [
+    {
+      label: "Owner packet",
+      status: "Prepare outside app",
+      tone: "warn",
+      detail:
+        "Use Production Pilot Gate Review, Trial Outcome Brief, Controlled Staging Prerequisites, and Next Safe Action to brief the owner on what remains."
+    },
+    {
+      label: "Missing proof",
+      status: "Name only",
+      tone: "warn",
+      detail:
+        "PHI approval, support owner, rollback proof, one-case scope, and staging outcome remain questions, not captured state."
+    },
+    {
+      label: "Lab follow-up",
+      status: "Human-owned",
+      tone: "warn",
+      detail:
+        "A trial lab can report demo clarity and setup questions outside the app; this view does not message or invite anyone."
+    },
+    {
+      label: "Pilot posture",
+      status: "Gate closed",
+      tone: "warn",
+      detail: "No pilot candidate is nominated and no launch, route, or production action is available."
+    }
+  ];
+  const pilotGateNextActionBoundaries: CaseProofSignal[] = [
+    {
+      label: "Saved next step",
+      status: "None",
+      tone: "neutral",
+      detail: "No notes, checklist items, owner signoff, go/no-go decision, or pilot action is saved."
+    },
+    {
+      label: "Pilot request",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No backend route, API call, form, approval button, scheduling, or ticket creation exists."
+    },
+    {
+      label: "Runtime change",
+      status: "Off",
+      tone: "neutral",
+      detail:
+        "No production flag, deployment state, account switch, upload, sending, public link, or lab exchange is enabled."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "No PHI, real patient identifiers, photos, files, OCR text, or real case details are requested or displayed."
+    }
+  ];
   const trialOutcomeSignals: CaseProofSignal[] = [
     {
       label: "Demo outcome",
@@ -3285,6 +3342,46 @@ export function CaseProofPage({
             <h3>Launch Boundaries</h3>
             <div className="caseproof-mini-list">
               {productionPilotGateBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof pilot gate next action section">
+        <div className="section-heading">
+          <div>
+            <h2>Pilot Gate Next Action</h2>
+            <span>Read-only next step for the closed production pilot gate; no pilot can start here.</span>
+          </div>
+          <StatusPill tone="warn">Owner-held</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof pilot gate next action surface">
+          <div className="caseproof-mini-group">
+            <h3>Next Action Packet</h3>
+            <div className="caseproof-mini-list">
+              {pilotGateNextAction.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Runtime Actions</h3>
+            <div className="caseproof-mini-list">
+              {pilotGateNextActionBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

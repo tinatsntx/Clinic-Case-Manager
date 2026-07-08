@@ -1230,6 +1230,7 @@ describe("Clinic Case Manager web app", () => {
       "Production Pilot Path",
       "Pilot Evidence Checklist",
       "Production Pilot Gate Review",
+      "Pilot Gate Next Action",
       "Trial Outcome Brief",
       "Trial Setup Handoff",
       "Controlled Staging Prerequisites",
@@ -2117,6 +2118,49 @@ describe("Clinic Case Manager web app", () => {
     expect(within(productionPilotGateReview).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(productionPilotGateReview).queryByRole("combobox")).not.toBeInTheDocument();
     expect(productionPilotGateReview.querySelector("form")).not.toBeInTheDocument();
+
+    const pilotGateNextAction = within(mainSurface).getByRole("region", {
+      name: "CaseProof pilot gate next action section"
+    });
+    expect(within(pilotGateNextAction).getByRole("heading", { name: "Pilot Gate Next Action" })).toBeInTheDocument();
+    expect(
+      within(pilotGateNextAction).getByText(
+        "Read-only next step for the closed production pilot gate; no pilot can start here."
+      )
+    ).toBeInTheDocument();
+    expect(within(pilotGateNextAction).getByText("Owner-held")).toBeInTheDocument();
+    const pilotGateNextActionSurface = within(pilotGateNextAction).getByRole("region", {
+      name: "CaseProof pilot gate next action surface"
+    });
+    expect(
+      within(pilotGateNextActionSurface).getByRole("heading", { name: "Next Action Packet" })
+    ).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Owner packet")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Prepare outside app")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Missing proof")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Name only")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Lab follow-up")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Pilot posture")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Gate closed")).toBeInTheDocument();
+    expect(
+      within(pilotGateNextActionSurface).getByRole("heading", { name: "Closed Runtime Actions" })
+    ).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Saved next step")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("None")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Pilot request")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Runtime change")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Data scope")).toBeInTheDocument();
+    expect(within(pilotGateNextActionSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(pilotGateNextAction).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(pilotGateNextAction).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(pilotGateNextAction).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(pilotGateNextAction).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(pilotGateNextAction).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(pilotGateNextAction).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(pilotGateNextAction.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const trialOutcomeBrief = within(mainSurface).getByRole("region", {
       name: "CaseProof trial outcome brief section"

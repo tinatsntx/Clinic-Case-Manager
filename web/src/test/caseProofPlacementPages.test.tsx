@@ -31,6 +31,9 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Production Pilot Gate Review")).not.toBeInTheDocument();
   expect(screen.queryByText("Gate Review Packet")).not.toBeInTheDocument();
   expect(screen.queryByText("Launch Boundaries")).not.toBeInTheDocument();
+  expect(screen.queryByText("Pilot Gate Next Action")).not.toBeInTheDocument();
+  expect(screen.queryByText("Next Action Packet")).not.toBeInTheDocument();
+  expect(screen.queryByText("Closed Runtime Actions")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /CaseProof/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /CaseProof/i })).not.toBeInTheDocument();
 }
@@ -76,6 +79,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Controlled Staging Demo Readiness")).not.toBeInTheDocument();
     expect(screen.queryByText("Controlled Staging Demo Review")).not.toBeInTheDocument();
     expect(screen.queryByText("Production Pilot Gate Review")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pilot Gate Next Action")).not.toBeInTheDocument();
     fireEvent.click(caseProofButton);
     expect(openCaseProof).toHaveBeenCalledTimes(1);
   });

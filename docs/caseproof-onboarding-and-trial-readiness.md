@@ -21,7 +21,8 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 9. The product must include a Trial Help Center that answers first-visit questions and states AI-help boundaries before any AI help runtime exists.
 10. The product must include a Trial Readout / progress snapshot that summarizes demo review status, synthetic proof posture, route blockers, closed runtime gates, and human-owned follow-up without enabling approval, routing, saved review state, or staging.
 11. The product must include a Trial Decision Brief that turns the Trial Readout into an owner-readable staging-scope summary without saving go/no-go state, approval, notes, checklist state, routing, staging requests, or pilot behavior.
-12. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+12. The product must include a Controlled Staging Scope Brief that previews the synthetic evidence, workspace need, exclusions, and owner-held evidence required before staging without saving staging state, requests, notes, execution windows, approvals, or runtime behavior.
+13. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 
 ## Visible Product Ladder
 
@@ -32,17 +33,19 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 5. Trial help center.
 6. Trial readout / progress snapshot.
 7. Trial decision brief.
-8. Trial workspace model.
-9. Lab invite/onboarding flow.
-10. Setup checklist.
-11. Static help center.
-12. AI help assistant plan.
-13. Controlled staging demo.
-14. Production pilot gate.
+8. Controlled staging scope brief.
+9. Trial workspace model.
+10. Lab invite/onboarding flow.
+11. Setup checklist.
+12. Static help center.
+13. AI help assistant plan.
+14. Controlled staging demo.
+15. Production pilot gate.
+16. Pilot evidence checklist.
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Help Center`, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
+The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Help Center`, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
 
 The visible path is intentionally passive:
 
@@ -61,6 +64,7 @@ The visible path is intentionally passive:
 - answer review prompts that ask whether the flow is followable, synthetic-only, visibly blocked where needed, and human-owned for the next action;
 - inspect the Trial Readout progress snapshot that summarizes review status, synthetic proof, blocked route posture, closed runtime gates, and owner follow-up before any staging decision;
 - review the Trial Decision Brief that summarizes demo followability, synthetic evidence posture, route blockers, closed gates, decision ownership, not-saved decision state, scope-only next step, and blocked runtime outcomes before controlled staging readiness;
+- inspect the Controlled Staging Scope Brief that previews the scope question, synthetic demo candidate evidence, future workspace need, owner-held evidence record, not-started staging, unavailable runtime actions, AI/PHI off posture, and separate pilot gates before staging readiness;
 - inspect controlled staging readiness that shows demo review evidence, workspace scope, account/lab proof, route posture, owner staging decision, synthetic-only data boundary, unavailable runtime actions, and separate pilot promotion gates;
 - inspect the production pilot path that shows staging outcome required first, owner go/no-go not granted, one-case pilot scope, owner-held evidence package, closed PHI approval, production flag off, unavailable operational exchange, and rollback/support required;
 - inspect the pilot evidence checklist that shows demo proof available, staging proof owner-held, PHI gate proof closed, rollback/support proof required, owner GO not granted, pilot start blocked, production flag off, and runtime path unavailable;
@@ -127,6 +131,7 @@ Demo mode can show:
 - a synthetic trial demo route map that explains route posture and blockers without sending;
 - a synthetic trial readout that summarizes generated demo proof, route blockers, closed runtime gates, and human-owned next steps without saving review state;
 - a synthetic trial decision brief that explains staging-scope inputs and no-go/no-save boundaries without approving, routing, or starting staging;
+- a synthetic controlled staging scope brief that names staging-scope inputs and exclusions without staging state, requests, notes, execution windows, approval, or runtime behavior;
 - synthetic setup checklist status.
 
 Demo mode must not show:
@@ -148,9 +153,10 @@ The product path is:
 1. Synthetic demo workspace.
 2. Trial lab onboarding.
 3. Trial readout and decision brief.
-4. Controlled staging demo.
-5. Production Pilot Path visibility.
-6. Production pilot gate.
-7. Owner-approved limited production pilot.
+4. Controlled staging scope brief.
+5. Controlled staging demo.
+6. Production Pilot Path visibility.
+7. Production pilot gate.
+8. Owner-approved limited production pilot.
 
 Each step must make the next gate visible without enabling the next gate accidentally.

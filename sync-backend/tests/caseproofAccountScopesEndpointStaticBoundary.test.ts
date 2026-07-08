@@ -208,6 +208,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readout"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Decision Brief"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Scope Brief"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Path"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Evidence Checklist"');
@@ -359,6 +360,25 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Invite delivery, account provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Read-only staging-scope preview before any controlled staging demo can start."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Scope Inputs");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Exclusions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Scope question");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Define only");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo candidate");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace need");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evidence owner");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging start");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("AI and PHI");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "No sending, automatic email, upload/storage, public link, lab exchange, status event, or account provisioning is available."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "AI runtime, diagnostic guidance, real case interpretation, and PHI behavior remain unavailable."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Closed-gate checklist for what must be true before a controlled staging demo."

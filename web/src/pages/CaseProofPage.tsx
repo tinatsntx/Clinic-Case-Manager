@@ -318,6 +318,7 @@ export function CaseProofPage({
     "Self-Guided Review",
     "Trial Readout",
     "Trial Decision Brief",
+    "Controlled Staging Scope Brief",
     "Controlled Staging Readiness",
     "Production Pilot Path",
     "Pilot Evidence Checklist",
@@ -372,7 +373,7 @@ export function CaseProofPage({
       status: "Self-guided",
       tone: "good",
       detail:
-        "Use Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
+        "Use Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Scope Brief, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
     },
     {
       label: "Next safe action",
@@ -947,7 +948,8 @@ export function CaseProofPage({
       label: "Allowed next",
       status: "Scope only",
       tone: "warn",
-      detail: "The safe next step is to scope evidence needed for staging; this does not start staging or production pilot."
+      detail:
+        "The safe next step is to review the Controlled Staging Scope Brief; this does not start staging or production pilot."
     },
     {
       label: "Blocked outcomes",
@@ -957,13 +959,72 @@ export function CaseProofPage({
         "Invite delivery, account provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
     }
   ];
+  const controlledStagingScope: CaseProofSignal[] = [
+    {
+      label: "Scope question",
+      status: "Define only",
+      tone: "warn",
+      detail:
+        "Use the Trial Decision Brief to decide which synthetic evidence would be needed before scoping a controlled staging demo."
+    },
+    {
+      label: "Demo candidate",
+      status: "Synthetic only",
+      tone: "good",
+      detail: `${packetRequirementsSummary.ready} packet items ready and ${exchangeBlockersSummary.blocked} blocker remains in generated demo proof only.`
+    },
+    {
+      label: "Workspace need",
+      status: "Not provisioned",
+      tone: "warn",
+      detail:
+        "Trial workspace creation, invite acceptance, account switching, and lab provisioning remain future owner-scoped work."
+    },
+    {
+      label: "Evidence owner",
+      status: "Owner-held",
+      tone: "neutral",
+      detail:
+        "Any staging evidence package, notes, or decision record stays outside the app until a separately approved write slice exists."
+    }
+  ];
+  const controlledStagingScopeExclusions: CaseProofSignal[] = [
+    {
+      label: "Staging start",
+      status: "Not started",
+      tone: "warn",
+      detail:
+        "This brief does not open staging, reserve a slot, release a case, or create an execution window."
+    },
+    {
+      label: "Runtime actions",
+      status: "Unavailable",
+      tone: "neutral",
+      detail:
+        "No sending, automatic email, upload/storage, public link, lab exchange, status event, or account provisioning is available."
+    },
+    {
+      label: "AI and PHI",
+      status: "Off",
+      tone: "neutral",
+      detail:
+        "AI runtime, diagnostic guidance, real case interpretation, and PHI behavior remain unavailable."
+    },
+    {
+      label: "Pilot path",
+      status: "Separate gate",
+      tone: "warn",
+      detail:
+        "Production Pilot Path and Pilot Evidence Checklist remain separate owner gates after any staging evidence is reviewed."
+    }
+  ];
   const controlledStagingReadiness: CaseProofSignal[] = [
     {
       label: "Demo review evidence",
       status: "Review first",
       tone: "good",
       detail:
-        "Trial Evaluation, Self-Guided Review, Trial Readout, and Trial Decision Brief are the evidence a lab inspects before any staging ask."
+        "Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, and Controlled Staging Scope Brief are the evidence a lab inspects before any staging ask."
     },
     {
       label: "Workspace scope",
@@ -1071,7 +1132,7 @@ export function CaseProofPage({
       status: "Available",
       tone: "good",
       detail:
-        "Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Readiness, and Production Pilot Path show the demo review story without real data."
+        "Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Scope Brief, Controlled Staging Readiness, and Production Pilot Path show the demo review story without real data."
     },
     {
       label: "Staging proof",
@@ -1668,6 +1729,46 @@ export function CaseProofPage({
             <h3>Decision Boundary</h3>
             <div className="caseproof-mini-list">
               {trialDecisionBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof controlled staging scope brief section">
+        <div className="section-heading">
+          <div>
+            <h2>Controlled Staging Scope Brief</h2>
+            <span>Read-only staging-scope preview before any controlled staging demo can start.</span>
+          </div>
+          <StatusPill tone="warn">Scope only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof controlled staging scope brief surface">
+          <div className="caseproof-mini-group">
+            <h3>Scope Inputs</h3>
+            <div className="caseproof-mini-list">
+              {controlledStagingScope.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Exclusions</h3>
+            <div className="caseproof-mini-list">
+              {controlledStagingScopeExclusions.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

@@ -1212,6 +1212,7 @@ describe("Clinic Case Manager web app", () => {
       "Self-Guided Review",
       "Trial Readout",
       "Trial Decision Brief",
+      "Controlled Staging Scope Brief",
       "Controlled Staging Readiness",
       "Production Pilot Path",
       "Pilot Evidence Checklist",
@@ -1575,6 +1576,47 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialDecisionBrief).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialDecisionBrief).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialDecisionBrief.querySelector("form")).not.toBeInTheDocument();
+
+    const controlledStagingScopeBrief = within(mainSurface).getByRole("region", {
+      name: "CaseProof controlled staging scope brief section"
+    });
+    expect(
+      within(controlledStagingScopeBrief).getByRole("heading", { name: "Controlled Staging Scope Brief" })
+    ).toBeInTheDocument();
+    expect(
+      within(controlledStagingScopeBrief).getByText(
+        "Read-only staging-scope preview before any controlled staging demo can start."
+      )
+    ).toBeInTheDocument();
+    expect(within(controlledStagingScopeBrief).getByText("Scope only")).toBeInTheDocument();
+    const controlledStagingScopeSurface = within(controlledStagingScopeBrief).getByRole("region", {
+      name: "CaseProof controlled staging scope brief surface"
+    });
+    expect(within(controlledStagingScopeSurface).getByRole("heading", { name: "Scope Inputs" })).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Scope question")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Define only")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Demo candidate")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Workspace need")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Not provisioned")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Evidence owner")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByRole("heading", { name: "Exclusions" })).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Staging start")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Not started")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Runtime actions")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("AI and PHI")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Pilot path")).toBeInTheDocument();
+    expect(within(controlledStagingScopeSurface).getByText("Separate gate")).toBeInTheDocument();
+    expect(within(controlledStagingScopeBrief).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(controlledStagingScopeBrief).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(controlledStagingScopeBrief).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(controlledStagingScopeBrief).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(controlledStagingScopeBrief).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(controlledStagingScopeBrief).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(controlledStagingScopeBrief.querySelector("form")).not.toBeInTheDocument();
 
     const controlledStagingReadiness = within(mainSurface).getByRole("region", {
       name: "CaseProof controlled staging readiness section"

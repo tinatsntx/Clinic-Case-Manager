@@ -1210,6 +1210,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Execution State",
       "Trial Evaluation",
       "Self-Guided Review",
+      "Trial Readout",
       "Controlled Staging Readiness",
       "Production Pilot Path",
       "Pilot Evidence Checklist",
@@ -1502,6 +1503,40 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selfGuidedReview).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("combobox")).not.toBeInTheDocument();
+
+    const trialReadout = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial readout section"
+    });
+    expect(within(trialReadout).getByRole("heading", { name: "Trial Readout" })).toBeInTheDocument();
+    expect(
+      within(trialReadout).getByText("Progress snapshot for the synthetic demo before any staging decision.")
+    ).toBeInTheDocument();
+    expect(within(trialReadout).getByText("Progress snapshot")).toBeInTheDocument();
+    const trialReadoutSurface = within(trialReadout).getByRole("region", {
+      name: "CaseProof trial readout surface"
+    });
+    expect(within(trialReadoutSurface).getByRole("heading", { name: "Demo Progress" })).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Review status")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Ready to review")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Synthetic proof")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Route posture")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Blocked by design")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Runtime gates")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Still closed")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByRole("heading", { name: "Owner Follow-Up" })).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Owner follow-up")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Staging ask")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Setup gaps")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Trial notes")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Outside app")).toBeInTheDocument();
+    expect(within(trialReadout).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialReadout).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialReadout).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialReadout).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialReadout).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialReadout).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialReadout.querySelector("form")).not.toBeInTheDocument();
 
     const controlledStagingReadiness = within(mainSurface).getByRole("region", {
       name: "CaseProof controlled staging readiness section"

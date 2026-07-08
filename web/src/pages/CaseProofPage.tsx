@@ -316,6 +316,7 @@ export function CaseProofPage({
     "Trial Execution State",
     "Trial Evaluation",
     "Self-Guided Review",
+    "Trial Readout",
     "Controlled Staging Readiness",
     "Production Pilot Path",
     "Pilot Evidence Checklist",
@@ -370,7 +371,7 @@ export function CaseProofPage({
       status: "Self-guided",
       tone: "good",
       detail:
-        "Use Trial Evaluation, Self-Guided Review, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
+        "Use Trial Evaluation, Self-Guided Review, Trial Readout, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
     },
     {
       label: "Next safe action",
@@ -466,7 +467,7 @@ export function CaseProofPage({
       label: "Where to go next",
       status: "Evaluation",
       tone: "good",
-      detail: "Continue to Trial Evaluation and Self-Guided Review after scanning this route map."
+      detail: "Continue to Trial Evaluation, Self-Guided Review, and Trial Readout after scanning this route map."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -574,7 +575,7 @@ export function CaseProofPage({
       label: "What do I report back?",
       status: "Trial questions",
       tone: "good",
-      detail: "Use Self-Guided Review to note whether the workflow is understandable and which setup gaps remain."
+      detail: "Use Self-Guided Review and Trial Readout to note whether the workflow is understandable and which setup gaps remain."
     }
   ];
   const trialHelpAiBoundaries: CaseProofSignal[] = [
@@ -849,12 +850,64 @@ export function CaseProofPage({
       detail: "A person reviews the readout and decides the next controlled staging question outside this module."
     }
   ];
+  const trialReadoutProgress: CaseProofSignal[] = [
+    {
+      label: "Review status",
+      status: "Ready to review",
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: `${workflowSummary.ready} workflow steps ready; ${packetRequirementsSummary.attention} packet item still needs review before any real execution.`
+    },
+    {
+      label: "Synthetic proof",
+      status: `${packetRequirementsSummary.ready} ready / ${humanReviewSummary.attention} attention`,
+      tone: humanReviewSummary.attention > 0 ? "warn" : "good",
+      detail: "The visible proof is generated demo evidence only; it is not a real case, send approval, or clinical review."
+    },
+    {
+      label: "Route posture",
+      status: "Blocked by design",
+      tone: "warn",
+      detail: `${routeChoicesSummary.clear} route preview; ${exchangeBlockersSummary.blocked} blocker remains. No delivery, exchange, upload, storage, or public link is available.`
+    },
+    {
+      label: "Runtime gates",
+      status: "Still closed",
+      tone: "warn",
+      detail: `${releaseReadinessSummary.locked} release gates remain locked before staging, pilot, production, exchange, or AI runtime.`
+    }
+  ];
+  const trialReadoutFollowUp: CaseProofSignal[] = [
+    {
+      label: "Owner follow-up",
+      status: "Human-owned",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    },
+    {
+      label: "Staging ask",
+      status: "Not started",
+      tone: "warn",
+      detail: "An owner decides whether a controlled staging demo is worth scoping; this readout does not start staging."
+    },
+    {
+      label: "Setup gaps",
+      status: "Visible",
+      tone: "warn",
+      detail: "Account, lab, draft-gate, route-blocker, and pilot-gate posture are visible so gaps can be named without saving notes."
+    },
+    {
+      label: "Trial notes",
+      status: "Outside app",
+      tone: "neutral",
+      detail: "Any trial notes, outreach, or owner decisions stay outside this read-only module until a separately scoped write slice exists."
+    }
+  ];
   const controlledStagingReadiness: CaseProofSignal[] = [
     {
       label: "Demo review evidence",
       status: "Review first",
       tone: "good",
-      detail: "Trial Evaluation and Self-Guided Review are the evidence a lab inspects before any staging ask."
+      detail: "Trial Evaluation, Self-Guided Review, and Trial Readout are the evidence a lab inspects before any staging ask."
     },
     {
       label: "Workspace scope",
@@ -962,7 +1015,7 @@ export function CaseProofPage({
       status: "Available",
       tone: "good",
       detail:
-        "Trial Evaluation, Self-Guided Review, Controlled Staging Readiness, and Production Pilot Path show the demo review story without real data."
+        "Trial Evaluation, Self-Guided Review, Trial Readout, Controlled Staging Readiness, and Production Pilot Path show the demo review story without real data."
     },
     {
       label: "Staging proof",
@@ -1479,6 +1532,46 @@ export function CaseProofPage({
             <h3>Review Prompts</h3>
             <div className="caseproof-mini-list">
               {selfGuidedReviewPrompts.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial readout section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Readout</h2>
+            <span>Progress snapshot for the synthetic demo before any staging decision.</span>
+          </div>
+          <StatusPill tone="warn">Progress snapshot</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial readout surface">
+          <div className="caseproof-mini-group">
+            <h3>Demo Progress</h3>
+            <div className="caseproof-mini-list">
+              {trialReadoutProgress.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Owner Follow-Up</h3>
+            <div className="caseproof-mini-list">
+              {trialReadoutFollowUp.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

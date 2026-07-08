@@ -1224,6 +1224,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Evaluation Scorecard",
       "Trial Review Worksheet",
       "Self-Guided Review",
+      "Review-To-Readout Handoff",
       "Trial Readout",
       "Trial Decision Brief",
       "Controlled Staging Scope Brief",
@@ -1882,6 +1883,48 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selfGuidedReview).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("combobox")).not.toBeInTheDocument();
+
+    const reviewToReadoutHandoff = within(mainSurface).getByRole("region", {
+      name: "CaseProof review to readout handoff section"
+    });
+    expect(
+      within(reviewToReadoutHandoff).getByRole("heading", { name: "Review-To-Readout Handoff" })
+    ).toBeInTheDocument();
+    expect(
+      within(reviewToReadoutHandoff).getByText(
+        "Passive bridge from self-guided review into the trial readout without saving state."
+      )
+    ).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoff).getByText("Handoff only")).toBeInTheDocument();
+    const reviewToReadoutHandoffSurface = within(reviewToReadoutHandoff).getByRole("region", {
+      name: "CaseProof review to readout handoff surface"
+    });
+    expect(within(reviewToReadoutHandoffSurface).getByRole("heading", { name: "Handoff Steps" })).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Self-guided checkpoint")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Review complete")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Readout summary")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Prepare narrative")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Blocker translation")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Owner cue")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(
+      within(reviewToReadoutHandoffSurface).getByRole("heading", { name: "Closed Handoff Actions" })
+    ).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Saved readout")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Runtime transition")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Data boundary")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("AI boundary")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoffSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(reviewToReadoutHandoff).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(reviewToReadoutHandoff).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(reviewToReadoutHandoff).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(reviewToReadoutHandoff).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(reviewToReadoutHandoff).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(reviewToReadoutHandoff).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(reviewToReadoutHandoff.querySelector("form")).not.toBeInTheDocument();
 
     const trialReadout = within(mainSurface).getByRole("region", {
       name: "CaseProof trial readout section"

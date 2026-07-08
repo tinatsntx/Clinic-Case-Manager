@@ -330,6 +330,7 @@ export function CaseProofPage({
     "Trial Evaluation Scorecard",
     "Trial Review Worksheet",
     "Self-Guided Review",
+    "Review-To-Readout Handoff",
     "Trial Readout",
     "Trial Decision Brief",
     "Controlled Staging Scope Brief",
@@ -1674,6 +1675,62 @@ export function CaseProofPage({
       status: "Human-owned",
       tone: "warn",
       detail: "A person reviews the readout and decides the next controlled staging question outside this module."
+    }
+  ];
+  const reviewToReadoutHandoff: CaseProofSignal[] = [
+    {
+      label: "Self-guided checkpoint",
+      status: "Review complete",
+      tone: "good",
+      detail:
+        "Use the review script to confirm the lab has walked workspace, packet, route, gate, and trial-fit evidence."
+    },
+    {
+      label: "Readout summary",
+      status: "Prepare narrative",
+      tone: "warn",
+      detail: "Carry only the visible synthetic proof, blocker count, and next setup action into the Trial Readout."
+    },
+    {
+      label: "Blocker translation",
+      status: `${exchangeBlockersSummary.blocked} blocked`,
+      tone: "warn",
+      detail:
+        "Explain blocked delivery, exchange, public links, uploads/storage, AI runtime, and production pilot as boundaries, not failures."
+    },
+    {
+      label: "Owner cue",
+      status: "Human-owned",
+      tone: "warn",
+      detail: "Trial Readout frames the owner follow-up question; this handoff does not submit or decide anything."
+    }
+  ];
+  const reviewToReadoutBoundaries: CaseProofSignal[] = [
+    {
+      label: "Saved readout",
+      status: "Not saved",
+      tone: "neutral",
+      detail: "No readout, notes, answers, checklist state, decisions, approval, signoff, or go/no-go state are captured."
+    },
+    {
+      label: "Runtime transition",
+      status: "Unavailable",
+      tone: "neutral",
+      detail:
+        "No invite, workspace provisioning, account switch, routing, sending, exchange, staging request, or pilot request is created."
+    },
+    {
+      label: "Data boundary",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The handoff uses generated demo proof only and never asks for real patient identifiers, files, photos, or PHI."
+    },
+    {
+      label: "AI boundary",
+      status: "Off",
+      tone: "neutral",
+      detail:
+        "No AI help, model review, clinical guidance, diagnostic guidance, treatment planning, or real-case interpretation runs."
     }
   ];
   const trialReadoutProgress: CaseProofSignal[] = [
@@ -3267,6 +3324,46 @@ export function CaseProofPage({
             <h3>Review Prompts</h3>
             <div className="caseproof-mini-list">
               {selfGuidedReviewPrompts.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof review to readout handoff section">
+        <div className="section-heading">
+          <div>
+            <h2>Review-To-Readout Handoff</h2>
+            <span>Passive bridge from self-guided review into the trial readout without saving state.</span>
+          </div>
+          <StatusPill tone="warn">Handoff only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof review to readout handoff surface">
+          <div className="caseproof-mini-group">
+            <h3>Handoff Steps</h3>
+            <div className="caseproof-mini-list">
+              {reviewToReadoutHandoff.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Handoff Actions</h3>
+            <div className="caseproof-mini-list">
+              {reviewToReadoutBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

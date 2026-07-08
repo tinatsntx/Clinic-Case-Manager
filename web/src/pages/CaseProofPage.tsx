@@ -330,6 +330,7 @@ export function CaseProofPage({
     "Pilot Evidence Checklist",
     "Trial Outcome Brief",
     "Trial Setup Handoff",
+    "Controlled Staging Prerequisites",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -1653,6 +1654,64 @@ export function CaseProofPage({
       detail: "The handoff refers only to generated demo proof and does not request real cases, files, identifiers, or PHI."
     }
   ];
+  const ownerSetupEvidence: CaseProofSignal[] = [
+    {
+      label: "Evidence packet",
+      status: "Owner-held",
+      tone: "warn",
+      detail:
+        "Use Trial Outcome Brief, Trial Setup Handoff, Controlled Staging Readiness, and Pilot Evidence Checklist as the setup review packet."
+    },
+    {
+      label: "Scope note",
+      status: "Outside app",
+      tone: "warn",
+      detail:
+        "Staging scope, support owner, rollback expectation, and decision owner stay in owner-held notes until a later approved write slice."
+    },
+    {
+      label: "Setup proof",
+      status:
+        accountScopes === null || labDirectoryEntries === undefined || labDirectoryEntries === null
+          ? "Check setup"
+          : `${countText(accountScopes.length, "scope")} / ${countText(labDirectoryEntries.length, "lab")}`,
+      tone: accountScopes?.length && Array.isArray(labDirectoryEntries) && labDirectoryEntries.length ? "good" : "warn",
+      detail:
+        "Only minimized account and lab-directory posture is used; no account switch, invite, lab connection, or provisioning action is created."
+    },
+    {
+      label: "Owner question",
+      status: "Scope only",
+      tone: "warn",
+      detail: "Decide what evidence would be enough to authorize a controlled staging demo outside this module."
+    }
+  ];
+  const controlledStagingPrerequisites: CaseProofSignal[] = [
+    {
+      label: "Staging decision",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No controlled staging request, schedule, go/no-go, approval, or acceptance state is captured."
+    },
+    {
+      label: "Workspace prerequisite",
+      status: "Not provisioned",
+      tone: "warn",
+      detail: "No trial workspace, invite delivery, account creation, lab connection, or account switching is available."
+    },
+    {
+      label: "Safety prerequisite",
+      status: "Closed gate",
+      tone: "warn",
+      detail: "No PHI approval, real case entry, production flag, AI runtime, clinical guidance, or protected-data workflow is enabled."
+    },
+    {
+      label: "Runtime prerequisite",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No backend staging route, API call, write path, form, download, upload, public link, sending, or lab exchange exists."
+    }
+  ];
   const guidedOnboarding: CaseProofSignal[] = [
     {
       label: "First screen",
@@ -2920,6 +2979,36 @@ export function CaseProofPage({
               <h3>Handoff Boundaries</h3>
               <div className="caseproof-mini-list">
                 {trialSetupHandoffBoundaries.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="caseproof-trial-path" role="region" aria-label="CaseProof controlled staging prerequisites surface">
+            <div className="caseproof-mini-group">
+              <h3>Owner Setup Evidence</h3>
+              <div className="caseproof-mini-list">
+                {ownerSetupEvidence.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="caseproof-mini-group">
+              <h3>Prerequisite Boundaries</h3>
+              <div className="caseproof-mini-list">
+                {controlledStagingPrerequisites.map((item) => (
                   <MiniRow
                     key={item.label}
                     label={item.label}

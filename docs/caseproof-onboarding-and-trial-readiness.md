@@ -30,7 +30,8 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 18. The product must include a Controlled Staging Scope Brief that previews the synthetic evidence, workspace need, exclusions, and owner-held evidence required before staging without saving staging state, requests, notes, execution windows, approvals, or runtime behavior.
 19. The product must include a Trial Outcome Brief that summarizes what the synthetic trial demonstrates and what still blocks staging or pilot without saving approval, go/no-go state, trial acceptance, staging signoff, runtime action, AI runtime, production behavior, or PHI behavior.
 20. The product must include a Trial Setup Handoff that turns the trial outcome, exchange blockers, and next safe action into owner-readable setup guidance without saving notes, signoff, checklist state, staging state, pilot state, invites, account changes, delivery, exchange, AI runtime, production behavior, or PHI behavior.
-21. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+21. The product must include Controlled Staging Prerequisites that explain owner setup evidence, missing setup items, workspace prerequisite, safety prerequisite, runtime prerequisite, and still-closed gates without saving notes, signoff, staging decisions, checklist state, invite/workspace/account changes, delivery, exchange, AI runtime, production behavior, or PHI behavior.
+22. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 
 ## Visible Product Ladder
 
@@ -58,10 +59,11 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 22. Pilot evidence checklist.
 23. Trial outcome brief.
 24. Trial setup handoff.
+25. Controlled staging prerequisites.
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Help Center`, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Trial Outcome Brief` section, `Trial Setup Handoff` / `Handoff Boundaries` surface inside `Next Safe Action`, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section, a `Missing Info Interpretation` / `Interpretation Boundaries` surface in the Missing Info section, and an `External Exchange Draft Blockers` / `Exchange Draft Interpretation` surface in the External Exchange Drafts section.
+The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Help Center`, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Trial Outcome Brief` section, `Trial Setup Handoff` / `Handoff Boundaries` surface inside `Next Safe Action`, `Controlled Staging Prerequisites` surface with `Owner Setup Evidence` / `Prerequisite Boundaries` lanes inside `Next Safe Action`, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section, a `Missing Info Interpretation` / `Interpretation Boundaries` surface in the Missing Info section, and an `External Exchange Draft Blockers` / `Exchange Draft Interpretation` surface in the External Exchange Drafts section.
 
 The visible path is intentionally passive:
 
@@ -93,6 +95,7 @@ The visible path is intentionally passive:
 - inspect the pilot evidence checklist that shows demo proof available, staging proof owner-held, PHI gate proof closed, rollback/support proof required, owner GO not granted, pilot start blocked, production flag off, and runtime path unavailable;
 - inspect the Trial Outcome Brief that summarizes what the synthetic trial demonstrates, what owner review remains, synthetic evidence posture, defined-only staging path, and still-blocked approval/runtime/production/AI-clinical outcomes;
 - inspect the Trial Setup Handoff that turns trial outcome, exchange blockers, and next safe action into owner-readable setup guidance while workspace action, exchange action, decision record, and data scope stay closed or synthetic-only;
+- inspect Controlled Staging Prerequisites to see owner-held evidence, outside-app scope note, minimized setup proof, owner question, not-saved staging decision, not-provisioned workspace prerequisite, closed safety prerequisite, and unavailable runtime prerequisite;
 - confirm that trial invite, workspace creation, live data, and pilot execution remain closed actions;
 - see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates;
 - follow static first-visit guidance for where to start, how to walk the synthetic demo, how to read minimized lab/account posture, and how to hand off closed gates for owner review.
@@ -139,6 +142,7 @@ The checklist should be visible inside the CaseProof module and should include:
 - Missing-info state explained.
 - External-exchange drafts disabled or gated.
 - Trial setup handoff visible.
+- Controlled staging prerequisites visible.
 - Static help available.
 - AI help not enabled.
 - Production pilot blocked until owner/governance gate.
@@ -165,6 +169,7 @@ Demo mode can show:
 - a synthetic controlled staging scope brief that names staging-scope inputs and exclusions without staging state, requests, notes, execution windows, approval, or runtime behavior;
 - a synthetic trial outcome brief that summarizes demo outcome and blocked staging/pilot outcomes without approval, go/no-go state, trial acceptance, staging signoff, runtime action, AI runtime, production behavior, or PHI behavior;
 - a synthetic trial setup handoff that explains the handoff summary, owner-held evidence, lab trial question, next owner action, closed workspace actions, unavailable exchange actions, not-saved decisions, and synthetic-only data scope without saving notes, signoff, checklist state, staging state, pilot state, invites, account changes, delivery, exchange, AI runtime, or PHI behavior;
+- synthetic controlled staging prerequisites that explain owner-held evidence, outside-app scope note, minimized setup proof, not-saved staging decision, not-provisioned workspace prerequisite, closed safety prerequisite, and unavailable runtime prerequisite without saving notes, signoff, staging decisions, checklist state, invite/workspace/account changes, delivery, exchange, AI runtime, or PHI behavior;
 - synthetic setup checklist status.
 
 Demo mode must not show:
@@ -195,7 +200,8 @@ The product path is:
 10. Pilot evidence checklist.
 11. Trial outcome brief.
 12. Trial setup handoff.
-13. Production pilot gate.
-14. Owner-approved limited production pilot.
+13. Controlled staging prerequisites.
+14. Production pilot gate.
+15. Owner-approved limited production pilot.
 
 Each step must make the next gate visible without enabling the next gate accidentally.

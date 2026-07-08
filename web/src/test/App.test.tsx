@@ -1224,6 +1224,7 @@ describe("Clinic Case Manager web app", () => {
       "Pilot Evidence Checklist",
       "Trial Outcome Brief",
       "Trial Setup Handoff",
+      "Controlled Staging Prerequisites",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -2084,6 +2085,31 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialSetupHandoff).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialSetupHandoff).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialSetupHandoff.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    const ownerSetupEvidence = within(gatesAndNext).getByRole("region", {
+      name: "CaseProof controlled staging prerequisites surface"
+    });
+    expect(within(ownerSetupEvidence).getByRole("heading", { name: "Owner Setup Evidence" })).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Evidence packet")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Scope note")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Setup proof")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Owner question")).toBeInTheDocument();
+    expect(
+      within(ownerSetupEvidence).getByRole("heading", { name: "Prerequisite Boundaries" })
+    ).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Staging decision")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Workspace prerequisite")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Safety prerequisite")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Runtime prerequisite")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Not provisioned")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).getByText("Closed gate")).toBeInTheDocument();
+    expect(within(ownerSetupEvidence).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(ownerSetupEvidence).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(ownerSetupEvidence).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(ownerSetupEvidence).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(ownerSetupEvidence).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(ownerSetupEvidence).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(ownerSetupEvidence.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const boundaries = within(mainSurface).getByRole("region", { name: "CaseProof workflow boundaries" });
     expect(within(boundaries).getByText("No writes or create/update/delete calls.")).toBeInTheDocument();

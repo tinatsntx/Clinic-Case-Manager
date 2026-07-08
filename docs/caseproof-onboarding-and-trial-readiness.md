@@ -18,7 +18,8 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 6. The CaseProof module must explain what is enabled, disabled, missing, and next.
 7. A trial lab must be able to understand the clinic-to-lab demo workflow without production setup.
 8. The product must include a Trial Demo Route Map that explains the synthetic path, demo blockers, runtime-closed posture, and next evaluation step without enabling routing.
-9. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+9. The product must include a Trial Help Center that answers first-visit questions and states AI-help boundaries before any AI help runtime exists.
+10. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 
 ## Visible Product Ladder
 
@@ -26,17 +27,18 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 2. CaseProof readiness panel.
 3. Synthetic demo workflow.
 4. Trial demo route map.
-5. Trial workspace model.
-6. Lab invite/onboarding flow.
-7. Setup checklist.
-8. Static help center.
-9. AI help assistant plan.
-10. Controlled staging demo.
-11. Production pilot gate.
+5. Trial help center.
+6. Trial workspace model.
+7. Lab invite/onboarding flow.
+8. Setup checklist.
+9. Static help center.
+10. AI help assistant plan.
+11. Controlled staging demo.
+12. Production pilot gate.
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
+The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Help Center`, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
 
 The visible path is intentionally passive:
 
@@ -44,6 +46,7 @@ The visible path is intentionally passive:
 - start from Trial Lab Start Here for first-visit path guidance;
 - scan the Trial Demo Route Map to see the synthetic workspace, packet review, missing-info review, route blockers, closed gates, and human-owned next safe action on one page;
 - review the setup checklist;
+- use the Trial Help Center to answer where to start, how to review a synthetic packet, why sending stays closed, what to report back, and how AI help remains future/docs-only;
 - inspect synthetic packet readiness;
 - follow the demo walkthrough from workspace start to packet readiness, missing-info review, route blockers, and next safe action;
 - see demo guardrails that keep synthetic data, delivery, AI, and trial result posture explicit;

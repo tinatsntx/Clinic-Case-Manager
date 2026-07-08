@@ -133,6 +133,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof getting started checklist"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof static help section"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial help center section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial help center surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial workspace onboarding section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -183,6 +189,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Demo Route Map"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Getting Started"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Static Help"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Help Center"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
@@ -227,6 +234,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Future help must answer from CaseProof docs/workflow guidance only."
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Static trial guidance and AI-help boundaries before any assistant exists."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Help Topics");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("AI Help Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Where should I start?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Why can't I send?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("What do I report back?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Clinical questions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Out of scope");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet review AI");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Future gated");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Read-only lab trial runway; visible onboarding without invite delivery or account creation."
     );

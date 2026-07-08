@@ -1205,6 +1205,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Demo Route Map",
       "Getting Started",
       "Static Help",
+      "Trial Help Center",
       "Trial Workspace",
       "Trial Execution State",
       "Trial Evaluation",
@@ -1326,6 +1327,42 @@ describe("Clinic Case Manager web app", () => {
     expect(within(staticHelp).getByText("Trial execution")).toBeInTheDocument();
     expect(within(staticHelp).getByText("What comes next?")).toBeInTheDocument();
     expect(within(staticHelp).getByText("Setup checklist")).toBeInTheDocument();
+
+    const trialHelpCenter = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial help center section"
+    });
+    expect(within(trialHelpCenter).getByRole("heading", { name: "Trial Help Center" })).toBeInTheDocument();
+    expect(
+      within(trialHelpCenter).getByText("Static trial guidance and AI-help boundaries before any assistant exists.")
+    ).toBeInTheDocument();
+    expect(within(trialHelpCenter).getByText("Static guidance")).toBeInTheDocument();
+    const trialHelpCenterSurface = within(trialHelpCenter).getByRole("region", {
+      name: "CaseProof trial help center surface"
+    });
+    expect(within(trialHelpCenterSurface).getByRole("heading", { name: "Help Topics" })).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Where should I start?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Trial Lab Start Here")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("How do I review a packet?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Why can't I send?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Closed gates")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("What do I report back?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Trial questions")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByRole("heading", { name: "AI Help Boundaries" })).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Static help now")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Enabled")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Future AI help")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Docs only")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Clinical questions")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Out of scope")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Packet review AI")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Future gated")).toBeInTheDocument();
+    expect(within(trialHelpCenter).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialHelpCenter).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialHelpCenter).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialHelpCenter).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialHelpCenter).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialHelpCenter).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialHelpCenter.querySelector("form")).not.toBeInTheDocument();
 
     const trialWorkspace = within(mainSurface).getByRole("region", {
       name: "CaseProof trial workspace onboarding section"

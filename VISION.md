@@ -267,7 +267,7 @@ The initial AI model should produce:
 ### Trial Onboarding Loop
 
 - **Goal:** Make a trial lab workspace understandable and demoable with minimal Tina handholding.
-- **Loop:** show trial workspace/invite posture -> land in Trial Lab Start Here guidance -> scan the Trial Demo Route Map -> review setup checklist -> inspect synthetic demo workflow -> inspect controlled trial execution state -> review trial evaluation readout -> follow the self-guided review script -> inspect controlled staging readiness -> inspect the production pilot path -> inspect the pilot evidence checklist -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo or still blocked before production pilot.
+- **Loop:** show trial workspace/invite posture -> land in Trial Lab Start Here guidance -> scan the Trial Demo Route Map -> review setup checklist -> use the Trial Help Center for static guidance and AI-help boundaries -> inspect synthetic demo workflow -> inspect controlled trial execution state -> review trial evaluation readout -> follow the self-guided review script -> inspect controlled staging readiness -> inspect the production pilot path -> inspect the pilot evidence checklist -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo or still blocked before production pilot.
 - **Can say no:** real PHI, unclear trial account scope, missing synthetic-only mode, missing setup checklist, missing static help, risky production flag, public link issuance, upload/storage path, real lab exchange, AI runtime on real cases, or external data sharing.
 
 ### Production PHI Loop

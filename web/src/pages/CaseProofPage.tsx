@@ -311,6 +311,7 @@ export function CaseProofPage({
     "Trial Demo Route Map",
     "Getting Started",
     "Static Help",
+    "Trial Help Center",
     "Trial Workspace",
     "Trial Execution State",
     "Trial Evaluation",
@@ -548,6 +549,58 @@ export function CaseProofPage({
       status: "Setup checklist",
       tone: "warn",
       detail: nextSetupAction(signals)
+    }
+  ];
+  const trialHelpCenterTopics: CaseProofSignal[] = [
+    {
+      label: "Where should I start?",
+      status: "Trial Lab Start Here",
+      tone: "good",
+      detail: "Begin with the start guide, then use the route map to follow the synthetic demo in order."
+    },
+    {
+      label: "How do I review a packet?",
+      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: "Use Case Packets, Missing Info, and Trial Evaluation to inspect readiness without approving a send."
+    },
+    {
+      label: "Why can't I send?",
+      status: "Closed gates",
+      tone: "warn",
+      detail: "Exchange, delivery, uploads, public links, staging, production, and AI runtime are intentionally unavailable."
+    },
+    {
+      label: "What do I report back?",
+      status: "Trial questions",
+      tone: "good",
+      detail: "Use Self-Guided Review to note whether the workflow is understandable and which setup gaps remain."
+    }
+  ];
+  const trialHelpAiBoundaries: CaseProofSignal[] = [
+    {
+      label: "Static help now",
+      status: "Enabled",
+      tone: "good",
+      detail: "This help center is plain in-app guidance; it does not call an AI service or save questions."
+    },
+    {
+      label: "Future AI help",
+      status: "Docs only",
+      tone: "neutral",
+      detail: "Any future assistant must answer only from CaseProof docs and workflow guidance."
+    },
+    {
+      label: "Clinical questions",
+      status: "Out of scope",
+      tone: "warn",
+      detail: "Help must not answer diagnostic, treatment, or clinical decision questions."
+    },
+    {
+      label: "Packet review AI",
+      status: "Future gated",
+      tone: "warn",
+      detail: "Case-packet AI review remains human-reviewed, non-diagnostic, gated, and never automatic approval."
     }
   ];
   const trialOnboarding: CaseProofSignal[] = [
@@ -1226,6 +1279,46 @@ export function CaseProofPage({
             ))}
           </div>
         </section>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial help center section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Help Center</h2>
+            <span>Static trial guidance and AI-help boundaries before any assistant exists.</span>
+          </div>
+          <StatusPill tone="good">Static guidance</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial help center surface">
+          <div className="caseproof-mini-group">
+            <h3>Help Topics</h3>
+            <div className="caseproof-mini-list">
+              {trialHelpCenterTopics.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>AI Help Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {trialHelpAiBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="content-band" aria-label="CaseProof trial workspace onboarding section">

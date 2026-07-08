@@ -1217,6 +1217,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Workspace Setup Snapshot",
       "Lab Invite Readiness",
       "Lab Onboarding Flow",
+      "Setup Checklist Guide",
       "Trial Execution State",
       "Trial Evaluation",
       "Self-Guided Review",
@@ -1601,6 +1602,51 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labOnboardingFlow).queryByRole("spinbutton")).not.toBeInTheDocument();
     expect(within(labOnboardingFlow).queryByRole("switch")).not.toBeInTheDocument();
     expect(labOnboardingFlow.querySelector("a,button,input,select,textarea,form")).toBeNull();
+
+    const setupChecklistGuide = within(mainSurface).getByRole("region", {
+      name: "CaseProof setup checklist guide section"
+    });
+    expect(within(setupChecklistGuide).getByRole("heading", { name: "Setup Checklist Guide" })).toBeInTheDocument();
+    expect(
+      within(setupChecklistGuide).getByText("Read-only guide for what a trial lab should inspect after onboarding.")
+    ).toBeInTheDocument();
+    expect(within(setupChecklistGuide).getByText("Checklist guide")).toBeInTheDocument();
+    const setupChecklistGuideSurface = within(setupChecklistGuide).getByRole("region", {
+      name: "CaseProof setup checklist guide surface"
+    });
+    expect(within(setupChecklistGuideSurface).getByRole("heading", { name: "Checklist Path" })).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Checklist path")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Scan order")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Trial user view")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Self-serve")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Evidence to compare")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Visible")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Owner follow-up")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(
+      within(setupChecklistGuideSurface).getByRole("heading", { name: "Closed Checklist State" })
+    ).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Checklist state")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Setup actions")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Data scope")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Help runtime")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(within(setupChecklistGuide).queryByRole("switch")).not.toBeInTheDocument();
+    expect(setupChecklistGuide.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const trialExecution = within(mainSurface).getByRole("region", {
       name: "CaseProof trial execution state section"
@@ -9557,6 +9603,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Lab Onboarding Flow")).not.toBeInTheDocument();
     expect(screen.queryByText("Onboarding Path")).not.toBeInTheDocument();
     expect(screen.queryByText("Closed Onboarding Actions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Setup Checklist Guide")).not.toBeInTheDocument();
+    expect(screen.queryByText("Checklist Path")).not.toBeInTheDocument();
+    expect(screen.queryByText("Closed Checklist State")).not.toBeInTheDocument();
     expect(screen.queryByText("Plain path from synthetic demo review to owner-held staging and pilot gates.")).not.toBeInTheDocument();
     expect(
       screen.queryByText(

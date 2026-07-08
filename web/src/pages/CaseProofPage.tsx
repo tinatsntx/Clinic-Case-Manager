@@ -323,6 +323,7 @@ export function CaseProofPage({
     "Trial Workspace Setup Snapshot",
     "Lab Invite Readiness",
     "Lab Onboarding Flow",
+    "Setup Checklist Guide",
     "Trial Execution State",
     "Trial Evaluation",
     "Self-Guided Review",
@@ -1264,6 +1265,58 @@ export function CaseProofPage({
       status: "Closed",
       tone: "neutral",
       detail: "No real cases, PHI, upload, storage, AI runtime, lab exchange, controlled staging start, or production pilot start is enabled."
+    }
+  ];
+  const setupChecklistGuide: CaseProofSignal[] = [
+    {
+      label: "Checklist path",
+      status: "Scan order",
+      tone: "good",
+      detail: "Start with Getting Started, then inspect account scope, lab directory, packet proof, missing info, exchange blockers, and next safe action."
+    },
+    {
+      label: "Trial user view",
+      status: "Self-serve",
+      tone: "good",
+      detail: "A lab can see what to inspect and why each gate matters without Tina narrating the demo."
+    },
+    {
+      label: "Evidence to compare",
+      status: "Visible",
+      tone: "neutral",
+      detail: "Use backend, account, lab, synthetic packet, draft gate, safeguard, staging, and pilot rows already shown in this module."
+    },
+    {
+      label: "Owner follow-up",
+      status: "Human-owned",
+      tone: "warn",
+      detail: "Open questions stay in report-back, readiness questions, and owner review before any staging scope is decided."
+    }
+  ];
+  const setupChecklistBoundaries: CaseProofSignal[] = [
+    {
+      label: "Checklist state",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No item can be checked off, submitted, stored, synced, or used as approval."
+    },
+    {
+      label: "Setup actions",
+      status: "Closed",
+      tone: "neutral",
+      detail: "No workspace, account, lab connection, invite delivery, staging, pilot, or production setup action runs here."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The guide uses generated demo proof and minimized status only; no real cases, files, photos, or PHI are requested."
+    },
+    {
+      label: "Help runtime",
+      status: "Off",
+      tone: "neutral",
+      detail: "Static help explains the workflow; no chatbot, model call, support ticket, or clinical guidance is available."
     }
   ];
   const trialExecutionState: CaseProofSignal[] = [
@@ -2491,6 +2544,46 @@ export function CaseProofPage({
             <h3>Closed Onboarding Actions</h3>
             <div className="caseproof-mini-list">
               {labOnboardingBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof setup checklist guide section">
+        <div className="section-heading">
+          <div>
+            <h2>Setup Checklist Guide</h2>
+            <span>Read-only guide for what a trial lab should inspect after onboarding.</span>
+          </div>
+          <StatusPill tone="warn">Checklist guide</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof setup checklist guide surface">
+          <div className="caseproof-mini-group">
+            <h3>Checklist Path</h3>
+            <div className="caseproof-mini-list">
+              {setupChecklistGuide.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Checklist State</h3>
+            <div className="caseproof-mini-list">
+              {setupChecklistBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

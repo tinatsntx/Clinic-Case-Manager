@@ -1200,6 +1200,7 @@ describe("Clinic Case Manager web app", () => {
       "Demo Walkthrough",
       "Synthetic Demo Journey",
       "Trial Report-Back Checklist",
+      "Trial Readiness Questions",
       "Case Packets",
       "Missing Info",
       "External Exchange Drafts",
@@ -1912,6 +1913,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialReportBackChecklist).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialReportBackChecklist).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialReportBackChecklist.querySelector("a,button,input,select,textarea,form")).toBeNull();
+
+    const trialReadinessQuestions = within(workflow).getByRole("region", {
+      name: "CaseProof trial readiness questions"
+    });
+    expect(
+      within(trialReadinessQuestions).getByRole("heading", { name: "Trial Readiness Questions" })
+    ).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Can the lab follow the story?")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Ask after demo")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Which setup gaps remain?")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Name gaps")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Is controlled staging worth scoping?")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Owner question")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("What should stay closed?")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Confirm gates")).toBeInTheDocument();
+    expect(
+      within(trialReadinessQuestions).getByRole("heading", { name: "Question Boundaries" })
+    ).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Answers")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Not captured")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Trial next step")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Human-owned")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Approval state")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Not granted")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Data scope")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialReadinessQuestions).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialReadinessQuestions).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialReadinessQuestions).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialReadinessQuestions).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialReadinessQuestions).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialReadinessQuestions).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialReadinessQuestions.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const packetSummary = within(mainSurface).getByRole("region", { name: "CaseProof synthetic packet summary" });
     expect(within(packetSummary).getByText("Synthetic packet proof")).toBeInTheDocument();

@@ -18,7 +18,7 @@ The platform must eventually let a clinic route a case to **any lab** through ex
 
 The platform must eventually use AI to help verify that a case packet is complete before it is shipped or accepted: not as diagnosis, not as treatment planning, and not as an unreviewed automatic decision, but as a human-reviewed operational completeness assistant.
 
-CaseProof is not complete or sellable while it remains hidden infrastructure. The product must become a visible web module that a trial lab can enter, understand, and evaluate with minimal Tina handholding. A new lab should be able to land in a trial workspace, see a guided synthetic demo workflow, scan a trial demo route map, understand what is enabled, disabled, missing, and next, and use in-app guidance before Tina has to explain the product manually.
+CaseProof is not complete or sellable while it remains hidden infrastructure. The product must become a visible web module that a trial lab can enter, understand, and evaluate with minimal Tina handholding. A new lab should be able to land in a trial workspace, see a guided synthetic demo workflow, scan a trial demo route map, answer trial-readiness questions, understand what is enabled, disabled, missing, and next, and use in-app guidance before Tina has to explain the product manually.
 
 ## North Star
 
@@ -54,12 +54,13 @@ CaseProof must treat onboarding and trial readiness as product requirements, not
 
 Required product behavior:
 
-- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, demo walkthrough, synthetic demo journey, trial report-back checklist, case packets, missing info, external-exchange drafts, trial lab start-here guidance, trial demo route map, trial execution state, trial evaluation, self-guided review, trial readout/progress snapshot, trial decision brief, controlled staging scope brief, controlled staging readiness, production pilot path, pilot evidence checklist, trial outcome brief, gates/setup, and next safe action. The main Dashboard may contain one compact CaseProof pointer, but the workflow itself belongs in the CaseProof module and deeper setup/proof belongs in Settings.
+- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, demo walkthrough, synthetic demo journey, trial report-back checklist, trial readiness questions, case packets, missing info, external-exchange drafts, trial lab start-here guidance, trial demo route map, trial execution state, trial evaluation, self-guided review, trial readout/progress snapshot, trial decision brief, controlled staging scope brief, controlled staging readiness, production pilot path, pilot evidence checklist, trial outcome brief, gates/setup, and next safe action. The main Dashboard may contain one compact CaseProof pointer, but the workflow itself belongs in the CaseProof module and deeper setup/proof belongs in Settings.
 - Tina must be able to create or invite a lab trial account/workspace through a controlled workspace/invite/demo flow before the product is considered sellable.
 - Trial users must land in guided onboarding, not a blank technical settings page.
 - Demo mode must use synthetic data only.
 - The product must include a Getting Started / Setup Checklist, route-map guidance, and a synthetic demo journey that names what is enabled, disabled, missing, and next.
 - The product must include a Trial Report-Back Checklist that tells a trial lab what to report after the synthetic journey without saving notes, acceptance, decisions, checklist state, staging requests, routing, exchange, AI runtime, or PHI behavior.
+- The product must include Trial Readiness Questions that help a lab and owner name followability, setup gaps, staging-scope questions, and still-closed gates after report-back without capturing answers, saving notes, granting approval, starting staging, routing, exchange, AI runtime, production behavior, or PHI behavior.
 - The product must include a Trial Readout / progress snapshot that summarizes demo review status, synthetic proof posture, route blockers, closed runtime gates, and human-owned follow-up without creating approval, routing, saved review, or staging behavior.
 - The product must include a Trial Decision Brief that helps an owner interpret the Trial Readout before staging without saving go/no-go state, approval, notes, checklist state, staging requests, routing, or pilot behavior.
 - The product must include a Controlled Staging Scope Brief that translates a trial decision into a read-only staging-scope preview without creating staging state, workspace provisioning, requests, notes, execution windows, delivery, exchange, AI runtime, or PHI behavior.

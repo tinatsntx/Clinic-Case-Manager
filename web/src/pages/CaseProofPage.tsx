@@ -306,6 +306,7 @@ export function CaseProofPage({
     "Demo Walkthrough",
     "Synthetic Demo Journey",
     "Trial Report-Back Checklist",
+    "Trial Readiness Questions",
     "Case Packets",
     "Missing Info",
     "External Exchange Drafts",
@@ -595,6 +596,58 @@ export function CaseProofPage({
       status: "Synthetic only",
       tone: "good",
       detail: "Use generated demo evidence only; no real patient, file, attachment, lab exchange, or production data is collected."
+    }
+  ];
+  const trialReadinessQuestions: CaseProofSignal[] = [
+    {
+      label: "Can the lab follow the story?",
+      status: "Ask after demo",
+      tone: "good",
+      detail: "Use the Synthetic Demo Journey and Trial Report-Back Checklist to confirm the flow is understandable."
+    },
+    {
+      label: "Which setup gaps remain?",
+      status: "Name gaps",
+      tone: "warn",
+      detail: "Review account scope, lab directory, route blockers, staging gates, and pilot gates without saving a decision."
+    },
+    {
+      label: "Is controlled staging worth scoping?",
+      status: "Owner question",
+      tone: "warn",
+      detail: "Use Trial Decision Brief and Controlled Staging Scope Brief to frame the question outside the app."
+    },
+    {
+      label: "What should stay closed?",
+      status: "Confirm gates",
+      tone: "neutral",
+      detail: "Confirm sending, uploads, public links, exchange, AI runtime, production, and PHI behavior remain unavailable."
+    }
+  ];
+  const trialReadinessQuestionBoundaries: CaseProofSignal[] = [
+    {
+      label: "Answers",
+      status: "Not captured",
+      tone: "neutral",
+      detail: "This is a question guide only; it does not store responses, notes, decisions, or acceptance."
+    },
+    {
+      label: "Trial next step",
+      status: "Human-owned",
+      tone: "warn",
+      detail: "Tina or an owner decides the next setup action outside this read-only module."
+    },
+    {
+      label: "Approval state",
+      status: "Not granted",
+      tone: "warn",
+      detail: "Readiness questions do not approve staging, pilot, routing, sending, exchange, AI runtime, or production."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Questions refer only to generated demo proof and do not request real cases, files, account identifiers, or PHI."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -2295,6 +2348,36 @@ export function CaseProofPage({
             <h3>Report-Back Boundaries</h3>
             <div className="caseproof-mini-list">
               {trialReportBackBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial readiness questions">
+          <div className="caseproof-mini-group">
+            <h3>Trial Readiness Questions</h3>
+            <div className="caseproof-mini-list">
+              {trialReadinessQuestions.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Question Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {trialReadinessQuestionBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

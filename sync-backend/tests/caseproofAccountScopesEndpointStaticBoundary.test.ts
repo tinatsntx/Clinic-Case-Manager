@@ -129,6 +129,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof synthetic demo journey"'
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial readiness questions"'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof synthetic packet summary"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof case packets section"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof missing info and exchange drafts"');
@@ -200,6 +203,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Overview/Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Demo Walkthrough"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Synthetic Demo Journey"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readiness Questions"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"External Exchange Drafts"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Lab Start Here"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Demo Route Map"');
@@ -476,6 +480,20 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Report-back clarity does not approve staging, pilot, routing, exchange, sending, AI runtime, or PHI behavior."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial Readiness Questions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Question Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Can the lab follow the story?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Which setup gaps remain?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Is controlled staging worth scoping?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("What should stay closed?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Answers");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Not captured");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "This is a question guide only; it does not store responses, notes, decisions, or acceptance."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Readiness questions do not approve staging, pilot, routing, sending, exchange, AI runtime, or production."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Guardrails");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness preview");

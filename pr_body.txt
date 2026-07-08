@@ -1,7 +1,0 @@
-🎯 **What:** The DoctorReportDeliverySettingsService was untested because it depended on the singleton `UserDefaults.standard`. I've refactored the class to accept a `UserDefaults` dependency in its initializer and added isolated unit tests.
-📊 **Coverage:** The new test cases cover:
-  - Initialization with empty/missing/existing values.
-  - `saveSettings()` correctly trimming values or falling back to default.
-  - `resolvedFromAddress()` returning properly formatted default or stored address.
-  - `resolvedSelfRecipientAddress()` validating likely email and handling the default or invalid entries appropriately.
-✨ **Result:** Test coverage for `DoctorReportDeliverySettingsService` has improved significantly from untested to covering initialization, storage and formatting logic securely and repeatedly in an isolated environment.

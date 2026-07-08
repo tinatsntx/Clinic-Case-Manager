@@ -43,7 +43,7 @@ export interface CreateIPhoneImportSessionResult {
   expiresAt: string;
 }
 
-function normalizeCode(code: string): string {
+export function normalizeCode(code: string): string {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 

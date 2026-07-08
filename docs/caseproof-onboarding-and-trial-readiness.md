@@ -22,12 +22,13 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 10. The product must include a Trial Report-Back Checklist that tells a lab what to report after the synthetic journey without saving notes, acceptance, decisions, checklist state, routing, staging requests, runtime action, or PHI behavior.
 11. The product must include Trial Readiness Questions that help a lab and owner ask what was followable, which setup gaps remain, whether staging is worth scoping, and what must stay closed without saving answers, notes, acceptance, approvals, routing, staging requests, runtime action, or PHI behavior.
 12. The product must include a Case Packet Evidence Preview that makes packet facts, requirement proof, timeline proof, human-review cues, and evidence boundaries visible without saving review state, approving, routing, staging, sending, exchanging, storing files, calling AI, or using PHI.
-13. The product must include a Trial Help Center that answers first-visit questions and states AI-help boundaries before any AI help runtime exists.
-14. The product must include a Trial Readout / progress snapshot that summarizes demo review status, synthetic proof posture, route blockers, closed runtime gates, and human-owned follow-up without enabling approval, routing, saved review state, or staging.
-15. The product must include a Trial Decision Brief that turns the Trial Readout into an owner-readable staging-scope summary without saving go/no-go state, approval, notes, checklist state, routing, staging requests, or pilot behavior.
-16. The product must include a Controlled Staging Scope Brief that previews the synthetic evidence, workspace need, exclusions, and owner-held evidence required before staging without saving staging state, requests, notes, execution windows, approvals, or runtime behavior.
-17. The product must include a Trial Outcome Brief that summarizes what the synthetic trial demonstrates and what still blocks staging or pilot without saving approval, go/no-go state, trial acceptance, staging signoff, runtime action, AI runtime, production behavior, or PHI behavior.
-18. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+13. The product must include Missing Info Interpretation that explains open missing-info cues, review focus, human-review ownership, packet impact, and closed delivery/decision boundaries without saving requests, notes, messages, approvals, packet changes, routing, staging requests, runtime action, or PHI behavior.
+14. The product must include a Trial Help Center that answers first-visit questions and states AI-help boundaries before any AI help runtime exists.
+15. The product must include a Trial Readout / progress snapshot that summarizes demo review status, synthetic proof posture, route blockers, closed runtime gates, and human-owned follow-up without enabling approval, routing, saved review state, or staging.
+16. The product must include a Trial Decision Brief that turns the Trial Readout into an owner-readable staging-scope summary without saving go/no-go state, approval, notes, checklist state, routing, staging requests, or pilot behavior.
+17. The product must include a Controlled Staging Scope Brief that previews the synthetic evidence, workspace need, exclusions, and owner-held evidence required before staging without saving staging state, requests, notes, execution windows, approvals, or runtime behavior.
+18. The product must include a Trial Outcome Brief that summarizes what the synthetic trial demonstrates and what still blocks staging or pilot without saving approval, go/no-go state, trial acceptance, staging signoff, runtime action, AI runtime, production behavior, or PHI behavior.
+19. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 
 ## Visible Product Ladder
 
@@ -38,24 +39,25 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 5. Trial report-back checklist.
 6. Trial readiness questions.
 7. Case packet evidence preview.
-8. Trial demo route map.
-9. Trial help center.
-10. Trial readout / progress snapshot.
-11. Trial decision brief.
-12. Controlled staging scope brief.
-13. Trial workspace model.
-14. Lab invite/onboarding flow.
-15. Setup checklist.
-16. Static help center.
-17. AI help assistant plan.
-18. Controlled staging demo.
-19. Production pilot gate.
-20. Pilot evidence checklist.
-21. Trial outcome brief.
+8. Missing-info interpretation.
+9. Trial demo route map.
+10. Trial help center.
+11. Trial readout / progress snapshot.
+12. Trial decision brief.
+13. Controlled staging scope brief.
+14. Trial workspace model.
+15. Lab invite/onboarding flow.
+16. Setup checklist.
+17. Static help center.
+18. AI help assistant plan.
+19. Controlled staging demo.
+20. Production pilot gate.
+21. Pilot evidence checklist.
+22. Trial outcome brief.
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Help Center`, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Trial Outcome Brief` section, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, and a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section.
+The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Help Center`, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Trial Outcome Brief` section, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section, and a `Missing Info Interpretation` / `Interpretation Boundaries` surface in the Missing Info section.
 
 The visible path is intentionally passive:
 
@@ -71,6 +73,7 @@ The visible path is intentionally passive:
 - use the Trial Report-Back Checklist to name workflow clarity, packet evidence, missing-info clarity, route blockers, not-saved report state, outside-app owner follow-up, not-granted trial approval, and synthetic-only data boundaries;
 - use Trial Readiness Questions to ask whether the lab can follow the story, which setup gaps remain, whether controlled staging is worth scoping, and what must stay closed, while seeing that answers are not captured and approval is not granted;
 - inspect the Case Packet Evidence Preview to see generated packet facts, requirement proof, timeline proof, human-review cues, synthetic-only evidence source, not-granted approval, unavailable runtime path, and closed storage/sending boundaries;
+- inspect Missing Info Interpretation to understand the open missing-info cue, review focus, human-review ownership, packet impact, draft-only request state, unavailable delivery, not-saved decision state, and synthetic-only data scope;
 - see demo guardrails that keep synthetic data, delivery, AI, and trial result posture explicit;
 - confirm the next human-owned setup action;
 - inspect controlled trial execution state showing demo-only scope, not-provisioned trial account state, guided-only trial landing, not-started execution, closed controlled-staging and production-pilot gates, unavailable exchange, and AI runtime off;

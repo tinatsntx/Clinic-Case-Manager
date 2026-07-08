@@ -135,6 +135,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof synthetic packet summary"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof case packets section"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof missing info and exchange drafts"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof missing info interpretation surface"'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof getting started and help"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof getting started checklist"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof static help section"');
@@ -205,6 +208,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Synthetic Demo Journey"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readiness Questions"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Case Packet Evidence Preview"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Missing Info Interpretation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"External Exchange Drafts"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Lab Start Here"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Demo Route Map"');
@@ -505,6 +509,20 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Timeline proof");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Human review cue");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Storage and sending");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Interpretation Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open item");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review focus");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Reviewer action");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Request state");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Draft only");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Delivery");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Not saved");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "The visible cue is not saved as a task, note, message, or route update."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "No email, lab exchange, automatic message, public link, upload, or download path is present."
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Guardrails");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness preview");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No writes or create/update/delete calls.");

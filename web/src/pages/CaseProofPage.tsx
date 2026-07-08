@@ -309,6 +309,7 @@ export function CaseProofPage({
     "Trial Readiness Questions",
     "Case Packet Evidence Preview",
     "Case Packets",
+    "Missing Info Interpretation",
     "Missing Info",
     "External Exchange Drafts",
     "Trial Lab Start Here",
@@ -701,6 +702,58 @@ export function CaseProofPage({
       status: "Closed",
       tone: "neutral",
       detail: "No upload, storage, download, email, public link, automatic message, or lab exchange path is present."
+    }
+  ];
+  const missingInfoInterpretation: CaseProofSignal[] = [
+    {
+      label: "Open item",
+      status: countText(missingInfoRequirements.length, "attention item"),
+      tone: missingInfoRequirements.length ? "warn" : "good",
+      detail: "Shows whether the demo packet has a staff-review gap without saving a request."
+    },
+    {
+      label: "Review focus",
+      status: missingInfoRequirements[0]?.label ?? "No missing field",
+      tone: missingInfoRequirements.length ? "warn" : "good",
+      detail: missingInfoRequirements[0]?.evidence ?? "Generated packet proof has no visible missing-info cue."
+    },
+    {
+      label: "Reviewer action",
+      status: "Human review",
+      tone: "warn",
+      detail: "A person decides the follow-up outside this module; nothing is auto-approved."
+    },
+    {
+      label: "Packet impact",
+      status: `${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: "Missing-info clarity explains readiness gaps but does not change packet state."
+    }
+  ];
+  const missingInfoInterpretationBoundaries: CaseProofSignal[] = [
+    {
+      label: "Request state",
+      status: "Draft only",
+      tone: "neutral",
+      detail: "The visible cue is not saved as a task, note, message, or route update."
+    },
+    {
+      label: "Delivery",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No email, lab exchange, automatic message, public link, upload, or download path is present."
+    },
+    {
+      label: "Decision state",
+      status: "Not saved",
+      tone: "warn",
+      detail: "The module does not capture acceptance, rejection, signoff, or approval."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The guide uses generated demo packet proof and does not request live case details."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -2592,6 +2645,36 @@ export function CaseProofPage({
               <MiniRow label="Draft state" status="No open items" detail="No missing-info rows are visible in the demo." tone="good" />
             )}
             <MiniRow label="Draft behavior" status={humanReviewPreview.draftStateLabel} detail="No backend write or delivery path is called." />
+          </div>
+          <div className="caseproof-trial-path" role="region" aria-label="CaseProof missing info interpretation surface">
+            <div className="caseproof-mini-group">
+              <h3>Missing Info Interpretation</h3>
+              <div className="caseproof-mini-list">
+                {missingInfoInterpretation.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="caseproof-mini-group">
+              <h3>Interpretation Boundaries</h3>
+              <div className="caseproof-mini-list">
+                {missingInfoInterpretationBoundaries.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 

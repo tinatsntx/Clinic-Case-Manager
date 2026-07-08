@@ -331,6 +331,7 @@ export function CaseProofPage({
     "Trial Outcome Brief",
     "Trial Setup Handoff",
     "Controlled Staging Prerequisites",
+    "Staging And Pilot Review",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -1712,6 +1713,63 @@ export function CaseProofPage({
       detail: "No backend staging route, API call, write path, form, download, upload, public link, sending, or lab exchange exists."
     }
   ];
+  const stagingPilotReviewInputs: CaseProofSignal[] = [
+    {
+      label: "Review packet",
+      status: "Self-serve",
+      tone: "good",
+      detail:
+        "Use Controlled Staging Prerequisites, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist as the review bundle."
+    },
+    {
+      label: "Staging review",
+      status: "Owner-owned",
+      tone: "warn",
+      detail:
+        "An owner still reviews demo evidence, staging scope, support owner, rollback expectation, and decision owner outside this module."
+    },
+    {
+      label: "Setup gaps",
+      status: "Visible only",
+      tone: "warn",
+      detail:
+        "Workspace, invite, lab connection, and account provisioning gaps are shown as prerequisites only, not as enabled setup actions."
+    },
+    {
+      label: "Pilot question",
+      status: "Not authorized",
+      tone: "warn",
+      detail:
+        "The module can frame whether a one-case pilot could be scoped later, but it does not authorize PHI entry or production pilot."
+    }
+  ];
+  const pilotPrerequisiteReview: CaseProofSignal[] = [
+    {
+      label: "PHI gate",
+      status: "Closed",
+      tone: "warn",
+      detail: "No real patient or case entry, PHI approval, or production data use is enabled."
+    },
+    {
+      label: "Production flag",
+      status: "Off",
+      tone: "warn",
+      detail: "No production CaseProof, staging, exchange, or pilot flag is enabled by this page."
+    },
+    {
+      label: "Operational route",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No route dispatch, lab exchange, automatic email, public link, upload, download, or storage workflow exists."
+    },
+    {
+      label: "Pilot decision",
+      status: "Not saved",
+      tone: "warn",
+      detail:
+        "No owner GO, pilot acceptance, staging signoff, go/no-go, checklist state, or decision record is captured."
+    }
+  ];
   const guidedOnboarding: CaseProofSignal[] = [
     {
       label: "First screen",
@@ -3009,6 +3067,36 @@ export function CaseProofPage({
               <h3>Prerequisite Boundaries</h3>
               <div className="caseproof-mini-list">
                 {controlledStagingPrerequisites.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="caseproof-trial-path" role="region" aria-label="CaseProof staging and pilot review surface">
+            <div className="caseproof-mini-group">
+              <h3>Review Inputs</h3>
+              <div className="caseproof-mini-list">
+                {stagingPilotReviewInputs.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="caseproof-mini-group">
+              <h3>Pilot Prerequisites</h3>
+              <div className="caseproof-mini-list">
+                {pilotPrerequisiteReview.map((item) => (
                   <MiniRow
                     key={item.label}
                     label={item.label}

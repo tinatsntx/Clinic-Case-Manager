@@ -1225,6 +1225,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Outcome Brief",
       "Trial Setup Handoff",
       "Controlled Staging Prerequisites",
+      "Staging And Pilot Review",
       "Guided Onboarding",
       "Gates/Setup",
       "Next Safe Action"
@@ -2110,6 +2111,36 @@ describe("Clinic Case Manager web app", () => {
     expect(within(ownerSetupEvidence).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(ownerSetupEvidence).queryByRole("combobox")).not.toBeInTheDocument();
     expect(ownerSetupEvidence.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    const stagingPilotReview = within(gatesAndNext).getByRole("region", {
+      name: "CaseProof staging and pilot review surface"
+    });
+    expect(within(stagingPilotReview).getByRole("heading", { name: "Review Inputs" })).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Review packet")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Self-serve")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Staging review")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Owner-owned")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Setup gaps")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Pilot question")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Not authorized")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByRole("heading", { name: "Pilot Prerequisites" })).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("PHI gate")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Production flag")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Operational route")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getByText("Pilot decision")).toBeInTheDocument();
+    expect(within(stagingPilotReview).getAllByText("Not saved").length).toBeGreaterThanOrEqual(1);
+    expect(within(stagingPilotReview).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(within(stagingPilotReview).queryByRole("switch")).not.toBeInTheDocument();
+    expect(stagingPilotReview.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const boundaries = within(mainSurface).getByRole("region", { name: "CaseProof workflow boundaries" });
     expect(within(boundaries).getByText("No writes or create/update/delete calls.")).toBeInTheDocument();

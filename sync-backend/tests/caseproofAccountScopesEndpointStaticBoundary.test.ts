@@ -114,6 +114,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial lab start here surface"'
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial demo route map section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial demo route map surface"'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof readiness status"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof accounts and labs"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof synthetic demo workflow section"');
@@ -174,6 +180,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Demo Walkthrough"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"External Exchange Drafts"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Lab Start Here"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Demo Route Map"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Getting Started"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Static Help"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace"');
@@ -197,6 +204,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace creation");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Live data");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot execution");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "One-page route for scanning the synthetic clinic-to-lab demo before evaluation."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Route");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Route Outcomes");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("1. Open demo");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("2. Review packet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("3. Check missing info");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("4. Preview exchange");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("5. Review gates");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("6. Confirm next");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime closed");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Trial-readiness checklist for the visible CaseProof module."
     );

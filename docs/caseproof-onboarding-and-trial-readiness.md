@@ -17,29 +17,32 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 5. The product must include a Getting Started / Setup Checklist.
 6. The CaseProof module must explain what is enabled, disabled, missing, and next.
 7. A trial lab must be able to understand the clinic-to-lab demo workflow without production setup.
-8. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+8. The product must include a Trial Demo Route Map that explains the synthetic path, demo blockers, runtime-closed posture, and next evaluation step without enabling routing.
+9. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 
 ## Visible Product Ladder
 
 1. CaseProof module/tab.
 2. CaseProof readiness panel.
 3. Synthetic demo workflow.
-4. Trial workspace model.
-5. Lab invite/onboarding flow.
-6. Setup checklist.
-7. Static help center.
-8. AI help assistant plan.
-9. Controlled staging demo.
-10. Production pilot gate.
+4. Trial demo route map.
+5. Trial workspace model.
+6. Lab invite/onboarding flow.
+7. Setup checklist.
+8. Static help center.
+9. AI help assistant plan.
+10. Controlled staging demo.
+11. Production pilot gate.
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
+The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Self-Guided Review` section, `Controlled Staging Readiness` section, `Production Pilot Path` section, `Pilot Evidence Checklist` section, dedicated `Guided Onboarding` section, and passive `Demo Walkthrough` / `Demo Guardrails` lane in the synthetic workflow section.
 
 The visible path is intentionally passive:
 
 - open the synthetic demo workspace;
 - start from Trial Lab Start Here for first-visit path guidance;
+- scan the Trial Demo Route Map to see the synthetic workspace, packet review, missing-info review, route blockers, closed gates, and human-owned next safe action on one page;
 - review the setup checklist;
 - inspect synthetic packet readiness;
 - follow the demo walkthrough from workspace start to packet readiness, missing-info review, route blockers, and next safe action;
@@ -53,7 +56,7 @@ The visible path is intentionally passive:
 - inspect the production pilot path that shows staging outcome required first, owner go/no-go not granted, one-case pilot scope, owner-held evidence package, closed PHI approval, production flag off, unavailable operational exchange, and rollback/support required;
 - inspect the pilot evidence checklist that shows demo proof available, staging proof owner-held, PHI gate proof closed, rollback/support proof required, owner GO not granted, pilot start blocked, production flag off, and runtime path unavailable;
 - confirm that trial invite, workspace creation, live data, and pilot execution remain closed actions;
-- see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates.
+- see that workspace creation, invite delivery, exchange actions, and production pilot entry remain closed gates;
 - follow static first-visit guidance for where to start, how to walk the synthetic demo, how to read minimized lab/account posture, and how to hand off closed gates for owner review.
 
 This makes the trial runway easier to understand without creating accounts, delivering invites, sending email, issuing public links, uploading/storing files, calling AI, exchanging with labs, enabling production flags, switching accounts, or introducing PHI behavior.
@@ -112,6 +115,7 @@ Demo mode can show:
 - synthetic case packet requirements;
 - synthetic missing-info examples;
 - synthetic draft exchange blockers and route choices;
+- a synthetic trial demo route map that explains route posture and blockers without sending;
 - synthetic setup checklist status.
 
 Demo mode must not show:

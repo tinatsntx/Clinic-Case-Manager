@@ -1202,6 +1202,7 @@ describe("Clinic Case Manager web app", () => {
       "Missing Info",
       "External Exchange Drafts",
       "Trial Lab Start Here",
+      "Trial Demo Route Map",
       "Getting Started",
       "Static Help",
       "Trial Workspace",
@@ -1253,6 +1254,46 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialLabStartHere).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialLabStartHere).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialLabStartHere.querySelector("form")).not.toBeInTheDocument();
+
+    const trialDemoRouteMap = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial demo route map section"
+    });
+    expect(within(trialDemoRouteMap).getByRole("heading", { name: "Trial Demo Route Map" })).toBeInTheDocument();
+    expect(
+      within(trialDemoRouteMap).getByText(
+        "One-page route for scanning the synthetic clinic-to-lab demo before evaluation."
+      )
+    ).toBeInTheDocument();
+    expect(within(trialDemoRouteMap).getByText("Route map")).toBeInTheDocument();
+    const trialDemoRouteMapSurface = within(trialDemoRouteMap).getByRole("region", {
+      name: "CaseProof trial demo route map surface"
+    });
+    expect(within(trialDemoRouteMapSurface).getByRole("heading", { name: "Demo Route" })).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("1. Open demo")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Synthetic workspace")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("2. Review packet")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("3. Check missing info")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Draft-only")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("4. Preview exchange")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("5. Review gates")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("6. Confirm next")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByRole("heading", { name: "Route Outcomes" })).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("What the lab learns")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Demo clarity")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("What Tina sees")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Setup gaps")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("What stays off")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Runtime closed")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Where to go next")).toBeInTheDocument();
+    expect(within(trialDemoRouteMapSurface).getByText("Evaluation")).toBeInTheDocument();
+    expect(within(trialDemoRouteMap).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialDemoRouteMap).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialDemoRouteMap).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialDemoRouteMap).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialDemoRouteMap).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialDemoRouteMap).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialDemoRouteMap.querySelector("form")).not.toBeInTheDocument();
 
     const gettingStartedAndHelp = within(mainSurface).getByRole("region", {
       name: "CaseProof getting started and help"

@@ -308,6 +308,7 @@ export function CaseProofPage({
     "Missing Info",
     "External Exchange Drafts",
     "Trial Lab Start Here",
+    "Trial Demo Route Map",
     "Getting Started",
     "Static Help",
     "Trial Workspace",
@@ -401,6 +402,70 @@ export function CaseProofPage({
       status: "Blocked",
       tone: "warn",
       detail: "Controlled staging, owner GO, production pilot, sending, exchange, uploads, and AI runtime remain closed."
+    }
+  ];
+  const trialDemoRouteMap: CaseProofSignal[] = [
+    {
+      label: "1. Open demo",
+      status: "Synthetic workspace",
+      tone: "good",
+      detail: "Start from Trial Lab Start Here and use generated demo proof only."
+    },
+    {
+      label: "2. Review packet",
+      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: "Inspect Case Packets and packet requirements; readiness is not approval to send."
+    },
+    {
+      label: "3. Check missing info",
+      status: "Draft-only",
+      tone: "warn",
+      detail: "Missing Info shows what a staff reviewer would request without saving notes or sending."
+    },
+    {
+      label: "4. Preview exchange",
+      status: `${routeChoicesSummary.clear} preview / ${exchangeBlockersSummary.blocked} blocked`,
+      tone: "warn",
+      detail: "External Exchange Drafts show route choices and blockers without delivery, storage, or public links."
+    },
+    {
+      label: "5. Review gates",
+      status: `${releaseReadinessSummary.locked} locked`,
+      tone: "warn",
+      detail: "Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist keep staging and pilot closed."
+    },
+    {
+      label: "6. Confirm next",
+      status: "Human-owned",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    }
+  ];
+  const trialDemoRouteOutcomes: CaseProofSignal[] = [
+    {
+      label: "What the lab learns",
+      status: "Demo clarity",
+      tone: "good",
+      detail: "Whether the workflow, packet proof, missing-info posture, and route blockers are understandable."
+    },
+    {
+      label: "What Tina sees",
+      status: "Setup gaps",
+      tone: "warn",
+      detail: "Which account, lab, route, staging, and pilot gates still need owner review before any trial execution."
+    },
+    {
+      label: "What stays off",
+      status: "Runtime closed",
+      tone: "neutral",
+      detail: "No invite, write, upload, send, exchange, AI runtime, public link, production flag, or PHI behavior is available."
+    },
+    {
+      label: "Where to go next",
+      status: "Evaluation",
+      tone: "good",
+      detail: "Continue to Trial Evaluation and Self-Guided Review after scanning this route map."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -1066,6 +1131,46 @@ export function CaseProofPage({
             <h3>Closed Actions</h3>
             <div className="caseproof-mini-list">
               {trialLabClosedActions.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial demo route map section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Demo Route Map</h2>
+            <span>One-page route for scanning the synthetic clinic-to-lab demo before evaluation.</span>
+          </div>
+          <StatusPill tone="good">Route map</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial demo route map surface">
+          <div className="caseproof-mini-group">
+            <h3>Demo Route</h3>
+            <div className="caseproof-mini-list">
+              {trialDemoRouteMap.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Route Outcomes</h3>
+            <div className="caseproof-mini-list">
+              {trialDemoRouteOutcomes.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

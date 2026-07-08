@@ -237,6 +237,21 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging execution");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot boundary");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof controlled staging demo review section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof controlled staging demo review surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Controlled Staging Demo Review");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Review Packet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review packet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Lab feedback");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Support rehearsal");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot question");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Saved findings");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Execution path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof production pilot path section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -290,6 +305,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Scope Brief"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Demo Readiness"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Demo Review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Path"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Evidence Checklist"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Outcome Brief"');
@@ -781,6 +797,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Where do I learn more?");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Demo Boundaries");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Review");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Demo Review Packet");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Review Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-next-setup-action");
@@ -875,6 +894,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Where do I learn more?");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Boundaries");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Review");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Review Packet");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Review Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
@@ -1013,6 +1035,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Where do I learn more?");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Demo Boundaries");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Review");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Demo Review Packet");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Review Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-next-setup-action");

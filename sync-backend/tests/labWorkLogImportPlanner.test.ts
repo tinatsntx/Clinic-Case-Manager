@@ -212,6 +212,10 @@ describe("LabWorkLogImportPlanner", () => {
         source: "not-in-house-lab"
       }
     };
+    const nullItem = null;
+    const stringItem = "not-an-object";
+    const missingRecord = { sync: labEnvelope(9).sync };
+    const missingSync = { record: labEnvelope(10).record };
     const invalidDate = {
       ...labEnvelope(6),
       record: {
@@ -233,18 +237,18 @@ describe("LabWorkLogImportPlanner", () => {
     const planner = new LabWorkLogImportPlanner(new ReadOnlyLabWorkLogStore());
 
     const summary = await planner.dryRun({
-      labWorkLogs: [labEnvelope(1), duplicate, excluded, invalid, mismatch, invalidSource, invalidDate, invalidUuid]
+      labWorkLogs: [labEnvelope(1), duplicate, excluded, invalid, mismatch, invalidSource, invalidDate, invalidUuid, nullItem, stringItem, missingRecord, missingSync]
     });
 
     expect(summary).toMatchObject({
-      recordsFound: 8,
+      recordsFound: 12,
       accepted: 1,
       newRows: 1,
-      skipped: 7,
+      skipped: 11,
       excludedFields: 1,
       rejectionReasons: {
         duplicateStableId: 1,
-        invalidEnvelope: 4,
+        invalidEnvelope: 8,
         stableIdMismatch: 1,
         excludedFieldPresent: 1,
         backendNewerOrArchived: 0,
@@ -252,7 +256,7 @@ describe("LabWorkLogImportPlanner", () => {
       },
       skippedBreakdown: {
         duplicates: 1,
-        invalidEnvelope: 4,
+        invalidEnvelope: 8,
         stableIdMismatch: 1,
         excludedFields: 1
       }
@@ -287,20 +291,35 @@ describe("LabWorkLogImportPlanner", () => {
       record: { status: "inProgress", updatedAt: iso(50) },
       sync: { syncVersion: 3, baseSyncVersion: 2, updatedAt: iso(50) }
     });
-    const planner = new LabWorkLogImportPlanner(new ReadOnlyLabWorkLogStore([currentNewer, currentSameTime]));
+    const currentDeleted = labEnvelope(7, {
+      record: { status: "cancelled", updatedAt: iso(60) },
+      sync: { syncVersion: 2, updatedAt: iso(60), deletedAt: iso(65) }
+    });
+    const incomingForDeleted = labEnvelope(7, {
+      sync: { syncVersion: 3, baseSyncVersion: 2, updatedAt: iso(70) }
+    });
+    const currentOlderNoBaseVersion = labEnvelope(8, {
+      record: { status: "completed", updatedAt: iso(80) },
+      sync: { syncVersion: 2, updatedAt: iso(80) }
+    });
+    const incomingOlderNoBaseVersion = labEnvelope(8, {
+      sync: { syncVersion: 3, baseSyncVersion: null, updatedAt: iso(70) }
+    });
 
-    const summary = await planner.dryRun({ labWorkLogs: [incomingOlder, incomingSameTime] });
+    const planner = new LabWorkLogImportPlanner(new ReadOnlyLabWorkLogStore([currentNewer, currentSameTime, currentDeleted, currentOlderNoBaseVersion]));
+
+    const summary = await planner.dryRun({ labWorkLogs: [incomingOlder, incomingSameTime, incomingForDeleted, incomingOlderNoBaseVersion] });
 
     expect(summary).toMatchObject({
-      recordsFound: 2,
+      recordsFound: 4,
       accepted: 0,
-      conflicts: 2,
+      conflicts: 4,
       conflictBreakdown: {
-        backendNewerOrArchived: 1,
+        backendNewerOrArchived: 3,
         sameTimestampConflict: 1
       },
       rejectionReasons: {
-        backendNewerOrArchived: 1,
+        backendNewerOrArchived: 3,
         sameTimestampConflict: 1
       },
       skipped: 0,

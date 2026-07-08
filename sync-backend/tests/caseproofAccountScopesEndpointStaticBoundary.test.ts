@@ -174,6 +174,14 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial help center surface"'
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Quick Answers");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("What is CaseProof?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("What can I inspect?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("What stays outside the app?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Where do I learn more?");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Lab handoff loop");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Read-only demo");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner follow-up");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial workspace onboarding section"'
     );
@@ -253,6 +261,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Getting Started"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Static Help"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Help Center"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("trialHelpQuickAnswers");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace Setup Snapshot"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Lab Invite Readiness"');
@@ -751,6 +760,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Setup Checklist Guide");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Checklist Path");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Closed Checklist State");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Quick Answers");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("What is CaseProof?");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Where do I learn more?");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-next-setup-action");
@@ -840,6 +852,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Setup Checklist Guide");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Checklist Path");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Closed Checklist State");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Quick Answers");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("What is CaseProof?");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Where do I learn more?");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
@@ -973,6 +988,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Setup Checklist Guide");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Checklist Path");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Closed Checklist State");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Quick Answers");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("What is CaseProof?");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Where do I learn more?");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-next-setup-action");

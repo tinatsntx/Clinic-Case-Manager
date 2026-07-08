@@ -1396,7 +1396,7 @@ describe("Clinic Case Manager web app", () => {
     expect(
       within(trialHelpCenter).getByText("Static trial guidance and AI-help boundaries before any assistant exists.")
     ).toBeInTheDocument();
-    expect(within(trialHelpCenter).getByText("Static guidance")).toBeInTheDocument();
+    expect(within(trialHelpCenter).getAllByText("Static guidance")).toHaveLength(2);
     const trialHelpCenterSurface = within(trialHelpCenter).getByRole("region", {
       name: "CaseProof trial help center surface"
     });
@@ -1408,6 +1408,15 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialHelpCenterSurface).getByText("Closed gates")).toBeInTheDocument();
     expect(within(trialHelpCenterSurface).getByText("What do I report back?")).toBeInTheDocument();
     expect(within(trialHelpCenterSurface).getByText("Trial questions")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByRole("heading", { name: "Quick Answers" })).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("What is CaseProof?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Lab handoff loop")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("What can I inspect?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Read-only demo")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("What stays outside the app?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Owner follow-up")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Where do I learn more?")).toBeInTheDocument();
+    expect(within(trialHelpCenterSurface).getByText("Static guidance")).toBeInTheDocument();
     expect(within(trialHelpCenterSurface).getByRole("heading", { name: "AI Help Boundaries" })).toBeInTheDocument();
     expect(within(trialHelpCenterSurface).getByText("Static help now")).toBeInTheDocument();
     expect(within(trialHelpCenterSurface).getByText("Enabled")).toBeInTheDocument();
@@ -9606,6 +9615,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Setup Checklist Guide")).not.toBeInTheDocument();
     expect(screen.queryByText("Checklist Path")).not.toBeInTheDocument();
     expect(screen.queryByText("Closed Checklist State")).not.toBeInTheDocument();
+    expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
+    expect(screen.queryByText("What is CaseProof?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Where do I learn more?")).not.toBeInTheDocument();
     expect(screen.queryByText("Plain path from synthetic demo review to owner-held staging and pilot gates.")).not.toBeInTheDocument();
     expect(
       screen.queryByText(

@@ -1001,6 +1001,32 @@ export function CaseProofPage({
       detail: "Use Self-Guided Review and Trial Readout to note whether the workflow is understandable and which setup gaps remain."
     }
   ];
+  const trialHelpQuickAnswers: CaseProofSignal[] = [
+    {
+      label: "What is CaseProof?",
+      status: "Lab handoff loop",
+      tone: "good",
+      detail: "CaseProof shows the synthetic clinic-to-lab readiness story, packet evidence, blockers, and next setup action."
+    },
+    {
+      label: "What can I inspect?",
+      status: "Read-only demo",
+      tone: "good",
+      detail: "Review the setup checklist, synthetic packet proof, missing-info cue, exchange blockers, and staging/pilot gates."
+    },
+    {
+      label: "What stays outside the app?",
+      status: "Owner follow-up",
+      tone: "warn",
+      detail: "Trial decisions, invites, workspace setup, staging scope, and pilot approval stay human-owned and not saved here."
+    },
+    {
+      label: "Where do I learn more?",
+      status: "Static guidance",
+      tone: "neutral",
+      detail: "Use the visible module sections and docs-backed help copy; no chat, ticket, AI answer, or clinical guidance is available."
+    }
+  ];
   const trialHelpAiBoundaries: CaseProofSignal[] = [
     {
       label: "Static help now",
@@ -2359,6 +2385,20 @@ export function CaseProofPage({
             <h3>Help Topics</h3>
             <div className="caseproof-mini-list">
               {trialHelpCenterTopics.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Quick Answers</h3>
+            <div className="caseproof-mini-list">
+              {trialHelpQuickAnswers.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

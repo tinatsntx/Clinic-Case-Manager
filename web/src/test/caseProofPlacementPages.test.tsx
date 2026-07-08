@@ -21,6 +21,9 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Setup Checklist Guide")).not.toBeInTheDocument();
   expect(screen.queryByText("Checklist Path")).not.toBeInTheDocument();
   expect(screen.queryByText("Closed Checklist State")).not.toBeInTheDocument();
+  expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
+  expect(screen.queryByText("What is CaseProof?")).not.toBeInTheDocument();
+  expect(screen.queryByText("Where do I learn more?")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /CaseProof/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /CaseProof/i })).not.toBeInTheDocument();
 }
@@ -62,6 +65,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Lab Invite Readiness")).not.toBeInTheDocument();
     expect(screen.queryByText("Lab Onboarding Flow")).not.toBeInTheDocument();
     expect(screen.queryByText("Setup Checklist Guide")).not.toBeInTheDocument();
+    expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
     fireEvent.click(caseProofButton);
     expect(openCaseProof).toHaveBeenCalledTimes(1);
   });

@@ -118,7 +118,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const databaseUrl = env.DATABASE_URL;
   const syncApiToken = env.SYNC_API_TOKEN;
   const syncApiRole = roleEnv(env.SYNC_API_ROLE, "viewer");
-  const syncApiActorId = (env.SYNC_API_ACTOR_ID || "sync-api-token").trim();
+  const syncApiActorId = (env.SYNC_API_ACTOR_ID || (nodeEnv === "production" ? "" : "sync-api-token")).trim();
   const oidcIssuer = env.OIDC_ISSUER?.trim();
   const oidcAudience = env.OIDC_AUDIENCE?.trim();
   const oidcJwksUrl = env.OIDC_JWKS_URL?.trim();

@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { IPhoneBackupImportService } from "../src/services/iphoneBackupImportService";
 
 const adminHeaders = {
   "x-dev-user": "synthetic-admin",
@@ -266,5 +267,37 @@ describe("iPhone backup import sessions", () => {
     expect(expired.statusCode).toBe(409);
     expect(expired.json()).toEqual({ error: "session_not_available" });
     await expiredApp.close();
+  });
+
+  it("rolls back session state to failed if commit throws an error", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    const { session, uploadCode } = await createSession(app);
+    const packageFiles = multipartPayload();
+
+    const commitSpy = vi.spyOn(IPhoneBackupImportService.prototype, "commitFiles").mockRejectedValueOnce(new Error("Simulated commit failure"));
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/imports/iphone-backup/sessions/${session.id}/commit-upload`,
+      headers: { ...packageFiles.headers, "x-import-session-code": uploadCode },
+      payload: packageFiles.payload
+    });
+
+    expect(response.statusCode).toBe(500);
+
+    const status = await app.inject({
+      method: "GET",
+      url: `/v1/imports/iphone-backup/sessions/${session.id}`,
+      headers: adminHeaders
+    });
+
+    expect(status.json().session.status).toBe("failed");
+
+    const audit = await store.listAuditEvents(session.id);
+    expect(audit.map(event => event.action)).not.toContain("iphone_import_session_committed");
+
+    commitSpy.mockRestore();
+    await app.close();
   });
 });

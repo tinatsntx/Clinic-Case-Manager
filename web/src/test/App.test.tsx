@@ -1222,6 +1222,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Execution State",
       "Trial Evaluation",
       "Trial Evaluation Scorecard",
+      "Trial Review Worksheet",
       "Self-Guided Review",
       "Trial Readout",
       "Trial Decision Brief",
@@ -1809,6 +1810,47 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialEvaluationScorecard).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialEvaluationScorecard).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialEvaluationScorecard.querySelector("form")).not.toBeInTheDocument();
+
+    const trialReviewWorksheet = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial review worksheet section"
+    });
+    expect(within(trialReviewWorksheet).getByRole("heading", { name: "Trial Review Worksheet" })).toBeInTheDocument();
+    expect(
+      within(trialReviewWorksheet).getByText(
+        "Static worksheet for carrying the scorecard into self-guided review without saving answers."
+      )
+    ).toBeInTheDocument();
+    expect(within(trialReviewWorksheet).getByText("Worksheet only")).toBeInTheDocument();
+    const trialReviewWorksheetSurface = within(trialReviewWorksheet).getByRole("region", {
+      name: "CaseProof trial review worksheet surface"
+    });
+    expect(
+      within(trialReviewWorksheetSurface).getByRole("heading", { name: "Review Worksheet" })
+    ).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Followability check")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Observe only")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Evidence check")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Blocker check")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Owner handoff check")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Outside app")).toBeInTheDocument();
+    expect(
+      within(trialReviewWorksheetSurface).getByRole("heading", { name: "Worksheet Boundaries" })
+    ).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Answer capture")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Not available")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Runtime action")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Data scope")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("AI/clinical")).toBeInTheDocument();
+    expect(within(trialReviewWorksheetSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(trialReviewWorksheet).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialReviewWorksheet).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialReviewWorksheet).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialReviewWorksheet).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialReviewWorksheet).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialReviewWorksheet).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialReviewWorksheet.querySelector("form")).not.toBeInTheDocument();
 
     const selfGuidedReview = within(mainSurface).getByRole("region", {
       name: "CaseProof self-guided review section"
@@ -9881,6 +9923,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Trial Evaluation Scorecard")).not.toBeInTheDocument();
     expect(screen.queryByText("Evaluation Signals")).not.toBeInTheDocument();
     expect(screen.queryByText("Scorecard Boundaries")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Review Worksheet")).not.toBeInTheDocument();
+    expect(screen.queryByText("Review Worksheet")).not.toBeInTheDocument();
+    expect(screen.queryByText("Worksheet Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Controlled Staging Demo Readiness")).not.toBeInTheDocument();
     expect(screen.queryByText("Demo Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Controlled Staging Demo Review")).not.toBeInTheDocument();

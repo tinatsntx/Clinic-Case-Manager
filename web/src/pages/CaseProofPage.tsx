@@ -328,6 +328,7 @@ export function CaseProofPage({
     "Trial Execution State",
     "Trial Evaluation",
     "Trial Evaluation Scorecard",
+    "Trial Review Worksheet",
     "Self-Guided Review",
     "Trial Readout",
     "Trial Decision Brief",
@@ -1560,6 +1561,61 @@ export function CaseProofPage({
       status: "Off",
       tone: "neutral",
       detail: "No AI/model call, clinical guidance, diagnostic guidance, treatment planning, or patient-specific review is available."
+    }
+  ];
+  const trialReviewWorksheet: CaseProofSignal[] = [
+    {
+      label: "Followability check",
+      status: "Observe only",
+      tone: "good",
+      detail:
+        "Compare the scorecard with Trial Lab Start Here, Trial Demo Route Map, Synthetic Demo Journey, and Self-Guided Review."
+    },
+    {
+      label: "Evidence check",
+      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail:
+        "Name which generated packet requirement still needs human attention; this worksheet does not grant approval."
+    },
+    {
+      label: "Blocker check",
+      status: `${exchangeBlockersSummary.blocked} blocked`,
+      tone: "warn",
+      detail: "Use External Exchange Draft Blockers and route posture to explain why no delivery occurs."
+    },
+    {
+      label: "Owner handoff check",
+      status: "Outside app",
+      tone: "neutral",
+      detail: "Carry questions to Trial Readout and Trial Decision Brief; nothing is submitted from this page."
+    }
+  ];
+  const trialReviewWorksheetBoundaries: CaseProofSignal[] = [
+    {
+      label: "Answer capture",
+      status: "Not available",
+      tone: "neutral",
+      detail: "No answers, scores, notes, comments, decisions, signoff, acceptance, or go/no-go state are saved."
+    },
+    {
+      label: "Runtime action",
+      status: "Unavailable",
+      tone: "neutral",
+      detail:
+        "No invite, provisioning, account switch, routing, sending, exchange, staging request, pilot request, or production action is created."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "No PHI, real identifiers, photos, files, OCR text, live lab data, or real case details are requested."
+    },
+    {
+      label: "AI/clinical",
+      status: "Off",
+      tone: "neutral",
+      detail: "No AI help, model review, clinical advice, diagnostic guidance, treatment planning, or patient-specific interpretation runs."
     }
   ];
   const selfGuidedReviewScript: CaseProofSignal[] = [
@@ -3131,6 +3187,46 @@ export function CaseProofPage({
             <h3>Scorecard Boundaries</h3>
             <div className="caseproof-mini-list">
               {trialEvaluationScorecardBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial review worksheet section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Review Worksheet</h2>
+            <span>Static worksheet for carrying the scorecard into self-guided review without saving answers.</span>
+          </div>
+          <StatusPill tone="good">Worksheet only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial review worksheet surface">
+          <div className="caseproof-mini-group">
+            <h3>Review Worksheet</h3>
+            <div className="caseproof-mini-list">
+              {trialReviewWorksheet.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Worksheet Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {trialReviewWorksheetBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

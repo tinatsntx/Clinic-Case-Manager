@@ -38,11 +38,12 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 26. The product must include Controlled Staging Demo Review that lets a trial lab and owner compare the owner-held synthetic review packet, lab feedback, support rehearsal, and later pilot question while keeping saved findings, approval, staging/pilot execution, production enablement, AI runtime, real-case entry, and PHI behavior closed.
 27. The product must include Production Pilot Gate Review that lets a trial lab and owner inspect staging review, pilot-candidate posture, production packet needs, support plan, gate decision boundary, closed PHI entry, runtime switch, and pilot launch boundary without saving decisions, nominating a pilot, selecting a real case, enabling production, launching a pilot, calling AI, or using PHI.
 28. The product must include Pilot Gate Next Action that makes the owner packet, missing proof, lab follow-up posture, closed pilot posture, saved-next-step absence, unavailable pilot request path, off runtime state, and synthetic-only data scope visible without saving next steps, creating pilot requests, launching pilots, enabling production, calling AI, or using PHI.
-29. The product must include a Trial Outcome Brief that summarizes what the synthetic trial demonstrates and what still blocks staging or pilot without saving approval, go/no-go state, trial acceptance, staging signoff, runtime action, AI runtime, production behavior, or PHI behavior.
-30. The product must include a Trial Setup Handoff that turns the trial outcome, exchange blockers, and next safe action into owner-readable setup guidance without saving notes, signoff, checklist state, staging state, pilot state, invites, account changes, delivery, exchange, AI runtime, production behavior, or PHI behavior.
-31. The product must include Controlled Staging Prerequisites that explain owner setup evidence, missing setup items, workspace prerequisite, safety prerequisite, runtime prerequisite, and still-closed gates without saving notes, signoff, staging decisions, checklist state, invite/workspace/account changes, delivery, exchange, AI runtime, production behavior, or PHI behavior.
-32. The product must include Staging And Pilot Review guidance that makes owner review inputs and production pilot prerequisites self-serve without saving notes, decisions, signoff, checklist state, staging requests, pilot state, invite/workspace/account changes, delivery, exchange, AI runtime, production enablement, controlled staging start, production pilot start, real case entry, or PHI behavior.
-33. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+29. The product must include a Trial Review Worksheet that carries the Trial Evaluation Scorecard into self-guided review with followability, evidence, blocker, and owner-handoff checks without saving answers, notes, scores, comments, decisions, signoff, runtime action, AI runtime, production behavior, or PHI behavior.
+30. The product must include a Trial Outcome Brief that summarizes what the synthetic trial demonstrates and what still blocks staging or pilot without saving approval, go/no-go state, trial acceptance, staging signoff, runtime action, AI runtime, production behavior, or PHI behavior.
+31. The product must include a Trial Setup Handoff that turns the trial outcome, exchange blockers, and next safe action into owner-readable setup guidance without saving notes, signoff, checklist state, staging state, pilot state, invites, account changes, delivery, exchange, AI runtime, production behavior, or PHI behavior.
+32. The product must include Controlled Staging Prerequisites that explain owner setup evidence, missing setup items, workspace prerequisite, safety prerequisite, runtime prerequisite, and still-closed gates without saving notes, signoff, staging decisions, checklist state, invite/workspace/account changes, delivery, exchange, AI runtime, production behavior, or PHI behavior.
+33. The product must include Staging And Pilot Review guidance that makes owner review inputs and production pilot prerequisites self-serve without saving notes, decisions, signoff, checklist state, staging requests, pilot state, invite/workspace/account changes, delivery, exchange, AI runtime, production enablement, controlled staging start, production pilot start, real case entry, or PHI behavior.
+34. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 
 ## Visible Product Ladder
 
@@ -63,27 +64,29 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 15. Lab onboarding flow.
 16. Setup checklist guide.
 17. Trial help center with quick answers.
-18. Trial readout / progress snapshot.
-19. Trial decision brief.
-20. Controlled staging scope brief.
-21. Controlled staging demo readiness.
-22. Trial workspace model.
-23. Lab invite/onboarding flow.
-24. Setup checklist.
-25. Static help center.
-26. AI help assistant plan.
-27. Controlled staging demo.
-28. Production pilot gate.
-29. Pilot evidence checklist.
-30. Pilot gate next action.
-31. Trial outcome brief.
-32. Trial setup handoff.
-33. Controlled staging prerequisites.
-34. Staging and pilot review.
+18. Trial evaluation scorecard.
+19. Trial review worksheet.
+20. Trial readout / progress snapshot.
+21. Trial decision brief.
+22. Controlled staging scope brief.
+23. Controlled staging demo readiness.
+24. Trial workspace model.
+25. Lab invite/onboarding flow.
+26. Setup checklist.
+27. Static help center.
+28. AI help assistant plan.
+29. Controlled staging demo.
+30. Production pilot gate.
+31. Pilot evidence checklist.
+32. Pilot gate next action.
+33. Trial outcome brief.
+34. Trial setup handoff.
+35. Controlled staging prerequisites.
+36. Staging and pilot review.
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Milestone Map` section with `Milestone Path` / `Milestone Boundaries` lanes, `Trial Runway Summary` section with `Review Runway` / `Runway Boundaries` lanes, `Trial Workspace Setup Snapshot` section with `Workspace Snapshot` / `Closed Boundaries` lanes, `Lab Invite Readiness` section with `Invite Readiness` / `Closed Invite Actions` lanes, `Lab Onboarding Flow` section with `Onboarding Path` / `Closed Onboarding Actions` lanes, `Setup Checklist Guide` section with `Checklist Path` / `Closed Checklist State` lanes, `Trial Help Center` with `Help Topics` / `Quick Answers` / `AI Help Boundaries` lanes, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Trial Evaluation Scorecard` section with `Evaluation Signals` / `Scorecard Boundaries` lanes, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Controlled Staging Demo Readiness` section with `Demo Readiness` / `Demo Boundaries` lanes, `Controlled Staging Demo Review` section with `Demo Review Packet` / `Review Boundaries` lanes, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Production Pilot Gate Review` section with `Gate Review Packet` / `Launch Boundaries` lanes, `Pilot Gate Next Action` section with `Next Action Packet` / `Closed Runtime Actions` lanes, `Trial Outcome Brief` section, `Trial Setup Handoff` / `Handoff Boundaries` surface inside `Next Safe Action`, `Controlled Staging Prerequisites` surface with `Owner Setup Evidence` / `Prerequisite Boundaries` lanes inside `Next Safe Action`, `Staging And Pilot Review` surface with `Review Inputs` / `Pilot Prerequisites` lanes inside `Next Safe Action`, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section, a `Missing Info Interpretation` / `Interpretation Boundaries` surface in the Missing Info section, and an `External Exchange Draft Blockers` / `Exchange Draft Interpretation` surface in the External Exchange Drafts section.
+The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Milestone Map` section with `Milestone Path` / `Milestone Boundaries` lanes, `Trial Runway Summary` section with `Review Runway` / `Runway Boundaries` lanes, `Trial Workspace Setup Snapshot` section with `Workspace Snapshot` / `Closed Boundaries` lanes, `Lab Invite Readiness` section with `Invite Readiness` / `Closed Invite Actions` lanes, `Lab Onboarding Flow` section with `Onboarding Path` / `Closed Onboarding Actions` lanes, `Setup Checklist Guide` section with `Checklist Path` / `Closed Checklist State` lanes, `Trial Help Center` with `Help Topics` / `Quick Answers` / `AI Help Boundaries` lanes, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Trial Evaluation Scorecard` section with `Evaluation Signals` / `Scorecard Boundaries` lanes, `Trial Review Worksheet` section with `Review Worksheet` / `Worksheet Boundaries` lanes, `Self-Guided Review` section, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Controlled Staging Demo Readiness` section with `Demo Readiness` / `Demo Boundaries` lanes, `Controlled Staging Demo Review` section with `Demo Review Packet` / `Review Boundaries` lanes, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Production Pilot Gate Review` section with `Gate Review Packet` / `Launch Boundaries` lanes, `Pilot Gate Next Action` section with `Next Action Packet` / `Closed Runtime Actions` lanes, `Trial Outcome Brief` section, `Trial Setup Handoff` / `Handoff Boundaries` surface inside `Next Safe Action`, `Controlled Staging Prerequisites` surface with `Owner Setup Evidence` / `Prerequisite Boundaries` lanes inside `Next Safe Action`, `Staging And Pilot Review` surface with `Review Inputs` / `Pilot Prerequisites` lanes inside `Next Safe Action`, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section, a `Missing Info Interpretation` / `Interpretation Boundaries` surface in the Missing Info section, and an `External Exchange Draft Blockers` / `Exchange Draft Interpretation` surface in the External Exchange Drafts section.
 
 The visible path is intentionally passive:
 
@@ -112,6 +115,7 @@ The visible path is intentionally passive:
 - inspect controlled trial execution state showing demo-only scope, not-provisioned trial account state, guided-only trial landing, not-started execution, closed controlled-staging and production-pilot gates, unavailable exchange, and AI runtime off;
 - review a lab-facing evaluation readout that names what to judge, which synthetic evidence to inspect, what trial-fit questions remain, and why trial execution and go-live stay closed;
 - inspect the Trial Evaluation Scorecard to compare workflow clarity, packet evidence, route blockers, owner follow-up, not-saved score state, unavailable runtime path, synthetic-only data scope, and AI-off posture before self-guided review;
+- use the Trial Review Worksheet to carry followability, evidence, blocker, and owner-handoff checks into self-guided review while answers, scores, notes, comments, decisions, signoff, runtime actions, AI, and PHI stay unavailable;
 - follow a self-guided review script that orients to the demo workspace, walks packet readiness, inspects lab route posture, confirms closed gates, and decides trial fit;
 - answer review prompts that ask whether the flow is followable, synthetic-only, visibly blocked where needed, and human-owned for the next action;
 - inspect the Trial Readout progress snapshot that summarizes review status, synthetic proof, blocked route posture, closed runtime gates, and owner follow-up before any staging decision;
@@ -202,6 +206,7 @@ Demo mode can show:
 - a synthetic demo journey that shows the fake clinic-to-lab story without runtime state;
 - a synthetic trial report-back checklist that frames what a lab should report after the demo journey without saving notes, acceptance, decisions, checklist state, staging requests, routing, exchange, or PHI behavior;
 - synthetic trial readiness questions that frame followability, setup gaps, staging-scope questions, and still-closed gates without capturing answers, saving notes, granting approval, routing, exchange, or PHI behavior;
+- a synthetic trial review worksheet that frames followability, generated evidence, exchange blockers, and owner handoff questions without capturing answers, scores, notes, comments, decisions, signoff, runtime actions, AI runtime, or PHI behavior;
 - synthetic case packet evidence preview that shows generated packet facts, requirement proof, timeline proof, human-review cues, and evidence boundaries without saving review state, approving, routing, sending, exchanging, storing files, calling AI, or using PHI;
 - synthetic external exchange draft blockers that explain blocked route candidates, review focus, human-owned next action, draft-only state, unavailable delivery, not-saved decision state, and data boundaries without saving drafts, approving, routing, sending, exchanging, storing files, calling AI, or using PHI;
 - a synthetic trial readout that summarizes generated demo proof, route blockers, closed runtime gates, and human-owned next steps without saving review state;
@@ -234,17 +239,19 @@ The product path is:
 3. Trial report-back checklist.
 4. External exchange draft blocker review.
 5. Trial lab onboarding.
-6. Trial readout and decision brief.
-7. Controlled staging scope brief.
-8. Controlled staging demo.
-9. Production Pilot Path visibility.
-10. Pilot evidence checklist.
-11. Trial outcome brief.
-12. Trial setup handoff.
-13. Trial workspace setup snapshot.
-14. Controlled staging prerequisites.
-15. Staging and pilot review.
-16. Production pilot gate review.
-17. Owner-approved limited production pilot.
+6. Trial evaluation scorecard.
+7. Trial review worksheet.
+8. Trial readout and decision brief.
+9. Controlled staging scope brief.
+10. Controlled staging demo.
+11. Production Pilot Path visibility.
+12. Pilot evidence checklist.
+13. Trial outcome brief.
+14. Trial setup handoff.
+15. Trial workspace setup snapshot.
+16. Controlled staging prerequisites.
+17. Staging and pilot review.
+18. Production pilot gate review.
+19. Owner-approved limited production pilot.
 
 Each step must make the next gate visible without enabling the next gate accidentally.

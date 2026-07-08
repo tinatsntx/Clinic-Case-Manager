@@ -210,6 +210,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof trial evaluation scorecard surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial review worksheet section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial review worksheet surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof self-guided review section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -338,6 +344,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation Scorecard"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Review Worksheet"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review Worksheet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Worksheet Boundaries");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readout"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Decision Brief"');
@@ -846,6 +855,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Evaluation Scorecard");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Evaluation Signals");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Scorecard Boundaries");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Review Worksheet");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Review Worksheet");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Worksheet Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -958,6 +970,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Evaluation Scorecard");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Evaluation Signals");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Scorecard Boundaries");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Review Worksheet");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Review Worksheet");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Worksheet Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1114,6 +1129,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial Evaluation Scorecard");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Evaluation Signals");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Scorecard Boundaries");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial Review Worksheet");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Review Worksheet");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Worksheet Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Review");

@@ -9,6 +9,8 @@ Current Phase 2 module-section update: the CaseProof primary tab now visibly car
 
 Current Phase 2 trial-readiness requirement update: CaseProof is not sellable until a new lab can enter a synthetic trial workspace, understand the demo workflow, see what is enabled/disabled/missing/next, and use in-app guidance without Tina explaining the product manually. `docs/caseproof-onboarding-and-trial-readiness.md` and `docs/caseproof-in-app-guidance-and-ai-help-plan.md` are now source-of-truth planning docs for the onboarding, trial workspace, setup checklist, static help, AI help boundary, and production pilot ladder. Future slices should prioritize visible module progress, onboarding, invite/workspace readiness, setup checklist clarity, static help, and docs-grounded AI-help planning over more invisible guard-only work unless a guard is failing. Hard boundaries remain unchanged: no PHI, production enablement, sending, uploads/storage, public links, AI runtime on real cases, automatic email, real lab exchange, or VA/external data sharing.
 
+Current Phase 2 lab onboarding flow module update: the CaseProof primary tab now includes a read-only `Lab Onboarding Flow` section after `Lab Invite Readiness`, with `Onboarding Path` and `Closed Onboarding Actions` lanes. It shows owner-held handoff, first landing, guided demo review, report-back path, inactive delivery channel, not-created workspace, not-saved progress state, and closed data/runtime path. This is guidance only: no invite delivery, provisioning, saved state, runtime action, staging/pilot start, production enablement, AI, or PHI behavior.
+
 Current Phase 2 trial workspace/onboarding module update: the CaseProof primary tab now includes the read-only `Getting Started` setup checklist, `Static Help` guidance surface, visible `Trial Workspace` onboarding shell, `Trial Onboarding Path`, and `Trial Gate Checklist`. It makes trial-readiness status visible for demo workspace, synthetic demo data, account scope, lab directory, exchange drafts, static help, AI-help planned-only state, trial workspace/invite/onboarding posture, synthetic demo path, packet readiness inspection, human-owned next setup action, workspace creation disabled state, invite delivery disabled state, exchange-action blocked state, and production pilot closed gate. This adds no route, API call, write, form, storage, invite delivery, account provisioning, sending, upload, public link, AI runtime, lab exchange, production flag, account switching, Dashboard/Executive change, controlled staging start, production pilot start, or PHI behavior. The next visible ladder item is controlled trial workspace execution behind explicit gates, still synthetic-safe and not production-enabled.
 
 Current Phase 2 trial lab start-here module update: the CaseProof primary tab now includes a read-only `Trial Lab Start Here` section with `Start Path` and `Closed Actions` lanes near the top of the module. It tells a first-visit lab to start in the primary tab, follow the synthetic demo path, use the evaluation/staging/pilot-evidence sections, and treat the next safe action as human-owned while showing trial invite planned only, workspace creation not enabled, live data synthetic only, and pilot execution blocked. This adds no route, API call, write, form, saved note, storage, invite delivery, account provisioning, sending, automatic email, upload/storage, public link, AI runtime, lab exchange, production flag, account switching, controlled staging start, production pilot start, Dashboard/Executive change, or PHI behavior. The next visible ladder item should keep first-visit trial evaluation self-serve without enabling runtime actions.
@@ -155,22 +157,23 @@ Current expanded module slices:
 11. Trial runway summary.
 12. Trial workspace setup snapshot.
 13. Lab invite readiness.
-14. Trial help center.
-15. Trial readout / progress snapshot.
-16. Trial decision brief.
-17. Controlled staging scope brief.
-18. Trial workspace model.
-19. Lab invite/onboarding flow.
-20. Setup checklist.
-21. Static help center.
-22. AI help assistant plan.
-23. Controlled staging demo.
-24. Production pilot gate.
-25. Pilot evidence checklist.
-26. Trial outcome brief.
-27. Trial setup handoff.
-28. Controlled staging prerequisites.
-29. Staging and pilot review.
+14. Lab onboarding flow.
+15. Trial help center.
+16. Trial readout / progress snapshot.
+17. Trial decision brief.
+18. Controlled staging scope brief.
+19. Trial workspace model.
+20. Lab invite/onboarding flow.
+21. Setup checklist.
+22. Static help center.
+23. AI help assistant plan.
+24. Controlled staging demo.
+25. Production pilot gate.
+26. Pilot evidence checklist.
+27. Trial outcome brief.
+28. Trial setup handoff.
+29. Controlled staging prerequisites.
+30. Staging and pilot review.
 
 Exit criteria:
 

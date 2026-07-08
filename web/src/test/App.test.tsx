@@ -1216,6 +1216,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Workspace",
       "Trial Workspace Setup Snapshot",
       "Lab Invite Readiness",
+      "Lab Onboarding Flow",
       "Trial Execution State",
       "Trial Evaluation",
       "Self-Guided Review",
@@ -1553,6 +1554,53 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labInviteReadiness).queryByRole("spinbutton")).not.toBeInTheDocument();
     expect(within(labInviteReadiness).queryByRole("switch")).not.toBeInTheDocument();
     expect(labInviteReadiness.querySelector("a,button,input,select,textarea,form")).toBeNull();
+
+    const labOnboardingFlow = within(mainSurface).getByRole("region", {
+      name: "CaseProof lab onboarding flow section"
+    });
+    expect(within(labOnboardingFlow).getByRole("heading", { name: "Lab Onboarding Flow" })).toBeInTheDocument();
+    expect(
+      within(labOnboardingFlow).getByText(
+        "Read-only path for how a future trial lab should enter and evaluate the synthetic workspace."
+      )
+    ).toBeInTheDocument();
+    expect(within(labOnboardingFlow).getByText("Guidance only")).toBeInTheDocument();
+    const labOnboardingFlowSurface = within(labOnboardingFlow).getByRole("region", {
+      name: "CaseProof lab onboarding flow surface"
+    });
+    expect(within(labOnboardingFlowSurface).getByRole("heading", { name: "Onboarding Path" })).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Owner handoff")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("First landing")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Start here")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Demo review")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Guided tour")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Report back")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(
+      within(labOnboardingFlowSurface).getByRole("heading", { name: "Closed Onboarding Actions" })
+    ).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Delivery channel")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Not active")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Workspace creation")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Not created")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Progress state")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Data/runtime")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(within(labOnboardingFlow).queryByRole("switch")).not.toBeInTheDocument();
+    expect(labOnboardingFlow.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const trialExecution = within(mainSurface).getByRole("region", {
       name: "CaseProof trial execution state section"
@@ -9506,6 +9554,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Lab Invite Readiness")).not.toBeInTheDocument();
     expect(screen.queryByText("Invite Readiness")).not.toBeInTheDocument();
     expect(screen.queryByText("Closed Invite Actions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lab Onboarding Flow")).not.toBeInTheDocument();
+    expect(screen.queryByText("Onboarding Path")).not.toBeInTheDocument();
+    expect(screen.queryByText("Closed Onboarding Actions")).not.toBeInTheDocument();
     expect(screen.queryByText("Plain path from synthetic demo review to owner-held staging and pilot gates.")).not.toBeInTheDocument();
     expect(
       screen.queryByText(

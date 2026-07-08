@@ -322,6 +322,7 @@ export function CaseProofPage({
     "Trial Workspace",
     "Trial Workspace Setup Snapshot",
     "Lab Invite Readiness",
+    "Lab Onboarding Flow",
     "Trial Execution State",
     "Trial Evaluation",
     "Self-Guided Review",
@@ -1211,6 +1212,58 @@ export function CaseProofPage({
       status: "Closed",
       tone: "neutral",
       detail: "No backend route, API call, route dispatch, lab exchange, upload, AI runtime, staging start, or production pilot start is enabled."
+    }
+  ];
+  const labOnboardingFlow: CaseProofSignal[] = [
+    {
+      label: "Owner handoff",
+      status: "Owner-held",
+      tone: "warn",
+      detail: "Trial lab scope, recipient review, and setup expectations remain owner-held before any future invite is delivered."
+    },
+    {
+      label: "First landing",
+      status: "Start here",
+      tone: "good",
+      detail: "A future trial lab should land in Trial Lab Start Here, the demo route map, and the visible setup checklist."
+    },
+    {
+      label: "Demo review",
+      status: "Guided tour",
+      tone: "good",
+      detail: "The lab can walk synthetic workspace posture, packet evidence, missing-info interpretation, and route blockers."
+    },
+    {
+      label: "Report back",
+      status: "Human-owned",
+      tone: "neutral",
+      detail: "Trial feedback stays in the report-back checklist, readiness questions, and owner follow-up before staging is scoped."
+    }
+  ];
+  const labOnboardingBoundaries: CaseProofSignal[] = [
+    {
+      label: "Delivery channel",
+      status: "Not active",
+      tone: "neutral",
+      detail: "No email, message, invite code, public link, acceptance route, or external delivery channel exists."
+    },
+    {
+      label: "Workspace creation",
+      status: "Not created",
+      tone: "warn",
+      detail: "No account, membership, workspace, lab connection, role grant, or account switch is provisioned."
+    },
+    {
+      label: "Progress state",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No onboarding completion, checklist state, acceptance, note, trial decision, staging request, or pilot state is saved."
+    },
+    {
+      label: "Data/runtime",
+      status: "Closed",
+      tone: "neutral",
+      detail: "No real cases, PHI, upload, storage, AI runtime, lab exchange, controlled staging start, or production pilot start is enabled."
     }
   ];
   const trialExecutionState: CaseProofSignal[] = [
@@ -2398,6 +2451,46 @@ export function CaseProofPage({
             <h3>Closed Invite Actions</h3>
             <div className="caseproof-mini-list">
               {labInviteBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof lab onboarding flow section">
+        <div className="section-heading">
+          <div>
+            <h2>Lab Onboarding Flow</h2>
+            <span>Read-only path for how a future trial lab should enter and evaluate the synthetic workspace.</span>
+          </div>
+          <StatusPill tone="warn">Guidance only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof lab onboarding flow surface">
+          <div className="caseproof-mini-group">
+            <h3>Onboarding Path</h3>
+            <div className="caseproof-mini-list">
+              {labOnboardingFlow.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Onboarding Actions</h3>
+            <div className="caseproof-mini-list">
+              {labOnboardingBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

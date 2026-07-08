@@ -138,6 +138,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof lab invite readiness surface"'
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof lab onboarding flow section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof lab onboarding flow surface"'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof readiness status"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof accounts and labs"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof synthetic demo workflow section"');
@@ -250,6 +256,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace Setup Snapshot"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Lab Invite Readiness"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Lab Onboarding Flow"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
@@ -268,6 +275,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "First-visit landing guide for a lab evaluating the synthetic CaseProof demo."
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Read-only path for how a future trial lab should enter and evaluate the synthetic workspace."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Onboarding Path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed Onboarding Actions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner handoff");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First landing");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo review");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Report back");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace creation");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Progress state");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Data/runtime");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Start Path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed Actions");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First visit");
@@ -707,6 +726,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Lab Invite Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Invite Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Closed Invite Actions");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof lab onboarding flow section");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Lab Onboarding Flow");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Onboarding Path");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Closed Onboarding Actions");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-next-setup-action");
@@ -788,6 +811,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Lab Invite Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Invite Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Closed Invite Actions");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("CaseProof lab onboarding flow section");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Lab Onboarding Flow");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Onboarding Path");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Closed Onboarding Actions");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
@@ -909,6 +936,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Lab Invite Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Invite Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Closed Invite Actions");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain(
+      "CaseProof lab onboarding flow section"
+    );
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Lab Onboarding Flow");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Onboarding Path");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Closed Onboarding Actions");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-next-setup-action");

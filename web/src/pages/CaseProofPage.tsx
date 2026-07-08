@@ -335,6 +335,7 @@ export function CaseProofPage({
     "Controlled Staging Demo Review",
     "Production Pilot Path",
     "Pilot Evidence Checklist",
+    "Production Pilot Gate Review",
     "Trial Outcome Brief",
     "Trial Setup Handoff",
     "Controlled Staging Prerequisites",
@@ -1956,6 +1957,65 @@ export function CaseProofPage({
         "No write path, invite delivery, account provisioning, sending, uploads, public links, exchange, or AI runtime exists."
     }
   ];
+  const productionPilotGateReview: CaseProofSignal[] = [
+    {
+      label: "Staging review",
+      status: "Owner-reviewed",
+      tone: "warn",
+      detail:
+        "A controlled staging demo outcome must be reviewed outside this module before a pilot candidate can be named."
+    },
+    {
+      label: "Pilot candidate",
+      status: "Not nominated",
+      tone: "warn",
+      detail:
+        "No lab, workspace, case, patient, or production pilot candidate is selected or saved from this read-only view."
+    },
+    {
+      label: "Production packet",
+      status: "Not assembled",
+      tone: "warn",
+      detail:
+        "Owner-held evidence, PHI approval, rollback proof, support owner, and one-case scope remain outside the app."
+    },
+    {
+      label: "Support plan",
+      status: "Required",
+      tone: "warn",
+      detail:
+        "Pilot readiness still requires support coverage, rollback path, audit expectations, and owner signoff before any go-live."
+    }
+  ];
+  const productionPilotGateBoundaries: CaseProofSignal[] = [
+    {
+      label: "Gate decision",
+      status: "Outside app",
+      tone: "warn",
+      detail:
+        "No go/no-go decision, signoff, approval, notes, checklist state, or staging result is captured here."
+    },
+    {
+      label: "PHI entry",
+      status: "Closed",
+      tone: "warn",
+      detail: "No real patient identifiers, PHI, photos, files, OCR text, or real case data can be entered from this module."
+    },
+    {
+      label: "Runtime switch",
+      status: "Off",
+      tone: "neutral",
+      detail:
+        "No production flag, backend route, API call, deployment state, account switch, or lab exchange path is enabled."
+    },
+    {
+      label: "Pilot launch",
+      status: "Blocked",
+      tone: "warn",
+      detail:
+        "No controlled staging start, production pilot start, sending, automatic email, upload/storage, public link, or AI runtime exists."
+    }
+  ];
   const trialOutcomeSignals: CaseProofSignal[] = [
     {
       label: "Demo outcome",
@@ -3185,6 +3245,46 @@ export function CaseProofPage({
             <h3>Handoff Boundaries</h3>
             <div className="caseproof-mini-list">
               {pilotEvidenceBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof production pilot gate review section">
+        <div className="section-heading">
+          <div>
+            <h2>Production Pilot Gate Review</h2>
+            <span>Read-only gate review for what must stay owner-held before any limited pilot.</span>
+          </div>
+          <StatusPill tone="warn">Gate closed</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof production pilot gate review surface">
+          <div className="caseproof-mini-group">
+            <h3>Gate Review Packet</h3>
+            <div className="caseproof-mini-list">
+              {productionPilotGateReview.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Launch Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {productionPilotGateBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

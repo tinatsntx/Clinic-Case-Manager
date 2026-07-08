@@ -1229,6 +1229,7 @@ describe("Clinic Case Manager web app", () => {
       "Controlled Staging Demo Review",
       "Production Pilot Path",
       "Pilot Evidence Checklist",
+      "Production Pilot Gate Review",
       "Trial Outcome Brief",
       "Trial Setup Handoff",
       "Controlled Staging Prerequisites",
@@ -2073,6 +2074,49 @@ describe("Clinic Case Manager web app", () => {
     expect(within(pilotEvidenceChecklist).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(pilotEvidenceChecklist).queryByRole("combobox")).not.toBeInTheDocument();
     expect(pilotEvidenceChecklist.querySelector("form")).not.toBeInTheDocument();
+
+    const productionPilotGateReview = within(mainSurface).getByRole("region", {
+      name: "CaseProof production pilot gate review section"
+    });
+    expect(
+      within(productionPilotGateReview).getByRole("heading", { name: "Production Pilot Gate Review" })
+    ).toBeInTheDocument();
+    expect(
+      within(productionPilotGateReview).getByText(
+        "Read-only gate review for what must stay owner-held before any limited pilot."
+      )
+    ).toBeInTheDocument();
+    expect(within(productionPilotGateReview).getByText("Gate closed")).toBeInTheDocument();
+    const productionPilotGateSurface = within(productionPilotGateReview).getByRole("region", {
+      name: "CaseProof production pilot gate review surface"
+    });
+    expect(
+      within(productionPilotGateSurface).getByRole("heading", { name: "Gate Review Packet" })
+    ).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Staging review")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Owner-reviewed")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Pilot candidate")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Not nominated")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Production packet")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Not assembled")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Support plan")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Required")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByRole("heading", { name: "Launch Boundaries" })).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Gate decision")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Outside app")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("PHI entry")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Runtime switch")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Pilot launch")).toBeInTheDocument();
+    expect(within(productionPilotGateSurface).getByText("Blocked")).toBeInTheDocument();
+    expect(within(productionPilotGateReview).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(productionPilotGateReview).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(productionPilotGateReview).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(productionPilotGateReview).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(productionPilotGateReview).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(productionPilotGateReview).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(productionPilotGateReview.querySelector("form")).not.toBeInTheDocument();
 
     const trialOutcomeBrief = within(mainSurface).getByRole("region", {
       name: "CaseProof trial outcome brief section"

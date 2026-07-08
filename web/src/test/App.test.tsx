@@ -1214,6 +1214,7 @@ describe("Clinic Case Manager web app", () => {
       "Static Help",
       "Trial Help Center",
       "Trial Workspace",
+      "Trial Workspace Setup Snapshot",
       "Trial Execution State",
       "Trial Evaluation",
       "Self-Guided Review",
@@ -1460,6 +1461,52 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialWorkspace).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(trialWorkspace).queryByRole("radio")).not.toBeInTheDocument();
+
+    const trialWorkspaceSetupSnapshot = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial workspace setup snapshot section"
+    });
+    expect(
+      within(trialWorkspaceSetupSnapshot).getByRole("heading", { name: "Trial Workspace Setup Snapshot" })
+    ).toBeInTheDocument();
+    expect(
+      within(trialWorkspaceSetupSnapshot).getByText(
+        "Read-only synthetic snapshot of the future lab trial workspace shell and hard boundaries."
+      )
+    ).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).getByText("Snapshot only")).toBeInTheDocument();
+    const trialWorkspaceSetupSurface = within(trialWorkspaceSetupSnapshot).getByRole("region", {
+      name: "CaseProof trial workspace setup snapshot surface"
+    });
+    expect(within(trialWorkspaceSetupSurface).getByRole("heading", { name: "Workspace Snapshot" })).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Lab profile")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Needed later")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Trial contact")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Demo scope")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Setup handoff")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByRole("heading", { name: "Closed Boundaries" })).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Workspace provisioning")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Not created")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Setup state")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Runtime path")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Production boundary")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(within(trialWorkspaceSetupSnapshot).queryByRole("switch")).not.toBeInTheDocument();
+    expect(trialWorkspaceSetupSnapshot.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const trialExecution = within(mainSurface).getByRole("region", {
       name: "CaseProof trial execution state section"
@@ -9407,6 +9454,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Trial Runway Summary")).not.toBeInTheDocument();
     expect(screen.queryByText("Review Runway")).not.toBeInTheDocument();
     expect(screen.queryByText("Runway Boundaries")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Workspace Setup Snapshot")).not.toBeInTheDocument();
+    expect(screen.queryByText("Workspace Snapshot")).not.toBeInTheDocument();
+    expect(screen.queryByText("Closed Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Plain path from synthetic demo review to owner-held staging and pilot gates.")).not.toBeInTheDocument();
     expect(
       screen.queryByText(

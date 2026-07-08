@@ -320,6 +320,7 @@ export function CaseProofPage({
     "Static Help",
     "Trial Help Center",
     "Trial Workspace",
+    "Trial Workspace Setup Snapshot",
     "Trial Execution State",
     "Trial Evaluation",
     "Self-Guided Review",
@@ -1105,6 +1106,58 @@ export function CaseProofPage({
       status: "Closed gate",
       tone: "warn",
       detail: "Controlled staging and PHI production pilot entry still require separate owner-approved gates."
+    }
+  ];
+  const trialWorkspaceSetupSnapshot: CaseProofSignal[] = [
+    {
+      label: "Lab profile",
+      status: "Needed later",
+      tone: "warn",
+      detail: "A future trial workspace will need owner-approved lab profile details before any invite or account setup is scoped."
+    },
+    {
+      label: "Trial contact",
+      status: "Owner-held",
+      tone: "warn",
+      detail: "Trial contact, role, and recipient review remain outside the app; no email, link, token, or account is created here."
+    },
+    {
+      label: "Demo scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Setup uses generated demo proof only and does not ask for live cases, uploads, identifiers, or PHI."
+    },
+    {
+      label: "Setup handoff",
+      status: "Visible",
+      tone: "good",
+      detail: "Trial Setup Handoff and Controlled Staging Prerequisites explain what an owner would review before runtime work."
+    }
+  ];
+  const trialWorkspaceSetupBoundaries: CaseProofSignal[] = [
+    {
+      label: "Workspace provisioning",
+      status: "Not created",
+      tone: "neutral",
+      detail: "No workspace, lab account, membership, invite, token, or active-account switch is created by this module."
+    },
+    {
+      label: "Setup state",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No checklist state, setup acceptance, owner signoff, staging request, pilot decision, or note is captured."
+    },
+    {
+      label: "Runtime path",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No route dispatch, exchange, upload, download, public link, automatic email, AI runtime, staging start, or pilot start exists."
+    },
+    {
+      label: "Production boundary",
+      status: "Closed",
+      tone: "warn",
+      detail: "Production remains blocked until explicit owner, PHI, account, lab, support, rollback, and production-flag gates are proven."
     }
   ];
   const trialExecutionState: CaseProofSignal[] = [
@@ -2212,6 +2265,46 @@ export function CaseProofPage({
             <h3>Trial Gate Checklist</h3>
             <div className="caseproof-mini-list">
               {trialGateChecklist.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial workspace setup snapshot section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Workspace Setup Snapshot</h2>
+            <span>Read-only synthetic snapshot of the future lab trial workspace shell and hard boundaries.</span>
+          </div>
+          <StatusPill tone="warn">Snapshot only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial workspace setup snapshot surface">
+          <div className="caseproof-mini-group">
+            <h3>Workspace Snapshot</h3>
+            <div className="caseproof-mini-list">
+              {trialWorkspaceSetupSnapshot.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {trialWorkspaceSetupBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

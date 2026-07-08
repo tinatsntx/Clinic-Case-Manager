@@ -126,6 +126,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial runway summary surface"'
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial workspace setup snapshot section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial workspace setup snapshot surface"'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof readiness status"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof accounts and labs"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof synthetic demo workflow section"');
@@ -236,6 +242,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Static Help"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Help Center"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Workspace Setup Snapshot"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
@@ -321,6 +328,19 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision state");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Data scope");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Read-only synthetic snapshot of the future lab trial workspace shell and hard boundaries."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace Snapshot");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Lab profile");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial contact");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo scope");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Setup handoff");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace provisioning");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Setup state");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production boundary");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Trial-readiness checklist for the visible CaseProof module."
     );
@@ -659,6 +679,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Runway Summary");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Review Runway");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Runway Boundaries");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain(
+      "CaseProof trial workspace setup snapshot section"
+    );
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Workspace Setup Snapshot");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Workspace Snapshot");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Closed Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-next-setup-action");
@@ -730,6 +756,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Runway Summary");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Review Runway");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Runway Boundaries");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain(
+      "CaseProof trial workspace setup snapshot section"
+    );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Workspace Setup Snapshot");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Workspace Snapshot");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Closed Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
@@ -839,6 +871,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial Runway Summary");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Review Runway");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Runway Boundaries");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain(
+      "CaseProof trial workspace setup snapshot section"
+    );
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial Workspace Setup Snapshot");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Workspace Snapshot");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Closed Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-next-setup-action");

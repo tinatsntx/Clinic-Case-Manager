@@ -311,6 +311,7 @@ export function CaseProofPage({
     "Case Packets",
     "Missing Info Interpretation",
     "Missing Info",
+    "External Exchange Draft Blockers",
     "External Exchange Drafts",
     "Trial Lab Start Here",
     "Trial Demo Route Map",
@@ -754,6 +755,82 @@ export function CaseProofPage({
       status: "Synthetic only",
       tone: "good",
       detail: "The guide uses generated demo packet proof and does not request live case details."
+    }
+  ];
+  const exchangeDraftBlockerSignals: CaseProofSignal[] = [
+    {
+      label: "Dispatch blocker",
+      status: "Blocked",
+      tone: "warn",
+      detail: "No send, automatic email, or lab-dispatch path is available."
+    },
+    {
+      label: "Persistence blocker",
+      status: "Closed",
+      tone: "neutral",
+      detail: "No draft record, queue, saved note, or exchange state is created."
+    },
+    {
+      label: "Sharing blocker",
+      status: "Closed",
+      tone: "neutral",
+      detail: "No public link, upload, download, export, or storage path is present."
+    },
+    {
+      label: "Protected-data blocker",
+      status: "Off",
+      tone: "neutral",
+      detail: "No protected-data workflow, clinical interpretation, or AI runtime is available."
+    }
+  ];
+  const exchangeDraftInterpretation: CaseProofSignal[] = [
+    {
+      label: "Open item",
+      status: countText(exchangeBlockersSummary.blocked, "blocked route"),
+      tone: exchangeBlockersSummary.blocked > 0 ? "warn" : "good",
+      detail: "Shows which synthetic route candidates remain blocked without creating a draft."
+    },
+    {
+      label: "Review focus",
+      status: "Route choices",
+      tone: routeChoicesSummary.blocked > 0 ? "warn" : "good",
+      detail: `${routeChoicesSummary.clear} clear / ${routeChoicesSummary.blocked} blocked in generated route posture.`
+    },
+    {
+      label: "Reviewer action",
+      status: "Human review",
+      tone: "warn",
+      detail: "An owner decides outside this module whether any exchange path should be scoped."
+    },
+    {
+      label: "Packet impact",
+      status: "Preview only",
+      tone: "neutral",
+      detail: "Interpretation does not dispatch, save, approve, or release any packet or exchange."
+    },
+    {
+      label: "Draft state",
+      status: "Draft only",
+      tone: "neutral",
+      detail: "No exchange draft is saved, submitted, queued, or persisted."
+    },
+    {
+      label: "Delivery",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No email, lab exchange, upload, storage, public link, or dispatch path is present."
+    },
+    {
+      label: "Decision state",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No send approval, release decision, pilot state, or routing decision is captured."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Only generated demo proof is shown; no live cases, identifiers, or files are rendered."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -2698,6 +2775,40 @@ export function CaseProofPage({
               detail="Blocked states stay informational and cannot dispatch."
               tone="warn"
             />
+          </div>
+          <div
+            className="caseproof-trial-path"
+            role="region"
+            aria-label="CaseProof external exchange draft interpretation surface"
+          >
+            <div className="caseproof-mini-group">
+              <h3>External Exchange Draft Blockers</h3>
+              <div className="caseproof-mini-list">
+                {exchangeDraftBlockerSignals.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="caseproof-mini-group">
+              <h3>Exchange Draft Interpretation</h3>
+              <div className="caseproof-mini-list">
+                {exchangeDraftInterpretation.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         </section>
       </section>

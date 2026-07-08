@@ -1205,6 +1205,7 @@ describe("Clinic Case Manager web app", () => {
       "Case Packets",
       "Missing Info Interpretation",
       "Missing Info",
+      "External Exchange Draft Blockers",
       "External Exchange Drafts",
       "Trial Lab Start Here",
       "Trial Demo Route Map",
@@ -2021,8 +2022,39 @@ describe("Clinic Case Manager web app", () => {
     expect(missingInfoInterpretation.querySelector("a,button,input,select,textarea,form")).toBeNull();
     const exchangeDrafts = within(missingAndDrafts).getByRole("region", { name: "CaseProof external exchange drafts section" });
     expect(within(exchangeDrafts).getByRole("heading", { name: "External Exchange Drafts" })).toBeInTheDocument();
-    expect(within(exchangeDrafts).getByText("Route choices")).toBeInTheDocument();
+    expect(within(exchangeDrafts).getAllByText("Route choices")).toHaveLength(2);
     expect(within(exchangeDrafts).getByText("Route blockers")).toBeInTheDocument();
+    const exchangeDraftInterpretation = within(exchangeDrafts).getByRole("region", {
+      name: "CaseProof external exchange draft interpretation surface"
+    });
+    expect(
+      within(exchangeDraftInterpretation).getByRole("heading", { name: "External Exchange Draft Blockers" })
+    ).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Dispatch blocker")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Persistence blocker")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Sharing blocker")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Protected-data blocker")).toBeInTheDocument();
+    expect(
+      within(exchangeDraftInterpretation).getByRole("heading", { name: "Exchange Draft Interpretation" })
+    ).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Open item")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Review focus")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Reviewer action")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Human review")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Packet impact")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Draft state")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Delivery")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Decision state")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Not saved")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Data scope")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(exchangeDraftInterpretation.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const gatesAndNext = within(mainSurface).getByRole("region", { name: "CaseProof gates and next safe action" });
     expect(within(gatesAndNext).getByRole("region", { name: "CaseProof gates and setup section" })).toBeInTheDocument();

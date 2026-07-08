@@ -1215,6 +1215,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Help Center",
       "Trial Workspace",
       "Trial Workspace Setup Snapshot",
+      "Lab Invite Readiness",
       "Trial Execution State",
       "Trial Evaluation",
       "Self-Guided Review",
@@ -1507,6 +1508,51 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialWorkspaceSetupSnapshot).queryByRole("spinbutton")).not.toBeInTheDocument();
     expect(within(trialWorkspaceSetupSnapshot).queryByRole("switch")).not.toBeInTheDocument();
     expect(trialWorkspaceSetupSnapshot.querySelector("a,button,input,select,textarea,form")).toBeNull();
+
+    const labInviteReadiness = within(mainSurface).getByRole("region", {
+      name: "CaseProof lab invite readiness section"
+    });
+    expect(within(labInviteReadiness).getByRole("heading", { name: "Lab Invite Readiness" })).toBeInTheDocument();
+    expect(
+      within(labInviteReadiness).getByText(
+        "Read-only synthetic preview of future trial invite expectations and closed actions."
+      )
+    ).toBeInTheDocument();
+    expect(within(labInviteReadiness).getByText("Preview only")).toBeInTheDocument();
+    const labInviteReadinessSurface = within(labInviteReadiness).getByRole("region", {
+      name: "CaseProof lab invite readiness surface"
+    });
+    expect(within(labInviteReadinessSurface).getByRole("heading", { name: "Invite Readiness" })).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Invite purpose")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Defined only")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Recipient review")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Workspace landing")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Guided")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Demo boundary")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByRole("heading", { name: "Closed Invite Actions" })).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Invite delivery")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Not sent")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Account changes")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Not provisioned")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Trial state")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Runtime path")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(within(labInviteReadiness).queryByRole("switch")).not.toBeInTheDocument();
+    expect(labInviteReadiness.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const trialExecution = within(mainSurface).getByRole("region", {
       name: "CaseProof trial execution state section"
@@ -9457,6 +9503,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Trial Workspace Setup Snapshot")).not.toBeInTheDocument();
     expect(screen.queryByText("Workspace Snapshot")).not.toBeInTheDocument();
     expect(screen.queryByText("Closed Boundaries")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lab Invite Readiness")).not.toBeInTheDocument();
+    expect(screen.queryByText("Invite Readiness")).not.toBeInTheDocument();
+    expect(screen.queryByText("Closed Invite Actions")).not.toBeInTheDocument();
     expect(screen.queryByText("Plain path from synthetic demo review to owner-held staging and pilot gates.")).not.toBeInTheDocument();
     expect(
       screen.queryByText(

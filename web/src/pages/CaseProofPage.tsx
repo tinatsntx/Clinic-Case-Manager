@@ -321,6 +321,7 @@ export function CaseProofPage({
     "Trial Help Center",
     "Trial Workspace",
     "Trial Workspace Setup Snapshot",
+    "Lab Invite Readiness",
     "Trial Execution State",
     "Trial Evaluation",
     "Self-Guided Review",
@@ -1158,6 +1159,58 @@ export function CaseProofPage({
       status: "Closed",
       tone: "warn",
       detail: "Production remains blocked until explicit owner, PHI, account, lab, support, rollback, and production-flag gates are proven."
+    }
+  ];
+  const labInviteReadiness: CaseProofSignal[] = [
+    {
+      label: "Invite purpose",
+      status: "Defined only",
+      tone: "good",
+      detail: "A future trial invite would grant synthetic workspace review only after owner scope is approved."
+    },
+    {
+      label: "Recipient review",
+      status: "Owner-held",
+      tone: "warn",
+      detail: "Lab contact, role, and recipient approval stay outside the app until a separate gated invite slice exists."
+    },
+    {
+      label: "Workspace landing",
+      status: "Guided",
+      tone: "good",
+      detail: "A future accepted invite should land in Trial Lab Start Here, Trial Workspace, and the synthetic demo path."
+    },
+    {
+      label: "Demo boundary",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Invite readiness uses generated demo proof only and does not request live cases, uploads, identifiers, or PHI."
+    }
+  ];
+  const labInviteBoundaries: CaseProofSignal[] = [
+    {
+      label: "Invite delivery",
+      status: "Not sent",
+      tone: "neutral",
+      detail: "No automatic email, public link, invite token, acceptance flow, or external recipient message exists."
+    },
+    {
+      label: "Account changes",
+      status: "Not provisioned",
+      tone: "warn",
+      detail: "No account, membership, workspace, lab connection, role grant, or account switch is created."
+    },
+    {
+      label: "Trial state",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No acceptance, checklist state, setup note, staging request, or pilot decision is captured."
+    },
+    {
+      label: "Runtime path",
+      status: "Closed",
+      tone: "neutral",
+      detail: "No backend route, API call, route dispatch, lab exchange, upload, AI runtime, staging start, or production pilot start is enabled."
     }
   ];
   const trialExecutionState: CaseProofSignal[] = [
@@ -2305,6 +2358,46 @@ export function CaseProofPage({
             <h3>Closed Boundaries</h3>
             <div className="caseproof-mini-list">
               {trialWorkspaceSetupBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof lab invite readiness section">
+        <div className="section-heading">
+          <div>
+            <h2>Lab Invite Readiness</h2>
+            <span>Read-only synthetic preview of future trial invite expectations and closed actions.</span>
+          </div>
+          <StatusPill tone="warn">Preview only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof lab invite readiness surface">
+          <div className="caseproof-mini-group">
+            <h3>Invite Readiness</h3>
+            <div className="caseproof-mini-list">
+              {labInviteReadiness.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Invite Actions</h3>
+            <div className="caseproof-mini-list">
+              {labInviteBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

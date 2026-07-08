@@ -18,6 +18,7 @@ Before any AI help assistant exists, CaseProof should provide static guidance:
 - Trial demo route-map guidance.
 - Trial help center topics and AI-help boundaries.
 - Trial readout / progress snapshot guidance.
+- Trial decision brief guidance.
 - Account and lab setup guidance.
 - Missing-info and case-packet guidance.
 - External-exchange draft/gate guidance.
@@ -29,7 +30,7 @@ Static help should be available inside the CaseProof module and may link to docs
 
 ## Current Module Guidance Surface
 
-The current CaseProof module includes a read-only Trial Lab Start Here section, Trial Demo Route Map, Getting Started checklist, Static Help section, Trial Help Center, Trial Onboarding Path, Trial Gate Checklist, Trial Execution State section, Trial Evaluation section, Self-Guided Review section, Trial Readout section, Controlled Staging Readiness section, Production Pilot Path section, Pilot Evidence Checklist section, Guided Onboarding section, and passive Demo Walkthrough / Demo Guardrails lane. These surfaces explain safe demo use, synthetic packet readiness, first-visit sequence, the one-page synthetic demo route, help topics, AI-help boundaries, minimized lab/account posture, missing-info review, route blockers, next setup action, closed trial execution state, lab-facing evaluation criteria, self-guided review prompts, trial readout progress, controlled staging readiness gates, closed production pilot path gates, pilot evidence handoff boundaries, closed invite/workspace/live-data/pilot actions, and demo-only guardrails before any AI help runtime exists.
+The current CaseProof module includes a read-only Trial Lab Start Here section, Trial Demo Route Map, Getting Started checklist, Static Help section, Trial Help Center, Trial Onboarding Path, Trial Gate Checklist, Trial Execution State section, Trial Evaluation section, Self-Guided Review section, Trial Readout section, Trial Decision Brief section, Controlled Staging Readiness section, Production Pilot Path section, Pilot Evidence Checklist section, Guided Onboarding section, and passive Demo Walkthrough / Demo Guardrails lane. These surfaces explain safe demo use, synthetic packet readiness, first-visit sequence, the one-page synthetic demo route, help topics, AI-help boundaries, minimized lab/account posture, missing-info review, route blockers, next setup action, closed trial execution state, lab-facing evaluation criteria, self-guided review prompts, trial readout progress, owner decision-boundary interpretation, controlled staging readiness gates, closed production pilot path gates, pilot evidence handoff boundaries, closed invite/workspace/live-data/pilot actions, and demo-only guardrails before any AI help runtime exists.
 
 They are guidance and review only. They do not create accounts, start staging, deliver invites, save notes, send email, upload/store files, issue public links, exchange with labs, call AI, turn on production flags, switch accounts, grant owner GO, start a pilot, enter PHI, or process PHI.
 
@@ -38,6 +39,8 @@ The Trial Demo Route Map is static route guidance only. It may describe route po
 The Trial Help Center is static guidance only. It may answer first-visit product questions and describe future AI-help boundaries, but it must not become chat, saved questions, support ticketing, clinical guidance, diagnostic interpretation, real-case guidance, AI runtime, routing, delivery, exchange, saved review state, or approval.
 
 The Trial Readout is a passive progress snapshot only. It may summarize demo review status, generated synthetic proof posture, route blockers, closed gates, and owner follow-up, but it must not become saved review state, approval, operational routing, delivery, exchange, support/chat, notes, staging start, pilot start, or any real-case workflow.
+
+The Trial Decision Brief is passive owner guidance only. It may explain demo followability, synthetic evidence posture, route blockers, closed gates, human-owned decision boundaries, not-saved decision state, scope-only next steps, and blocked runtime outcomes, but it must not become saved go/no-go state, approval, routing, delivery, exchange, notes, checklist state, staging request, support/chat, staging start, pilot start, or any real-case workflow.
 
 ## Future AI Help Assistant Boundary
 
@@ -92,6 +95,7 @@ The CaseProof module should eventually answer:
 - What is required for a production pilot?
 - How do I scan the synthetic clinic-to-lab route without starting runtime routing?
 - What did the synthetic demo show, and what remains closed before staging?
+- What decision can an owner make next, and what is not saved?
 - Where can I get static help before any AI assistant exists?
 - What will future AI help refuse?
 - Where do I learn more without asking Tina?

@@ -166,6 +166,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof trial readout surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial decision brief section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial decision brief surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof controlled staging readiness section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -201,6 +207,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readout"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Decision Brief"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Controlled Staging Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Path"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Evidence Checklist"');
@@ -329,6 +336,29 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Any trial notes, outreach, or owner decisions stay outside this read-only module"
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Owner-facing summary of whether the synthetic demo is ready to scope staging."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision not saved");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision Inputs");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision Boundary");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo followability");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evidence posture");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Route blockers");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Gate posture");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision owner");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision state");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Allowed next");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Blocked outcomes");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "No go/no-go, approval, notes, checklist state, or staging request is saved here."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "this does not start staging or production pilot"
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Invite delivery, account provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Closed-gate checklist for what must be true before a controlled staging demo."

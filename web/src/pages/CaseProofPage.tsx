@@ -317,6 +317,7 @@ export function CaseProofPage({
     "Trial Evaluation",
     "Self-Guided Review",
     "Trial Readout",
+    "Trial Decision Brief",
     "Controlled Staging Readiness",
     "Production Pilot Path",
     "Pilot Evidence Checklist",
@@ -371,7 +372,7 @@ export function CaseProofPage({
       status: "Self-guided",
       tone: "good",
       detail:
-        "Use Trial Evaluation, Self-Guided Review, Trial Readout, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
+        "Use Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Readiness, Production Pilot Path, and Pilot Evidence Checklist."
     },
     {
       label: "Next safe action",
@@ -887,7 +888,8 @@ export function CaseProofPage({
       label: "Staging ask",
       status: "Not started",
       tone: "warn",
-      detail: "An owner decides whether a controlled staging demo is worth scoping; this readout does not start staging."
+      detail:
+        "An owner uses the Trial Decision Brief to decide whether a controlled staging demo is worth scoping; this readout does not start staging."
     },
     {
       label: "Setup gaps",
@@ -902,12 +904,66 @@ export function CaseProofPage({
       detail: "Any trial notes, outreach, or owner decisions stay outside this read-only module until a separately scoped write slice exists."
     }
   ];
+  const trialDecisionInputs: CaseProofSignal[] = [
+    {
+      label: "Demo followability",
+      status: "Reviewable",
+      tone: "good",
+      detail: "Self-Guided Review and Trial Readout show whether a lab can follow the synthetic path without Tina narrating."
+    },
+    {
+      label: "Evidence posture",
+      status: "Synthetic only",
+      tone: "good",
+      detail: `${packetRequirementsSummary.ready} packet items ready; ${humanReviewSummary.attention} attention item remains generated demo evidence only.`
+    },
+    {
+      label: "Route blockers",
+      status: "Visible",
+      tone: "warn",
+      detail: `${exchangeBlockersSummary.blocked} blocker remains before any delivery, exchange, upload, storage, or public link.`
+    },
+    {
+      label: "Gate posture",
+      status: "Closed",
+      tone: "warn",
+      detail: `${releaseReadinessSummary.locked} gates remain closed before staging, pilot, production, exchange, or AI runtime.`
+    }
+  ];
+  const trialDecisionBoundaries: CaseProofSignal[] = [
+    {
+      label: "Decision owner",
+      status: "Human-owned",
+      tone: "warn",
+      detail: "Tina or an owner decides outside this read-only module whether a controlled staging demo is worth scoping."
+    },
+    {
+      label: "Decision state",
+      status: "Not saved",
+      tone: "neutral",
+      detail: "No go/no-go, approval, notes, checklist state, or staging request is saved here."
+    },
+    {
+      label: "Allowed next",
+      status: "Scope only",
+      tone: "warn",
+      detail: "The safe next step is to scope evidence needed for staging; this does not start staging or production pilot."
+    },
+    {
+      label: "Blocked outcomes",
+      status: "Still blocked",
+      tone: "warn",
+      detail:
+        "Invite delivery, account provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
+    }
+  ];
   const controlledStagingReadiness: CaseProofSignal[] = [
     {
       label: "Demo review evidence",
       status: "Review first",
       tone: "good",
-      detail: "Trial Evaluation, Self-Guided Review, and Trial Readout are the evidence a lab inspects before any staging ask."
+      detail:
+        "Trial Evaluation, Self-Guided Review, Trial Readout, and Trial Decision Brief are the evidence a lab inspects before any staging ask."
     },
     {
       label: "Workspace scope",
@@ -1015,7 +1071,7 @@ export function CaseProofPage({
       status: "Available",
       tone: "good",
       detail:
-        "Trial Evaluation, Self-Guided Review, Trial Readout, Controlled Staging Readiness, and Production Pilot Path show the demo review story without real data."
+        "Trial Evaluation, Self-Guided Review, Trial Readout, Trial Decision Brief, Controlled Staging Readiness, and Production Pilot Path show the demo review story without real data."
     },
     {
       label: "Staging proof",
@@ -1572,6 +1628,46 @@ export function CaseProofPage({
             <h3>Owner Follow-Up</h3>
             <div className="caseproof-mini-list">
               {trialReadoutFollowUp.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial decision brief section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Decision Brief</h2>
+            <span>Owner-facing summary of whether the synthetic demo is ready to scope staging.</span>
+          </div>
+          <StatusPill tone="warn">Decision not saved</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial decision brief surface">
+          <div className="caseproof-mini-group">
+            <h3>Decision Inputs</h3>
+            <div className="caseproof-mini-list">
+              {trialDecisionInputs.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Decision Boundary</h3>
+            <div className="caseproof-mini-list">
+              {trialDecisionBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

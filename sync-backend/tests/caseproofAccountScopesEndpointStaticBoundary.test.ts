@@ -234,6 +234,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof trial readout surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof readout to decision brief section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof readout to decision brief surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial decision brief section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -867,6 +873,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Review-To-Readout Handoff");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Handoff Steps");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Closed Handoff Actions");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Readout-To-Decision Brief");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Decision Prep");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Closed Decision Actions");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -985,6 +994,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Review-To-Readout Handoff");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Handoff Steps");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Closed Handoff Actions");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Readout-To-Decision Brief");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Decision Prep");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Closed Decision Actions");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1147,6 +1159,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Review-To-Readout Handoff");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Handoff Steps");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Closed Handoff Actions");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Readout-To-Decision Brief");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Decision Prep");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Closed Decision Actions");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Review");

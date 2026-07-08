@@ -332,6 +332,7 @@ export function CaseProofPage({
     "Self-Guided Review",
     "Review-To-Readout Handoff",
     "Trial Readout",
+    "Readout-To-Decision Brief",
     "Trial Decision Brief",
     "Controlled Staging Scope Brief",
     "Controlled Staging Readiness",
@@ -1784,6 +1785,62 @@ export function CaseProofPage({
       status: "Outside app",
       tone: "neutral",
       detail: "Any trial notes, outreach, or owner decisions stay outside this read-only module until a separately scoped write slice exists."
+    }
+  ];
+  const readoutToDecisionBrief: CaseProofSignal[] = [
+    {
+      label: "Readout checkpoint",
+      status: "Summarized",
+      tone: "good",
+      detail: "Use Trial Readout to confirm the demo review status, synthetic proof posture, route blockers, and closed runtime gates."
+    },
+    {
+      label: "Decision framing",
+      status: "Owner question",
+      tone: "warn",
+      detail:
+        "Translate the readout into one outside-app question: whether a controlled staging demo is worth scoping."
+    },
+    {
+      label: "Scope cue",
+      status: "Scope only",
+      tone: "warn",
+      detail:
+        "Carry setup gaps, blocker posture, and owner follow-up into Trial Decision Brief without opening staging or pilot work."
+    },
+    {
+      label: "Evidence cue",
+      status: "Synthetic proof",
+      tone: "good",
+      detail:
+        "Decision preparation uses generated demo evidence only; readiness remains separate from approval, routing, sending, or PHI use."
+    }
+  ];
+  const readoutToDecisionBoundaries: CaseProofSignal[] = [
+    {
+      label: "Decision capture",
+      status: "Not saved",
+      tone: "neutral",
+      detail: "No owner decision, go/no-go state, notes, signoff, approval, or checklist state is saved."
+    },
+    {
+      label: "Staging transition",
+      status: "Not started",
+      tone: "warn",
+      detail: "No staging request, staging schedule, execution window, pilot request, or pilot nomination is created."
+    },
+    {
+      label: "Runtime actions",
+      status: "Unavailable",
+      tone: "neutral",
+      detail:
+        "No invite delivery, workspace provisioning, account switching, routing, sending, lab exchange, upload/storage, or public link exists."
+    },
+    {
+      label: "AI/PHI",
+      status: "Off",
+      tone: "neutral",
+      detail: "No AI/model call, clinical guidance, real-case interpretation, PHI entry, or production behavior is enabled."
     }
   ];
   const trialDecisionInputs: CaseProofSignal[] = [
@@ -3404,6 +3461,46 @@ export function CaseProofPage({
             <h3>Owner Follow-Up</h3>
             <div className="caseproof-mini-list">
               {trialReadoutFollowUp.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof readout to decision brief section">
+        <div className="section-heading">
+          <div>
+            <h2>Readout-To-Decision Brief</h2>
+            <span>Passive bridge from trial readout into owner decision framing without saving decisions.</span>
+          </div>
+          <StatusPill tone="warn">Decision prep only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof readout to decision brief surface">
+          <div className="caseproof-mini-group">
+            <h3>Decision Prep</h3>
+            <div className="caseproof-mini-list">
+              {readoutToDecisionBrief.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Closed Decision Actions</h3>
+            <div className="caseproof-mini-list">
+              {readoutToDecisionBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

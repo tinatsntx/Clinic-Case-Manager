@@ -1226,6 +1226,7 @@ describe("Clinic Case Manager web app", () => {
       "Self-Guided Review",
       "Review-To-Readout Handoff",
       "Trial Readout",
+      "Readout-To-Decision Brief",
       "Trial Decision Brief",
       "Controlled Staging Scope Brief",
       "Controlled Staging Readiness",
@@ -1959,6 +1960,49 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialReadout).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialReadout).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialReadout.querySelector("form")).not.toBeInTheDocument();
+
+    const readoutToDecisionBrief = within(mainSurface).getByRole("region", {
+      name: "CaseProof readout to decision brief section"
+    });
+    expect(
+      within(readoutToDecisionBrief).getByRole("heading", { name: "Readout-To-Decision Brief" })
+    ).toBeInTheDocument();
+    expect(
+      within(readoutToDecisionBrief).getByText(
+        "Passive bridge from trial readout into owner decision framing without saving decisions."
+      )
+    ).toBeInTheDocument();
+    expect(within(readoutToDecisionBrief).getByText("Decision prep only")).toBeInTheDocument();
+    const readoutToDecisionBriefSurface = within(readoutToDecisionBrief).getByRole("region", {
+      name: "CaseProof readout to decision brief surface"
+    });
+    expect(within(readoutToDecisionBriefSurface).getByRole("heading", { name: "Decision Prep" })).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Readout checkpoint")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Summarized")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Decision framing")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Owner question")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Scope cue")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Scope only")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Evidence cue")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Synthetic proof")).toBeInTheDocument();
+    expect(
+      within(readoutToDecisionBriefSurface).getByRole("heading", { name: "Closed Decision Actions" })
+    ).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Decision capture")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Staging transition")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Not started")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Runtime actions")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("AI/PHI")).toBeInTheDocument();
+    expect(within(readoutToDecisionBriefSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(readoutToDecisionBrief).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readoutToDecisionBrief).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readoutToDecisionBrief).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(readoutToDecisionBrief).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(readoutToDecisionBrief).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(readoutToDecisionBrief).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(readoutToDecisionBrief.querySelector("form")).not.toBeInTheDocument();
 
     const trialDecisionBrief = within(mainSurface).getByRole("region", {
       name: "CaseProof trial decision brief section"

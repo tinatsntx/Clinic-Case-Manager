@@ -331,6 +331,7 @@ export function CaseProofPage({
     "Trial Decision Brief",
     "Controlled Staging Scope Brief",
     "Controlled Staging Readiness",
+    "Controlled Staging Demo Readiness",
     "Production Pilot Path",
     "Pilot Evidence Checklist",
     "Trial Outcome Brief",
@@ -1729,6 +1730,65 @@ export function CaseProofPage({
       detail: "Production pilot remains separate from staging readiness and requires PHI, safety, governance, and owner approval."
     }
   ];
+  const controlledStagingDemoReadiness: CaseProofSignal[] = [
+    {
+      label: "Demo rehearsal",
+      status: "Review only",
+      tone: "good",
+      detail:
+        "Use the synthetic packet, missing-info cue, route blockers, and owner follow-up to rehearse what a controlled staging review would inspect."
+    },
+    {
+      label: "Evidence bundle",
+      status: "Synthetic proof",
+      tone: "good",
+      detail: `${packetRequirementsSummary.ready} packet items, ${routeChoicesSummary.clear} route preview, and ${exchangeBlockersSummary.blocked} blocker remain generated demo evidence only.`
+    },
+    {
+      label: "Readiness question",
+      status: "Owner-scoped",
+      tone: "warn",
+      detail:
+        "Tina or an owner decides outside the app whether the synthetic evidence is enough to plan a controlled staging demo."
+    },
+    {
+      label: "Follow-up packet",
+      status: "Outside app",
+      tone: "neutral",
+      detail:
+        "Scope notes, lab feedback, support owner, rollback expectations, and go/no-go discussion stay owner-held and are not saved here."
+    }
+  ];
+  const controlledStagingDemoBoundaries: CaseProofSignal[] = [
+    {
+      label: "Staging execution",
+      status: "Not started",
+      tone: "warn",
+      detail:
+        "This section does not request, schedule, approve, reserve, open, or start a controlled staging demo."
+    },
+    {
+      label: "Runtime path",
+      status: "Unavailable",
+      tone: "neutral",
+      detail:
+        "No backend staging route, API call, write path, form, invite delivery, account provisioning, sending, upload, public link, or exchange action exists."
+    },
+    {
+      label: "Data boundary",
+      status: "Synthetic only",
+      tone: "good",
+      detail:
+        "No real cases, patient identifiers, files, photos, clinical guidance, AI runtime, or PHI behavior is part of this rehearsal."
+    },
+    {
+      label: "Pilot boundary",
+      status: "Still separate",
+      tone: "warn",
+      detail:
+        "Production Pilot Path and Pilot Evidence Checklist remain separate closed gates after any owner-reviewed staging proof."
+    }
+  ];
   const productionPilotPath: CaseProofSignal[] = [
     {
       label: "Staging outcome",
@@ -2904,6 +2964,46 @@ export function CaseProofPage({
             <h3>Staging Gates</h3>
             <div className="caseproof-mini-list">
               {controlledStagingGates.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof controlled staging demo readiness section">
+        <div className="section-heading">
+          <div>
+            <h2>Controlled Staging Demo Readiness</h2>
+            <span>Passive rehearsal view for what a controlled staging demo would need.</span>
+          </div>
+          <StatusPill tone="warn">Rehearsal only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof controlled staging demo readiness surface">
+          <div className="caseproof-mini-group">
+            <h3>Demo Readiness</h3>
+            <div className="caseproof-mini-list">
+              {controlledStagingDemoReadiness.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Demo Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {controlledStagingDemoBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

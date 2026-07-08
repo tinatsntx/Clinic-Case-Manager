@@ -1225,6 +1225,7 @@ describe("Clinic Case Manager web app", () => {
       "Trial Decision Brief",
       "Controlled Staging Scope Brief",
       "Controlled Staging Readiness",
+      "Controlled Staging Demo Readiness",
       "Production Pilot Path",
       "Pilot Evidence Checklist",
       "Trial Outcome Brief",
@@ -1907,6 +1908,47 @@ describe("Clinic Case Manager web app", () => {
     expect(within(controlledStagingReadiness).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(controlledStagingReadiness).queryByRole("combobox")).not.toBeInTheDocument();
     expect(controlledStagingReadiness.querySelector("form")).not.toBeInTheDocument();
+
+    const controlledStagingDemoReadiness = within(mainSurface).getByRole("region", {
+      name: "CaseProof controlled staging demo readiness section"
+    });
+    expect(
+      within(controlledStagingDemoReadiness).getByRole("heading", { name: "Controlled Staging Demo Readiness" })
+    ).toBeInTheDocument();
+    expect(
+      within(controlledStagingDemoReadiness).getByText(
+        "Passive rehearsal view for what a controlled staging demo would need."
+      )
+    ).toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).getByText("Rehearsal only")).toBeInTheDocument();
+    const controlledStagingDemoSurface = within(controlledStagingDemoReadiness).getByRole("region", {
+      name: "CaseProof controlled staging demo readiness surface"
+    });
+    expect(within(controlledStagingDemoSurface).getByRole("heading", { name: "Demo Readiness" })).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Demo rehearsal")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Review only")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Evidence bundle")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Synthetic proof")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Readiness question")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Owner-scoped")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Follow-up packet")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Outside app")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByRole("heading", { name: "Demo Boundaries" })).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Staging execution")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Not started")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Runtime path")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Data boundary")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Pilot boundary")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Still separate")).toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(controlledStagingDemoReadiness.querySelector("form")).not.toBeInTheDocument();
 
     const productionPilotPath = within(mainSurface).getByRole("region", {
       name: "CaseProof production pilot path section"
@@ -9618,6 +9660,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
     expect(screen.queryByText("What is CaseProof?")).not.toBeInTheDocument();
     expect(screen.queryByText("Where do I learn more?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Controlled Staging Demo Readiness")).not.toBeInTheDocument();
+    expect(screen.queryByText("Demo Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Plain path from synthetic demo review to owner-held staging and pilot gates.")).not.toBeInTheDocument();
     expect(
       screen.queryByText(

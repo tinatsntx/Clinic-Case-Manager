@@ -7,9 +7,11 @@ final class DoctorReportDeliverySettingsService: ObservableObject {
     static let defaultFromAddress = "noreply-clinic-case-manager@example.local"
 
     @Published var fromAddress: String
+    private let userDefaults: UserDefaults
 
-    private init() {
-        let stored = UserDefaults.standard.string(forKey: Self.fromAddressKey)?
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
+        let stored = userDefaults.string(forKey: Self.fromAddressKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         fromAddress = stored.isEmpty ? Self.defaultFromAddress : stored
     }
@@ -19,7 +21,7 @@ final class DoctorReportDeliverySettingsService: ObservableObject {
         if fromAddress.isEmpty {
             fromAddress = Self.defaultFromAddress
         }
-        UserDefaults.standard.set(fromAddress, forKey: Self.fromAddressKey)
+        userDefaults.set(fromAddress, forKey: Self.fromAddressKey)
     }
 
     func resolvedFromAddress() -> String {

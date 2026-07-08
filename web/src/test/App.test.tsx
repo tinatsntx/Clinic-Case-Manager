@@ -1209,6 +1209,7 @@ describe("Clinic Case Manager web app", () => {
       "External Exchange Drafts",
       "Trial Lab Start Here",
       "Trial Demo Route Map",
+      "Trial Runway Summary",
       "Getting Started",
       "Static Help",
       "Trial Help Center",
@@ -1308,6 +1309,49 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialDemoRouteMap).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialDemoRouteMap).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialDemoRouteMap.querySelector("form")).not.toBeInTheDocument();
+
+    const trialRunwaySummary = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial runway summary section"
+    });
+    expect(within(trialRunwaySummary).getByRole("heading", { name: "Trial Runway Summary" })).toBeInTheDocument();
+    expect(
+      within(trialRunwaySummary).getByText(
+        "Plain path from synthetic demo review to owner-held staging and pilot gates."
+      )
+    ).toBeInTheDocument();
+    expect(within(trialRunwaySummary).getByText("Runway")).toBeInTheDocument();
+    const trialRunwaySummarySurface = within(trialRunwaySummary).getByRole("region", {
+      name: "CaseProof trial runway summary surface"
+    });
+    expect(within(trialRunwaySummarySurface).getByRole("heading", { name: "Review Runway" })).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Demo review")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Reviewable now")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Owner review")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Staging readiness")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Prerequisite only")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Pilot gate")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByRole("heading", { name: "Runway Boundaries" })).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Runtime actions")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Decision state")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Data scope")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Production path")).toBeInTheDocument();
+    expect(within(trialRunwaySummarySurface).getByText("Owner gate")).toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(within(trialRunwaySummary).queryByRole("switch")).not.toBeInTheDocument();
+    expect(trialRunwaySummary.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
     const gettingStartedAndHelp = within(mainSurface).getByRole("region", {
       name: "CaseProof getting started and help"
@@ -9360,6 +9404,10 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Runway Summary")).not.toBeInTheDocument();
+    expect(screen.queryByText("Review Runway")).not.toBeInTheDocument();
+    expect(screen.queryByText("Runway Boundaries")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plain path from synthetic demo review to owner-held staging and pilot gates.")).not.toBeInTheDocument();
     expect(
       screen.queryByText(
         "Readiness, current home, backend, placement, freshness, draft gate, gates, safeguards, next action, checklist, proof, workflow, packet, packet overview, rollup, release, requirements, next steps, timeline, accounts, labs, review"

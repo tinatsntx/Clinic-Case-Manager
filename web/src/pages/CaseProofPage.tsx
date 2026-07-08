@@ -315,6 +315,7 @@ export function CaseProofPage({
     "External Exchange Drafts",
     "Trial Lab Start Here",
     "Trial Demo Route Map",
+    "Trial Runway Summary",
     "Getting Started",
     "Static Help",
     "Trial Help Center",
@@ -480,6 +481,58 @@ export function CaseProofPage({
       status: "Evaluation",
       tone: "good",
       detail: "Continue to Trial Evaluation, Self-Guided Review, and Trial Readout after scanning this route map."
+    }
+  ];
+  const trialRunwaySummary: CaseProofSignal[] = [
+    {
+      label: "Demo review",
+      status: "Reviewable now",
+      tone: "good",
+      detail: "A trial lab can inspect the synthetic workspace, packet proof, missing-info cue, exchange blockers, and report-back checklist."
+    },
+    {
+      label: "Owner review",
+      status: "Human-owned",
+      tone: "warn",
+      detail: "Trial Readout, Trial Decision Brief, Controlled Staging Scope Brief, and Staging And Pilot Review frame the owner review outside runtime execution."
+    },
+    {
+      label: "Staging readiness",
+      status: "Prerequisite only",
+      tone: "warn",
+      detail: "Controlled Staging Readiness and Controlled Staging Prerequisites show what must exist before any staging demo is scoped."
+    },
+    {
+      label: "Pilot gate",
+      status: "Closed",
+      tone: "warn",
+      detail: "Production Pilot Path and Pilot Evidence Checklist keep owner GO, PHI approval, one-case scope, support, and rollback proof closed."
+    }
+  ];
+  const trialRunwayBoundaries: CaseProofSignal[] = [
+    {
+      label: "Runtime actions",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No staging start, production pilot start, route dispatch, email, public link, upload, download, or lab exchange exists."
+    },
+    {
+      label: "Decision state",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No go/no-go, owner signoff, checklist state, acceptance, staging request, pilot decision, or approval is captured."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The runway uses generated demo proof only and does not request real cases, files, identifiers, or PHI."
+    },
+    {
+      label: "Production path",
+      status: "Owner gate",
+      tone: "warn",
+      detail: "Production remains blocked until explicit owner, PHI, account, lab, support, rollback, and production-flag gates are satisfied."
     }
   ];
   const syntheticDemoJourney: CaseProofSignal[] = [
@@ -1984,6 +2037,46 @@ export function CaseProofPage({
             <h3>Route Outcomes</h3>
             <div className="caseproof-mini-list">
               {trialDemoRouteOutcomes.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial runway summary section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Runway Summary</h2>
+            <span>Plain path from synthetic demo review to owner-held staging and pilot gates.</span>
+          </div>
+          <StatusPill tone="neutral">Runway</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial runway summary surface">
+          <div className="caseproof-mini-group">
+            <h3>Review Runway</h3>
+            <div className="caseproof-mini-list">
+              {trialRunwaySummary.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Runway Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {trialRunwayBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

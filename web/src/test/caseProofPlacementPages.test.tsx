@@ -6,6 +6,9 @@ import { ExecutiveReportPage } from "../pages/ExecutiveReportPage";
 
 function expectCaseProofAbsent(container: HTMLElement) {
   expect(container.textContent).not.toMatch(/CaseProof/i);
+  expect(screen.queryByText("Trial Runway Summary")).not.toBeInTheDocument();
+  expect(screen.queryByText("Review Runway")).not.toBeInTheDocument();
+  expect(screen.queryByText("Runway Boundaries")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /CaseProof/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /CaseProof/i })).not.toBeInTheDocument();
 }
@@ -42,6 +45,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Synthetic Demo Workflow")).not.toBeInTheDocument();
     expect(screen.queryByText("External Exchange Drafts")).not.toBeInTheDocument();
     expect(screen.queryByText("Getting Started")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Runway Summary")).not.toBeInTheDocument();
     fireEvent.click(caseProofButton);
     expect(openCaseProof).toHaveBeenCalledTimes(1);
   });

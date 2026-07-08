@@ -54,11 +54,12 @@ CaseProof must treat onboarding and trial readiness as product requirements, not
 
 Required product behavior:
 
-- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, demo walkthrough, synthetic demo journey, case packets, missing info, external-exchange drafts, trial lab start-here guidance, trial demo route map, trial execution state, trial evaluation, self-guided review, trial readout/progress snapshot, trial decision brief, controlled staging scope brief, controlled staging readiness, production pilot path, pilot evidence checklist, trial outcome brief, gates/setup, and next safe action. The main Dashboard may contain one compact CaseProof pointer, but the workflow itself belongs in the CaseProof module and deeper setup/proof belongs in Settings.
+- CaseProof must remain a visible web module/tab with obvious sections for readiness, accounts, labs, synthetic workflow, demo walkthrough, synthetic demo journey, trial report-back checklist, case packets, missing info, external-exchange drafts, trial lab start-here guidance, trial demo route map, trial execution state, trial evaluation, self-guided review, trial readout/progress snapshot, trial decision brief, controlled staging scope brief, controlled staging readiness, production pilot path, pilot evidence checklist, trial outcome brief, gates/setup, and next safe action. The main Dashboard may contain one compact CaseProof pointer, but the workflow itself belongs in the CaseProof module and deeper setup/proof belongs in Settings.
 - Tina must be able to create or invite a lab trial account/workspace through a controlled workspace/invite/demo flow before the product is considered sellable.
 - Trial users must land in guided onboarding, not a blank technical settings page.
 - Demo mode must use synthetic data only.
 - The product must include a Getting Started / Setup Checklist, route-map guidance, and a synthetic demo journey that names what is enabled, disabled, missing, and next.
+- The product must include a Trial Report-Back Checklist that tells a trial lab what to report after the synthetic journey without saving notes, acceptance, decisions, checklist state, staging requests, routing, exchange, AI runtime, or PHI behavior.
 - The product must include a Trial Readout / progress snapshot that summarizes demo review status, synthetic proof posture, route blockers, closed runtime gates, and human-owned follow-up without creating approval, routing, saved review, or staging behavior.
 - The product must include a Trial Decision Brief that helps an owner interpret the Trial Readout before staging without saving go/no-go state, approval, notes, checklist state, staging requests, routing, or pilot behavior.
 - The product must include a Controlled Staging Scope Brief that translates a trial decision into a read-only staging-scope preview without creating staging state, workspace provisioning, requests, notes, execution windows, delivery, exchange, AI runtime, or PHI behavior.
@@ -271,7 +272,7 @@ The initial AI model should produce:
 ### Trial Onboarding Loop
 
 - **Goal:** Make a trial lab workspace understandable and demoable with minimal Tina handholding.
-- **Loop:** show trial workspace/invite posture -> land in Trial Lab Start Here guidance -> scan the Trial Demo Route Map -> review setup checklist -> use the Trial Help Center for static guidance and AI-help boundaries -> inspect synthetic demo workflow -> follow the Synthetic Demo Journey from synthetic clinic to lab, packet, missing-info draft, exchange draft, human review, and next safe action -> inspect controlled trial execution state -> review trial evaluation readout -> follow the self-guided review script -> inspect the Trial Readout progress snapshot -> review the Trial Decision Brief -> inspect the Controlled Staging Scope Brief -> inspect controlled staging readiness -> inspect the production pilot path -> inspect the pilot evidence checklist -> inspect the Trial Outcome Brief -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo or still blocked before production pilot.
+- **Loop:** show trial workspace/invite posture -> land in Trial Lab Start Here guidance -> scan the Trial Demo Route Map -> review setup checklist -> use the Trial Help Center for static guidance and AI-help boundaries -> inspect synthetic demo workflow -> follow the Synthetic Demo Journey from synthetic clinic to lab, packet, missing-info draft, exchange draft, human review, and next safe action -> use the Trial Report-Back Checklist to name workflow clarity, packet evidence, missing-info clarity, route blockers, owner follow-up, and data boundaries -> inspect controlled trial execution state -> review trial evaluation readout -> follow the self-guided review script -> inspect the Trial Readout progress snapshot -> review the Trial Decision Brief -> inspect the Controlled Staging Scope Brief -> inspect controlled staging readiness -> inspect the production pilot path -> inspect the pilot evidence checklist -> inspect the Trial Outcome Brief -> identify enabled/disabled/missing/next -> decide whether ready for controlled staging demo or still blocked before production pilot.
 - **Can say no:** real PHI, unclear trial account scope, missing synthetic-only mode, missing setup checklist, missing static help, risky production flag, public link issuance, upload/storage path, real lab exchange, AI runtime on real cases, or external data sharing.
 
 ### Production PHI Loop
@@ -318,7 +319,7 @@ The initial AI model should produce:
 5. **Build rule-based case-packet requirements before AI automation.** AI should sit on top of deterministic requirements.
 6. **Add AI case-packet review as an upgrade only after evidence/storage/audit contracts exist.** Start with synthetic examples and human confirmation.
 7. **Keep production PHI and AI review behind explicit owner gates.**
-8. **Prioritize visible onboarding and trial readiness over more invisible guard-only work unless a guard is failing.**
+8. **Prioritize visible onboarding and trial readiness over more invisible guard-only work unless a guard is failing.** Trial report-back guidance is part of visible trial readiness, not a later support artifact.
 
 ## Success Metrics
 

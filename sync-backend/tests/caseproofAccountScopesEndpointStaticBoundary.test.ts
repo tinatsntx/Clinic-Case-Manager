@@ -465,6 +465,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Generated only");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision state");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness and route labels are preview only");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial Report-Back Checklist");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Report-Back Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workflow clarity");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet evidence");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Missing-info clarity");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Report state");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "This checklist is a viewing aid only; it does not store notes, acceptance, decisions, or checklist state."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Report-back clarity does not approve staging, pilot, routing, exchange, sending, AI runtime, or PHI behavior."
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Guardrails");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness preview");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No writes or create/update/delete calls.");

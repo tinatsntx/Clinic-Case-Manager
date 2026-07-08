@@ -305,6 +305,7 @@ export function CaseProofPage({
     "Synthetic Demo Workflow",
     "Demo Walkthrough",
     "Synthetic Demo Journey",
+    "Trial Report-Back Checklist",
     "Case Packets",
     "Missing Info",
     "External Exchange Drafts",
@@ -542,6 +543,58 @@ export function CaseProofPage({
       status: "Outside app",
       tone: "warn",
       detail: "Any trial notes, go/no-go, staging scope, or pilot decision remains outside this read-only module."
+    }
+  ];
+  const trialReportBackChecklist: CaseProofSignal[] = [
+    {
+      label: "Workflow clarity",
+      status: "Report back",
+      tone: "good",
+      detail: "Can a lab explain the synthetic clinic-to-lab journey without Tina narrating each step?"
+    },
+    {
+      label: "Packet evidence",
+      status: `${packetRequirementsSummary.ready} ready`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: "Name which generated packet facts looked complete and which missing-info prompts still needed review."
+    },
+    {
+      label: "Missing-info clarity",
+      status: `${humanReviewSummary.attention} attention`,
+      tone: humanReviewSummary.attention > 0 ? "warn" : "good",
+      detail: "Confirm whether the missing-info draft is understandable before any request, note, email, or lab notification exists."
+    },
+    {
+      label: "Route blockers",
+      status: `${exchangeBlockersSummary.blocked} blocked`,
+      tone: "warn",
+      detail: "Report which delivery, exchange, upload, public-link, or production gates still need owner review."
+    }
+  ];
+  const trialReportBackBoundaries: CaseProofSignal[] = [
+    {
+      label: "Report state",
+      status: "Not saved",
+      tone: "neutral",
+      detail: "This checklist is a viewing aid only; it does not store notes, acceptance, decisions, or checklist state."
+    },
+    {
+      label: "Owner follow-up",
+      status: "Outside app",
+      tone: "warn",
+      detail: "Any trial report-back, staging question, or next owner action remains human-owned outside this module."
+    },
+    {
+      label: "Trial approval",
+      status: "Not granted",
+      tone: "warn",
+      detail: "Report-back clarity does not approve staging, pilot, routing, exchange, sending, AI runtime, or PHI behavior."
+    },
+    {
+      label: "Data boundary",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "Use generated demo evidence only; no real patient, file, attachment, lab exchange, or production data is collected."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -2212,6 +2265,36 @@ export function CaseProofPage({
             <h3>Journey Boundaries</h3>
             <div className="caseproof-mini-list">
               {syntheticDemoJourneyBoundaries.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial report-back checklist">
+          <div className="caseproof-mini-group">
+            <h3>Trial Report-Back Checklist</h3>
+            <div className="caseproof-mini-list">
+              {trialReportBackChecklist.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Report-Back Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {trialReportBackBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

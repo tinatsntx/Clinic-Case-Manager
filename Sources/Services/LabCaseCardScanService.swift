@@ -539,7 +539,7 @@ enum LabCaseCardScanService {
             "ORIGINAL OCR:",
             originalOCRText,
             "",
-            "CARD FOCUS OCR FROM FULL/LEFT/ENHANCED PANELS:",
+            "CARD FOCUS OCR FROM FULL/HEADER/LEFT PANELS:",
             trimmedAssistOCRText
         ].joined(separator: "\n")
     }

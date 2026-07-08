@@ -36,13 +36,23 @@ enum LabCasePanColorDetectionService {
         var colorCounts: [ColorFamily: Int] = [:]
     }
 
+    private struct SamplingRegion {
+        let xStart: Double
+        let xEnd: Double
+        let yStart: Double
+        let yEnd: Double
+    }
+
+    private static let broadPanRegion = SamplingRegion(xStart: 0.06, xEnd: 0.94, yStart: 0.16, yEnd: 0.97)
+    private static let lowerPanRegion = SamplingRegion(xStart: 0.04, xEnd: 0.96, yStart: 0.50, yEnd: 0.98)
+
     static func detectPanColor(
         in image: UIImage,
         configuredColorNames: [String]
     ) -> LabCasePanColorDetectionResult? {
         let namesByFamily = configuredColorNamesByFamily(configuredColorNames)
         guard !namesByFamily.isEmpty,
-              let candidate = bestCandidate(from: image),
+              let candidate = bestCandidate(from: image, configuredFamilies: Set(namesByFamily.keys)),
               candidate.confidence >= 0.58,
               let configuredNames = namesByFamily[candidate.family],
               configuredNames.count == 1,
@@ -57,12 +67,22 @@ enum LabCasePanColorDetectionService {
         )
     }
 
-    private static func bestCandidate(from image: UIImage) -> Candidate? {
+    private static func bestCandidate(from image: UIImage, configuredFamilies: Set<ColorFamily>) -> Candidate? {
         guard let bitmap = bitmapData(from: image) else { return nil }
-        let metrics = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height)
+        let lowerMetrics = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, region: lowerPanRegion)
+        if let lowerColorCandidate = bestSaturatedColorCandidate(
+            lowerMetrics,
+            preferredFamilies: configuredFamilies,
+            minimumCoverage: 0.055,
+            minimumPurity: 0.30
+        ) {
+            return lowerColorCandidate
+        }
+
+        let metrics = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, region: broadPanRegion)
         guard metrics.sampledCount > 0 else { return nil }
 
-        if let colorCandidate = bestSaturatedColorCandidate(metrics) {
+        if let colorCandidate = bestSaturatedColorCandidate(metrics, preferredFamilies: configuredFamilies) {
             return colorCandidate
         }
 
@@ -87,19 +107,30 @@ enum LabCasePanColorDetectionService {
         return nil
     }
 
-    private static func bestSaturatedColorCandidate(_ metrics: PixelMetrics) -> Candidate? {
-        guard metrics.saturatedCount > 0,
-              let top = metrics.colorCounts.max(by: { $0.value < $1.value }) else {
+    private static func bestSaturatedColorCandidate(
+        _ metrics: PixelMetrics,
+        preferredFamilies: Set<ColorFamily> = [],
+        minimumCoverage: Double = 0.035,
+        minimumPurity: Double = 0.36
+    ) -> Candidate? {
+        guard metrics.saturatedCount > 0 else {
+            return nil
+        }
+        let eligibleCounts = preferredFamilies.isEmpty
+            ? metrics.colorCounts
+            : metrics.colorCounts.filter { preferredFamilies.contains($0.key) }
+        guard !eligibleCounts.isEmpty,
+              let top = eligibleCounts.max(by: { $0.value < $1.value }) else {
             return nil
         }
 
         let total = Double(metrics.sampledCount)
-        let saturatedTotal = Double(metrics.saturatedCount)
+        let saturatedTotal = Double(eligibleCounts.values.reduce(0, +))
         let coverage = Double(top.value) / total
         let purity = Double(top.value) / saturatedTotal
-        guard coverage >= 0.035, purity >= 0.36 else { return nil }
+        guard coverage >= minimumCoverage, purity >= minimumPurity else { return nil }
 
-        let secondCount = metrics.colorCounts
+        let secondCount = eligibleCounts
             .filter { $0.key != top.key }
             .map(\.value)
             .max() ?? 0
@@ -110,12 +141,17 @@ enum LabCasePanColorDetectionService {
         return Candidate(family: top.key, confidence: confidence)
     }
 
-    private static func metrics(from pixels: [UInt8], width: Int, height: Int) -> PixelMetrics {
+    private static func metrics(
+        from pixels: [UInt8],
+        width: Int,
+        height: Int,
+        region: SamplingRegion
+    ) -> PixelMetrics {
         var metrics = PixelMetrics()
-        let xStart = max(0, Int(Double(width) * 0.06))
-        let xEnd = min(width, Int(Double(width) * 0.94))
-        let yStart = max(0, Int(Double(height) * 0.16))
-        let yEnd = min(height, Int(Double(height) * 0.97))
+        let xStart = max(0, Int(Double(width) * region.xStart))
+        let xEnd = min(width, Int(Double(width) * region.xEnd))
+        let yStart = max(0, Int(Double(height) * region.yStart))
+        let yEnd = min(height, Int(Double(height) * region.yEnd))
         let step = max(1, min(width, height) / 120)
 
         var y = yStart

@@ -77,3 +77,52 @@ test("falls back when configured OpenAI model is unavailable", async (t) => {
   assert.deepEqual(triedModels, ["gpt-5.5", "gpt-5.2"]);
   assert.equal(result.patient_name, "DOE, JOHN");
 });
+
+test("prompt directs lab-card extraction to header crop panels", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let capturedPrompt = "";
+
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options.body));
+    capturedPrompt = body.messages[1].content.find((item) => item.type === "text").text;
+
+    return new Response(JSON.stringify({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              patient_last4: "0464",
+              confidence_by_field: { patient_last4: 0.95 },
+              source_by_field: { patient_last4: "ai" }
+            })
+          }
+        }
+      ]
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  await extractFieldsViaOpenAI({
+    payload: makePayload(),
+    config: {
+      openAIApiKey: "test-key",
+      openAIBaseUrl: "https://api.openai.com/v1",
+      openAIModel: "gpt-5.2",
+      openAIModelFallbacks: [],
+      requestTimeoutMs: 20_000,
+      maxRetries: 0
+    },
+    logger: silentLogger,
+    requestId: "test-request"
+  });
+
+  assert.match(capturedPrompt, /PATIENT \+ SSN HEADER CROP/);
+  assert.match(capturedPrompt, /CONTRAST-ENHANCED HEADER CROP/);
+  assert.match(capturedPrompt, /CARD FOCUS OCR FROM FULL\/HEADER\/LEFT PANELS/);
+});

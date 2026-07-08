@@ -50,6 +50,18 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
         XCTAssertEqual(result?.detectedFamilyName, "Blue")
     }
 
+    func testDetectsRedTrayWhenYellowCardOccupiesUpperFrame() {
+        let image = makeRedTrayWithDominantYellowCardImage()
+
+        let result = LabCasePanColorDetectionService.detectPanColor(
+            in: image,
+            configuredColorNames: ["Yellow", "Red"]
+        )
+
+        XCTAssertEqual(result?.panColorName, "Red")
+        XCTAssertEqual(result?.detectedFamilyName, "Red")
+    }
+
     private func makePanImage(panColor: UIColor) -> UIImage {
         let size = CGSize(width: 260, height: 340)
         return UIGraphicsImageRenderer(size: size).image { context in
@@ -87,6 +99,23 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.cgContext.setStrokeColor(UIColor(white: 0.35, alpha: 1).cgColor)
             context.cgContext.setLineWidth(4)
             context.cgContext.stroke(panRect)
+        }
+    }
+
+    private func makeRedTrayWithDominantYellowCardImage() -> UIImage {
+        let size = CGSize(width: 260, height: 340)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            context.cgContext.setFillColor(UIColor(white: 0.92, alpha: 1).cgColor)
+            context.cgContext.fill(CGRect(origin: .zero, size: size))
+
+            context.cgContext.setFillColor(UIColor(red: 0.88, green: 0.08, blue: 0.07, alpha: 1).cgColor)
+            context.cgContext.fill(CGRect(x: 20, y: 80, width: 220, height: 250))
+
+            context.cgContext.setFillColor(UIColor(red: 0.96, green: 0.82, blue: 0.18, alpha: 1).cgColor)
+            context.cgContext.fill(CGRect(x: 20, y: 30, width: 220, height: 210))
+
+            context.cgContext.setFillColor(UIColor(red: 0.94, green: 0.12, blue: 0.68, alpha: 1).cgColor)
+            context.cgContext.fillEllipse(in: CGRect(x: 84, y: 220, width: 92, height: 54))
         }
     }
 }

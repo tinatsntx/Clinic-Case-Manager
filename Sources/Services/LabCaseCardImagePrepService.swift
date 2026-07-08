@@ -7,6 +7,7 @@ enum LabCaseCardImagePrepService {
     private static let maxCellWidth: CGFloat = 980
     private static let maxCellHeight: CGFloat = 760
     private static let leftVisibleRatio: CGFloat = 0.72
+    private static let patientHeaderHeightRatio: CGFloat = 0.42
     private static let labelHeight: CGFloat = 38
     private static let margin: CGFloat = 24
     private static let panelSpacing: CGFloat = 18
@@ -19,12 +20,16 @@ enum LabCaseCardImagePrepService {
         let leftCard = leftVisibleCrop(from: normalized).flatMap {
             resizedImage($0, maxPixelWidth: maxIntermediateWidth)
         } ?? fullCard
-        let enhancedLeftCard = enhancedReadableImage(from: leftCard) ?? leftCard
+        let patientHeader = patientHeaderCrop(from: normalized).flatMap {
+            resizedImage($0, maxPixelWidth: maxIntermediateWidth)
+        } ?? fullCard
+        let enhancedHeader = enhancedReadableImage(from: patientHeader) ?? patientHeader
 
         return contactSheet(panels: [
             (label: "FULL CARD", image: fullCard),
-            (label: "LEFT FOLDED CARD CROP", image: leftCard),
-            (label: "CONTRAST-ENHANCED LEFT CROP", image: enhancedLeftCard)
+            (label: "PATIENT + SSN HEADER CROP", image: patientHeader),
+            (label: "CONTRAST-ENHANCED HEADER CROP", image: enhancedHeader),
+            (label: "LEFT FOLDED CARD CROP", image: leftCard)
         ])
     }
 
@@ -43,6 +48,18 @@ enum LabCaseCardImagePrepService {
             y: 0,
             width: CGFloat(cgImage.width) * leftVisibleRatio,
             height: CGFloat(cgImage.height)
+        ).integral
+        guard let cropped = cgImage.cropping(to: cropRect) else { return nil }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: .up)
+    }
+
+    private static func patientHeaderCrop(from image: UIImage) -> UIImage? {
+        guard let cgImage = image.cgImage else { return nil }
+        let cropRect = CGRect(
+            x: 0,
+            y: 0,
+            width: CGFloat(cgImage.width),
+            height: max(1, CGFloat(cgImage.height) * patientHeaderHeightRatio)
         ).integral
         guard let cropped = cgImage.cropping(to: cropRect) else { return nil }
         return UIImage(cgImage: cropped, scale: image.scale, orientation: .up)

@@ -1,7 +1,6 @@
 import SwiftUI
 import SwiftData
 import LocalAuthentication
-import BackgroundTasks
 
 @main
 struct ClinicCaseManagerAgentApp: App {

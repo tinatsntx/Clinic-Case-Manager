@@ -205,6 +205,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof guided onboarding section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof gates and next safe action"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial setup handoff surface"'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof workflow boundaries"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Overview/Readiness"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Demo Walkthrough"');
@@ -230,6 +233,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Production Pilot Path"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Pilot Evidence Checklist"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Outcome Brief"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Setup Handoff"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Guided Onboarding"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Next Safe Action"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -250,6 +254,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Sharing blocker");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Protected-data blocker");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No exchange draft is saved, submitted, queued, or persisted.");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Handoff Boundaries");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Handoff summary");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner evidence");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Lab trial question");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Next owner action");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace action");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision record");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "One-page route for scanning the synthetic clinic-to-lab demo before evaluation."
     );
@@ -580,6 +591,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("External Exchange Draft Blockers");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Exchange Draft Interpretation");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof trial setup handoff surface");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Setup Handoff");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Handoff Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("caseproof-next-setup-action");
@@ -634,6 +648,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("External Exchange Draft Blockers");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Exchange Draft Interpretation");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("CaseProof trial setup handoff surface");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Setup Handoff");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Handoff Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("no main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not main-screen tiles");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("not Dashboard tiles");
@@ -722,6 +739,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("External Exchange Draft Blockers");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Exchange Draft Interpretation");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("CaseProof trial setup handoff surface");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial Setup Handoff");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Handoff Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-feature-gate-status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-disabled-safeguards");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("caseproof-next-setup-action");

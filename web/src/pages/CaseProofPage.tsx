@@ -329,6 +329,7 @@ export function CaseProofPage({
     "Production Pilot Path",
     "Pilot Evidence Checklist",
     "Trial Outcome Brief",
+    "Trial Setup Handoff",
     "Guided Onboarding",
     "Gates/Setup",
     "Next Safe Action"
@@ -1597,6 +1598,61 @@ export function CaseProofPage({
       detail: "No AI runtime, diagnostic guidance, treatment planning, or real-case interpretation is available."
     }
   ];
+  const trialSetupHandoff: CaseProofSignal[] = [
+    {
+      label: "Handoff summary",
+      status: "Ready to brief",
+      tone: "good",
+      detail:
+        "Use Trial Outcome Brief, External Exchange Draft Blockers, and Next Safe Action to explain the synthetic trial status in one owner conversation."
+    },
+    {
+      label: "Owner evidence",
+      status: "Outside app",
+      tone: "warn",
+      detail:
+        "Any notes, signoff, staging evidence, support owner, or rollback expectation stays owner-held until a later approved write slice."
+    },
+    {
+      label: "Lab trial question",
+      status: "Scope only",
+      tone: "warn",
+      detail:
+        "Decide whether a controlled staging demo is worth scoping after the lab reviews the synthetic workflow and closed gates."
+    },
+    {
+      label: "Next owner action",
+      status: "Human-owned",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    }
+  ];
+  const trialSetupHandoffBoundaries: CaseProofSignal[] = [
+    {
+      label: "Workspace action",
+      status: "Closed",
+      tone: "neutral",
+      detail: "No workspace provisioning, invite delivery, account creation, or account switching is available."
+    },
+    {
+      label: "Exchange action",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No sending, automatic email, lab exchange, upload, storage, public link, or packet dispatch path is present."
+    },
+    {
+      label: "Decision record",
+      status: "Not saved",
+      tone: "warn",
+      detail: "No approval, acceptance, go/no-go, staging state, pilot state, or trial checklist state is captured."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "The handoff refers only to generated demo proof and does not request real cases, files, identifiers, or PHI."
+    }
+  ];
   const guidedOnboarding: CaseProofSignal[] = [
     {
       label: "First screen",
@@ -2844,6 +2900,36 @@ export function CaseProofPage({
               status="No protected action"
               detail="No sending, uploads, AI review, public links, production flags, account switching, or PHI entry."
             />
+          </div>
+          <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial setup handoff surface">
+            <div className="caseproof-mini-group">
+              <h3>Trial Setup Handoff</h3>
+              <div className="caseproof-mini-list">
+                {trialSetupHandoff.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="caseproof-mini-group">
+              <h3>Handoff Boundaries</h3>
+              <div className="caseproof-mini-list">
+                {trialSetupHandoffBoundaries.map((item) => (
+                  <MiniRow
+                    key={item.label}
+                    label={item.label}
+                    status={item.status}
+                    detail={item.detail}
+                    tone={item.tone}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         </section>
       </section>

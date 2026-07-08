@@ -304,6 +304,7 @@ export function CaseProofPage({
     "Labs",
     "Synthetic Demo Workflow",
     "Demo Walkthrough",
+    "Synthetic Demo Journey",
     "Case Packets",
     "Missing Info",
     "External Exchange Drafts",
@@ -471,6 +472,76 @@ export function CaseProofPage({
       status: "Evaluation",
       tone: "good",
       detail: "Continue to Trial Evaluation, Self-Guided Review, and Trial Readout after scanning this route map."
+    }
+  ];
+  const syntheticDemoJourney: CaseProofSignal[] = [
+    {
+      label: "1. Synthetic clinic",
+      status: "Demo account",
+      tone: "good",
+      detail: "Starts from generated doctor-office workspace posture; no account is created, selected, or switched."
+    },
+    {
+      label: "2. Synthetic lab",
+      status: labSignal.status,
+      tone: labSignal.tone,
+      detail: "Uses the read-only lab-directory posture as demo context without creating a lab connection."
+    },
+    {
+      label: "3. Demo case packet",
+      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail: "Shows generated packet requirements and what a staff reviewer would inspect before any handoff."
+    },
+    {
+      label: "4. Missing-info draft",
+      status: "Draft only",
+      tone: "warn",
+      detail: "Shows a human-review prompt without saving notes, sending a request, or notifying a lab."
+    },
+    {
+      label: "5. Exchange draft",
+      status: `${routeChoicesSummary.clear} preview / ${exchangeBlockersSummary.blocked} blocked`,
+      tone: "warn",
+      detail: "Shows route choices and blockers without delivery, storage, public links, or lab exchange."
+    },
+    {
+      label: "6. Human review",
+      status: `${humanReviewSummary.attention} attention`,
+      tone: humanReviewSummary.attention > 0 ? "warn" : "good",
+      detail: "Keeps packet review human-owned; readiness labels are not approval to send or route."
+    },
+    {
+      label: "7. Next safe action",
+      status: "Human-owned",
+      tone: "warn",
+      detail: nextSetupAction(signals)
+    }
+  ];
+  const syntheticDemoJourneyBoundaries: CaseProofSignal[] = [
+    {
+      label: "Demo data source",
+      status: "Generated only",
+      tone: "good",
+      detail: "The journey uses synthetic proof only and does not request real cases, files, identifiers, or PHI."
+    },
+    {
+      label: "Runtime actions",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No forms, writes, invites, account provisioning, uploads, storage, public links, sending, exchange, or AI runtime."
+    },
+    {
+      label: "Decision state",
+      status: "Not saved",
+      tone: "neutral",
+      detail: "Readiness and route labels are preview only; they do not approve sending, staging, or production pilot."
+    },
+    {
+      label: "Owner handoff",
+      status: "Outside app",
+      tone: "warn",
+      detail: "Any trial notes, go/no-go, staging scope, or pilot decision remains outside this read-only module."
     }
   ];
   const setupChecklist: CaseProofSignal[] = [
@@ -2111,6 +2182,36 @@ export function CaseProofPage({
             <h3>Demo Guardrails</h3>
             <div className="caseproof-mini-list">
               {demoGuardrails.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof synthetic demo journey">
+          <div className="caseproof-mini-group">
+            <h3>Synthetic Demo Journey</h3>
+            <div className="caseproof-mini-list">
+              {syntheticDemoJourney.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Journey Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {syntheticDemoJourneyBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

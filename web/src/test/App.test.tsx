@@ -1198,6 +1198,7 @@ describe("Clinic Case Manager web app", () => {
       "Labs",
       "Synthetic Demo Workflow",
       "Demo Walkthrough",
+      "Synthetic Demo Journey",
       "Case Packets",
       "Missing Info",
       "External Exchange Drafts",
@@ -1847,6 +1848,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(demoWalkthrough).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(demoWalkthrough).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(demoWalkthrough).queryByRole("radio")).not.toBeInTheDocument();
+
+    const syntheticDemoJourney = within(workflow).getByRole("region", {
+      name: "CaseProof synthetic demo journey"
+    });
+    expect(
+      within(syntheticDemoJourney).getByRole("heading", { name: "Synthetic Demo Journey" })
+    ).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("1. Synthetic clinic")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Demo account")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("2. Synthetic lab")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("1 entry")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("3. Demo case packet")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("4. Missing-info draft")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Draft only")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("5. Exchange draft")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("6. Human review")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("7. Next safe action")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByRole("heading", { name: "Journey Boundaries" })).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Demo data source")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Generated only")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Runtime actions")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Decision state")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Not saved")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Owner handoff")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Outside app")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(syntheticDemoJourney).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(syntheticDemoJourney).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(syntheticDemoJourney).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(syntheticDemoJourney).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(syntheticDemoJourney).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(syntheticDemoJourney.querySelector("form")).not.toBeInTheDocument();
 
     const packetSummary = within(mainSurface).getByRole("region", { name: "CaseProof synthetic packet summary" });
     expect(within(packetSummary).getByText("Synthetic packet proof")).toBeInTheDocument();

@@ -27,6 +27,9 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
   expect(screen.queryByText("What is CaseProof?")).not.toBeInTheDocument();
   expect(screen.queryByText("Where do I learn more?")).not.toBeInTheDocument();
+  expect(screen.queryByText("Trial Evaluation Scorecard")).not.toBeInTheDocument();
+  expect(screen.queryByText("Evaluation Signals")).not.toBeInTheDocument();
+  expect(screen.queryByText("Scorecard Boundaries")).not.toBeInTheDocument();
   expect(screen.queryByText("Controlled Staging Demo Readiness")).not.toBeInTheDocument();
   expect(screen.queryByText("Demo Boundaries")).not.toBeInTheDocument();
   expect(screen.queryByText("Controlled Staging Demo Review")).not.toBeInTheDocument();
@@ -82,6 +85,9 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Lab Onboarding Flow")).not.toBeInTheDocument();
     expect(screen.queryByText("Setup Checklist Guide")).not.toBeInTheDocument();
     expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Evaluation Scorecard")).not.toBeInTheDocument();
+    expect(screen.queryByText("Evaluation Signals")).not.toBeInTheDocument();
+    expect(screen.queryByText("Scorecard Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Controlled Staging Demo Readiness")).not.toBeInTheDocument();
     expect(screen.queryByText("Controlled Staging Demo Review")).not.toBeInTheDocument();
     expect(screen.queryByText("Production Pilot Gate Review")).not.toBeInTheDocument();

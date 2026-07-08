@@ -1221,6 +1221,7 @@ describe("Clinic Case Manager web app", () => {
       "Setup Checklist Guide",
       "Trial Execution State",
       "Trial Evaluation",
+      "Trial Evaluation Scorecard",
       "Self-Guided Review",
       "Trial Readout",
       "Trial Decision Brief",
@@ -1765,6 +1766,49 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialEvaluation).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(trialEvaluation).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialEvaluation).queryByRole("combobox")).not.toBeInTheDocument();
+
+    const trialEvaluationScorecard = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial evaluation scorecard section"
+    });
+    expect(
+      within(trialEvaluationScorecard).getByRole("heading", { name: "Trial Evaluation Scorecard" })
+    ).toBeInTheDocument();
+    expect(
+      within(trialEvaluationScorecard).getByText(
+        "Read-only scorecard for judging whether the synthetic demo is followable before owner review."
+      )
+    ).toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).getByText("Scorecard only")).toBeInTheDocument();
+    const trialEvaluationScorecardSurface = within(trialEvaluationScorecard).getByRole("region", {
+      name: "CaseProof trial evaluation scorecard surface"
+    });
+    expect(
+      within(trialEvaluationScorecardSurface).getByRole("heading", { name: "Evaluation Signals" })
+    ).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Workflow clarity")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Lab can follow")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Packet evidence")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Route blockers")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Owner follow-up")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Human-owned")).toBeInTheDocument();
+    expect(
+      within(trialEvaluationScorecardSurface).getByRole("heading", { name: "Scorecard Boundaries" })
+    ).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Score state")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Runtime path")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Data scope")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("AI help")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecardSurface).getByText("Off")).toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialEvaluationScorecard.querySelector("form")).not.toBeInTheDocument();
 
     const selfGuidedReview = within(mainSurface).getByRole("region", {
       name: "CaseProof self-guided review section"
@@ -9834,6 +9878,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
     expect(screen.queryByText("What is CaseProof?")).not.toBeInTheDocument();
     expect(screen.queryByText("Where do I learn more?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Evaluation Scorecard")).not.toBeInTheDocument();
+    expect(screen.queryByText("Evaluation Signals")).not.toBeInTheDocument();
+    expect(screen.queryByText("Scorecard Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Controlled Staging Demo Readiness")).not.toBeInTheDocument();
     expect(screen.queryByText("Demo Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Controlled Staging Demo Review")).not.toBeInTheDocument();

@@ -204,6 +204,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof trial evaluation surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial evaluation scorecard section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial evaluation scorecard surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof self-guided review section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -331,6 +337,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Setup Checklist Guide"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Execution State"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Evaluation Scorecard"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Self-Guided Review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readout"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Decision Brief"');
@@ -833,6 +840,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Quick Answers");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("What is CaseProof?");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Where do I learn more?");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain(
+      "CaseProof trial evaluation scorecard section"
+    );
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Evaluation Scorecard");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Evaluation Signals");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Scorecard Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -939,6 +952,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Quick Answers");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("What is CaseProof?");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Where do I learn more?");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain(
+      "CaseProof trial evaluation scorecard section"
+    );
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Evaluation Scorecard");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Evaluation Signals");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Scorecard Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1089,6 +1108,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Quick Answers");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("What is CaseProof?");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Where do I learn more?");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain(
+      "CaseProof trial evaluation scorecard section"
+    );
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial Evaluation Scorecard");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Evaluation Signals");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Scorecard Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Review");

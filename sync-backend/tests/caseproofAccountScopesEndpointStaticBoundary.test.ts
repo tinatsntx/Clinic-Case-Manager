@@ -109,6 +109,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof module summary"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof module sections"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial milestone map section"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="CaseProof trial milestone map surface"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial lab start here section"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -303,6 +309,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof workflow boundaries"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Overview/Readiness"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Milestone Map"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Demo Walkthrough"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Synthetic Demo Journey"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('"Trial Readiness Questions"');
@@ -797,6 +804,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Staging And Pilot Review");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Review Inputs");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Pilot Prerequisites");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof trial milestone map section");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Milestone Map");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Milestone Path");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Milestone Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof trial runway summary section");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial Runway Summary");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Review Runway");
@@ -900,6 +911,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Staging And Pilot Review");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Review Inputs");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Pilot Prerequisites");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Milestone Map");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Milestone Path");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Milestone Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("CaseProof trial runway summary section");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial Runway Summary");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Review Runway");
@@ -1039,6 +1053,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Staging And Pilot Review");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Review Inputs");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Pilot Prerequisites");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial Milestone Map");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Milestone Path");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Milestone Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain(
       "CaseProof trial runway summary section"
     );

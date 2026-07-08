@@ -1209,6 +1209,7 @@ describe("Clinic Case Manager web app", () => {
       "External Exchange Drafts",
       "Trial Lab Start Here",
       "Trial Demo Route Map",
+      "Trial Milestone Map",
       "Trial Runway Summary",
       "Getting Started",
       "Static Help",
@@ -1317,6 +1318,42 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialDemoRouteMap).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialDemoRouteMap).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialDemoRouteMap.querySelector("form")).not.toBeInTheDocument();
+
+    const trialMilestoneMap = within(mainSurface).getByRole("region", {
+      name: "CaseProof trial milestone map section"
+    });
+    expect(within(trialMilestoneMap).getByRole("heading", { name: "Trial Milestone Map" })).toBeInTheDocument();
+    expect(
+      within(trialMilestoneMap).getByText(
+        "One-screen path from first trial visit to demo review, staging rehearsal, and the closed pilot gate."
+      )
+    ).toBeInTheDocument();
+    expect(within(trialMilestoneMap).getByText("Guidance only")).toBeInTheDocument();
+    const trialMilestoneMapSurface = within(trialMilestoneMap).getByRole("region", {
+      name: "CaseProof trial milestone map surface"
+    });
+    expect(within(trialMilestoneMapSurface).getByRole("heading", { name: "Milestone Path" })).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Demo review")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Staging rehearsal")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Pilot gate")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByRole("heading", { name: "Milestone Boundaries" })).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Workspace")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Demo only")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Runtime actions")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Decisions")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Data scope")).toBeInTheDocument();
+    expect(within(trialMilestoneMapSurface).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(trialMilestoneMap).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialMilestoneMap).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(trialMilestoneMap).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(trialMilestoneMap).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(trialMilestoneMap).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(trialMilestoneMap).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(trialMilestoneMap.querySelector("form")).not.toBeInTheDocument();
 
     const trialRunwaySummary = within(mainSurface).getByRole("region", {
       name: "CaseProof trial runway summary section"
@@ -9776,6 +9813,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "CaseProof dashboard lab-directory snapshot" })).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof setup sections")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
+    expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
+    expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Trial Runway Summary")).not.toBeInTheDocument();
     expect(screen.queryByText("Review Runway")).not.toBeInTheDocument();
     expect(screen.queryByText("Runway Boundaries")).not.toBeInTheDocument();

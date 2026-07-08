@@ -6,6 +6,9 @@ import { ExecutiveReportPage } from "../pages/ExecutiveReportPage";
 
 function expectCaseProofAbsent(container: HTMLElement) {
   expect(container.textContent).not.toMatch(/CaseProof/i);
+  expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
+  expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
+  expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();
   expect(screen.queryByText("Trial Runway Summary")).not.toBeInTheDocument();
   expect(screen.queryByText("Review Runway")).not.toBeInTheDocument();
   expect(screen.queryByText("Runway Boundaries")).not.toBeInTheDocument();
@@ -67,6 +70,9 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.getAllByRole("button", { name: /CaseProof/i })).toHaveLength(1);
     expect(screen.queryByRole("region", { name: /CaseProof/i })).not.toBeInTheDocument();
     expect(screen.queryByText("CaseProof section map")).not.toBeInTheDocument();
+    expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
+    expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
+    expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Synthetic Demo Workflow")).not.toBeInTheDocument();
     expect(screen.queryByText("External Exchange Drafts")).not.toBeInTheDocument();
     expect(screen.queryByText("Getting Started")).not.toBeInTheDocument();

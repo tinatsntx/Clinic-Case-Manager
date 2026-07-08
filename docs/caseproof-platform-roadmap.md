@@ -146,13 +146,14 @@ Core owner-facing ladder:
 1. CaseProof module/tab.
 2. CaseProof readiness panel.
 3. Synthetic demo workflow.
-4. Trial workspace model.
-5. Lab invite/onboarding flow.
-6. Setup checklist.
-7. Static help center.
-8. AI help assistant plan.
-9. Controlled staging demo.
-10. Production pilot gate.
+4. Trial milestone map.
+5. Trial workspace model.
+6. Lab invite/onboarding flow.
+7. Setup checklist.
+8. Static help center.
+9. AI help assistant plan.
+10. Controlled staging demo.
+11. Production pilot gate.
 
 Current expanded module slices:
 
@@ -166,29 +167,30 @@ Current expanded module slices:
 8. Missing-info interpretation.
 9. External exchange draft blockers.
 10. Trial demo route map.
-11. Trial runway summary.
-12. Trial workspace setup snapshot.
-13. Lab invite readiness.
-14. Lab onboarding flow.
-15. Setup checklist guide.
-16. Trial help center.
-17. Trial readout / progress snapshot.
-18. Trial decision brief.
-19. Controlled staging scope brief.
-20. Controlled staging demo readiness.
-21. Controlled staging demo review.
-22. Trial workspace model.
-23. Lab invite/onboarding flow.
-24. Setup checklist.
-25. Static help center.
-26. AI help assistant plan.
-27. Controlled staging demo.
-28. Production pilot gate.
-29. Pilot evidence checklist.
-30. Trial outcome brief.
-31. Trial setup handoff.
-32. Controlled staging prerequisites.
-33. Staging and pilot review.
+11. Trial milestone map.
+12. Trial runway summary.
+13. Trial workspace setup snapshot.
+14. Lab invite readiness.
+15. Lab onboarding flow.
+16. Setup checklist guide.
+17. Trial help center.
+18. Trial readout / progress snapshot.
+19. Trial decision brief.
+20. Controlled staging scope brief.
+21. Controlled staging demo readiness.
+22. Controlled staging demo review.
+23. Trial workspace model.
+24. Lab invite/onboarding flow.
+25. Setup checklist.
+26. Static help center.
+27. AI help assistant plan.
+28. Controlled staging demo.
+29. Production pilot gate.
+30. Pilot evidence checklist.
+31. Trial outcome brief.
+32. Trial setup handoff.
+33. Controlled staging prerequisites.
+34. Staging and pilot review.
 
 Exit criteria:
 

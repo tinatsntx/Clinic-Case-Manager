@@ -315,6 +315,7 @@ export function CaseProofPage({
     "External Exchange Drafts",
     "Trial Lab Start Here",
     "Trial Demo Route Map",
+    "Trial Milestone Map",
     "Trial Runway Summary",
     "Getting Started",
     "Static Help",
@@ -374,6 +375,59 @@ export function CaseProofPage({
   const labSignal =
     signals.find((signal) => signal.label === "Lab directory") ??
     labDirectoryStatus({ labDirectoryEntries, labDirectoryError });
+  const trialMilestoneMap: CaseProofSignal[] = [
+    {
+      label: "First visit",
+      status: "Start here",
+      tone: "good",
+      detail: "Begin in Trial Lab Start Here, then use the Trial Demo Route Map before reviewing packet detail."
+    },
+    {
+      label: "Demo review",
+      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
+      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
+      detail:
+        "Inspect Synthetic Demo Workflow, Case Packet Evidence Preview, Missing Info Interpretation, and External Exchange Draft Blockers."
+    },
+    {
+      label: "Staging rehearsal",
+      status: "Owner-held",
+      tone: "warn",
+      detail: "Controlled Staging Demo Readiness and Controlled Staging Demo Review show rehearsal evidence only."
+    },
+    {
+      label: "Pilot gate",
+      status: "Closed",
+      tone: "warn",
+      detail: "Production Pilot Gate Review and Pilot Gate Next Action keep pilot proof owner-held; no pilot can start here."
+    }
+  ];
+  const trialMilestoneBoundaries: CaseProofSignal[] = [
+    {
+      label: "Workspace",
+      status: "Demo only",
+      tone: "neutral",
+      detail: "No trial workspace provisioning, invite delivery, account switching, or real lab connection is created."
+    },
+    {
+      label: "Runtime actions",
+      status: "Unavailable",
+      tone: "neutral",
+      detail: "No routing, sending, automatic email, upload/storage, public link, lab exchange, or status-event write exists."
+    },
+    {
+      label: "Decisions",
+      status: "Not saved",
+      tone: "neutral",
+      detail: "No notes, answers, acceptance, approval, signoff, go/no-go, staging decision, or pilot decision is captured."
+    },
+    {
+      label: "Data scope",
+      status: "Synthetic only",
+      tone: "good",
+      detail: "No PHI, real patient identifiers, photos, files, OCR text, or real case data is requested or displayed."
+    }
+  ];
   const trialLabStartHere: CaseProofSignal[] = [
     {
       label: "First visit",
@@ -2513,6 +2567,46 @@ export function CaseProofPage({
             <h3>Route Outcomes</h3>
             <div className="caseproof-mini-list">
               {trialDemoRouteOutcomes.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof trial milestone map section">
+        <div className="section-heading">
+          <div>
+            <h2>Trial Milestone Map</h2>
+            <span>One-screen path from first trial visit to demo review, staging rehearsal, and the closed pilot gate.</span>
+          </div>
+          <StatusPill tone="good">Guidance only</StatusPill>
+        </div>
+        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial milestone map surface">
+          <div className="caseproof-mini-group">
+            <h3>Milestone Path</h3>
+            <div className="caseproof-mini-list">
+              {trialMilestoneMap.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="caseproof-mini-group">
+            <h3>Milestone Boundaries</h3>
+            <div className="caseproof-mini-list">
+              {trialMilestoneBoundaries.map((item) => (
                 <MiniRow
                   key={item.label}
                   label={item.label}

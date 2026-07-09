@@ -540,7 +540,12 @@ label {
   min-width: 0;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+.caseproof-workspace-preview-heading > div {
+  flex: 1 1 160px;
 }
 
 .caseproof-workspace-preview-heading div,
@@ -576,6 +581,114 @@ label {
 .caseproof-workspace-preview > small {
   grid-column: 1 / -1;
   color: var(--ccm-secondary-text);
+}
+
+.caseproof-workspace-draft-ready,
+.caseproof-workspace-draft-empty {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.caseproof-workspace-draft-ready {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-left: 3px solid var(--ccm-primary-blue);
+  background: var(--ccm-selected-field);
+}
+
+.caseproof-workspace-draft-heading,
+.caseproof-workspace-draft-empty,
+.caseproof-workspace-preview-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.caseproof-workspace-draft-heading > div,
+.caseproof-workspace-draft-empty > div,
+.caseproof-workspace-draft-facts > div,
+.caseproof-workspace-draft-next {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-workspace-draft-heading span,
+.caseproof-workspace-draft-empty span,
+.caseproof-workspace-draft-facts span,
+.caseproof-workspace-draft-checklist span,
+.caseproof-workspace-draft-next span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.78rem;
+}
+
+.caseproof-workspace-draft-heading strong,
+.caseproof-workspace-draft-empty span,
+.caseproof-workspace-draft-facts strong,
+.caseproof-workspace-draft-next strong {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-workspace-draft-facts,
+.caseproof-workspace-draft-checklist {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.caseproof-workspace-draft-facts > div,
+.caseproof-workspace-draft-checklist > div {
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--ccm-divider);
+  background: var(--ccm-card);
+}
+
+.caseproof-workspace-draft-checklist > div {
+  min-height: 72px;
+  display: grid;
+  align-content: space-between;
+  gap: 7px;
+  border-left: 3px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-draft-checklist > div.caseproof-workspace-draft-checklist-item--good {
+  border-left-color: #1f784c;
+}
+
+.caseproof-workspace-draft-checklist > div.caseproof-workspace-draft-checklist-item--warn {
+  border-left-color: #b47500;
+}
+
+.caseproof-workspace-draft-checklist strong {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.caseproof-workspace-draft-next {
+  padding-block: 10px;
+  border-block: 1px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-draft-empty {
+  padding: 12px;
+  border-left: 3px solid var(--ccm-divider);
+  background: var(--ccm-soft-surface);
+}
+
+.caseproof-workspace-preview-actions {
+  justify-content: flex-end;
+}
+
+.caseproof-workspace-draft-empty button,
+.caseproof-workspace-preview-actions button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
 }
 
 .caseproof-workbench-summary span,
@@ -789,36 +902,12 @@ label {
   border-top-color: #b47500;
 }
 
-.caseproof-guided-review-intro {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 12px 0;
-  border-block: 1px solid var(--ccm-divider);
-}
-
-.caseproof-guided-review-intro > div {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-
-.caseproof-guided-review-intro span,
-.caseproof-guided-review-intro small,
 .caseproof-guided-review-card-heading span,
 .caseproof-guided-review-evidence span {
   color: var(--ccm-secondary-text);
   font-size: 0.78rem;
 }
 
-.caseproof-guided-review-intro strong,
-.caseproof-guided-review-intro small {
-  overflow-wrap: anywhere;
-}
-
-.caseproof-guided-review-intro button,
 .caseproof-guided-review-actions button {
   min-height: 44px;
   display: inline-flex;
@@ -2976,13 +3065,25 @@ textarea {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .caseproof-guided-review-intro,
+  .caseproof-workspace-draft-facts,
+  .caseproof-workspace-draft-checklist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .caseproof-workspace-draft-heading,
+  .caseproof-workspace-draft-empty,
+  .caseproof-workspace-preview-actions,
   .caseproof-guided-review-card-heading {
     display: grid;
   }
 
-  .caseproof-guided-review-intro button {
+  .caseproof-workspace-draft-empty button,
+  .caseproof-workspace-preview-actions button {
     width: 100%;
+  }
+
+  .caseproof-workspace-preview-actions {
+    grid-template-columns: 1fr;
   }
 
   .caseproof-guided-review-progress,

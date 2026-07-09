@@ -44,6 +44,10 @@ import {
   summarizeSyntheticCaseProofTrialPackets,
   type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
+import {
+  createSyntheticCaseProofTrialWorkspaceDraft,
+  type CaseProofSyntheticTrialWorkspaceDraft
+} from "../domain/caseProofSyntheticTrialWorkspaceDraft";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
 type CaseProofTone = "neutral" | "good" | "warn" | "danger";
@@ -98,6 +102,7 @@ const caseProofModuleSections: ReadonlyArray<{
   { label: "Overview/Readiness", phase: "status", target: "caseproof-readiness-status" },
   { label: "Accounts", phase: "status", target: "caseproof-accounts" },
   { label: "Labs", phase: "status", target: "caseproof-labs" },
+  { label: "Trial Workspace Entry Draft", phase: "start", target: "caseproof-synthetic-workbench" },
   { label: "Synthetic Trial Workbench", phase: "demo", target: "caseproof-synthetic-workbench" },
   { label: "Synthetic Demo Workflow", phase: "demo", target: "caseproof-demo-workflow" },
   { label: "Demo Walkthrough", phase: "demo", target: "caseproof-demo-workflow" },
@@ -418,8 +423,13 @@ export function CaseProofPage({
   );
   const [syntheticWorkbenchFilter, setSyntheticWorkbenchFilter] =
     useState<CaseProofSyntheticWorkbenchFilter>("all");
+  const [trialWorkspaceDraft, setTrialWorkspaceDraft] =
+    useState<CaseProofSyntheticTrialWorkspaceDraft | null>(null);
+  const [focusWorkspacePrepareAfterReset, setFocusWorkspacePrepareAfterReset] = useState(false);
   const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
+  const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
+  const prepareTrialWorkspaceButtonRef = useRef<HTMLButtonElement>(null);
   const guidedReviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
   const visibleSyntheticTrialPackets = filterSyntheticCaseProofTrialPackets(
@@ -431,7 +441,10 @@ export function CaseProofPage({
     visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
   const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(selectedSyntheticPacket);
-  const guidedReviewActive = guidedReviewPacketLabel === selectedSyntheticPacket.packetLabel;
+  const trialWorkspaceDraftMatchesSelection =
+    trialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
+  const guidedReviewActive =
+    trialWorkspaceDraftMatchesSelection && guidedReviewPacketLabel === selectedSyntheticPacket.packetLabel;
   const activeGuidedReviewStep = guidedReviewSteps[guidedReviewStepIndex] ?? guidedReviewSteps[0]!;
   const guidedReviewAtFinalStep = guidedReviewStepIndex === guidedReviewSteps.length - 1;
   const activePhase =
@@ -452,6 +465,17 @@ export function CaseProofPage({
       guidedReviewHeadingRef.current?.focus();
     }
   }, [guidedReviewActive, guidedReviewStepIndex]);
+  useEffect(() => {
+    if (trialWorkspaceDraftMatchesSelection && !guidedReviewActive) {
+      trialWorkspaceDraftRef.current?.focus();
+    }
+  }, [guidedReviewActive, trialWorkspaceDraftMatchesSelection]);
+  useEffect(() => {
+    if (!trialWorkspaceDraft && focusWorkspacePrepareAfterReset) {
+      prepareTrialWorkspaceButtonRef.current?.focus();
+      setFocusWorkspacePrepareAfterReset(false);
+    }
+  }, [focusWorkspacePrepareAfterReset, trialWorkspaceDraft]);
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError }),
     {
@@ -2775,9 +2799,13 @@ export function CaseProofPage({
     setGuidedReviewPacketLabel(null);
     setGuidedReviewStepIndex(0);
   };
+  const resetTrialWorkspaceFlow = () => {
+    setTrialWorkspaceDraft(null);
+    resetGuidedReview();
+  };
   const selectSyntheticTrialPacket = (packetLabel: string) => {
     if (packetLabel !== selectedSyntheticPacketLabel) {
-      resetGuidedReview();
+      resetTrialWorkspaceFlow();
     }
     setSelectedSyntheticPacketLabel(packetLabel);
   };
@@ -2790,12 +2818,23 @@ export function CaseProofPage({
       : (nextPackets[0]?.packetLabel ?? firstSyntheticTrialPacket.packetLabel);
 
     if (nextSelectedPacketLabel !== selectedSyntheticPacketLabel) {
-      resetGuidedReview();
+      resetTrialWorkspaceFlow();
     }
     setSyntheticWorkbenchFilter(filter);
     setSelectedSyntheticPacketLabel(nextSelectedPacketLabel);
   };
+  const prepareTrialWorkspacePreview = () => {
+    resetGuidedReview();
+    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
+  };
+  const resetPreparedTrialWorkspacePreview = () => {
+    setFocusWorkspacePrepareAfterReset(true);
+    resetTrialWorkspaceFlow();
+  };
   const beginGuidedReview = () => {
+    if (!trialWorkspaceDraftMatchesSelection) {
+      return;
+    }
     setGuidedReviewPacketLabel(selectedSyntheticPacket.packetLabel);
     setGuidedReviewStepIndex(0);
   };
@@ -2896,33 +2935,120 @@ export function CaseProofPage({
           ))}
         </div>
 
-        <section className="caseproof-workspace-preview" aria-label="Synthetic trial workspace preview">
+        <section className="caseproof-workspace-preview" aria-label="Synthetic trial workspace draft">
           <div className="caseproof-workspace-preview-heading">
             <FlaskConical size={19} />
             <div>
-              <span>Trial workspace preview</span>
+              <span>Trial workspace entry draft</span>
               <strong>{selectedSyntheticPacket.labLabel}</strong>
             </div>
+            <StatusPill tone={trialWorkspaceDraftMatchesSelection ? "good" : "neutral"}>
+              {trialWorkspaceDraftMatchesSelection ? "Preview ready | Not saved" : "Not prepared"}
+            </StatusPill>
           </div>
           <div className="caseproof-workspace-preview-facts">
             <div>
-              <span>Access</span>
-              <strong>Trial reviewer preview</strong>
+              <span>Selected preset</span>
+              <strong>{selectedSyntheticPacket.packetLabel}</strong>
+            </div>
+            <div>
+              <span>Scenario</span>
+              <strong>{selectedSyntheticPacket.readinessLabel}</strong>
             </div>
             <div>
               <span>Data</span>
               <strong>Synthetic only</strong>
             </div>
             <div>
-              <span>State</span>
+              <span>Draft state</span>
               <strong>Read-only | Not saved</strong>
             </div>
-            <div>
-              <span>Provisioning</span>
-              <strong>Unavailable</strong>
-            </div>
           </div>
-          <small>Workspace and invite creation are unavailable in this preview.</small>
+
+          {trialWorkspaceDraftMatchesSelection && trialWorkspaceDraft ? (
+            <section
+              ref={trialWorkspaceDraftRef}
+              className="caseproof-workspace-draft-ready"
+              aria-label="Prepared synthetic workspace entry preview"
+              aria-live="polite"
+              tabIndex={-1}
+            >
+              <div className="caseproof-workspace-draft-heading">
+                <div>
+                  <span>Entry preview ready</span>
+                  <strong>{trialWorkspaceDraft.workspaceLabel}</strong>
+                </div>
+                <StatusPill tone={selectedSyntheticPacket.tone}>
+                  {trialWorkspaceDraft.readinessLabel}
+                </StatusPill>
+              </div>
+              <div className="caseproof-workspace-draft-facts">
+                <div>
+                  <span>Reviewer</span>
+                  <strong>{trialWorkspaceDraft.reviewerLabel}</strong>
+                </div>
+                <div>
+                  <span>Invite</span>
+                  <strong>{trialWorkspaceDraft.inviteLabel}</strong>
+                </div>
+                <div>
+                  <span>Provisioning</span>
+                  <strong>{trialWorkspaceDraft.provisioningLabel}</strong>
+                </div>
+                <div>
+                  <span>Staging</span>
+                  <strong>{trialWorkspaceDraft.stagingLabel}</strong>
+                </div>
+              </div>
+              <div
+                className="caseproof-workspace-draft-checklist"
+                role="list"
+                aria-label="Workspace entry preview checklist"
+              >
+                {trialWorkspaceDraft.checklist.map((item) => (
+                  <div
+                    key={item.key}
+                    className={`caseproof-workspace-draft-checklist-item--${item.tone}`}
+                    role="listitem"
+                  >
+                    <span>{item.label}</span>
+                    <strong>{item.statusLabel}</strong>
+                  </div>
+                ))}
+              </div>
+              <div className="caseproof-workspace-draft-next">
+                <span>Next safe action</span>
+                <strong>{trialWorkspaceDraft.nextAction}</strong>
+              </div>
+              <div className="caseproof-workspace-preview-actions">
+                <button type="button" onClick={beginGuidedReview}>
+                  {guidedReviewActive ? <RotateCcw size={17} /> : <Play size={17} />}
+                  {guidedReviewActive ? "Restart guided demo" : "Begin guided demo"}
+                </button>
+                <button type="button" onClick={resetPreparedTrialWorkspacePreview}>
+                  <RotateCcw size={17} />
+                  Reset preview
+                </button>
+              </div>
+            </section>
+          ) : (
+            <div className="caseproof-workspace-draft-empty">
+              <div>
+                <strong>Entry preview not prepared</strong>
+                <span>The selected packet remains a fixed synthetic preset.</span>
+              </div>
+              <button
+                ref={prepareTrialWorkspaceButtonRef}
+                type="button"
+                onClick={prepareTrialWorkspacePreview}
+              >
+                <ClipboardCheck size={17} />
+                Prepare entry preview
+              </button>
+            </div>
+          )}
+
+          <small>No workspace, account, membership, invite, or delivery state is created.</small>
         </section>
 
         <div className="caseproof-workbench-layout">
@@ -3006,18 +3132,6 @@ export function CaseProofPage({
                   </li>
                 ))}
               </ol>
-            </div>
-
-            <div className="caseproof-guided-review-intro">
-              <div>
-                <span>Guided demo run</span>
-                <strong>Review this packet from intake through human handoff.</strong>
-                <small>Progress is local to this page and resets when the packet changes.</small>
-              </div>
-              <button type="button" onClick={beginGuidedReview}>
-                {guidedReviewActive ? <RotateCcw size={17} /> : <Play size={17} />}
-                {guidedReviewActive ? "Restart guided demo" : "Begin guided demo"}
-              </button>
             </div>
 
             {guidedReviewActive ? (

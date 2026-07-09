@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CaseProofPage } from "../pages/CaseProofPage";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
@@ -39,6 +39,10 @@ function renderCaseProofPage() {
     />
   );
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("CaseProof synthetic trial workbench page", () => {
   it("switches synthetic packets and navigates every visible module stage without runtime controls", () => {
@@ -81,7 +85,13 @@ describe("CaseProof synthetic trial workbench page", () => {
     const phaseSections = [
       {
         phase: "Start",
-        labels: ["Trial Lab Start Here", "Trial Workspace", "Lab Onboarding Flow", "Guided Onboarding"]
+        labels: [
+          "Trial Lab Start Here",
+          "Trial Workspace Entry Draft",
+          "Trial Workspace",
+          "Lab Onboarding Flow",
+          "Guided Onboarding"
+        ]
       },
       {
         phase: "Demo",
@@ -123,26 +133,44 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
     expect(
       within(workbench).queryByRole("button", {
-        name: /save|send|upload|approve|start staging|start pilot|enable production/i
+        name: /save|send|upload|download|approve|provision|deliver invite|create account|route case|start staging|start pilot|enable production|run ai/i
       })
     ).not.toBeInTheDocument();
   });
 
-  it("runs a focus-safe guided synthetic review without persisting workspace or navigation state", () => {
+  it("prepares a workspace entry preview and runs a focus-safe demo without side effects", () => {
     const storageWrite = vi.spyOn(Storage.prototype, "setItem");
     const historyWrite = vi.spyOn(window.history, "pushState");
+    const networkRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const openWindow = vi.spyOn(window, "open");
     renderCaseProofPage();
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
     const workspacePreview = within(workbench).getByRole("region", {
-      name: "Synthetic trial workspace preview"
+      name: "Synthetic trial workspace draft"
     });
     expect(within(workspacePreview).getByText("Synthetic Lab Alpha")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
-    expect(within(workspacePreview).getByText("Workspace and invite creation are unavailable in this preview.")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("No workspace, account, membership, invite, or delivery state is created.")).toBeInTheDocument();
+    expect(within(workspacePreview).queryByRole("button", { name: "Begin guided demo" })).not.toBeInTheDocument();
 
-    fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided demo" }));
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    const preparedPreview = within(workspacePreview).getByRole("region", {
+      name: "Prepared synthetic workspace entry preview"
+    });
+    expect(preparedPreview).toHaveFocus();
+    expect(within(preparedPreview).getByText("Synthetic Lab Alpha trial preview")).toBeInTheDocument();
+    expect(within(preparedPreview).getByText("Not created or delivered")).toBeInTheDocument();
+    expect(within(preparedPreview).getByText("Not provisioned")).toBeInTheDocument();
+    expect(within(preparedPreview).getByText("Blocked pending owner evidence")).toBeInTheDocument();
+    expect(
+      within(preparedPreview).getByRole("list", { name: "Workspace entry preview checklist" })
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(preparedPreview).getByRole("button", { name: "Begin guided demo" }));
     const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     const intakeHeading = within(guidedReview).getByRole("heading", {
       name: "Confirm the synthetic clinic, lab, case type, and intake stage."
@@ -175,8 +203,17 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" }));
     expect(within(workbench).queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
     expect(within(workspacePreview).getByText("Synthetic Lab Beta")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).queryByRole("region", { name: "Prepared synthetic workspace entry preview" })
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided demo" }));
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    const betaPreview = within(workspacePreview).getByRole("region", {
+      name: "Prepared synthetic workspace entry preview"
+    });
+    expect(within(betaPreview).getByText("Synthetic Lab Beta trial preview")).toBeInTheDocument();
+    fireEvent.click(within(betaPreview).getByRole("button", { name: "Begin guided demo" }));
     const restartedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     for (let index = 0; index < 4; index += 1) {
       fireEvent.click(within(restartedReview).getByRole("button", { name: "Next step" }));
@@ -199,10 +236,15 @@ describe("CaseProof synthetic trial workbench page", () => {
       })
     ).toHaveFocus();
 
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Reset preview" }));
+    expect(within(workbench).queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
+    expect(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" })).toHaveFocus();
+
     expect(storageWrite).not.toHaveBeenCalled();
     expect(historyWrite).not.toHaveBeenCalled();
-    expect(guidedReview.querySelector("a,input,select,textarea,form")).toBeNull();
-    storageWrite.mockRestore();
-    historyWrite.mockRestore();
+    expect(networkRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
   });
 });

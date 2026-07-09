@@ -1217,11 +1217,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selectedPacketJourney).getByRole("heading", { name: "Packet journey" })).toBeInTheDocument();
     expect(within(selectedPacketJourney).getAllByRole("listitem")).toHaveLength(5);
     const workspacePreview = within(workbench).getByRole("region", {
-      name: "Synthetic trial workspace preview"
+      name: "Synthetic trial workspace draft"
     });
     expect(within(workspacePreview).getByText("Synthetic Lab Alpha")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
-    expect(within(workbench).getByRole("button", { name: "Begin guided demo" })).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
+    expect(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" })).toBeInTheDocument();
+    expect(within(workbench).queryByRole("button", { name: "Begin guided demo" })).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -1235,6 +1237,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(journeyStages).getByRole("button", { name: "Start" })).toHaveAttribute("aria-pressed", "true");
     for (const sectionLabel of [
       "Trial Lab Start Here",
+      "Trial Workspace Entry Draft",
       "Trial Demo Route Map",
       "Trial Milestone Map",
       "Trial Runway Summary",

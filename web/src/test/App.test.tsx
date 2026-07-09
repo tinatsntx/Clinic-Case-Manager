@@ -2569,9 +2569,31 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialReportBackChecklist).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialReportBackChecklist.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
+    const reportBackToReadiness = within(workflow).getByRole("region", {
+      name: "Trial Report-Back to readiness questions handoff"
+    });
+    expect(
+      within(reportBackToReadiness).getByRole("heading", { name: "Frame the trial readiness questions" })
+    ).toBeInTheDocument();
+    expect(within(reportBackToReadiness).getByText("Next review step")).toBeInTheDocument();
+    expect(
+      within(reportBackToReadiness).getByText(
+        "Question guide only. No response, note, acceptance, decision, staging scope, or approval is captured."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(reportBackToReadiness).getByRole("button", { name: "Open Trial Readiness Questions" })
+    ).toBeInTheDocument();
+
     const trialReadinessQuestions = within(workflow).getByRole("region", {
       name: "CaseProof trial readiness questions"
     });
+    expect(
+      trialReportBackChecklist.compareDocumentPosition(reportBackToReadiness) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      reportBackToReadiness.compareDocumentPosition(trialReadinessQuestions) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(
       within(trialReadinessQuestions).getByRole("heading", { name: "Trial Readiness Questions" })
     ).toBeInTheDocument();

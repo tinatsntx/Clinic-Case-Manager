@@ -118,7 +118,7 @@ const caseProofModuleSections: ReadonlyArray<{
   { label: "Demo Walkthrough", phase: "demo", target: "caseproof-demo-workflow" },
   { label: "Synthetic Demo Journey", phase: "demo", target: "caseproof-demo-workflow" },
   { label: "Trial Report-Back Checklist", phase: "review", target: "caseproof-trial-report-back" },
-  { label: "Trial Readiness Questions", phase: "review", target: "caseproof-demo-workflow" },
+  { label: "Trial Readiness Questions", phase: "review", target: "caseproof-trial-readiness-questions" },
   { label: "Case Packet Evidence Preview", phase: "demo", target: "caseproof-case-packets" },
   { label: "Case Packets", phase: "demo", target: "caseproof-case-packets" },
   { label: "Missing Info Interpretation", phase: "demo", target: "caseproof-missing-info" },
@@ -3058,6 +3058,10 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-report-back");
   };
+  const openTrialReadinessQuestionsFromReportBack = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-readiness-questions");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -4749,7 +4753,7 @@ export function CaseProofPage({
           </div>
         </div>
         <div
-          className="caseproof-trial-readout-next"
+          className="caseproof-review-continuation"
           role="region"
           aria-label="Trial Readout to report-back handoff"
         >
@@ -5446,7 +5450,7 @@ export function CaseProofPage({
         </div>
         <div
           id="caseproof-trial-report-back"
-          className="caseproof-trial-path caseproof-report-back-target"
+          className="caseproof-trial-path caseproof-review-target"
           role="region"
           aria-label="CaseProof trial report-back checklist"
           tabIndex={-1}
@@ -5480,7 +5484,34 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
-        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial readiness questions">
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Trial Report-Back to readiness questions handoff"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Frame the trial readiness questions</h3>
+            <p>
+              Discuss whether the workflow was followable, which setup gaps remain, what controlled staging would
+              require, and which gates must stay closed.
+            </p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialReadinessQuestionsFromReportBack}>
+            <Compass size={17} />
+            Open Trial Readiness Questions
+          </button>
+          <small>
+            Question guide only. No response, note, acceptance, decision, staging scope, or approval is captured.
+          </small>
+        </div>
+        <div
+          id="caseproof-trial-readiness-questions"
+          className="caseproof-trial-path caseproof-review-target"
+          role="region"
+          aria-label="CaseProof trial readiness questions"
+          tabIndex={-1}
+        >
           <div className="caseproof-mini-group">
             <h3>Trial Readiness Questions</h3>
             <div className="caseproof-mini-list">

@@ -122,6 +122,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       '{ label: "Trial Report-Back Checklist", phase: "review", target: "caseproof-trial-report-back" }'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      '{ label: "Trial Readiness Questions", phase: "review", target: "caseproof-trial-readiness-questions" }'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "openTrialReadinessQuestionsFromReportBack"
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readiness Questions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="Guided demo to Trial Readout handoff"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Final checkpoint ready for readout");
@@ -825,6 +832,15 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "Report-back clarity does not approve staging, pilot, routing, exchange, sending, AI runtime, or PHI behavior."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial Readiness Questions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'id="caseproof-trial-readiness-questions"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Trial Report-Back to readiness questions handoff"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Question guide only. No response, note, acceptance, decision, staging scope, or approval is captured."
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Question Boundaries");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Can the lab follow the story?");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Which setup gaps remain?");

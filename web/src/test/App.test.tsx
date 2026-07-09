@@ -2624,6 +2624,25 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialReadinessQuestions).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialReadinessQuestions.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
+    const readinessToEvaluation = within(workflow).getByRole("region", {
+      name: "Trial Readiness Questions to evaluation handoff"
+    });
+    expect(
+      within(readinessToEvaluation).getByRole("heading", { name: "Review the trial evaluation" })
+    ).toBeInTheDocument();
+    expect(within(readinessToEvaluation).getByText("Next review step")).toBeInTheDocument();
+    expect(
+      within(readinessToEvaluation).getByText(
+        "Viewing aid only. No response, score, note, decision, staging scope, approval, or runtime action is captured."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(readinessToEvaluation).getByRole("button", { name: "Continue to Trial Evaluation" })
+    ).toBeInTheDocument();
+    expect(
+      trialReadinessQuestions.compareDocumentPosition(readinessToEvaluation) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
     const packetSummary = within(mainSurface).getByRole("region", { name: "CaseProof synthetic packet summary" });
     expect(within(packetSummary).getByText("Synthetic packet proof")).toBeInTheDocument();
     expect(within(packetSummary).getByText("Synthetic only")).toBeInTheDocument();

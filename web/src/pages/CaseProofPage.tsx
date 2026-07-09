@@ -3062,6 +3062,10 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readiness-questions");
   };
+  const openTrialEvaluationFromReadiness = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-evaluation");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -4451,7 +4455,7 @@ export function CaseProofPage({
 
       <section
         id="caseproof-trial-evaluation"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof trial evaluation section"
         tabIndex={-1}
       >
@@ -5540,6 +5544,27 @@ export function CaseProofPage({
               ))}
             </div>
           </div>
+        </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Trial Readiness Questions to evaluation handoff"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Review the trial evaluation</h3>
+            <p>
+              Compare workflow clarity, packet evidence, blocker posture, and owner follow-up before opening the
+              read-only scorecard.
+            </p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialEvaluationFromReadiness}>
+            <ClipboardCheck size={17} />
+            Continue to Trial Evaluation
+          </button>
+          <small>
+            Viewing aid only. No response, score, note, decision, staging scope, approval, or runtime action is captured.
+          </small>
         </div>
         <div className="caseproof-proof-grid">
           <article className="detail-field">

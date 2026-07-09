@@ -128,6 +128,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "openTrialReadinessQuestionsFromReportBack"
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readiness Questions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialEvaluationFromReadiness");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue to Trial Evaluation");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Trial Readiness Questions to evaluation handoff"'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="Guided demo to Trial Readout handoff"'
     );
@@ -840,6 +845,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Question guide only. No response, note, acceptance, decision, staging scope, or approval is captured."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Viewing aid only. No response, score, note, decision, staging scope, approval, or runtime action is captured."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Question Boundaries");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Can the lab follow the story?");

@@ -479,6 +479,18 @@ export function CaseProofPage({
     trialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
   const savedTrialWorkspaceDraft =
     trialWorkspacePersistence.status === "saved" ? trialWorkspacePersistence.record : null;
+  const savedTrialWorkspacePacket = savedTrialWorkspaceDraft
+    ? syntheticTrialPackets.find(
+        (packet) => packet.packetLabel === savedTrialWorkspaceDraft.packetLabel
+      )
+    : undefined;
+  const savedTrialWorkspaceGuidedStepCount = savedTrialWorkspacePacket
+    ? getSyntheticCaseProofGuidedReviewSteps(savedTrialWorkspacePacket).length
+    : 0;
+  const savedTrialWorkspaceAtFinalStep =
+    savedTrialWorkspaceDraft !== null &&
+    savedTrialWorkspaceDraft.guidedStepIndex !== null &&
+    savedTrialWorkspaceDraft.guidedStepIndex === savedTrialWorkspaceGuidedStepCount - 1;
   const savedTrialWorkspaceDraftMatchesSelection =
     savedTrialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
   const savedGuidedReviewStepIndex = savedTrialWorkspaceDraftMatchesSelection
@@ -509,11 +521,6 @@ export function CaseProofPage({
       guidedReviewHeadingRef.current?.focus();
     }
   }, [guidedReviewActive, guidedReviewStepIndex]);
-  useEffect(() => {
-    if (trialWorkspaceDraftMatchesSelection && !guidedReviewActive) {
-      trialWorkspaceDraftRef.current?.focus();
-    }
-  }, [guidedReviewActive, trialWorkspaceDraftMatchesSelection]);
   useEffect(() => {
     if (!trialWorkspaceDraft && focusWorkspacePrepareAfterReset) {
       prepareTrialWorkspaceButtonRef.current?.focus();
@@ -2880,6 +2887,7 @@ export function CaseProofPage({
     resetGuidedReview();
     setTrialWorkspacePersistenceFeedback(null);
     setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
+    setFocusWorkspaceDraftAfterPersistence(true);
   };
   const resetPreparedTrialWorkspacePreview = () => {
     setFocusWorkspacePrepareAfterReset(true);
@@ -2921,24 +2929,41 @@ export function CaseProofPage({
         : "Browser saving is unavailable. The preview remains available for this session."
     );
   };
-  const openSavedTrialWorkspaceDraft = () => {
-    if (!savedTrialWorkspaceDraft) {
-      return;
-    }
-
-    const savedPacket = syntheticTrialPackets.find(
-      (packet) => packet.packetLabel === savedTrialWorkspaceDraft.packetLabel
-    );
-    if (!savedPacket) {
+  const restoreSavedTrialWorkspaceDraft = (startGuidedReview: boolean) => {
+    if (!savedTrialWorkspaceDraft || !savedTrialWorkspacePacket) {
       return;
     }
 
     setSyntheticWorkbenchFilter("all");
-    setSelectedSyntheticPacketLabel(savedPacket.packetLabel);
+    setSelectedSyntheticPacketLabel(savedTrialWorkspacePacket.packetLabel);
+    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(savedTrialWorkspacePacket));
+    if (startGuidedReview) {
+      const stepIndex = savedTrialWorkspaceDraft.guidedStepIndex ?? 0;
+      setGuidedReviewPacketLabel(savedTrialWorkspacePacket.packetLabel);
+      setGuidedReviewStepIndex(stepIndex);
+      setFocusWorkspaceDraftAfterPersistence(false);
+      if (savedTrialWorkspaceDraft.guidedStepIndex === null) {
+        persistGuidedReviewStep(
+          stepIndex,
+          savedTrialWorkspacePacket.packetLabel,
+          savedTrialWorkspaceGuidedStepCount
+        );
+      } else {
+        setTrialWorkspacePersistenceFeedback(
+          `Continuing saved synthetic demo at step ${stepIndex + 1} of ${savedTrialWorkspaceGuidedStepCount}.`
+        );
+      }
+      return;
+    }
+
     resetGuidedReview();
-    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(savedPacket));
-    setTrialWorkspacePersistenceFeedback(`Opened saved synthetic draft ${savedPacket.packetLabel}.`);
+    setTrialWorkspacePersistenceFeedback(
+      `Opened saved synthetic draft ${savedTrialWorkspacePacket.packetLabel}.`
+    );
     setFocusWorkspaceDraftAfterPersistence(true);
+  };
+  const openSavedTrialWorkspaceDraft = () => {
+    restoreSavedTrialWorkspaceDraft(false);
   };
   const removeSavedTrialWorkspaceDraft = () => {
     const result = clearSyntheticCaseProofTrialWorkspaceDraft({
@@ -2964,14 +2989,18 @@ export function CaseProofPage({
       setFocusWorkspaceDraftAfterPersistence(true);
     }
   };
-  const persistGuidedReviewStep = (stepIndex: number) => {
-    if (!savedTrialWorkspaceDraftMatchesSelection) {
+  const persistGuidedReviewStep = (
+    stepIndex: number,
+    packetLabel = selectedSyntheticPacket.packetLabel,
+    guidedStepCount = guidedReviewSteps.length
+  ) => {
+    if (savedTrialWorkspaceDraft?.packetLabel !== packetLabel) {
       return;
     }
 
     const result = saveSyntheticCaseProofTrialWorkspaceDraft(
       {
-        packetLabel: selectedSyntheticPacket.packetLabel,
+        packetLabel,
         guidedStepIndex: stepIndex
       },
       {
@@ -2982,9 +3011,9 @@ export function CaseProofPage({
     if (result.status === "saved") {
       setTrialWorkspacePersistence(result);
       setTrialWorkspacePersistenceFeedback(
-        stepIndex === guidedReviewSteps.length - 1
+        stepIndex === guidedStepCount - 1
           ? "Final guided checkpoint saved on this browser. This is not an approval, route, or send decision."
-          : `Guided step ${stepIndex + 1} of ${guidedReviewSteps.length} saved on this browser.`
+          : `Guided step ${stepIndex + 1} of ${guidedStepCount} saved on this browser.`
       );
       return;
     }
@@ -3016,6 +3045,25 @@ export function CaseProofPage({
     }
     setGuidedReviewStepIndex(stepIndex);
     persistGuidedReviewStep(stepIndex);
+  };
+  const openDemoFromEntryCue = () => {
+    if (guidedReviewActive) {
+      guidedReviewHeadingRef.current?.focus({ preventScroll: true });
+      guidedReviewHeadingRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "center"
+      });
+      return;
+    }
+    if (savedTrialWorkspaceDraft) {
+      restoreSavedTrialWorkspaceDraft(true);
+      return;
+    }
+    if (trialWorkspaceDraftMatchesSelection) {
+      beginGuidedReview();
+      return;
+    }
+    prepareTrialWorkspacePreview();
   };
   const trialWorkspaceDraftStatus = savedTrialWorkspaceDraftMatchesSelection
     ? savedGuidedReviewStepIndex === null
@@ -3067,6 +3115,86 @@ export function CaseProofPage({
       : savedGuidedReviewAtFinalStep
         ? "Review final demo step"
         : "Continue guided demo";
+  const demoEntryStorageLabel = guidedReviewActive
+    ? savedTrialWorkspaceDraftMatchesSelection
+      ? "Saved in this browser"
+      : "Session only"
+    : savedTrialWorkspaceDraft
+      ? "Saved in this browser"
+      : trialWorkspacePersistence.status === "unavailable"
+        ? "Session only | Browser save unavailable"
+        : trialWorkspacePersistence.status === "invalid"
+          ? "Session only | Invalid saved state discarded"
+          : syntheticDraftPersistenceAllowed
+            ? "Session only until explicitly saved"
+            : "Session only | Local saving disabled";
+  const demoEntry: {
+    readonly title: string;
+    readonly detail: string;
+    readonly progressLabel: string;
+    readonly actionLabel: string;
+    readonly packetLabel: string;
+    readonly tone: CaseProofTone;
+  } = (() => {
+    if (guidedReviewActive) {
+      return {
+        title: "Guided demo in progress",
+        detail: `Return to the current ${selectedSyntheticPacket.packetLabel} checkpoint without changing progress.`,
+        progressLabel: `Step ${guidedReviewStepIndex + 1} of ${guidedReviewSteps.length} open`,
+        actionLabel: `Return to step ${guidedReviewStepIndex + 1}`,
+        packetLabel: selectedSyntheticPacket.packetLabel,
+        tone: "good"
+      };
+    }
+    if (savedTrialWorkspaceDraft && savedTrialWorkspacePacket) {
+      if (savedTrialWorkspaceDraft.guidedStepIndex === null) {
+        return {
+          title: "Saved demo ready",
+          detail: `${savedTrialWorkspacePacket.packetLabel} is saved in this browser and ready to begin. Nothing was shared or sent.`,
+          progressLabel: "Ready to begin",
+          actionLabel: "Begin saved demo",
+          packetLabel: savedTrialWorkspacePacket.packetLabel,
+          tone: "good"
+        };
+      }
+      if (savedTrialWorkspaceAtFinalStep) {
+        return {
+          title: "Review the saved final checkpoint",
+          detail: `${savedTrialWorkspacePacket.packetLabel} reached its final guided step. This is review-only, not approval or sending.`,
+          progressLabel: "Final checkpoint saved",
+          actionLabel: "Review final step",
+          packetLabel: savedTrialWorkspacePacket.packetLabel,
+          tone: "warn"
+        };
+      }
+      return {
+        title: "Continue your saved demo",
+        detail: `Resume ${savedTrialWorkspacePacket.packetLabel} at the exact browser-local checkpoint.`,
+        progressLabel: `Step ${savedTrialWorkspaceDraft.guidedStepIndex + 1} of ${savedTrialWorkspaceGuidedStepCount} saved`,
+        actionLabel: "Continue saved demo",
+        packetLabel: savedTrialWorkspacePacket.packetLabel,
+        tone: "good"
+      };
+    }
+    if (trialWorkspaceDraftMatchesSelection) {
+      return {
+        title: "Demo setup ready",
+        detail: `${selectedSyntheticPacket.packetLabel} is prepared for the five-step synthetic review.`,
+        progressLabel: "Ready to begin",
+        actionLabel: "Begin demo",
+        packetLabel: selectedSyntheticPacket.packetLabel,
+        tone: "good"
+      };
+    }
+    return {
+      title: "Start the synthetic demo",
+      detail: "Prepare a read-only demo workspace using generated packet evidence and closed runtime actions.",
+      progressLabel: "Not started",
+      actionLabel: "Start demo",
+      packetLabel: selectedSyntheticPacket.packetLabel,
+      tone: "neutral"
+    };
+  })();
 
   return (
     <div className="page-stack caseproof-module">
@@ -3081,6 +3209,38 @@ export function CaseProofPage({
           <StatusPill tone={signals[0].tone}>{signals[0].status}</StatusPill>
         </div>
       </header>
+
+      <section className="caseproof-demo-entry" aria-label="CaseProof demo start">
+        <div className="caseproof-demo-entry-copy">
+          <span>First visit</span>
+          <h2>{demoEntry.title}</h2>
+          <p>{demoEntry.detail}</p>
+        </div>
+        <div className="caseproof-demo-entry-action">
+          <StatusPill tone={demoEntry.tone}>{demoEntry.progressLabel}</StatusPill>
+          <button type="button" onClick={openDemoFromEntryCue}>
+            <Play size={17} />
+            {demoEntry.actionLabel}
+          </button>
+        </div>
+        <div className="caseproof-demo-entry-facts" aria-label="CaseProof demo start status">
+          <div>
+            <span>Demo preset</span>
+            <strong>{demoEntry.packetLabel}</strong>
+          </div>
+          <div>
+            <span>Progress</span>
+            <strong>{demoEntry.progressLabel}</strong>
+          </div>
+          <div>
+            <span>Data</span>
+            <strong>Synthetic only</strong>
+          </div>
+        </div>
+        <small>
+          {demoEntryStorageLabel}. No workspace, invite, route, approval, or send state is created.
+        </small>
+      </section>
 
       <section className="content-band caseproof-summary-card" aria-label="CaseProof module summary">
         <div className="section-heading">

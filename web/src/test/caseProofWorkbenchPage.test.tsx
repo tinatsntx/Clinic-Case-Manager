@@ -156,10 +156,17 @@ describe("CaseProof synthetic trial workbench page", () => {
     const openWindow = vi.spyOn(window, "open");
     renderCaseProofPage();
 
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
     const workspacePreview = within(workbench).getByRole("region", {
       name: "Synthetic trial workspace draft"
     });
+    expect(within(demoEntry).getByRole("heading", { name: "Start the synthetic demo" })).toBeInTheDocument();
+    expect(within(demoEntry).getAllByText("Not started")).toHaveLength(2);
+    expect(within(demoEntry).getByText("Synthetic only")).toBeInTheDocument();
+    expect(
+      demoEntry.compareDocumentPosition(workbench) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(within(workspacePreview).getByText("Synthetic Lab Alpha")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
@@ -171,11 +178,13 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).toBeInTheDocument();
     expect(within(workspacePreview).queryByRole("button", { name: "Begin guided demo" })).not.toBeInTheDocument();
 
-    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Start demo" }));
     const preparedPreview = within(workspacePreview).getByRole("region", {
       name: "Prepared synthetic workspace entry preview"
     });
     expect(preparedPreview).toHaveFocus();
+    expect(within(demoEntry).getByRole("heading", { name: "Demo setup ready" })).toBeInTheDocument();
+    expect(within(demoEntry).getByRole("button", { name: "Begin demo" })).toBeInTheDocument();
     expect(within(preparedPreview).getByText("Synthetic Lab Alpha trial preview")).toBeInTheDocument();
     expect(within(preparedPreview).getByText("Not created or delivered")).toBeInTheDocument();
     expect(within(preparedPreview).getByText("Not provisioned")).toBeInTheDocument();
@@ -184,7 +193,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       within(preparedPreview).getByRole("list", { name: "Workspace entry preview checklist" })
     ).toBeInTheDocument();
 
-    fireEvent.click(within(preparedPreview).getByRole("button", { name: "Begin guided demo" }));
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Begin demo" }));
     const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     const intakeHeading = within(guidedReview).getByRole("heading", {
       name: "Confirm the synthetic clinic, lab, case type, and intake stage."
@@ -192,6 +201,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(intakeHeading).toHaveFocus();
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(1);
     expect(within(guidedReview).getByText("Step 1 of 5 | Session only")).toBeInTheDocument();
+    expect(within(demoEntry).getByRole("heading", { name: "Guided demo in progress" })).toBeInTheDocument();
+    const returnToCurrentStep = within(demoEntry).getByRole("button", { name: "Return to step 1" });
+    fireEvent.click(returnToCurrentStep);
+    expect(intakeHeading).toHaveFocus();
     expect(
       within(guidedReview).getByText(
         "Workspace context stays synthetic; no workspace or review decision is saved."
@@ -310,6 +323,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).toBeInTheDocument();
     expect(within(savedPreview).queryByRole("button", { name: "Save draft locally" })).not.toBeInTheDocument();
     expect(within(savedPreview).getByRole("button", { name: "Remove saved draft" })).toBeInTheDocument();
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(within(demoEntry).getByRole("heading", { name: "Saved demo ready" })).toBeInTheDocument();
+    expect(within(demoEntry).getByRole("button", { name: "Begin saved demo" })).toBeInTheDocument();
 
     const serialized = window.localStorage.getItem(
       CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY
@@ -421,7 +437,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(workbench).queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
     expect(within(workspacePreview).getByText("Step 3 of 5 saved")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Continue at guided step 3")).toBeInTheDocument();
-    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Continue guided demo" }));
+    let demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(within(demoEntry).getByRole("heading", { name: "Continue your saved demo" })).toBeInTheDocument();
+    expect(within(demoEntry).getAllByText("Step 3 of 5 saved")).toHaveLength(2);
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Continue saved demo" }));
 
     guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(3);
@@ -459,7 +478,11 @@ describe("CaseProof synthetic trial workbench page", () => {
       name: "Synthetic trial workspace draft"
     });
     expect(within(workspacePreview).getByRole("button", { name: "Review final demo step" })).toBeInTheDocument();
-    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Review final demo step" }));
+    demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      within(demoEntry).getByRole("heading", { name: "Review the saved final checkpoint" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Review final step" }));
     guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(5);
     expect(
@@ -483,6 +506,20 @@ describe("CaseProof synthetic trial workbench page", () => {
         window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
       )
     ).toMatchObject({ packetLabel: "SYN-TRIAL-001", guidedStepIndex: 0 });
+
+    demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(within(demoEntry).getByText("SYN-TRIAL-001")).toBeInTheDocument();
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Continue saved demo" }));
+    expect(
+      within(workbench).getByRole("button", { name: "Open SYN-TRIAL-001" })
+    ).toHaveAttribute("aria-pressed", "true");
+    guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(guidedReview).getByRole("progressbar")).toHaveValue(1);
+    expect(
+      within(guidedReview).getByRole("heading", {
+        name: "Confirm the synthetic clinic, lab, case type, and intake stage."
+      })
+    ).toHaveFocus();
 
     const serialized =
       window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "";
@@ -515,6 +552,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     } satisfies Storage;
 
     renderCaseProofPage({ persistenceEnabled: true, storage: unavailableStorage });
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
     const workspacePreview = within(workbench).getByRole("region", {
       name: "Synthetic trial workspace draft"
@@ -524,7 +562,8 @@ describe("CaseProof synthetic trial workbench page", () => {
         "Browser saving is unavailable. Prepared previews remain in memory for this session."
       )
     ).toBeInTheDocument();
-    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    expect(within(demoEntry).getByText(/Session only \| Browser save unavailable/)).toBeInTheDocument();
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Start demo" }));
     const preparedPreview = within(workspacePreview).getByRole("region", {
       name: "Prepared synthetic workspace entry preview"
     });

@@ -45,6 +45,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 33. The product must include Controlled Staging Prerequisites that explain owner setup evidence, missing setup items, workspace prerequisite, safety prerequisite, runtime prerequisite, and still-closed gates without saving notes, signoff, staging decisions, checklist state, invite/workspace/account changes, delivery, exchange, AI runtime, production behavior, or PHI behavior.
 34. The product must include Staging And Pilot Review guidance that makes owner review inputs and production pilot prerequisites self-serve without saving notes, decisions, signoff, checklist state, staging requests, pilot state, invite/workspace/account changes, delivery, exchange, AI runtime, production enablement, controlled staging start, production pilot start, real case entry, or PHI behavior.
 35. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
+36. The module must provide a prominent first-visit Start/Continue cue before its long content. The cue must derive status from the existing synthetic preset and gated pointer, prepare without automatically saving, resume the exact saved packet/checkpoint, keep production session-only, and add no account, completion, decision, routing, approval, or delivery state.
 
 ## Visible Product Ladder
 
@@ -88,6 +89,8 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 38. Staging and pilot review.
 
 ## Current Visible Module State
+
+Current first-visit entry update: the module now places `CaseProof demo start` directly below its header. A first-time user sees the selected synthetic preset, Not started posture, synthetic-only boundary, and one Start action before the long module content. The same cue becomes setup ready, saved ready, saved checkpoint, saved final checkpoint, or guided demo in progress from existing state. Start only prepares the immutable preview, Continue restores the exact saved packet/checkpoint, and an active action returns focus to the current review heading. No new persistence field, storage key, completion state, answer, note, decision, identity, invite, provisioning, route, approval, send, or production behavior exists.
 
 Current continue-demo update: an explicitly enabled Vite development build may persist one synthetic trial-workspace draft pointer in the local browser. The strict v2 record contains only schema version, one allowlisted fixed synthetic packet label, save time, and a nullable bounded guided-step index; the module re-derives all visible details from the immutable preset and shows ready-to-begin, continue-after-reload, final-checkpoint review, restart, preset-changed, remove, invalid-record, and storage-unavailable states. Valid v1 pointers migrate without inventing guided progress. References below to unsaved or non-persisted trial state mean no backend workspace/account/invite/checklist answer/review note/decision state is created. A final saved checkpoint is not approval, routing, sending, or completion of human review. Production builds cannot enable this local path, and it remains separate from invite delivery, provisioning, sending, uploads, public links, lab exchange, AI, PHI, and production behavior.
 

@@ -20,6 +20,8 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Open saved draft")).not.toBeInTheDocument();
   expect(screen.queryByText("Remove saved draft")).not.toBeInTheDocument();
   expect(screen.queryByText("Prepare new preview")).not.toBeInTheDocument();
+  expect(screen.queryByText("Continue saved demo")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "CaseProof demo start" })).not.toBeInTheDocument();
   expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();
@@ -110,6 +112,8 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Open saved draft")).not.toBeInTheDocument();
     expect(screen.queryByText("Remove saved draft")).not.toBeInTheDocument();
     expect(screen.queryByText("Prepare new preview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Continue saved demo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof demo start" })).not.toBeInTheDocument();
     expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();

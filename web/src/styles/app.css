@@ -467,6 +467,83 @@ label {
   padding-bottom: 4px;
 }
 
+.caseproof-demo-entry {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 20px;
+  align-items: center;
+  padding: 16px 0;
+  border-block: 1px solid var(--ccm-divider);
+}
+
+.caseproof-demo-entry-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.caseproof-demo-entry-copy > span,
+.caseproof-demo-entry-facts span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.78rem;
+}
+
+.caseproof-demo-entry-copy h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: 0;
+}
+
+.caseproof-demo-entry-copy p {
+  margin: 0;
+  color: var(--ccm-secondary-text);
+}
+
+.caseproof-demo-entry-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.caseproof-demo-entry-action button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.caseproof-demo-entry-facts {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-demo-entry-facts > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ccm-divider);
+}
+
+.caseproof-demo-entry-facts strong,
+.caseproof-demo-entry > small {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-demo-entry > small {
+  grid-column: 1 / -1;
+  color: var(--ccm-secondary-text);
+}
+
 .caseproof-summary-card {
   display: grid;
   gap: 14px;
@@ -3092,6 +3169,20 @@ textarea {
   .caseproof-stage-tabs,
   .caseproof-workbench-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .caseproof-demo-entry,
+  .caseproof-demo-entry-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-demo-entry-action {
+    display: grid;
+    justify-content: stretch;
+  }
+
+  .caseproof-demo-entry-action button {
+    width: 100%;
   }
 
   .caseproof-workspace-preview {

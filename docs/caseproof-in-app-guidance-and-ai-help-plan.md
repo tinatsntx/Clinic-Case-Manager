@@ -13,6 +13,7 @@ This plan is docs-only. It enables no AI runtime, no clinical behavior, no produ
 Before any AI help assistant exists, CaseProof should provide static guidance:
 
 - A synthetic trial packet workbench with transient status filters, an owner-facing trial-workspace entry draft lifecycle, and a five-checkpoint guided demo. The workspace draft must use only fixed immutable presets, show not-created/not-provisioned boundaries, hand the matching snapshot into the guided run, and reset cleanly. An explicitly gated development build may save only the preset pointer, save time, and nullable bounded guided-step index; it must never save answers, notes, decisions, identity, or runtime actions.
+- A prominent first-visit Start/Continue cue before the long module content that shows the synthetic preset, progress posture, data boundary, storage posture, and one next action from existing state. Start must prepare without automatically saving, saved actions must resume the exact packet/checkpoint, and active actions must restore review focus.
 - A guided Start / Demo / Review / Staging / Status navigator for the visible module.
 - Getting Started / Setup Checklist.
 - Module overview explaining what CaseProof does.
@@ -49,6 +50,8 @@ Before any AI help assistant exists, CaseProof should provide static guidance:
 Static help should be available inside the CaseProof module and may link to docs or render concise docs-backed copy. It should avoid giant marketing text; the goal is operational guidance.
 
 ## Current Module Guidance Surface
+
+Current first-visit guidance update: `CaseProof demo start` now appears directly after the module header. It presents Not started, setup ready, saved ready, saved checkpoint, saved final checkpoint, and active guided-review states without adding a new state model. The cue reuses the immutable presets, in-memory workspace preview, strict v2 pointer, and existing focus-safe handlers; it does not call storage or network code directly. Production remains session-only even when the build flag is requested. The next cohesive guidance milestone is a read-only handoff from the final guided checkpoint to the existing Trial Readout/report-back path without storing completion, answers, notes, decisions, or approvals.
 
 Current continue-demo guidance update: when the strict development-only web flag is enabled, the Synthetic Trial Workbench may save one browser-local v2 pointer containing only schema version, a fixed allowlisted synthetic packet label, save time, and a nullable bounded guided-step index. Valid v1 pointers migrate to ready-to-begin without invented progress. The visible draft is always reconstructed from docs-aligned immutable demo data. The module explains ready to begin, continue after reload, final checkpoint review, restart, preset changed, invalid discarded, storage unavailable, and production-disabled posture. References below to no persisted state mean no backend, identity, invite, checklist answer, review note, decision, approval, routing, sending, or protected state is saved; no AI help or case-review runtime is involved.
 

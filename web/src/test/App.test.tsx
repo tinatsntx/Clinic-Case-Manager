@@ -1191,22 +1191,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(summary).getByText("Primary navigation module with one compact Dashboard shortcut.")).toBeInTheDocument();
     expect(within(summary).getByText("Next setup action")).toBeInTheDocument();
 
+    const workbench = within(mainSurface).getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    expect(within(workbench).getByRole("heading", { name: "Synthetic Trial Workbench" })).toBeInTheDocument();
+    expect(within(workbench).getByText("3 demo packets")).toBeInTheDocument();
+    expect(within(workbench).getByText("Preview only")).toBeInTheDocument();
+    const inbox = within(workbench).getByLabelText("Synthetic demo packet inbox");
+    expect(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-002" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    const selectedPacketDetail = within(workbench).getByRole("region", {
+      name: "Selected synthetic packet detail"
+    });
+    expect(within(selectedPacketDetail).getByRole("heading", { name: "SYN-TRIAL-001" })).toBeInTheDocument();
+    expect(within(selectedPacketDetail).getByText("Pending human review")).toBeInTheDocument();
+    expect(within(selectedPacketDetail).getByText("Review packet evidence")).toBeInTheDocument();
+    expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workbench).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workbench).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+
     const moduleSections = within(mainSurface).getByRole("region", { name: "CaseProof module sections" });
+    expect(within(moduleSections).getByRole("heading", { name: "Guided module navigator" })).toBeInTheDocument();
+    const journeyStages = within(moduleSections).getByRole("group", { name: "CaseProof journey stages" });
+    expect(within(journeyStages).getAllByRole("button")).toHaveLength(5);
+    expect(within(journeyStages).getByRole("button", { name: "Start" })).toHaveAttribute("aria-pressed", "true");
     for (const sectionLabel of [
-      "Overview/Readiness",
-      "Accounts",
-      "Labs",
-      "Synthetic Demo Workflow",
-      "Demo Walkthrough",
-      "Synthetic Demo Journey",
-      "Trial Report-Back Checklist",
-      "Trial Readiness Questions",
-      "Case Packet Evidence Preview",
-      "Case Packets",
-      "Missing Info Interpretation",
-      "Missing Info",
-      "External Exchange Draft Blockers",
-      "External Exchange Drafts",
       "Trial Lab Start Here",
       "Trial Demo Route Map",
       "Trial Milestone Map",
@@ -1219,32 +1234,10 @@ describe("Clinic Case Manager web app", () => {
       "Lab Invite Readiness",
       "Lab Onboarding Flow",
       "Setup Checklist Guide",
-      "Trial Execution State",
-      "Trial Evaluation",
-      "Trial Evaluation Scorecard",
-      "Trial Review Worksheet",
-      "Self-Guided Review",
-      "Review-To-Readout Handoff",
-      "Trial Readout",
-      "Readout-To-Decision Brief",
-      "Trial Decision Brief",
-      "Controlled Staging Scope Brief",
-      "Controlled Staging Readiness",
-      "Controlled Staging Demo Readiness",
-      "Controlled Staging Demo Review",
-      "Production Pilot Path",
-      "Pilot Evidence Checklist",
-      "Production Pilot Gate Review",
-      "Pilot Gate Next Action",
-      "Trial Outcome Brief",
       "Trial Setup Handoff",
-      "Controlled Staging Prerequisites",
-      "Staging And Pilot Review",
-      "Guided Onboarding",
-      "Gates/Setup",
-      "Next Safe Action"
+      "Guided Onboarding"
     ]) {
-      expect(within(moduleSections).getByText(sectionLabel)).toBeInTheDocument();
+      expect(within(moduleSections).getByRole("button", { name: sectionLabel })).toBeInTheDocument();
     }
 
     const trialLabStartHere = within(mainSurface).getByRole("region", {
@@ -2800,9 +2793,14 @@ describe("Clinic Case Manager web app", () => {
     expect(within(mainSurface).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(mainSurface).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(mainSurface).queryByRole("combobox")).not.toBeInTheDocument();
-    expect(within(mainSurface).getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
-      "Open setup details"
-    ]);
+    expect(within(summary).getByRole("button", { name: "Open setup details" })).toBeInTheDocument();
+    expect(within(inbox).getAllByRole("button")).toHaveLength(3);
+    expect(within(journeyStages).getAllByRole("button")).toHaveLength(5);
+    expect(
+      within(mainSurface).queryByRole("button", {
+        name: /save|send|upload|approve|start staging|start pilot|enable production/i
+      })
+    ).not.toBeInTheDocument();
     expect(storageSet.mock.calls.some(([key, value]) => /caseproof|account|lab|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);
     expect(storageRemove.mock.calls.some(([key]) => /caseproof|account|lab|packet/i.test(String(key)))).toBe(false);
 

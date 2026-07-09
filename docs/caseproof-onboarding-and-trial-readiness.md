@@ -50,44 +50,46 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 
 1. CaseProof module/tab.
 2. CaseProof readiness panel.
-3. Synthetic demo workflow.
-4. Synthetic demo journey.
-5. Trial report-back checklist.
-6. Trial readiness questions.
-7. Case packet evidence preview.
-8. Missing-info interpretation.
-9. External exchange draft blockers.
-10. Trial demo route map.
-11. Trial milestone map.
-12. Trial runway summary.
-13. Trial workspace setup snapshot.
-14. Lab invite readiness.
-15. Lab onboarding flow.
-16. Setup checklist guide.
-17. Trial help center with quick answers.
-18. Trial evaluation scorecard.
-19. Trial review worksheet.
-20. Trial readout / progress snapshot.
-21. Trial decision brief.
-22. Controlled staging scope brief.
-23. Controlled staging demo readiness.
-24. Trial workspace model.
-25. Lab invite/onboarding flow.
-26. Setup checklist.
-27. Static help center.
-28. AI help assistant plan.
-29. Controlled staging demo.
-30. Production pilot gate.
-31. Pilot evidence checklist.
-32. Pilot gate next action.
-33. Trial outcome brief.
-34. Trial setup handoff.
-35. Controlled staging prerequisites.
-36. Staging and pilot review.
+3. Synthetic trial packet workbench with selectable demo-only packets and read-only evidence/status drill-in.
+4. Guided Start / Demo / Review / Staging / Status module navigation.
+5. Synthetic demo workflow.
+6. Synthetic demo journey.
+7. Trial report-back checklist.
+8. Trial readiness questions.
+9. Case packet evidence preview.
+10. Missing-info interpretation.
+11. External exchange draft blockers.
+12. Trial demo route map.
+13. Trial milestone map.
+14. Trial runway summary.
+15. Trial workspace setup snapshot.
+16. Lab invite readiness.
+17. Lab onboarding flow.
+18. Setup checklist guide.
+19. Trial help center with quick answers.
+20. Trial evaluation scorecard.
+21. Trial review worksheet.
+22. Trial readout / progress snapshot.
+23. Trial decision brief.
+24. Controlled staging scope brief.
+25. Controlled staging demo readiness.
+26. Trial workspace model.
+27. Lab invite/onboarding flow.
+28. Setup checklist.
+29. Static help center.
+30. AI help assistant plan.
+31. Controlled staging demo.
+32. Production pilot gate.
+33. Pilot evidence checklist.
+34. Pilot gate next action.
+35. Trial outcome brief.
+36. Trial setup handoff.
+37. Controlled staging prerequisites.
+38. Staging and pilot review.
 
 ## Current Visible Module State
 
-The primary CaseProof tab currently exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Milestone Map` section with `Milestone Path` / `Milestone Boundaries` lanes, `Trial Runway Summary` section with `Review Runway` / `Runway Boundaries` lanes, `Trial Workspace Setup Snapshot` section with `Workspace Snapshot` / `Closed Boundaries` lanes, `Lab Invite Readiness` section with `Invite Readiness` / `Closed Invite Actions` lanes, `Lab Onboarding Flow` section with `Onboarding Path` / `Closed Onboarding Actions` lanes, `Setup Checklist Guide` section with `Checklist Path` / `Closed Checklist State` lanes, `Trial Help Center` with `Help Topics` / `Quick Answers` / `AI Help Boundaries` lanes, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Trial Evaluation Scorecard` section with `Evaluation Signals` / `Scorecard Boundaries` lanes, `Trial Review Worksheet` section with `Review Worksheet` / `Worksheet Boundaries` lanes, `Self-Guided Review` section, `Review-To-Readout Handoff` section with `Handoff Steps` / `Closed Handoff Actions` lanes, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Controlled Staging Demo Readiness` section with `Demo Readiness` / `Demo Boundaries` lanes, `Controlled Staging Demo Review` section with `Demo Review Packet` / `Review Boundaries` lanes, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Production Pilot Gate Review` section with `Gate Review Packet` / `Launch Boundaries` lanes, `Pilot Gate Next Action` section with `Next Action Packet` / `Closed Runtime Actions` lanes, `Trial Outcome Brief` section, `Trial Setup Handoff` / `Handoff Boundaries` surface inside `Next Safe Action`, `Controlled Staging Prerequisites` surface with `Owner Setup Evidence` / `Prerequisite Boundaries` lanes inside `Next Safe Action`, `Staging And Pilot Review` surface with `Review Inputs` / `Pilot Prerequisites` lanes inside `Next Safe Action`, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section, a `Missing Info Interpretation` / `Interpretation Boundaries` surface in the Missing Info section, and an `External Exchange Draft Blockers` / `Exchange Draft Interpretation` surface in the External Exchange Drafts section.
+The primary CaseProof tab now opens with a selectable `Synthetic Trial Workbench` backed by three immutable demo packets and a Start / Demo / Review / Staging / Status navigator over the existing module. It also exposes a read-only `Trial Lab Start Here` section, `Trial Demo Route Map` section, `Trial Milestone Map` section with `Milestone Path` / `Milestone Boundaries` lanes, `Trial Runway Summary` section with `Review Runway` / `Runway Boundaries` lanes, `Trial Workspace Setup Snapshot` section with `Workspace Snapshot` / `Closed Boundaries` lanes, `Lab Invite Readiness` section with `Invite Readiness` / `Closed Invite Actions` lanes, `Lab Onboarding Flow` section with `Onboarding Path` / `Closed Onboarding Actions` lanes, `Setup Checklist Guide` section with `Checklist Path` / `Closed Checklist State` lanes, `Trial Help Center` with `Help Topics` / `Quick Answers` / `AI Help Boundaries` lanes, `Trial Workspace` surface with a `Trial Onboarding Path`, `Trial Gate Checklist`, `Trial Execution State` section, `Trial Evaluation` section, `Trial Evaluation Scorecard` section with `Evaluation Signals` / `Scorecard Boundaries` lanes, `Trial Review Worksheet` section with `Review Worksheet` / `Worksheet Boundaries` lanes, `Self-Guided Review` section, `Review-To-Readout Handoff` section with `Handoff Steps` / `Closed Handoff Actions` lanes, `Trial Readout` section, `Trial Decision Brief` section, `Controlled Staging Scope Brief` section, `Controlled Staging Readiness` section, `Controlled Staging Demo Readiness` section with `Demo Readiness` / `Demo Boundaries` lanes, `Controlled Staging Demo Review` section with `Demo Review Packet` / `Review Boundaries` lanes, `Production Pilot Path` section, `Pilot Evidence Checklist` section, `Production Pilot Gate Review` section with `Gate Review Packet` / `Launch Boundaries` lanes, `Pilot Gate Next Action` section with `Next Action Packet` / `Closed Runtime Actions` lanes, `Trial Outcome Brief` section, `Trial Setup Handoff` / `Handoff Boundaries` surface inside `Next Safe Action`, `Controlled Staging Prerequisites` surface with `Owner Setup Evidence` / `Prerequisite Boundaries` lanes inside `Next Safe Action`, `Staging And Pilot Review` surface with `Review Inputs` / `Pilot Prerequisites` lanes inside `Next Safe Action`, dedicated `Guided Onboarding` section, passive `Demo Walkthrough` / `Demo Guardrails` lane, a `Synthetic Demo Journey` / `Journey Boundaries` surface, a `Trial Report-Back Checklist` / `Report-Back Boundaries` surface, a `Trial Readiness Questions` / `Question Boundaries` surface in the synthetic workflow section, a `Case Packet Evidence Preview` / `Evidence Boundaries` surface in the Case Packets section, a `Missing Info Interpretation` / `Interpretation Boundaries` surface in the Missing Info section, and an `External Exchange Draft Blockers` / `Exchange Draft Interpretation` surface in the External Exchange Drafts section.
 
 The visible path is intentionally passive:
 

@@ -1,4 +1,13 @@
-import { ShieldCheck, Workflow } from "lucide-react";
+import { useState } from "react";
+import {
+  ChevronRight,
+  ClipboardCheck,
+  Compass,
+  FlaskConical,
+  Gauge,
+  ShieldCheck,
+  Workflow
+} from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import {
   getSyntheticCaseProofDemoPacketDetails,
@@ -25,6 +34,10 @@ import {
   getSyntheticCaseProofHumanReviewPreview,
   summarizeCaseProofHumanReviewPreview
 } from "../domain/caseProofHumanReviewPreview";
+import {
+  getSyntheticCaseProofTrialPackets,
+  summarizeSyntheticCaseProofTrialPackets
+} from "../domain/caseProofSyntheticTrialWorkbench";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
 type CaseProofTone = "neutral" | "good" | "warn" | "danger";
@@ -35,6 +48,98 @@ interface CaseProofSignal {
   detail: string;
   tone: CaseProofTone;
 }
+
+const caseProofModulePhases = [
+  {
+    id: "start",
+    label: "Start",
+    description: "First-visit guidance, workspace posture, onboarding, and static help.",
+    icon: Compass
+  },
+  {
+    id: "demo",
+    label: "Demo",
+    description: "Synthetic packet evidence, missing information, and route-draft posture.",
+    icon: FlaskConical
+  },
+  {
+    id: "review",
+    label: "Review",
+    description: "Human-owned evaluation, readout, and trial outcome guidance.",
+    icon: ClipboardCheck
+  },
+  {
+    id: "staging",
+    label: "Staging",
+    description: "Controlled-staging rehearsal and the still-closed production pilot path.",
+    icon: ShieldCheck
+  },
+  {
+    id: "status",
+    label: "Status",
+    description: "Backend readiness, account and lab scope, gates, and next safe action.",
+    icon: Gauge
+  }
+] as const;
+
+type CaseProofModulePhaseId = (typeof caseProofModulePhases)[number]["id"];
+
+const caseProofModuleSections: ReadonlyArray<{
+  label: string;
+  phase: CaseProofModulePhaseId;
+  target: string;
+}> = [
+  { label: "Overview/Readiness", phase: "status", target: "caseproof-readiness-status" },
+  { label: "Accounts", phase: "status", target: "caseproof-accounts" },
+  { label: "Labs", phase: "status", target: "caseproof-labs" },
+  { label: "Synthetic Demo Workflow", phase: "demo", target: "caseproof-demo-workflow" },
+  { label: "Demo Walkthrough", phase: "demo", target: "caseproof-demo-workflow" },
+  { label: "Synthetic Demo Journey", phase: "demo", target: "caseproof-demo-workflow" },
+  { label: "Trial Report-Back Checklist", phase: "review", target: "caseproof-demo-workflow" },
+  { label: "Trial Readiness Questions", phase: "review", target: "caseproof-demo-workflow" },
+  { label: "Case Packet Evidence Preview", phase: "demo", target: "caseproof-case-packets" },
+  { label: "Case Packets", phase: "demo", target: "caseproof-case-packets" },
+  { label: "Missing Info Interpretation", phase: "demo", target: "caseproof-missing-info" },
+  { label: "Missing Info", phase: "demo", target: "caseproof-missing-info" },
+  { label: "External Exchange Draft Blockers", phase: "demo", target: "caseproof-exchange-drafts" },
+  { label: "External Exchange Drafts", phase: "demo", target: "caseproof-exchange-drafts" },
+  { label: "Trial Lab Start Here", phase: "start", target: "caseproof-trial-start" },
+  { label: "Trial Demo Route Map", phase: "start", target: "caseproof-trial-route-map" },
+  { label: "Trial Milestone Map", phase: "start", target: "caseproof-trial-milestones" },
+  { label: "Trial Runway Summary", phase: "start", target: "caseproof-trial-runway" },
+  { label: "Getting Started", phase: "start", target: "caseproof-getting-started" },
+  { label: "Static Help", phase: "start", target: "caseproof-static-help" },
+  { label: "Trial Help Center", phase: "start", target: "caseproof-trial-help" },
+  { label: "Trial Workspace", phase: "start", target: "caseproof-trial-workspace" },
+  { label: "Trial Workspace Setup Snapshot", phase: "start", target: "caseproof-workspace-setup" },
+  { label: "Lab Invite Readiness", phase: "start", target: "caseproof-lab-invite" },
+  { label: "Lab Onboarding Flow", phase: "start", target: "caseproof-lab-onboarding" },
+  { label: "Setup Checklist Guide", phase: "start", target: "caseproof-setup-checklist" },
+  { label: "Trial Execution State", phase: "review", target: "caseproof-trial-execution" },
+  { label: "Trial Evaluation", phase: "review", target: "caseproof-trial-evaluation" },
+  { label: "Trial Evaluation Scorecard", phase: "review", target: "caseproof-trial-scorecard" },
+  { label: "Trial Review Worksheet", phase: "review", target: "caseproof-trial-worksheet" },
+  { label: "Self-Guided Review", phase: "review", target: "caseproof-self-review" },
+  { label: "Review-To-Readout Handoff", phase: "review", target: "caseproof-review-handoff" },
+  { label: "Trial Readout", phase: "review", target: "caseproof-trial-readout" },
+  { label: "Readout-To-Decision Brief", phase: "review", target: "caseproof-decision-bridge" },
+  { label: "Trial Decision Brief", phase: "staging", target: "caseproof-trial-decision" },
+  { label: "Controlled Staging Scope Brief", phase: "staging", target: "caseproof-staging-scope" },
+  { label: "Controlled Staging Readiness", phase: "staging", target: "caseproof-staging-readiness" },
+  { label: "Controlled Staging Demo Readiness", phase: "staging", target: "caseproof-demo-readiness" },
+  { label: "Controlled Staging Demo Review", phase: "staging", target: "caseproof-demo-review" },
+  { label: "Production Pilot Path", phase: "staging", target: "caseproof-pilot-path" },
+  { label: "Pilot Evidence Checklist", phase: "staging", target: "caseproof-pilot-evidence" },
+  { label: "Production Pilot Gate Review", phase: "staging", target: "caseproof-pilot-gate" },
+  { label: "Pilot Gate Next Action", phase: "staging", target: "caseproof-pilot-next" },
+  { label: "Trial Outcome Brief", phase: "review", target: "caseproof-trial-outcome" },
+  { label: "Trial Setup Handoff", phase: "start", target: "caseproof-next-safe-action" },
+  { label: "Controlled Staging Prerequisites", phase: "staging", target: "caseproof-next-safe-action" },
+  { label: "Staging And Pilot Review", phase: "staging", target: "caseproof-next-safe-action" },
+  { label: "Guided Onboarding", phase: "start", target: "caseproof-guided-onboarding" },
+  { label: "Gates/Setup", phase: "status", target: "caseproof-gates" },
+  { label: "Next Safe Action", phase: "status", target: "caseproof-next-safe-action" }
+];
 
 function countText(count: number, label: string): string {
   return `${count} ${label}${count === 1 ? "" : "s"}`;
@@ -298,58 +403,19 @@ export function CaseProofPage({
   const humanReviewPreview = getSyntheticCaseProofHumanReviewPreview();
   const humanReviewSummary = summarizeCaseProofHumanReviewPreview(humanReviewPreview);
   const missingInfoRequirements = humanReviewPreview.requirements.filter((item) => item.status === "missing");
-  const moduleSections = [
-    "Overview/Readiness",
-    "Accounts",
-    "Labs",
-    "Synthetic Demo Workflow",
-    "Demo Walkthrough",
-    "Synthetic Demo Journey",
-    "Trial Report-Back Checklist",
-    "Trial Readiness Questions",
-    "Case Packet Evidence Preview",
-    "Case Packets",
-    "Missing Info Interpretation",
-    "Missing Info",
-    "External Exchange Draft Blockers",
-    "External Exchange Drafts",
-    "Trial Lab Start Here",
-    "Trial Demo Route Map",
-    "Trial Milestone Map",
-    "Trial Runway Summary",
-    "Getting Started",
-    "Static Help",
-    "Trial Help Center",
-    "Trial Workspace",
-    "Trial Workspace Setup Snapshot",
-    "Lab Invite Readiness",
-    "Lab Onboarding Flow",
-    "Setup Checklist Guide",
-    "Trial Execution State",
-    "Trial Evaluation",
-    "Trial Evaluation Scorecard",
-    "Trial Review Worksheet",
-    "Self-Guided Review",
-    "Review-To-Readout Handoff",
-    "Trial Readout",
-    "Readout-To-Decision Brief",
-    "Trial Decision Brief",
-    "Controlled Staging Scope Brief",
-    "Controlled Staging Readiness",
-    "Controlled Staging Demo Readiness",
-    "Controlled Staging Demo Review",
-    "Production Pilot Path",
-    "Pilot Evidence Checklist",
-    "Production Pilot Gate Review",
-    "Pilot Gate Next Action",
-    "Trial Outcome Brief",
-    "Trial Setup Handoff",
-    "Controlled Staging Prerequisites",
-    "Staging And Pilot Review",
-    "Guided Onboarding",
-    "Gates/Setup",
-    "Next Safe Action"
-  ];
+  const syntheticTrialPackets = getSyntheticCaseProofTrialPackets();
+  const firstSyntheticTrialPacket = syntheticTrialPackets[0]!;
+  const syntheticTrialPacketSummary = summarizeSyntheticCaseProofTrialPackets(syntheticTrialPackets);
+  const [selectedSyntheticPacketLabel, setSelectedSyntheticPacketLabel] = useState(
+    firstSyntheticTrialPacket.packetLabel
+  );
+  const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
+  const selectedSyntheticPacket =
+    syntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
+    firstSyntheticTrialPacket;
+  const activePhase =
+    caseProofModulePhases.find((phase) => phase.id === activeModulePhase) ?? caseProofModulePhases[0];
+  const activeModuleSections = caseProofModuleSections.filter((section) => section.phase === activeModulePhase);
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError }),
     {
@@ -2663,6 +2729,13 @@ export function CaseProofPage({
     }
   ];
 
+  const ActivePhaseIcon = activePhase.icon;
+  const openModuleSection = (target: string) => {
+    const section = document.getElementById(target);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <div className="page-stack caseproof-module">
       <header className="page-header">
@@ -2708,24 +2781,193 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof module sections">
+      <section className="content-band caseproof-workbench" aria-label="CaseProof synthetic trial workbench">
         <div className="section-heading">
           <div>
-            <h2>Module sections</h2>
-            <span>Readable map of the CaseProof work loop now visible in the primary tab.</span>
+            <h2>Synthetic Trial Workbench</h2>
+            <span>Demo-only packet inbox with local drill-in details and closed runtime actions.</span>
           </div>
-          <StatusPill tone="neutral">{`${moduleSections.length} sections`}</StatusPill>
+          <StatusPill tone="good">{`${syntheticTrialPacketSummary.total} demo packets`}</StatusPill>
         </div>
-        <div className="caseproof-section-map" role="list">
-          {moduleSections.map((section) => (
-            <span key={section} role="listitem">
-              {section}
-            </span>
-          ))}
+
+        <div className="caseproof-workbench-summary" aria-label="Synthetic packet workbench status summary">
+          <article>
+            <span>Ready for review</span>
+            <strong>{syntheticTrialPacketSummary.readyForReview}</strong>
+          </article>
+          <article>
+            <span>Needs information</span>
+            <strong>{syntheticTrialPacketSummary.needsInformation}</strong>
+          </article>
+          <article>
+            <span>Route blocked</span>
+            <strong>{syntheticTrialPacketSummary.routeBlocked}</strong>
+          </article>
+          <article>
+            <span>Runtime posture</span>
+            <strong>Preview only</strong>
+          </article>
+        </div>
+
+        <div className="caseproof-workbench-layout">
+          <div className="caseproof-workbench-inbox" aria-label="Synthetic demo packet inbox">
+            <div className="caseproof-workbench-label">
+              <div>
+                <FlaskConical size={18} />
+                <h3>Demo packet inbox</h3>
+              </div>
+              <span>Synthetic only</span>
+            </div>
+            <div className="caseproof-worklist">
+              {syntheticTrialPackets.map((packet) => {
+                const selected = packet.packetLabel === selectedSyntheticPacket.packetLabel;
+                return (
+                  <button
+                    key={packet.packetLabel}
+                    type="button"
+                    className={`caseproof-worklist-button${selected ? " is-selected" : ""}`}
+                    aria-pressed={selected}
+                    aria-label={`Open ${packet.packetLabel}`}
+                    onClick={() => setSelectedSyntheticPacketLabel(packet.packetLabel)}
+                  >
+                    <span className="caseproof-worklist-title">
+                      <strong>{packet.packetLabel}</strong>
+                      <StatusPill tone={packet.tone}>{packet.readinessLabel}</StatusPill>
+                    </span>
+                    <span>{`${packet.clinicLabel} to ${packet.labLabel}`}</span>
+                    <small>{`${packet.caseTypeLabel} | ${packet.stageLabel}`}</small>
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <section
+            className="caseproof-workbench-detail"
+            aria-label="Selected synthetic packet detail"
+            aria-live="polite"
+          >
+            <div className="caseproof-workbench-detail-heading">
+              <div>
+                <span>Selected packet</span>
+                <h3>{selectedSyntheticPacket.packetLabel}</h3>
+              </div>
+              <StatusPill tone={selectedSyntheticPacket.tone}>{selectedSyntheticPacket.readinessLabel}</StatusPill>
+            </div>
+
+            <div className="caseproof-workbench-facts">
+              <div>
+                <span>Clinic</span>
+                <strong>{selectedSyntheticPacket.clinicLabel}</strong>
+              </div>
+              <div>
+                <span>Lab</span>
+                <strong>{selectedSyntheticPacket.labLabel}</strong>
+              </div>
+              <div>
+                <span>Case type</span>
+                <strong>{selectedSyntheticPacket.caseTypeLabel}</strong>
+              </div>
+              <div>
+                <span>Packet stage</span>
+                <strong>{selectedSyntheticPacket.stageLabel}</strong>
+              </div>
+            </div>
+
+            <div className="caseproof-workbench-requirements">
+              <h4>Required packet evidence</h4>
+              {selectedSyntheticPacket.requirements.map((requirement) => (
+                <div key={requirement.key}>
+                  <span>{requirement.label}</span>
+                  <StatusPill tone={requirement.tone}>{requirement.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
+
+            <div className="caseproof-workbench-readout">
+              <div>
+                <span>Missing information</span>
+                <strong>{selectedSyntheticPacket.missingInfoLabel}</strong>
+              </div>
+              <div>
+                <span>Exchange draft</span>
+                <strong>{selectedSyntheticPacket.exchangeDraftLabel}</strong>
+              </div>
+              <div>
+                <span>Human review</span>
+                <strong>{selectedSyntheticPacket.humanReviewLabel}</strong>
+              </div>
+              <div>
+                <span>Next safe action</span>
+                <strong>{selectedSyntheticPacket.nextAction}</strong>
+              </div>
+            </div>
+
+            <div className="caseproof-workbench-boundary">
+              <ShieldCheck size={18} />
+              <span>No save, send, upload, AI review, public link, lab exchange, production action, or PHI path exists here.</span>
+            </div>
+          </section>
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial lab start here section">
+      <section className="content-band" aria-label="CaseProof module sections">
+        <div className="section-heading">
+          <div>
+            <h2>Guided module navigator</h2>
+            <span>Five stages organize the visible CaseProof work loop without changing runtime state.</span>
+          </div>
+          <StatusPill tone="neutral">{`${caseProofModuleSections.length} sections`}</StatusPill>
+        </div>
+
+        <div className="caseproof-stage-tabs" role="group" aria-label="CaseProof journey stages">
+          {caseProofModulePhases.map((phase) => {
+            const PhaseIcon = phase.icon;
+            return (
+              <button
+                key={phase.id}
+                type="button"
+                className={phase.id === activeModulePhase ? "is-active" : ""}
+                aria-pressed={phase.id === activeModulePhase}
+                onClick={() => setActiveModulePhase(phase.id)}
+              >
+                <PhaseIcon size={17} />
+                <span>{phase.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="caseproof-stage-panel" aria-live="polite">
+          <div className="caseproof-stage-copy">
+            <ActivePhaseIcon size={22} />
+            <div>
+              <strong>{activePhase.label}</strong>
+              <span>{activePhase.description}</span>
+            </div>
+          </div>
+          <div className="caseproof-section-map">
+            {activeModuleSections.map((section) => (
+              <button
+                key={section.label}
+                type="button"
+                onClick={() => openModuleSection(section.target)}
+              >
+                <span>{section.label}</span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section
+        id="caseproof-trial-start"
+        className="content-band"
+        aria-label="CaseProof trial lab start here section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Lab Start Here</h2>
@@ -2765,7 +3007,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial demo route map section">
+      <section
+        id="caseproof-trial-route-map"
+        className="content-band"
+        aria-label="CaseProof trial demo route map section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Demo Route Map</h2>
@@ -2805,7 +3052,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial milestone map section">
+      <section
+        id="caseproof-trial-milestones"
+        className="content-band"
+        aria-label="CaseProof trial milestone map section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Milestone Map</h2>
@@ -2845,7 +3097,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial runway summary section">
+      <section
+        id="caseproof-trial-runway"
+        className="content-band"
+        aria-label="CaseProof trial runway summary section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Runway Summary</h2>
@@ -2886,7 +3143,12 @@ export function CaseProofPage({
       </section>
 
       <section className="caseproof-two-column" aria-label="CaseProof getting started and help">
-        <section className="content-band" aria-label="CaseProof getting started checklist">
+        <section
+          id="caseproof-getting-started"
+          className="content-band"
+          aria-label="CaseProof getting started checklist"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>Getting Started</h2>
@@ -2907,7 +3169,12 @@ export function CaseProofPage({
           </div>
         </section>
 
-        <section className="content-band" aria-label="CaseProof static help section">
+        <section
+          id="caseproof-static-help"
+          className="content-band"
+          aria-label="CaseProof static help section"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>Static Help</h2>
@@ -2929,7 +3196,12 @@ export function CaseProofPage({
         </section>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial help center section">
+      <section
+        id="caseproof-trial-help"
+        className="content-band"
+        aria-label="CaseProof trial help center section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Help Center</h2>
@@ -2983,7 +3255,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial workspace onboarding section">
+      <section
+        id="caseproof-trial-workspace"
+        className="content-band"
+        aria-label="CaseProof trial workspace onboarding section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Workspace</h2>
@@ -3034,7 +3311,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial workspace setup snapshot section">
+      <section
+        id="caseproof-workspace-setup"
+        className="content-band"
+        aria-label="CaseProof trial workspace setup snapshot section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Workspace Setup Snapshot</h2>
@@ -3074,7 +3356,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof lab invite readiness section">
+      <section
+        id="caseproof-lab-invite"
+        className="content-band"
+        aria-label="CaseProof lab invite readiness section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Lab Invite Readiness</h2>
@@ -3114,7 +3401,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof lab onboarding flow section">
+      <section
+        id="caseproof-lab-onboarding"
+        className="content-band"
+        aria-label="CaseProof lab onboarding flow section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Lab Onboarding Flow</h2>
@@ -3154,7 +3446,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof setup checklist guide section">
+      <section
+        id="caseproof-setup-checklist"
+        className="content-band"
+        aria-label="CaseProof setup checklist guide section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Setup Checklist Guide</h2>
@@ -3194,7 +3491,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial execution state section">
+      <section
+        id="caseproof-trial-execution"
+        className="content-band"
+        aria-label="CaseProof trial execution state section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Execution State</h2>
@@ -3234,7 +3536,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial evaluation section">
+      <section
+        id="caseproof-trial-evaluation"
+        className="content-band"
+        aria-label="CaseProof trial evaluation section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Evaluation</h2>
@@ -3274,7 +3581,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial evaluation scorecard section">
+      <section
+        id="caseproof-trial-scorecard"
+        className="content-band"
+        aria-label="CaseProof trial evaluation scorecard section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Evaluation Scorecard</h2>
@@ -3314,7 +3626,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial review worksheet section">
+      <section
+        id="caseproof-trial-worksheet"
+        className="content-band"
+        aria-label="CaseProof trial review worksheet section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Review Worksheet</h2>
@@ -3354,7 +3671,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof self-guided review section">
+      <section
+        id="caseproof-self-review"
+        className="content-band"
+        aria-label="CaseProof self-guided review section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Self-Guided Review</h2>
@@ -3394,7 +3716,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof review to readout handoff section">
+      <section
+        id="caseproof-review-handoff"
+        className="content-band"
+        aria-label="CaseProof review to readout handoff section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Review-To-Readout Handoff</h2>
@@ -3434,7 +3761,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial readout section">
+      <section
+        id="caseproof-trial-readout"
+        className="content-band"
+        aria-label="CaseProof trial readout section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Readout</h2>
@@ -3474,7 +3806,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof readout to decision brief section">
+      <section
+        id="caseproof-decision-bridge"
+        className="content-band"
+        aria-label="CaseProof readout to decision brief section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Readout-To-Decision Brief</h2>
@@ -3514,7 +3851,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial decision brief section">
+      <section
+        id="caseproof-trial-decision"
+        className="content-band"
+        aria-label="CaseProof trial decision brief section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Decision Brief</h2>
@@ -3554,7 +3896,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof controlled staging scope brief section">
+      <section
+        id="caseproof-staging-scope"
+        className="content-band"
+        aria-label="CaseProof controlled staging scope brief section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Controlled Staging Scope Brief</h2>
@@ -3594,7 +3941,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof controlled staging readiness section">
+      <section
+        id="caseproof-staging-readiness"
+        className="content-band"
+        aria-label="CaseProof controlled staging readiness section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Controlled Staging Readiness</h2>
@@ -3634,7 +3986,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof controlled staging demo readiness section">
+      <section
+        id="caseproof-demo-readiness"
+        className="content-band"
+        aria-label="CaseProof controlled staging demo readiness section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Controlled Staging Demo Readiness</h2>
@@ -3674,7 +4031,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof controlled staging demo review section">
+      <section
+        id="caseproof-demo-review"
+        className="content-band"
+        aria-label="CaseProof controlled staging demo review section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Controlled Staging Demo Review</h2>
@@ -3714,7 +4076,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof production pilot path section">
+      <section
+        id="caseproof-pilot-path"
+        className="content-band"
+        aria-label="CaseProof production pilot path section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Production Pilot Path</h2>
@@ -3754,7 +4121,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof pilot evidence checklist section">
+      <section
+        id="caseproof-pilot-evidence"
+        className="content-band"
+        aria-label="CaseProof pilot evidence checklist section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Pilot Evidence Checklist</h2>
@@ -3794,7 +4166,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof production pilot gate review section">
+      <section
+        id="caseproof-pilot-gate"
+        className="content-band"
+        aria-label="CaseProof production pilot gate review section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Production Pilot Gate Review</h2>
@@ -3834,7 +4211,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof pilot gate next action section">
+      <section
+        id="caseproof-pilot-next"
+        className="content-band"
+        aria-label="CaseProof pilot gate next action section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Pilot Gate Next Action</h2>
@@ -3874,7 +4256,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof trial outcome brief section">
+      <section
+        id="caseproof-trial-outcome"
+        className="content-band"
+        aria-label="CaseProof trial outcome brief section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Trial Outcome Brief</h2>
@@ -3914,7 +4301,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof guided onboarding section">
+      <section
+        id="caseproof-guided-onboarding"
+        className="content-band"
+        aria-label="CaseProof guided onboarding section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Guided Onboarding</h2>
@@ -3935,14 +4327,24 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="metric-grid" aria-label="CaseProof readiness status">
+      <section
+        id="caseproof-readiness-status"
+        className="metric-grid"
+        aria-label="CaseProof readiness status"
+        tabIndex={-1}
+      >
         {signals.map((signal) => (
           <SignalCard key={signal.label} signal={signal} />
         ))}
       </section>
 
       <section className="caseproof-two-column" aria-label="CaseProof accounts and labs">
-        <section className="content-band" aria-label="CaseProof accounts section">
+        <section
+          id="caseproof-accounts"
+          className="content-band"
+          aria-label="CaseProof accounts section"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>Accounts</h2>
@@ -3968,7 +4370,12 @@ export function CaseProofPage({
           </div>
         </section>
 
-        <section className="content-band" aria-label="CaseProof labs section">
+        <section
+          id="caseproof-labs"
+          className="content-band"
+          aria-label="CaseProof labs section"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>Labs</h2>
@@ -3994,7 +4401,12 @@ export function CaseProofPage({
         </section>
       </section>
 
-      <section className="content-band" aria-label="CaseProof synthetic demo workflow section">
+      <section
+        id="caseproof-demo-workflow"
+        className="content-band"
+        aria-label="CaseProof synthetic demo workflow section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Synthetic Demo Workflow</h2>
@@ -4191,7 +4603,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof case packets section">
+      <section
+        id="caseproof-case-packets"
+        className="content-band"
+        aria-label="CaseProof case packets section"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Case Packets</h2>
@@ -4252,7 +4669,12 @@ export function CaseProofPage({
       </section>
 
       <section className="caseproof-two-column" aria-label="CaseProof missing info and exchange drafts">
-        <section className="content-band" aria-label="CaseProof missing info section">
+        <section
+          id="caseproof-missing-info"
+          className="content-band"
+          aria-label="CaseProof missing info section"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>Missing Info</h2>
@@ -4310,7 +4732,12 @@ export function CaseProofPage({
           </div>
         </section>
 
-        <section className="content-band" aria-label="CaseProof external exchange drafts section">
+        <section
+          id="caseproof-exchange-drafts"
+          className="content-band"
+          aria-label="CaseProof external exchange drafts section"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>External Exchange Drafts</h2>
@@ -4369,7 +4796,12 @@ export function CaseProofPage({
       </section>
 
       <section className="caseproof-two-column" aria-label="CaseProof gates and next safe action">
-        <section className="content-band" aria-label="CaseProof gates and setup section">
+        <section
+          id="caseproof-gates"
+          className="content-band"
+          aria-label="CaseProof gates and setup section"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>Gates/Setup</h2>
@@ -4384,7 +4816,12 @@ export function CaseProofPage({
           </div>
         </section>
 
-        <section className="content-band" aria-label="CaseProof next safe action section">
+        <section
+          id="caseproof-next-safe-action"
+          className="content-band"
+          aria-label="CaseProof next safe action section"
+          tabIndex={-1}
+        >
           <div className="section-heading">
             <div>
               <h2>Next Safe Action</h2>

@@ -1,0 +1,109 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { CaseProofPage } from "../pages/CaseProofPage";
+import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
+
+const accountScopes = [
+  {
+    accountId: "acct-synthetic-clinic",
+    accountKind: "doctor_office",
+    userId: "synthetic-operator",
+    membershipRole: "operator"
+  }
+] as CaseProofAccountScope[];
+
+const labDirectoryEntries = [
+  {
+    id: "lab.synthetic-ready",
+    entryKind: "caseproof_lab",
+    displayName: "Synthetic Ready Lab",
+    connectionStatus: "connected",
+    caseProofVerificationStatus: "verified",
+    manualPacketAllowed: true,
+    seamlessExchangeEligible: true,
+    synthetic: true
+  }
+] as CaseProofLabDirectoryEntry[];
+
+describe("CaseProof synthetic trial workbench page", () => {
+  it("switches synthetic packets and navigates every visible module stage without runtime controls", () => {
+    render(
+      <CaseProofPage
+        backendConnected
+        backendService="sync-backend"
+        accountScopes={accountScopes}
+        labDirectoryEntries={labDirectoryEntries}
+        labDirectoryError={false}
+        lastRefreshedAt="2026-07-09T20:00:00.000Z"
+        webBuildLabel="synthetic-build"
+        onOpenSettings={vi.fn()}
+      />
+    );
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    const inbox = within(workbench).getByLabelText("Synthetic demo packet inbox");
+    const detail = within(workbench).getByRole("region", { name: "Selected synthetic packet detail" });
+
+    fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-002" }));
+    expect(within(detail).getByRole("heading", { name: "SYN-TRIAL-002" })).toBeInTheDocument();
+    expect(within(detail).getByText("Finish note needs detail")).toBeInTheDocument();
+    expect(within(detail).getByText("Blocked by missing information")).toBeInTheDocument();
+    expect(within(detail).getByText("Clinic follow-up needed")).toBeInTheDocument();
+
+    fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-003" }));
+    expect(within(detail).getByRole("heading", { name: "SYN-TRIAL-003" })).toBeInTheDocument();
+    expect(within(detail).getByText("Blocked by route gate")).toBeInTheDocument();
+    expect(within(detail).getByText("Owner route review")).toBeInTheDocument();
+
+    const navigator = screen.getByRole("region", { name: "CaseProof module sections" });
+    const stages = within(navigator).getByRole("group", { name: "CaseProof journey stages" });
+    const phaseSections = [
+      {
+        phase: "Start",
+        labels: ["Trial Lab Start Here", "Trial Workspace", "Lab Onboarding Flow", "Guided Onboarding"]
+      },
+      {
+        phase: "Demo",
+        labels: ["Synthetic Demo Workflow", "Case Packets", "Missing Info", "External Exchange Drafts"]
+      },
+      {
+        phase: "Review",
+        labels: ["Trial Evaluation", "Self-Guided Review", "Trial Readout", "Trial Outcome Brief"]
+      },
+      {
+        phase: "Staging",
+        labels: ["Trial Decision Brief", "Controlled Staging Readiness", "Production Pilot Gate Review"]
+      },
+      {
+        phase: "Status",
+        labels: ["Overview/Readiness", "Accounts", "Labs", "Gates/Setup", "Next Safe Action"]
+      }
+    ];
+
+    for (const phaseSection of phaseSections) {
+      fireEvent.click(within(stages).getByRole("button", { name: phaseSection.phase }));
+      expect(within(stages).getByRole("button", { name: phaseSection.phase })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      for (const sectionLabel of phaseSection.labels) {
+        expect(within(navigator).getByRole("button", { name: sectionLabel })).toBeInTheDocument();
+      }
+    }
+
+    fireEvent.click(within(stages).getByRole("button", { name: "Demo" }));
+    fireEvent.click(within(navigator).getByRole("button", { name: "Case Packets" }));
+    expect(screen.getByRole("region", { name: "CaseProof case packets section" })).toHaveFocus();
+
+    expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workbench).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workbench).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+    expect(
+      within(workbench).queryByRole("button", {
+        name: /save|send|upload|approve|start staging|start pilot|enable production/i
+      })
+    ).not.toBeInTheDocument();
+  });
+});

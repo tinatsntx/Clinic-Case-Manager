@@ -50,7 +50,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 
 1. CaseProof module/tab.
 2. CaseProof readiness panel.
-3. Synthetic trial packet workbench with selectable demo-only packets and read-only evidence/status drill-in.
+3. Synthetic trial packet workbench with selectable demo-only packets, transient status filters, a five-step packet journey, and read-only evidence/status drill-in.
 4. Guided Start / Demo / Review / Staging / Status module navigation.
 5. Synthetic demo workflow.
 6. Synthetic demo journey.

@@ -43,17 +43,34 @@ describe("CaseProof synthetic trial workbench page", () => {
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
     const inbox = within(workbench).getByLabelText("Synthetic demo packet inbox");
     const detail = within(workbench).getByRole("region", { name: "Selected synthetic packet detail" });
+    const filters = within(workbench).getByRole("group", { name: "Synthetic packet filters" });
 
-    fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-002" }));
+    expect(within(filters).getAllByRole("button")).toHaveLength(4);
+    expect(within(filters).getByRole("button", { name: "All 3" })).toHaveAttribute("aria-pressed", "true");
+
+    const needsInfoFilter = within(filters).getByRole("button", { name: "Needs info 1" });
+    needsInfoFilter.focus();
+    fireEvent.click(needsInfoFilter);
+    expect(needsInfoFilter).toHaveFocus();
+    expect(within(inbox).getAllByRole("button")).toHaveLength(1);
+    expect(within(inbox).queryByRole("button", { name: "Open SYN-TRIAL-001" })).not.toBeInTheDocument();
     expect(within(detail).getByRole("heading", { name: "SYN-TRIAL-002" })).toBeInTheDocument();
     expect(within(detail).getByText("Finish note needs detail")).toBeInTheDocument();
     expect(within(detail).getByText("Blocked by missing information")).toBeInTheDocument();
     expect(within(detail).getByText("Clinic follow-up needed")).toBeInTheDocument();
+    const needsInformationJourney = within(detail).getByLabelText("Selected packet journey");
+    expect(within(needsInformationJourney).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(needsInformationJourney).getByText("Current step")).toBeInTheDocument();
 
-    fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-003" }));
+    fireEvent.click(within(filters).getByRole("button", { name: "Blocked 1" }));
+    expect(within(inbox).getAllByRole("button")).toHaveLength(1);
     expect(within(detail).getByRole("heading", { name: "SYN-TRIAL-003" })).toBeInTheDocument();
     expect(within(detail).getByText("Blocked by route gate")).toBeInTheDocument();
     expect(within(detail).getByText("Owner route review")).toBeInTheDocument();
+    expect(within(detail).getByText("Owner review")).toBeInTheDocument();
+
+    fireEvent.click(within(filters).getByRole("button", { name: "All 3" }));
+    expect(within(inbox).getAllByRole("button")).toHaveLength(3);
 
     const navigator = screen.getByRole("region", { name: "CaseProof module sections" });
     const stages = within(navigator).getByRole("group", { name: "CaseProof journey stages" });

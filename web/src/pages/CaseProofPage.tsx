@@ -35,8 +35,10 @@ import {
   summarizeCaseProofHumanReviewPreview
 } from "../domain/caseProofHumanReviewPreview";
 import {
+  filterSyntheticCaseProofTrialPackets,
   getSyntheticCaseProofTrialPackets,
-  summarizeSyntheticCaseProofTrialPackets
+  summarizeSyntheticCaseProofTrialPackets,
+  type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
@@ -92,6 +94,7 @@ const caseProofModuleSections: ReadonlyArray<{
   { label: "Overview/Readiness", phase: "status", target: "caseproof-readiness-status" },
   { label: "Accounts", phase: "status", target: "caseproof-accounts" },
   { label: "Labs", phase: "status", target: "caseproof-labs" },
+  { label: "Synthetic Trial Workbench", phase: "demo", target: "caseproof-synthetic-workbench" },
   { label: "Synthetic Demo Workflow", phase: "demo", target: "caseproof-demo-workflow" },
   { label: "Demo Walkthrough", phase: "demo", target: "caseproof-demo-workflow" },
   { label: "Synthetic Demo Journey", phase: "demo", target: "caseproof-demo-workflow" },
@@ -409,13 +412,30 @@ export function CaseProofPage({
   const [selectedSyntheticPacketLabel, setSelectedSyntheticPacketLabel] = useState(
     firstSyntheticTrialPacket.packetLabel
   );
+  const [syntheticWorkbenchFilter, setSyntheticWorkbenchFilter] =
+    useState<CaseProofSyntheticWorkbenchFilter>("all");
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
+  const visibleSyntheticTrialPackets = filterSyntheticCaseProofTrialPackets(
+    syntheticTrialPackets,
+    syntheticWorkbenchFilter
+  );
   const selectedSyntheticPacket =
-    syntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
+    visibleSyntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
+    visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
   const activePhase =
     caseProofModulePhases.find((phase) => phase.id === activeModulePhase) ?? caseProofModulePhases[0];
   const activeModuleSections = caseProofModuleSections.filter((section) => section.phase === activeModulePhase);
+  const syntheticWorkbenchFilters: ReadonlyArray<{
+    id: CaseProofSyntheticWorkbenchFilter;
+    label: string;
+    count: number;
+  }> = [
+    { id: "all", label: "All", count: syntheticTrialPacketSummary.total },
+    { id: "ready", label: "Ready", count: syntheticTrialPacketSummary.readyForReview },
+    { id: "needs_information", label: "Needs info", count: syntheticTrialPacketSummary.needsInformation },
+    { id: "route_blocked", label: "Blocked", count: syntheticTrialPacketSummary.routeBlocked }
+  ];
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError }),
     {
@@ -2735,6 +2755,15 @@ export function CaseProofPage({
     section?.focus({ preventScroll: true });
     section?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
+  const selectSyntheticWorkbenchFilter = (filter: CaseProofSyntheticWorkbenchFilter) => {
+    const nextPackets = filterSyntheticCaseProofTrialPackets(syntheticTrialPackets, filter);
+    setSyntheticWorkbenchFilter(filter);
+    setSelectedSyntheticPacketLabel((current) =>
+      nextPackets.some((packet) => packet.packetLabel === current)
+        ? current
+        : (nextPackets[0]?.packetLabel ?? firstSyntheticTrialPacket.packetLabel)
+    );
+  };
 
   return (
     <div className="page-stack caseproof-module">
@@ -2781,7 +2810,12 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="content-band caseproof-workbench" aria-label="CaseProof synthetic trial workbench">
+      <section
+        id="caseproof-synthetic-workbench"
+        className="content-band caseproof-workbench"
+        aria-label="CaseProof synthetic trial workbench"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Synthetic Trial Workbench</h2>
@@ -2809,6 +2843,21 @@ export function CaseProofPage({
           </article>
         </div>
 
+        <div className="caseproof-workbench-filters" role="group" aria-label="Synthetic packet filters">
+          {syntheticWorkbenchFilters.map((filter) => (
+            <button
+              key={filter.id}
+              type="button"
+              className={filter.id === syntheticWorkbenchFilter ? "is-active" : ""}
+              aria-pressed={filter.id === syntheticWorkbenchFilter}
+              onClick={() => selectSyntheticWorkbenchFilter(filter.id)}
+            >
+              <span>{filter.label}</span>
+              <strong>{filter.count}</strong>
+            </button>
+          ))}
+        </div>
+
         <div className="caseproof-workbench-layout">
           <div className="caseproof-workbench-inbox" aria-label="Synthetic demo packet inbox">
             <div className="caseproof-workbench-label">
@@ -2819,7 +2868,7 @@ export function CaseProofPage({
               <span>Synthetic only</span>
             </div>
             <div className="caseproof-worklist">
-              {syntheticTrialPackets.map((packet) => {
+              {visibleSyntheticTrialPackets.map((packet) => {
                 const selected = packet.packetLabel === selectedSyntheticPacket.packetLabel;
                 return (
                   <button
@@ -2873,6 +2922,24 @@ export function CaseProofPage({
                 <span>Packet stage</span>
                 <strong>{selectedSyntheticPacket.stageLabel}</strong>
               </div>
+            </div>
+
+            <div className="caseproof-workbench-journey" aria-label="Selected packet journey">
+              <div className="caseproof-workbench-journey-heading">
+                <Workflow size={18} />
+                <h4>Packet journey</h4>
+              </div>
+              <ol>
+                {selectedSyntheticPacket.journey.map((step, index) => (
+                  <li key={step.key} className={`caseproof-workbench-journey-step--${step.tone}`}>
+                    <span>{index + 1}</span>
+                    <div>
+                      <small>{step.label}</small>
+                      <strong>{step.statusLabel}</strong>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
 
             <div className="caseproof-workbench-requirements">

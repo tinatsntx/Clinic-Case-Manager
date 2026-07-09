@@ -9,6 +9,7 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Synthetic Trial Workbench")).not.toBeInTheDocument();
   expect(screen.queryByText("Demo packet inbox")).not.toBeInTheDocument();
   expect(screen.queryByText("Guided module navigator")).not.toBeInTheDocument();
+  expect(screen.queryByText("Packet journey")).not.toBeInTheDocument();
   expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();
@@ -88,6 +89,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Synthetic Trial Workbench")).not.toBeInTheDocument();
     expect(screen.queryByText("Demo packet inbox")).not.toBeInTheDocument();
     expect(screen.queryByText("Guided module navigator")).not.toBeInTheDocument();
+    expect(screen.queryByText("Packet journey")).not.toBeInTheDocument();
     expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();

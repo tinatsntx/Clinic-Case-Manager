@@ -1,4 +1,17 @@
 export type CaseProofSyntheticWorkbenchTone = "good" | "warn" | "neutral";
+export type CaseProofSyntheticWorkbenchFilter =
+  | "all"
+  | "ready"
+  | "needs_information"
+  | "route_blocked";
+export type CaseProofSyntheticWorkbenchJourneyStepStatus = CaseProofSyntheticWorkbenchTone;
+
+export interface CaseProofSyntheticWorkbenchJourneyStep {
+  readonly key: string;
+  readonly label: string;
+  readonly statusLabel: string;
+  readonly tone: CaseProofSyntheticWorkbenchJourneyStepStatus;
+}
 
 export interface CaseProofSyntheticWorkbenchRequirement {
   readonly key: string;
@@ -20,6 +33,7 @@ export interface CaseProofSyntheticWorkbenchPacket {
   readonly exchangeDraftLabel: string;
   readonly humanReviewLabel: string;
   readonly nextAction: string;
+  readonly journey: readonly CaseProofSyntheticWorkbenchJourneyStep[];
   readonly requirements: readonly CaseProofSyntheticWorkbenchRequirement[];
 }
 
@@ -43,6 +57,7 @@ const syntheticPackets: readonly CaseProofSyntheticWorkbenchPacket[] = Object.fr
     exchangeDraftLabel: "Draft preview only",
     humanReviewLabel: "Pending human review",
     nextAction: "Review packet evidence",
+    journey: journeySteps("ready"),
     requirements: [
       requirement("scope", "Scope card", "Synthetic scope card attached", "Present", "good"),
       requirement("finish", "Finish note", "Synthetic finish note attached", "Present", "good"),
@@ -62,6 +77,7 @@ const syntheticPackets: readonly CaseProofSyntheticWorkbenchPacket[] = Object.fr
     exchangeDraftLabel: "Blocked by missing information",
     humanReviewLabel: "Clinic follow-up needed",
     nextAction: "Review missing-information draft",
+    journey: journeySteps("needs_information"),
     requirements: [
       requirement("scope", "Scope card", "Synthetic scope card attached", "Present", "good"),
       requirement("finish", "Finish note", "Synthetic finish note awaiting detail", "Missing detail", "warn"),
@@ -81,6 +97,7 @@ const syntheticPackets: readonly CaseProofSyntheticWorkbenchPacket[] = Object.fr
     exchangeDraftLabel: "Blocked by route gate",
     humanReviewLabel: "Owner route review",
     nextAction: "Review lab-directory and route gates",
+    journey: journeySteps("route_blocked"),
     requirements: [
       requirement("scope", "Scope card", "Synthetic scope card attached", "Present", "good"),
       requirement("finish", "Finish note", "Synthetic finish note attached", "Present", "good"),
@@ -92,6 +109,28 @@ const syntheticPackets: readonly CaseProofSyntheticWorkbenchPacket[] = Object.fr
 
 export function getSyntheticCaseProofTrialPackets(): readonly CaseProofSyntheticWorkbenchPacket[] {
   return Object.freeze(syntheticPackets.map((packet) => freezePacket(copyPacket(packet))));
+}
+
+export function filterSyntheticCaseProofTrialPackets(
+  packets: readonly CaseProofSyntheticWorkbenchPacket[],
+  filter: CaseProofSyntheticWorkbenchFilter
+): readonly CaseProofSyntheticWorkbenchPacket[] {
+  const filtered =
+    filter === "all"
+      ? packets
+      : packets.filter((packet) => {
+          if (filter === "ready") {
+            return packet.readinessLabel === "Ready for review";
+          }
+
+          if (filter === "needs_information") {
+            return packet.readinessLabel === "Needs information";
+          }
+
+          return packet.readinessLabel === "Route blocked";
+        });
+
+  return Object.freeze(filtered.map((packet) => freezePacket(copyPacket(packet))));
 }
 
 export function summarizeSyntheticCaseProofTrialPackets(
@@ -133,11 +172,53 @@ function requirement(
   });
 }
 
+function journeySteps(
+  state: Exclude<CaseProofSyntheticWorkbenchFilter, "all">
+): readonly CaseProofSyntheticWorkbenchJourneyStep[] {
+  if (state === "ready") {
+    return Object.freeze([
+      journeyStep("intake", "Intake", "Complete", "good"),
+      journeyStep("evidence", "Packet evidence", "Complete", "good"),
+      journeyStep("missing", "Missing information", "Clear", "good"),
+      journeyStep("route", "Route draft", "Preview ready", "neutral"),
+      journeyStep("review", "Human review", "Next step", "warn")
+    ]);
+  }
+
+  if (state === "needs_information") {
+    return Object.freeze([
+      journeyStep("intake", "Intake", "Complete", "good"),
+      journeyStep("evidence", "Packet evidence", "Needs detail", "warn"),
+      journeyStep("missing", "Missing information", "Current step", "warn"),
+      journeyStep("route", "Route draft", "Waiting", "neutral"),
+      journeyStep("review", "Human review", "After follow-up", "neutral")
+    ]);
+  }
+
+  return Object.freeze([
+    journeyStep("intake", "Intake", "Complete", "good"),
+    journeyStep("evidence", "Packet evidence", "Complete", "good"),
+    journeyStep("missing", "Missing information", "Clear", "good"),
+    journeyStep("route", "Route draft", "Blocked", "warn"),
+    journeyStep("review", "Human review", "Owner review", "warn")
+  ]);
+}
+
+function journeyStep(
+  key: string,
+  label: string,
+  statusLabel: string,
+  tone: CaseProofSyntheticWorkbenchJourneyStepStatus
+): CaseProofSyntheticWorkbenchJourneyStep {
+  return Object.freeze({ key, label, statusLabel, tone });
+}
+
 function freezePacket(
   packet: CaseProofSyntheticWorkbenchPacket
 ): CaseProofSyntheticWorkbenchPacket {
   return Object.freeze({
     ...packet,
+    journey: Object.freeze(packet.journey.map((item) => Object.freeze({ ...item }))),
     requirements: Object.freeze(packet.requirements.map((item) => Object.freeze({ ...item })))
   });
 }
@@ -147,6 +228,7 @@ function copyPacket(
 ): CaseProofSyntheticWorkbenchPacket {
   return {
     ...packet,
+    journey: packet.journey.map((item) => ({ ...item })),
     requirements: packet.requirements.map((item) => ({ ...item }))
   };
 }

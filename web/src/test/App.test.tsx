@@ -1195,6 +1195,9 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workbench).getByRole("heading", { name: "Synthetic Trial Workbench" })).toBeInTheDocument();
     expect(within(workbench).getByText("3 demo packets")).toBeInTheDocument();
     expect(within(workbench).getByText("Preview only")).toBeInTheDocument();
+    const packetFilters = within(workbench).getByRole("group", { name: "Synthetic packet filters" });
+    expect(within(packetFilters).getAllByRole("button")).toHaveLength(4);
+    expect(within(packetFilters).getByRole("button", { name: "All 3" })).toHaveAttribute("aria-pressed", "true");
     const inbox = within(workbench).getByLabelText("Synthetic demo packet inbox");
     expect(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" })).toHaveAttribute(
       "aria-pressed",
@@ -1210,6 +1213,9 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selectedPacketDetail).getByRole("heading", { name: "SYN-TRIAL-001" })).toBeInTheDocument();
     expect(within(selectedPacketDetail).getByText("Pending human review")).toBeInTheDocument();
     expect(within(selectedPacketDetail).getByText("Review packet evidence")).toBeInTheDocument();
+    const selectedPacketJourney = within(selectedPacketDetail).getByLabelText("Selected packet journey");
+    expect(within(selectedPacketJourney).getByRole("heading", { name: "Packet journey" })).toBeInTheDocument();
+    expect(within(selectedPacketJourney).getAllByRole("listitem")).toHaveLength(5);
     expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("checkbox")).not.toBeInTheDocument();

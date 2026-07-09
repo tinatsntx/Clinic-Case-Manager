@@ -116,7 +116,9 @@ describe("CaseProof synthetic trial workbench", () => {
     }).toThrow();
 
     const serialized = JSON.stringify(guidedReviews);
-    expect(serialized).toContain("Workspace context is synthetic and not saved.");
+    expect(serialized).toContain(
+      "Workspace context stays synthetic; no workspace or review decision is saved."
+    );
     expect(serialized).not.toMatch(
       /patient|\bphi\b|\bsend\b|\bupload\b|\bAI\b|openai|production|real account|token|email|public link|persistence/i
     );

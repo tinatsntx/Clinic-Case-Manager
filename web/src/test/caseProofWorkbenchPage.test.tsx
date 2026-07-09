@@ -191,8 +191,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     expect(intakeHeading).toHaveFocus();
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(1);
-    expect(within(guidedReview).getByText("Step 1 of 5")).toBeInTheDocument();
-    expect(within(guidedReview).getByText("Workspace context is synthetic and not saved.")).toBeInTheDocument();
+    expect(within(guidedReview).getByText("Step 1 of 5 | Session only")).toBeInTheDocument();
+    expect(
+      within(guidedReview).getByText(
+        "Workspace context stays synthetic; no workspace or review decision is saved."
+      )
+    ).toBeInTheDocument();
 
     fireEvent.click(within(guidedReview).getByRole("button", { name: "Next step" }));
     expect(
@@ -240,7 +244,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       within(restartedReview).getByText("Next safe action: Review missing-information draft")
     ).toBeInTheDocument();
-    expect(within(restartedReview).getByText("Demo progress is transient; no workspace, invite, packet, route, or review state is created.")).toBeInTheDocument();
+    expect(
+      within(restartedReview).getByText(
+        "Demo progress is session-only; no workspace, invite, packet, route, approval, or review decision is created."
+      )
+    ).toBeInTheDocument();
 
     fireEvent.click(within(restartedReview).getByRole("button", { name: "Restart demo" }));
     expect(within(restartedReview).getByRole("progressbar")).toHaveValue(1);
@@ -278,7 +286,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(workbench).getByText("Local saving available")).toBeInTheDocument();
     expect(
       within(workspacePreview).getByText(
-        "Local/dev saving is enabled. Only the fixed synthetic packet label and save time can be stored."
+        "Local/dev saving is enabled. Only the fixed synthetic packet label, save time, and guided-step pointer can be stored."
       )
     ).toBeInTheDocument();
 
@@ -293,11 +301,11 @@ describe("CaseProof synthetic trial workbench page", () => {
       name: "Saved synthetic trial workspace draft"
     });
     expect(savedPreview).toHaveFocus();
-    expect(within(workspacePreview).getByText("Saved locally")).toBeInTheDocument();
-    expect(within(workspacePreview).getByText("Local browser | Saved")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Saved | Ready to begin")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Local browser | Ready")).toBeInTheDocument();
     expect(
       within(workspacePreview).getByText(
-        "Saved on this browser for local development evaluation only. The draft is not shared."
+        "Saved on this browser for local development evaluation only. The guided demo is ready to begin and the draft is not shared."
       )
     ).toBeInTheDocument();
     expect(within(savedPreview).queryByRole("button", { name: "Save draft locally" })).not.toBeInTheDocument();
@@ -307,13 +315,15 @@ describe("CaseProof synthetic trial workbench page", () => {
       CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY
     );
     expect(Object.keys(JSON.parse(serialized ?? "{}")).sort()).toEqual([
+      "guidedStepIndex",
       "packetLabel",
       "savedAt",
       "schemaVersion"
     ]);
     expect(JSON.parse(serialized ?? "{}")).toMatchObject({
-      schemaVersion: 1,
-      packetLabel: "SYN-TRIAL-001"
+      schemaVersion: 2,
+      packetLabel: "SYN-TRIAL-001",
+      guidedStepIndex: null
     });
 
     fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" }));
@@ -354,7 +364,135 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" })).toHaveFocus();
 
     expect(storageWrite).toHaveBeenCalledTimes(1);
-    expect(storageRemove).toHaveBeenCalledTimes(1);
+    expect(storageRemove).toHaveBeenCalledTimes(3);
+    expect(historyWrite).not.toHaveBeenCalled();
+    expect(networkRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+  });
+
+  it("continues a saved guided demo after reload and keeps final-step state non-operative", () => {
+    const historyWrite = vi.spyOn(window.history, "pushState");
+    const networkRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const openWindow = vi.spyOn(window, "open");
+    const firstRender = renderCaseProofPage({ persistenceEnabled: true });
+
+    let workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    let workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Save draft locally" }));
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Begin guided demo" }));
+
+    let guidedReview = within(workbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    expect(within(guidedReview).getByText("Step 1 of 5 | Saved locally")).toBeInTheDocument();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
+      )
+    ).toMatchObject({ packetLabel: "SYN-TRIAL-001", guidedStepIndex: 0 });
+
+    fireEvent.click(
+      within(guidedReview).getByRole("button", { name: "Open guided step 3: Missing information" })
+    );
+    expect(within(workspacePreview).getByText("Step 3 of 5 saved")).toBeInTheDocument();
+    expect(
+      within(guidedReview).getByRole("heading", {
+        name: "Check whether a human follow-up is needed."
+      })
+    ).toHaveFocus();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
+      )
+    ).toMatchObject({ guidedStepIndex: 2 });
+
+    firstRender.unmount();
+    const secondRender = renderCaseProofPage({ persistenceEnabled: true });
+    workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+    expect(within(workbench).queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Step 3 of 5 saved")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Continue at guided step 3")).toBeInTheDocument();
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Continue guided demo" }));
+
+    guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(guidedReview).getByRole("progressbar")).toHaveValue(3);
+    expect(
+      within(guidedReview).getByRole("heading", {
+        name: "Check whether a human follow-up is needed."
+      })
+    ).toHaveFocus();
+    fireEvent.click(
+      within(guidedReview).getByRole("button", { name: "Open guided step 5: Human review" })
+    );
+    expect(within(workspacePreview).getByText("Final demo step saved")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Final guided checkpoint saved")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).getByText(
+        "Final guided checkpoint saved on this browser. This is not an approval, route, or send decision."
+      )
+    ).toBeInTheDocument();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
+      )
+    ).toEqual(
+      expect.objectContaining({
+        schemaVersion: 2,
+        packetLabel: "SYN-TRIAL-001",
+        guidedStepIndex: 4
+      })
+    );
+
+    secondRender.unmount();
+    renderCaseProofPage({ persistenceEnabled: true });
+    workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+    expect(within(workspacePreview).getByRole("button", { name: "Review final demo step" })).toBeInTheDocument();
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Review final demo step" }));
+    guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(guidedReview).getByRole("progressbar")).toHaveValue(5);
+    expect(
+      within(guidedReview).getByRole("heading", { name: "Confirm who owns the next decision." })
+    ).toHaveFocus();
+
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Restart demo" }));
+    expect(within(guidedReview).getByRole("progressbar")).toHaveValue(1);
+    expect(within(workspacePreview).getByText("Step 1 of 5 saved")).toBeInTheDocument();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
+      )
+    ).toMatchObject({ packetLabel: "SYN-TRIAL-001", guidedStepIndex: 0 });
+
+    fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" }));
+    expect(within(workspacePreview).getByText("Preset changed")).toBeInTheDocument();
+    expect(within(workspacePreview).queryByRole("button", { name: "Continue guided demo" })).not.toBeInTheDocument();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
+      )
+    ).toMatchObject({ packetLabel: "SYN-TRIAL-001", guidedStepIndex: 0 });
+
+    const serialized =
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "";
+    expect(Object.keys(JSON.parse(serialized)).sort()).toEqual([
+      "guidedStepIndex",
+      "packetLabel",
+      "savedAt",
+      "schemaVersion"
+    ]);
+    expect(serialized).not.toMatch(/answer|note|decision|account|member|email|contact|patient|\bphi\b/i);
     expect(historyWrite).not.toHaveBeenCalled();
     expect(networkRequest).not.toHaveBeenCalled();
     expect(xhrOpen).not.toHaveBeenCalled();
@@ -432,7 +570,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     fireEvent.click(within(workspacePreview).getByRole("button", { name: "Remove saved draft" }));
 
-    expect(within(workspacePreview).getByText("Saved locally")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Saved | Ready to begin")).toBeInTheDocument();
     expect(
       within(workspacePreview).getByText(
         "The saved draft could not be removed because browser storage is unavailable."

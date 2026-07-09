@@ -481,6 +481,12 @@ export function CaseProofPage({
     trialWorkspacePersistence.status === "saved" ? trialWorkspacePersistence.record : null;
   const savedTrialWorkspaceDraftMatchesSelection =
     savedTrialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
+  const savedGuidedReviewStepIndex = savedTrialWorkspaceDraftMatchesSelection
+    ? savedTrialWorkspaceDraft.guidedStepIndex
+    : null;
+  const savedGuidedReviewAtFinalStep =
+    savedGuidedReviewStepIndex !== null &&
+    savedGuidedReviewStepIndex === guidedReviewSteps.length - 1;
   const guidedReviewActive =
     trialWorkspaceDraftMatchesSelection && guidedReviewPacketLabel === selectedSyntheticPacket.packetLabel;
   const activeGuidedReviewStep = guidedReviewSteps[guidedReviewStepIndex] ?? guidedReviewSteps[0]!;
@@ -2885,14 +2891,22 @@ export function CaseProofPage({
       return;
     }
 
-    const result = saveSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket.packetLabel, {
-      enabled: syntheticDraftPersistenceAllowed,
-      storage: syntheticDraftStorage
-    });
+    const result = saveSyntheticCaseProofTrialWorkspaceDraft(
+      {
+        packetLabel: selectedSyntheticPacket.packetLabel,
+        guidedStepIndex: guidedReviewActive ? guidedReviewStepIndex : null
+      },
+      {
+        enabled: syntheticDraftPersistenceAllowed,
+        storage: syntheticDraftStorage
+      }
+    );
     if (result.status === "saved") {
       setTrialWorkspacePersistence(result);
       setTrialWorkspacePersistenceFeedback(
-        "Saved on this browser for local development evaluation only. The draft is not shared."
+        guidedReviewActive
+          ? `Saved on this browser at guided step ${guidedReviewStepIndex + 1} of ${guidedReviewSteps.length}. The draft is not shared.`
+          : "Saved on this browser for local development evaluation only. The guided demo is ready to begin and the draft is not shared."
       );
       setFocusWorkspaceDraftAfterPersistence(true);
       return;
@@ -2950,18 +2964,65 @@ export function CaseProofPage({
       setFocusWorkspaceDraftAfterPersistence(true);
     }
   };
+  const persistGuidedReviewStep = (stepIndex: number) => {
+    if (!savedTrialWorkspaceDraftMatchesSelection) {
+      return;
+    }
+
+    const result = saveSyntheticCaseProofTrialWorkspaceDraft(
+      {
+        packetLabel: selectedSyntheticPacket.packetLabel,
+        guidedStepIndex: stepIndex
+      },
+      {
+        enabled: syntheticDraftPersistenceAllowed,
+        storage: syntheticDraftStorage
+      }
+    );
+    if (result.status === "saved") {
+      setTrialWorkspacePersistence(result);
+      setTrialWorkspacePersistenceFeedback(
+        stepIndex === guidedReviewSteps.length - 1
+          ? "Final guided checkpoint saved on this browser. This is not an approval, route, or send decision."
+          : `Guided step ${stepIndex + 1} of ${guidedReviewSteps.length} saved on this browser.`
+      );
+      return;
+    }
+
+    if (trialWorkspacePersistence.status !== "saved") {
+      setTrialWorkspacePersistence(result);
+    }
+    setTrialWorkspacePersistenceFeedback(
+      result.status === "disabled"
+        ? "Guided progress is session-only because local saving is disabled in this build."
+        : "Guided progress changed for this session, but browser saving is unavailable."
+    );
+  };
   const beginGuidedReview = () => {
     if (!trialWorkspaceDraftMatchesSelection) {
       return;
     }
+
+    const stepIndex = guidedReviewActive ? 0 : (savedGuidedReviewStepIndex ?? 0);
     setGuidedReviewPacketLabel(selectedSyntheticPacket.packetLabel);
-    setGuidedReviewStepIndex(0);
+    setGuidedReviewStepIndex(stepIndex);
+    if (savedTrialWorkspaceDraftMatchesSelection && (guidedReviewActive || savedGuidedReviewStepIndex === null)) {
+      persistGuidedReviewStep(stepIndex);
+    }
   };
   const openGuidedReviewStep = (stepIndex: number) => {
+    if (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= guidedReviewSteps.length) {
+      return;
+    }
     setGuidedReviewStepIndex(stepIndex);
+    persistGuidedReviewStep(stepIndex);
   };
   const trialWorkspaceDraftStatus = savedTrialWorkspaceDraftMatchesSelection
-    ? "Saved locally"
+    ? savedGuidedReviewStepIndex === null
+      ? "Saved | Ready to begin"
+      : savedGuidedReviewAtFinalStep
+        ? "Final demo step saved"
+        : `Step ${savedGuidedReviewStepIndex + 1} of ${guidedReviewSteps.length} saved`
     : trialWorkspaceDraftMatchesSelection
       ? "Draft ready | Not saved"
       : savedTrialWorkspaceDraft
@@ -2975,7 +3036,9 @@ export function CaseProofPage({
         ? "warn"
         : "neutral";
   const trialWorkspaceDraftStateLabel = savedTrialWorkspaceDraftMatchesSelection
-    ? "Local browser | Saved"
+    ? savedGuidedReviewStepIndex === null
+      ? "Local browser | Ready"
+      : `Local browser | Step ${savedGuidedReviewStepIndex + 1} of ${guidedReviewSteps.length}`
     : trialWorkspacePersistence.status === "unavailable"
       ? "Session only | Save unavailable"
       : "Read-only | Not saved";
@@ -2984,15 +3047,26 @@ export function CaseProofPage({
     : trialWorkspacePersistence.status === "saved" && !savedTrialWorkspaceDraftMatchesSelection
       ? `A saved draft exists for ${trialWorkspacePersistence.record.packetLabel}. This preset has not replaced it.`
       : trialWorkspacePersistence.status === "saved"
-        ? `Saved in this browser at ${formatFreshnessDate(trialWorkspacePersistence.record.savedAt)}. Not shared or sent.`
+        ? trialWorkspacePersistence.record.guidedStepIndex === null
+          ? `Saved in this browser at ${formatFreshnessDate(trialWorkspacePersistence.record.savedAt)}. The guided demo is ready to begin and is not shared or sent.`
+          : trialWorkspacePersistence.record.guidedStepIndex === guidedReviewSteps.length - 1
+            ? `Final guided checkpoint saved in this browser at ${formatFreshnessDate(trialWorkspacePersistence.record.savedAt)}. No approval, route, or send decision was created.`
+            : `Continue from guided step ${trialWorkspacePersistence.record.guidedStepIndex + 1} of ${guidedReviewSteps.length}. Saved only in this browser and not shared or sent.`
         : trialWorkspacePersistence.status === "invalid"
           ? "An invalid saved draft was discarded. Prepare a fixed synthetic preset to save a clean draft."
           : trialWorkspacePersistence.status === "unavailable"
             ? "Browser saving is unavailable. Prepared previews remain in memory for this session."
-            : "Local/dev saving is enabled. Only the fixed synthetic packet label and save time can be stored.";
+            : "Local/dev saving is enabled. Only the fixed synthetic packet label, save time, and guided-step pointer can be stored.";
   const visiblePersistenceMessage = trialWorkspacePersistenceFeedback ?? defaultPersistenceMessage;
   const canSavePreparedTrialWorkspaceDraft =
     syntheticDraftPersistenceAllowed && trialWorkspacePersistence.status !== "unavailable";
+  const guidedReviewLaunchLabel = guidedReviewActive
+    ? "Restart guided demo"
+    : savedGuidedReviewStepIndex === null
+      ? "Begin guided demo"
+      : savedGuidedReviewAtFinalStep
+        ? "Review final demo step"
+        : "Continue guided demo";
 
   return (
     <div className="page-stack caseproof-module">
@@ -3133,7 +3207,13 @@ export function CaseProofPage({
               <div className="caseproof-workspace-draft-heading">
                 <div>
                   <span>
-                    {savedTrialWorkspaceDraftMatchesSelection ? "Saved draft ready" : "Entry preview ready"}
+                    {savedTrialWorkspaceDraftMatchesSelection
+                      ? savedGuidedReviewStepIndex === null
+                        ? "Saved draft ready"
+                        : savedGuidedReviewAtFinalStep
+                          ? "Final guided checkpoint saved"
+                          : `Continue at guided step ${savedGuidedReviewStepIndex + 1}`
+                      : "Entry preview ready"}
                   </span>
                   <strong>{trialWorkspaceDraft.workspaceLabel}</strong>
                 </div>
@@ -3188,7 +3268,7 @@ export function CaseProofPage({
                 ) : null}
                 <button type="button" onClick={beginGuidedReview}>
                   {guidedReviewActive ? <RotateCcw size={17} /> : <Play size={17} />}
-                  {guidedReviewActive ? "Restart guided demo" : "Begin guided demo"}
+                  {guidedReviewLaunchLabel}
                 </button>
                 {savedTrialWorkspaceDraftMatchesSelection ? (
                   <button
@@ -3260,7 +3340,7 @@ export function CaseProofPage({
           <small>
             No backend workspace, account, membership, invite, or delivery state is created.
             {syntheticDraftPersistenceAllowed
-              ? " Local saving stores only a fixed synthetic packet label and save time in this browser."
+              ? " Local saving stores only a fixed synthetic packet label, save time, and guided-step pointer in this browser."
               : ""}
           </small>
         </section>
@@ -3352,7 +3432,11 @@ export function CaseProofPage({
               <section className="caseproof-guided-review" aria-label="Guided synthetic packet review">
                 <div className="caseproof-guided-review-progress" aria-live="polite">
                   <div>
-                    <span>{`Step ${guidedReviewStepIndex + 1} of ${guidedReviewSteps.length}`}</span>
+                    <span>
+                      {`Step ${guidedReviewStepIndex + 1} of ${guidedReviewSteps.length} | ${
+                        savedTrialWorkspaceDraftMatchesSelection ? "Saved locally" : "Session only"
+                      }`}
+                    </span>
                     <strong>{activeGuidedReviewStep.label}</strong>
                   </div>
                   <progress
@@ -3438,7 +3522,11 @@ export function CaseProofPage({
 
                 <div className="caseproof-guided-review-boundary">
                   <ShieldCheck size={17} />
-                  <span>Demo progress is transient; no workspace, invite, packet, route, or review state is created.</span>
+                  <span>
+                    {savedTrialWorkspaceDraftMatchesSelection
+                      ? "Only this fixed synthetic preset and current guided-step pointer are saved in this browser; no workspace, invite, packet, route, approval, or review decision is created."
+                      : "Demo progress is session-only; no workspace, invite, packet, route, approval, or review decision is created."}
+                  </span>
                 </div>
               </section>
             ) : null}

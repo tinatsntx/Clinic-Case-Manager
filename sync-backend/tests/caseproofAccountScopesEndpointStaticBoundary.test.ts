@@ -133,6 +133,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="Guided synthetic packet review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Begin guided demo");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue guided demo");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review final demo step");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Guided module navigator");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof journey stages"');
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).toContain(
@@ -159,10 +161,14 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(draftStoreSource).toContain(
       "clinic-case-manager-caseproof-synthetic-trial-workspace-draft-v1"
     );
+    expect(draftStoreSource).toContain(
+      "clinic-case-manager-caseproof-synthetic-trial-workspace-draft-v2"
+    );
     expect(draftStoreSource).toContain("window.localStorage");
     expect(draftStoreSource).toContain("schemaVersion");
     expect(draftStoreSource).toContain("packetLabel");
     expect(draftStoreSource).toContain("savedAt");
+    expect(draftStoreSource).toContain("guidedStepIndex");
     expect(draftStoreSource).not.toMatch(
       /\b(?:fetch|sessionStorage|XMLHttpRequest|WebSocket|EventSource|sendBeacon|serviceWorker)\b|apiClient/u
     );

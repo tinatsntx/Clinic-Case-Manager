@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { caseProofSyntheticDraftPersistenceEnabledFromEnv } from "../config";
 import {
+  CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY,
   CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_SCHEMA_VERSION,
   CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY,
   clearSyntheticCaseProofTrialWorkspaceDraft,
@@ -36,6 +37,8 @@ class MemoryStorage implements Storage {
   }
 }
 
+const savedAt = "2026-07-09T21:30:00.000Z";
+
 describe("CaseProof synthetic trial workspace draft storage", () => {
   it("requires an explicit development-only gate", () => {
     expect(caseProofSyntheticDraftPersistenceEnabledFromEnv("true", true)).toBe(true);
@@ -45,7 +48,7 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
     expect(caseProofSyntheticDraftPersistenceEnabledFromEnv(undefined, true)).toBe(false);
   });
 
-  it("does not touch browser storage while the gate is disabled", () => {
+  it("does not touch either browser key while the gate is disabled", () => {
     const storage = new MemoryStorage();
     const getItem = vi.spyOn(storage, "getItem");
     const setItem = vi.spyOn(storage, "setItem");
@@ -55,7 +58,10 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
       status: "disabled"
     });
     expect(
-      saveSyntheticCaseProofTrialWorkspaceDraft("SYN-TRIAL-001", { enabled: false, storage })
+      saveSyntheticCaseProofTrialWorkspaceDraft(
+        { packetLabel: "SYN-TRIAL-001", guidedStepIndex: 0 },
+        { enabled: false, storage }
+      )
     ).toEqual({ status: "disabled" });
     expect(clearSyntheticCaseProofTrialWorkspaceDraft({ enabled: false, storage })).toEqual({
       status: "disabled"
@@ -65,33 +71,33 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
     expect(removeItem).not.toHaveBeenCalled();
   });
 
-  it("round-trips one versioned fixed-preset record and freezes the loaded result", () => {
+  it("round-trips one exact v2 synthetic pointer and freezes the loaded result", () => {
     const storage = new MemoryStorage();
-    const savedAt = new Date("2026-07-09T21:30:00.000Z");
-    const saved = saveSyntheticCaseProofTrialWorkspaceDraft("SYN-TRIAL-002", {
-      enabled: true,
-      storage,
-      now: () => savedAt
-    });
+    const saved = saveSyntheticCaseProofTrialWorkspaceDraft(
+      { packetLabel: "SYN-TRIAL-002", guidedStepIndex: 2 },
+      { enabled: true, storage, now: () => new Date(savedAt) }
+    );
 
     expect(saved).toEqual({
       status: "saved",
       record: {
         schemaVersion: CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_SCHEMA_VERSION,
         packetLabel: "SYN-TRIAL-002",
-        savedAt: savedAt.toISOString()
+        savedAt,
+        guidedStepIndex: 2
       }
     });
     expect(saved.status === "saved" && Object.isFrozen(saved.record)).toBe(true);
 
     const serialized = storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY);
     expect(JSON.parse(serialized ?? "{}")).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       packetLabel: "SYN-TRIAL-002",
-      savedAt: savedAt.toISOString()
+      savedAt,
+      guidedStepIndex: 2
     });
     expect(serialized).not.toMatch(
-      /patient|\bphi\b|clinic|lab(?!el)|account|member|recipient|invitee|email|contact|attachment|ocr|base64|blob|url|token|secret|password|upload|download|\bsend\b|openai|production|prompt|response/i
+      /patient|\bphi\b|clinic|lab(?!el)|account|member|recipient|invitee|email|contact|attachment|ocr|base64|blob|url|token|secret|password|upload|download|\bsend\b|openai|production|prompt|response|answer|note|decision/i
     );
 
     const loaded = loadSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage });
@@ -99,28 +105,136 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
     expect(loaded.status === "saved" && Object.isFrozen(loaded.record)).toBe(true);
   });
 
-  it("rejects unknown presets without writing", () => {
+  it("accepts not-started and final-step pointers but rejects unsafe snapshots", () => {
     const storage = new MemoryStorage();
-    const setItem = vi.spyOn(storage, "setItem");
-
     expect(
-      saveSyntheticCaseProofTrialWorkspaceDraft("REAL-OR-UNKNOWN", { enabled: true, storage })
+      saveSyntheticCaseProofTrialWorkspaceDraft(
+        { packetLabel: "SYN-TRIAL-001", guidedStepIndex: null },
+        { enabled: true, storage, now: () => new Date(savedAt) }
+      )
+    ).toMatchObject({ status: "saved", record: { guidedStepIndex: null } });
+    expect(
+      saveSyntheticCaseProofTrialWorkspaceDraft(
+        { packetLabel: "SYN-TRIAL-001", guidedStepIndex: 4 },
+        { enabled: true, storage, now: () => new Date(savedAt) }
+      )
+    ).toMatchObject({ status: "saved", record: { guidedStepIndex: 4 } });
+
+    for (const snapshot of [
+      { packetLabel: "REAL-OR-UNKNOWN", guidedStepIndex: 0 },
+      { packetLabel: "SYN-TRIAL-001", guidedStepIndex: -1 },
+      { packetLabel: "SYN-TRIAL-001", guidedStepIndex: 1.5 },
+      { packetLabel: "SYN-TRIAL-001", guidedStepIndex: 5 },
+      { packetLabel: "SYN-TRIAL-001", guidedStepIndex: Number.NaN },
+      { packetLabel: "SYN-TRIAL-001", guidedStepIndex: "1" },
+      { packetLabel: "SYN-TRIAL-001", guidedStepIndex: 0, note: "unexpected" }
+    ]) {
+      expect(
+        saveSyntheticCaseProofTrialWorkspaceDraft(
+          snapshot as never,
+          { enabled: true, storage }
+        )
+      ).toEqual({ status: "invalid" });
+    }
+    expect(
+      saveSyntheticCaseProofTrialWorkspaceDraft(
+        { packetLabel: "SYN-TRIAL-001", guidedStepIndex: 0 },
+        { enabled: true, storage, now: () => new Date("invalid") }
+      )
     ).toEqual({ status: "invalid" });
-    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("migrates a valid v1 pointer to v2 without inventing guided progress", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: 1, packetLabel: "SYN-TRIAL-003", savedAt })
+    );
+
+    expect(loadSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage })).toEqual({
+      status: "saved",
+      record: {
+        schemaVersion: 2,
+        packetLabel: "SYN-TRIAL-003",
+        savedAt,
+        guidedStepIndex: null
+      }
+    });
+    expect(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY)).toBeNull();
+    expect(
+      JSON.parse(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}")
+    ).toMatchObject({ schemaVersion: 2, packetLabel: "SYN-TRIAL-003", guidedStepIndex: null });
+  });
+
+  it("keeps a valid v1 pointer recoverable when migration cannot write v2", () => {
+    const storage = new MemoryStorage();
+    const legacySerialized = JSON.stringify({
+      schemaVersion: 1,
+      packetLabel: "SYN-TRIAL-001",
+      savedAt
+    });
+    storage.setItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY, legacySerialized);
+    vi.spyOn(storage, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+
+    expect(loadSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage })).toMatchObject({
+      status: "saved",
+      record: { packetLabel: "SYN-TRIAL-001", guidedStepIndex: null }
+    });
+    expect(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY)).toBe(
+      legacySerialized
+    );
+    expect(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
+  });
+
+  it("prefers valid v2 and recovers a valid v1 after discarding invalid v2", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: 1, packetLabel: "SYN-TRIAL-001", savedAt })
+    );
+    storage.setItem(
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 2,
+        packetLabel: "SYN-TRIAL-002",
+        savedAt,
+        guidedStepIndex: 3
+      })
+    );
+    expect(loadSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage })).toMatchObject({
+      status: "saved",
+      record: { packetLabel: "SYN-TRIAL-002", guidedStepIndex: 3 }
+    });
+
+    storage.setItem(
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: 2, packetLabel: "SYN-TRIAL-002", savedAt, guidedStepIndex: 9 })
+    );
+    expect(loadSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage })).toMatchObject({
+      status: "saved",
+      record: { packetLabel: "SYN-TRIAL-001", guidedStepIndex: null }
+    });
   });
 
   it.each([
     "not-json",
-    JSON.stringify({ schemaVersion: 2, packetLabel: "SYN-TRIAL-001", savedAt: "2026-07-09T21:30:00.000Z" }),
-    JSON.stringify({ schemaVersion: 1, packetLabel: "UNKNOWN", savedAt: "2026-07-09T21:30:00.000Z" }),
-    JSON.stringify({ schemaVersion: 1, packetLabel: "SYN-TRIAL-001", savedAt: "yesterday" }),
+    JSON.stringify({ schemaVersion: 3, packetLabel: "SYN-TRIAL-001", savedAt, guidedStepIndex: 0 }),
+    JSON.stringify({ schemaVersion: 2, packetLabel: "UNKNOWN", savedAt, guidedStepIndex: 0 }),
+    JSON.stringify({ schemaVersion: 2, packetLabel: "SYN-TRIAL-001", savedAt: "yesterday", guidedStepIndex: 0 }),
+    JSON.stringify({ schemaVersion: 2, packetLabel: "SYN-TRIAL-001", savedAt, guidedStepIndex: -1 }),
+    JSON.stringify({ schemaVersion: 2, packetLabel: "SYN-TRIAL-001", savedAt, guidedStepIndex: 1.5 }),
+    JSON.stringify({ schemaVersion: 2, packetLabel: "SYN-TRIAL-001", savedAt, guidedStepIndex: 5 }),
+    JSON.stringify({ schemaVersion: 2, packetLabel: "SYN-TRIAL-001", savedAt, guidedStepIndex: "1" }),
     JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       packetLabel: "SYN-TRIAL-001",
-      savedAt: "2026-07-09T21:30:00.000Z",
+      savedAt,
+      guidedStepIndex: 0,
       note: "unexpected"
     })
-  ])("fails closed and removes an invalid saved value", (serialized) => {
+  ])("fails closed and removes an invalid v2 value", (serialized) => {
     const storage = new MemoryStorage();
     storage.setItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY, serialized);
 
@@ -130,7 +244,7 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
     expect(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
   });
 
-  it("fails soft when browser storage is unavailable and clears valid records explicitly", () => {
+  it("fails soft when storage is unavailable and clears both schema keys", () => {
     const throwingStorage = new MemoryStorage();
     vi.spyOn(throwingStorage, "getItem").mockImplementation(() => {
       throw new Error("unavailable");
@@ -140,37 +254,38 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
     ).toEqual({ status: "unavailable" });
 
     const storage = new MemoryStorage();
-    saveSyntheticCaseProofTrialWorkspaceDraft("SYN-TRIAL-003", { enabled: true, storage });
+    storage.setItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY, "legacy");
+    saveSyntheticCaseProofTrialWorkspaceDraft(
+      { packetLabel: "SYN-TRIAL-003", guidedStepIndex: 1 },
+      { enabled: true, storage }
+    );
+    storage.setItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY, "legacy");
     expect(clearSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage })).toEqual({
       status: "empty"
     });
     expect(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
+    expect(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY)).toBeNull();
     expect(loadSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage: null })).toEqual({
       status: "unavailable"
     });
   });
 
-  it("reports unavailable when invalid data or a valid record cannot be removed", () => {
-    const invalidStorage = new MemoryStorage();
-    invalidStorage.setItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY, "not-json");
-    vi.spyOn(invalidStorage, "removeItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    expect(loadSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage: invalidStorage })).toEqual({
-      status: "unavailable"
+  it("reports unavailable without deleting v2 when legacy cleanup is blocked", () => {
+    const storage = new MemoryStorage();
+    saveSyntheticCaseProofTrialWorkspaceDraft(
+      { packetLabel: "SYN-TRIAL-001", guidedStepIndex: 2 },
+      { enabled: true, storage, now: () => new Date(savedAt) }
+    );
+    storage.setItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY, "legacy");
+    vi.spyOn(storage, "removeItem").mockImplementation((key) => {
+      if (key === CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY) {
+        throw new Error("blocked");
+      }
     });
 
-    const savedStorage = new MemoryStorage();
-    saveSyntheticCaseProofTrialWorkspaceDraft("SYN-TRIAL-001", {
-      enabled: true,
-      storage: savedStorage
-    });
-    vi.spyOn(savedStorage, "removeItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    expect(clearSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage: savedStorage })).toEqual({
+    expect(clearSyntheticCaseProofTrialWorkspaceDraft({ enabled: true, storage })).toEqual({
       status: "unavailable"
     });
-    expect(savedStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).not.toBeNull();
+    expect(storage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).not.toBeNull();
   });
 });

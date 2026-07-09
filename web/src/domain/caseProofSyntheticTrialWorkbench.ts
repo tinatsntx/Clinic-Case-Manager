@@ -154,7 +154,7 @@ export function getSyntheticCaseProofGuidedReviewSteps(
       "intake",
       "Confirm the synthetic clinic, lab, case type, and intake stage.",
       `${packet.clinicLabel} to ${packet.labLabel} | ${packet.caseTypeLabel} | ${packet.stageLabel}`,
-      "Workspace context is synthetic and not saved."
+      "Workspace context stays synthetic; no workspace or review decision is saved."
     ),
     guidedReviewStep(
       packet,

@@ -1961,7 +1961,22 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialReadoutSurface).getByText("Setup gaps")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Trial notes")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Outside app")).toBeInTheDocument();
-    expect(within(trialReadout).queryByRole("button")).not.toBeInTheDocument();
+    const readoutToReportBack = within(trialReadout).getByRole("region", {
+      name: "Trial Readout to report-back handoff"
+    });
+    expect(
+      within(readoutToReportBack).getByRole("heading", { name: "Prepare the trial report-back" })
+    ).toBeInTheDocument();
+    expect(within(readoutToReportBack).getByText("Next review step")).toBeInTheDocument();
+    expect(
+      within(readoutToReportBack).getByText(
+        "Viewing aid only. No report, answer, note, acceptance, decision, or checklist state is captured."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(readoutToReportBack).getByRole("button", { name: "Open Report-Back Checklist" })
+    ).toBeInTheDocument();
+    expect(within(trialReadout).getAllByRole("button")).toHaveLength(1);
     expect(within(trialReadout).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialReadout).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialReadout).queryByRole("checkbox")).not.toBeInTheDocument();

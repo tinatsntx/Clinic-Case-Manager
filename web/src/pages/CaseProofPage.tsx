@@ -117,7 +117,7 @@ const caseProofModuleSections: ReadonlyArray<{
   { label: "Synthetic Demo Workflow", phase: "demo", target: "caseproof-demo-workflow" },
   { label: "Demo Walkthrough", phase: "demo", target: "caseproof-demo-workflow" },
   { label: "Synthetic Demo Journey", phase: "demo", target: "caseproof-demo-workflow" },
-  { label: "Trial Report-Back Checklist", phase: "review", target: "caseproof-demo-workflow" },
+  { label: "Trial Report-Back Checklist", phase: "review", target: "caseproof-trial-report-back" },
   { label: "Trial Readiness Questions", phase: "review", target: "caseproof-demo-workflow" },
   { label: "Case Packet Evidence Preview", phase: "demo", target: "caseproof-case-packets" },
   { label: "Case Packets", phase: "demo", target: "caseproof-case-packets" },
@@ -3054,6 +3054,10 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readout");
   };
+  const openTrialReportBackFromReadout = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-report-back");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -4744,6 +4748,27 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-trial-readout-next"
+          role="region"
+          aria-label="Trial Readout to report-back handoff"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Prepare the trial report-back</h3>
+            <p>
+              Review workflow clarity, packet evidence, missing-information cues, route blockers, and owner follow-up
+              before discussing any controlled staging scope.
+            </p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialReportBackFromReadout}>
+            <ClipboardCheck size={17} />
+            Open Report-Back Checklist
+          </button>
+          <small>
+            Viewing aid only. No report, answer, note, acceptance, decision, or checklist state is captured.
+          </small>
+        </div>
       </section>
 
       <section
@@ -5419,7 +5444,13 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
-        <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial report-back checklist">
+        <div
+          id="caseproof-trial-report-back"
+          className="caseproof-trial-path caseproof-report-back-target"
+          role="region"
+          aria-label="CaseProof trial report-back checklist"
+          tabIndex={-1}
+        >
           <div className="caseproof-mini-group">
             <h3>Trial Report-Back Checklist</h3>
             <div className="caseproof-mini-list">

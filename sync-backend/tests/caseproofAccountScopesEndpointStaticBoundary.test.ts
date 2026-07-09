@@ -116,6 +116,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review final step");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialReadoutFromGuidedReview");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readout");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialReportBackFromReadout");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Report-Back Checklist");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      '{ label: "Trial Report-Back Checklist", phase: "review", target: "caseproof-trial-report-back" }'
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="Guided demo to Trial Readout handoff"'
     );
@@ -803,6 +808,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Decision state");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness and route labels are preview only");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial Report-Back Checklist");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('id="caseproof-trial-report-back"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Trial Readout to report-back handoff"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Viewing aid only. No report, answer, note");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Report-Back Boundaries");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workflow clarity");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet evidence");

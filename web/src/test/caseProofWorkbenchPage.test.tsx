@@ -109,7 +109,13 @@ describe("CaseProof synthetic trial workbench page", () => {
       },
       {
         phase: "Review",
-        labels: ["Trial Evaluation", "Self-Guided Review", "Trial Readout", "Trial Outcome Brief"]
+        labels: [
+          "Trial Evaluation",
+          "Self-Guided Review",
+          "Trial Readout",
+          "Trial Report-Back Checklist",
+          "Trial Outcome Brief"
+        ]
       },
       {
         phase: "Staging",
@@ -135,6 +141,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(within(stages).getByRole("button", { name: "Demo" }));
     fireEvent.click(within(navigator).getByRole("button", { name: "Case Packets" }));
     expect(screen.getByRole("region", { name: "CaseProof case packets section" })).toHaveFocus();
+
+    fireEvent.click(within(stages).getByRole("button", { name: "Review" }));
+    fireEvent.click(within(navigator).getByRole("button", { name: "Trial Report-Back Checklist" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial report-back checklist" })).toHaveFocus();
 
     expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
@@ -282,6 +292,25 @@ describe("CaseProof synthetic trial workbench page", () => {
       })
     ).toHaveAttribute("aria-pressed", "true");
     expect(within(restartedReview).getByRole("progressbar")).toHaveValue(5);
+
+    const reportBackChecklist = screen.getByRole("region", {
+      name: "CaseProof trial report-back checklist"
+    });
+    const readoutToReportBack = within(trialReadout).getByRole("region", {
+      name: "Trial Readout to report-back handoff"
+    });
+    expect(
+      within(readoutToReportBack).getByRole("heading", { name: "Prepare the trial report-back" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(readoutToReportBack).getByRole("button", { name: "Open Report-Back Checklist" }));
+    expect(reportBackChecklist).toHaveFocus();
+    expect(
+      within(screen.getByRole("group", { name: "CaseProof journey stages" })).getByRole("button", {
+        name: "Review"
+      })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(restartedReview).getByRole("progressbar")).toHaveValue(5);
+    expect(window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
 
     fireEvent.click(within(restartedReview).getByRole("button", { name: "Restart demo" }));
     expect(within(restartedReview).getByRole("progressbar")).toHaveValue(1);
@@ -522,6 +551,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(readoutHandoff).getByText("SYN-TRIAL-001")).toBeInTheDocument();
     fireEvent.click(within(guidedReview).getByRole("button", { name: "Open Trial Readout" }));
     expect(trialReadout).toHaveFocus();
+    expect(storageWrite).toHaveBeenCalledTimes(storageWritesBeforeHandoff);
+    expect(
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
+    ).toBe(finalRecordBeforeHandoff);
+    fireEvent.click(within(trialReadout).getByRole("button", { name: "Open Report-Back Checklist" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial report-back checklist" })).toHaveFocus();
     expect(storageWrite).toHaveBeenCalledTimes(storageWritesBeforeHandoff);
     expect(
       window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)

@@ -14,6 +14,7 @@ Before any AI help assistant exists, CaseProof should provide static guidance:
 
 - A synthetic trial packet workbench with transient status filters, an owner-facing trial-workspace entry draft lifecycle, and a five-checkpoint guided demo. The workspace draft must use only fixed immutable presets, show not-created/not-provisioned boundaries, hand the matching snapshot into the guided run, and reset cleanly. An explicitly gated development build may save only the preset pointer, save time, and nullable bounded guided-step index; it must never save answers, notes, decisions, identity, or runtime actions.
 - A prominent first-visit Start/Continue cue before the long module content that shows the synthetic preset, progress posture, data boundary, storage posture, and one next action from existing state. Start must prepare without automatically saving, saved actions must resume the exact packet/checkpoint, and active actions must restore review focus.
+- An explicit final-checkpoint handoff that activates the Review stage, focuses the existing Trial Readout, and explains the derived packet/checkpoint posture without saving completion, answers, notes, readout state, decisions, or approval.
 - A guided Start / Demo / Review / Staging / Status navigator for the visible module.
 - Getting Started / Setup Checklist.
 - Module overview explaining what CaseProof does.
@@ -50,6 +51,8 @@ Before any AI help assistant exists, CaseProof should provide static guidance:
 Static help should be available inside the CaseProof module and may link to docs or render concise docs-backed copy. It should avoid giant marketing text; the goal is operational guidance.
 
 ## Current Module Guidance Surface
+
+Current final-checkpoint guidance update: the fifth guided synthetic review checkpoint now shows `Open Trial Readout`. The action selects Review and moves keyboard focus to the existing readout. A compact destination summary derives current, saved, setup-ready, or not-started posture from existing state, labels the readout `Derived only`, labels the decision `Not saved`, and creates no completion, approval, route, send, staging, pilot, storage, or backend state. The next cohesive guidance milestone is a direct Trial Readout-to-Trial Report-Back Checklist continuation with no saved response or runtime behavior.
 
 Current first-visit guidance update: `CaseProof demo start` now appears directly after the module header. It presents Not started, setup ready, saved ready, saved checkpoint, saved final checkpoint, and active guided-review states without adding a new state model. The cue reuses the immutable presets, in-memory workspace preview, strict v2 pointer, and existing focus-safe handlers; it does not call storage or network code directly. Production remains session-only even when the build flag is requested. The next cohesive guidance milestone is a read-only handoff from the final guided checkpoint to the existing Trial Readout/report-back path without storing completion, answers, notes, decisions, or approvals.
 
@@ -93,7 +96,7 @@ The External Exchange Draft Blockers surface is static exchange-blocker guidance
 
 The Trial Help Center is static guidance only. It may answer first-visit product questions, provide Quick Answers for what CaseProof is, what can be inspected, what stays outside the app, and where to learn more, and describe future AI-help boundaries, but it must not become chat, saved questions, support ticketing, clinical guidance, diagnostic interpretation, real-case guidance, AI runtime, routing, delivery, exchange, saved review state, or approval.
 
-The Trial Readout is a passive progress snapshot only. It may summarize demo review status, generated synthetic proof posture, route blockers, closed gates, and owner follow-up, but it must not become saved review state, approval, operational routing, delivery, exchange, support/chat, notes, staging start, pilot start, or any real-case workflow.
+The Trial Readout is a passive progress snapshot only. It may receive keyboard focus from the final guided checkpoint and summarize the derived packet/checkpoint posture, demo review status, generated synthetic proof posture, route blockers, closed gates, and owner follow-up, but it must not become saved completion, saved review state, approval, operational routing, delivery, exchange, support/chat, notes, staging start, pilot start, or any real-case workflow.
 
 The Trial Decision Brief is passive owner guidance only. It may explain demo followability, synthetic evidence posture, route blockers, closed gates, human-owned decision boundaries, not-saved decision state, scope-only next steps, and blocked runtime outcomes, but it must not become saved go/no-go state, approval, routing, delivery, exchange, notes, checklist state, staging request, support/chat, staging start, pilot start, or any real-case workflow.
 

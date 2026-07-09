@@ -1195,6 +1195,7 @@ label {
 .caseproof-guided-review-actions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1212,6 +1213,70 @@ label {
 .caseproof-guided-review-boundary svg {
   flex: 0 0 auto;
   margin-top: 1px;
+}
+
+.caseproof-trial-readout-handoff {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 0;
+  border-block: 1px solid var(--ccm-divider);
+}
+
+.caseproof-trial-readout-handoff-heading {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.caseproof-trial-readout-handoff-heading > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-trial-readout-handoff-heading span,
+.caseproof-trial-readout-handoff-facts span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.78rem;
+}
+
+.caseproof-trial-readout-handoff-heading h3,
+.caseproof-trial-readout-handoff-heading p {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.caseproof-trial-readout-handoff-heading h3 {
+  font-size: 1rem;
+}
+
+.caseproof-trial-readout-handoff-heading p,
+.caseproof-trial-readout-handoff > small {
+  color: var(--ccm-secondary-text);
+  overflow-wrap: anywhere;
+}
+
+.caseproof-trial-readout-handoff-facts {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.caseproof-trial-readout-handoff-facts > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ccm-divider);
+}
+
+.caseproof-trial-readout-handoff-facts strong {
+  overflow-wrap: anywhere;
 }
 
 .caseproof-workbench-requirements {
@@ -3231,6 +3296,19 @@ textarea {
   .caseproof-guided-review-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .caseproof-guided-review-actions.is-final {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-trial-readout-handoff-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-trial-readout-handoff-heading {
+    display: grid;
   }
 
   .caseproof-workbench-summary article:nth-child(2) {

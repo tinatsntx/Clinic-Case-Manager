@@ -201,6 +201,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(intakeHeading).toHaveFocus();
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(1);
     expect(within(guidedReview).getByText("Step 1 of 5 | Session only")).toBeInTheDocument();
+    expect(within(guidedReview).queryByRole("button", { name: "Open Trial Readout" })).not.toBeInTheDocument();
     expect(within(demoEntry).getByRole("heading", { name: "Guided demo in progress" })).toBeInTheDocument();
     const returnToCurrentStep = within(demoEntry).getByRole("button", { name: "Return to step 1" });
     fireEvent.click(returnToCurrentStep);
@@ -253,15 +254,34 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       within(restartedReview).getByRole("heading", { name: "Confirm who owns the next decision." })
     ).toHaveFocus();
-    expect(within(restartedReview).getByText("Final human-review step reached")).toBeInTheDocument();
+    expect(within(restartedReview).getByText("Final guided checkpoint reached")).toBeInTheDocument();
     expect(
-      within(restartedReview).getByText("Next safe action: Review missing-information draft")
+      within(restartedReview).getByText(
+        "Packet next safe action remains Review missing-information draft. Open the read-only Trial Readout next; nothing is completed or approved."
+      )
     ).toBeInTheDocument();
     expect(
       within(restartedReview).getByText(
         "Demo progress is session-only; no workspace, invite, packet, route, approval, or review decision is created."
       )
     ).toBeInTheDocument();
+
+    const trialReadout = screen.getByRole("region", { name: "CaseProof trial readout section" });
+    const readoutHandoff = within(trialReadout).getByRole("region", {
+      name: "Guided demo to Trial Readout handoff"
+    });
+    expect(
+      within(readoutHandoff).getByRole("heading", { name: "Final checkpoint ready for readout" })
+    ).toBeInTheDocument();
+    expect(within(readoutHandoff).getByText("Step 5 of 5 open")).toBeInTheDocument();
+    fireEvent.click(within(restartedReview).getByRole("button", { name: "Open Trial Readout" }));
+    expect(trialReadout).toHaveFocus();
+    expect(
+      within(screen.getByRole("group", { name: "CaseProof journey stages" })).getByRole("button", {
+        name: "Review"
+      })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(restartedReview).getByRole("progressbar")).toHaveValue(5);
 
     fireEvent.click(within(restartedReview).getByRole("button", { name: "Restart demo" }));
     expect(within(restartedReview).getByRole("progressbar")).toHaveValue(1);
@@ -389,6 +409,7 @@ describe("CaseProof synthetic trial workbench page", () => {
   });
 
   it("continues a saved guided demo after reload and keeps final-step state non-operative", () => {
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
     const historyWrite = vi.spyOn(window.history, "pushState");
     const networkRequest = vi.spyOn(globalThis, "fetch");
     const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
@@ -463,13 +484,12 @@ describe("CaseProof synthetic trial workbench page", () => {
       JSON.parse(
         window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
       )
-    ).toEqual(
-      expect.objectContaining({
-        schemaVersion: 2,
-        packetLabel: "SYN-TRIAL-001",
-        guidedStepIndex: 4
-      })
-    );
+    ).toEqual({
+      schemaVersion: 2,
+      packetLabel: "SYN-TRIAL-001",
+      savedAt: expect.any(String),
+      guidedStepIndex: 4
+    });
 
     secondRender.unmount();
     renderCaseProofPage({ persistenceEnabled: true });
@@ -488,6 +508,42 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       within(guidedReview).getByRole("heading", { name: "Confirm who owns the next decision." })
     ).toHaveFocus();
+
+    const finalRecordBeforeHandoff =
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "";
+    const storageWritesBeforeHandoff = storageWrite.mock.calls.length;
+    const trialReadout = screen.getByRole("region", { name: "CaseProof trial readout section" });
+    const readoutHandoff = within(trialReadout).getByRole("region", {
+      name: "Guided demo to Trial Readout handoff"
+    });
+    expect(
+      within(readoutHandoff).getByRole("heading", { name: "Final checkpoint ready for readout" })
+    ).toBeInTheDocument();
+    expect(within(readoutHandoff).getByText("SYN-TRIAL-001")).toBeInTheDocument();
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Open Trial Readout" }));
+    expect(trialReadout).toHaveFocus();
+    expect(storageWrite).toHaveBeenCalledTimes(storageWritesBeforeHandoff);
+    expect(
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
+    ).toBe(finalRecordBeforeHandoff);
+
+    fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" }));
+    expect(within(workspacePreview).getByText("Preset changed")).toBeInTheDocument();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "{}"
+      )
+    ).toMatchObject({ packetLabel: "SYN-TRIAL-001", guidedStepIndex: 4 });
+    demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      within(demoEntry).getByRole("heading", { name: "Review the saved final checkpoint" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Review final step" }));
+    guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    expect(
+      within(workbench).getByRole("button", { name: "Open SYN-TRIAL-001" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(guidedReview).getByRole("progressbar")).toHaveValue(5);
 
     fireEvent.click(within(guidedReview).getByRole("button", { name: "Restart demo" }));
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(1);

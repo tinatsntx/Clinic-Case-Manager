@@ -46,6 +46,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 34. The product must include Staging And Pilot Review guidance that makes owner review inputs and production pilot prerequisites self-serve without saving notes, decisions, signoff, checklist state, staging requests, pilot state, invite/workspace/account changes, delivery, exchange, AI runtime, production enablement, controlled staging start, production pilot start, real case entry, or PHI behavior.
 35. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 36. The module must provide a prominent first-visit Start/Continue cue before its long content. The cue must derive status from the existing synthetic preset and gated pointer, prepare without automatically saving, resume the exact saved packet/checkpoint, keep production session-only, and add no account, completion, decision, routing, approval, or delivery state.
+37. The final guided checkpoint must provide an explicit handoff to the existing Trial Readout, activate the Review stage, move focus to the readout, and explain packet/checkpoint/readout/decision posture without saving completion, approval, answers, notes, decisions, staging state, pilot state, or a new pointer field.
 
 ## Visible Product Ladder
 
@@ -87,10 +88,13 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 36. Trial setup handoff.
 37. Controlled staging prerequisites.
 38. Staging and pilot review.
+39. Guided final-checkpoint-to-Trial-Readout handoff.
 
 ## Current Visible Module State
 
 Current first-visit entry update: the module now places `CaseProof demo start` directly below its header. A first-time user sees the selected synthetic preset, Not started posture, synthetic-only boundary, and one Start action before the long module content. The same cue becomes setup ready, saved ready, saved checkpoint, saved final checkpoint, or guided demo in progress from existing state. Start only prepares the immutable preview, Continue restores the exact saved packet/checkpoint, and an active action returns focus to the current review heading. No new persistence field, storage key, completion state, answer, note, decision, identity, invite, provisioning, route, approval, send, or production behavior exists.
+
+Current final-checkpoint handoff update: step five of the guided synthetic packet review now provides `Open Trial Readout`. It activates the Review stage, focuses the existing Trial Readout, and shows a derived-only packet/checkpoint summary. The destination distinguishes current, saved, ready, and not-started posture while keeping readout state `Derived only` and decision state `Not saved`. Opening the handoff does not advance or persist progress, save completion, create a decision, or call a backend/runtime path. The next visible continuation should take a trial lab from the Trial Readout to the existing Trial Report-Back Checklist without adding saved state.
 
 Current continue-demo update: an explicitly enabled Vite development build may persist one synthetic trial-workspace draft pointer in the local browser. The strict v2 record contains only schema version, one allowlisted fixed synthetic packet label, save time, and a nullable bounded guided-step index; the module re-derives all visible details from the immutable preset and shows ready-to-begin, continue-after-reload, final-checkpoint review, restart, preset-changed, remove, invalid-record, and storage-unavailable states. Valid v1 pointers migrate without inventing guided progress. References below to unsaved or non-persisted trial state mean no backend workspace/account/invite/checklist answer/review note/decision state is created. A final saved checkpoint is not approval, routing, sending, or completion of human review. Production builds cannot enable this local path, and it remains separate from invite delivery, provisioning, sending, uploads, public links, lab exchange, AI, PHI, and production behavior.
 
@@ -128,6 +132,7 @@ The visible path is intentionally passive:
 - answer review prompts that ask whether the flow is followable, synthetic-only, visibly blocked where needed, and human-owned for the next action;
 - inspect the Review-To-Readout Handoff to turn self-guided review into a Trial Readout bridge with synthetic proof, blocker translation, owner follow-up cues, not-saved readout state, unavailable runtime transitions, synthetic-only data, and AI-off boundaries;
 - inspect the Trial Readout progress snapshot that summarizes review status, synthetic proof, blocked route posture, closed runtime gates, and owner follow-up before any staging decision;
+- use the final guided checkpoint handoff to activate Review, focus Trial Readout, and inspect a derived-only packet/checkpoint summary without saving completion, approval, readout, or decision state;
 - review the Trial Decision Brief that summarizes demo followability, synthetic evidence posture, route blockers, closed gates, decision ownership, not-saved decision state, scope-only next step, and blocked runtime outcomes before controlled staging readiness;
 - inspect the Controlled Staging Scope Brief that previews the scope question, synthetic demo candidate evidence, future workspace need, owner-held evidence record, not-started staging, unavailable runtime actions, AI/PHI off posture, and separate pilot gates before staging readiness;
 - inspect controlled staging readiness that shows demo review evidence, workspace scope, account/lab proof, route posture, owner staging decision, synthetic-only data boundary, unavailable runtime actions, and separate pilot promotion gates;

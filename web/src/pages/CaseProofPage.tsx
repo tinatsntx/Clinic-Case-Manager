@@ -3046,6 +3046,14 @@ export function CaseProofPage({
     setGuidedReviewStepIndex(stepIndex);
     persistGuidedReviewStep(stepIndex);
   };
+  const openTrialReadoutFromGuidedReview = () => {
+    if (!guidedReviewActive || !guidedReviewAtFinalStep) {
+      return;
+    }
+
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-readout");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -3192,6 +3200,73 @@ export function CaseProofPage({
       progressLabel: "Not started",
       actionLabel: "Start demo",
       packetLabel: selectedSyntheticPacket.packetLabel,
+      tone: "neutral"
+    };
+  })();
+  const trialReadoutHandoff: {
+    readonly title: string;
+    readonly detail: string;
+    readonly packetLabel: string;
+    readonly checkpointLabel: string;
+    readonly stateLabel: string;
+    readonly tone: CaseProofTone;
+  } = (() => {
+    if (guidedReviewActive && guidedReviewAtFinalStep) {
+      return {
+        title: "Final checkpoint ready for readout",
+        detail:
+          "The five-step synthetic walkthrough is open at its final checkpoint. The readout is derived only; the trial is not marked complete or approved.",
+        packetLabel: selectedSyntheticPacket.packetLabel,
+        checkpointLabel: `Step ${guidedReviewSteps.length} of ${guidedReviewSteps.length} open`,
+        stateLabel: "Ready to inspect",
+        tone: "good"
+      };
+    }
+    if (guidedReviewActive) {
+      return {
+        title: "Guided review still in progress",
+        detail:
+          "Finish the synthetic walkthrough before using this readout as the final checkpoint handoff.",
+        packetLabel: selectedSyntheticPacket.packetLabel,
+        checkpointLabel: `Step ${guidedReviewStepIndex + 1} of ${guidedReviewSteps.length} open`,
+        stateLabel: "Keep reviewing",
+        tone: "warn"
+      };
+    }
+    if (savedTrialWorkspaceDraft && savedTrialWorkspacePacket) {
+      const savedStepLabel =
+        savedTrialWorkspaceDraft.guidedStepIndex === null
+          ? "Ready to begin"
+          : `Step ${savedTrialWorkspaceDraft.guidedStepIndex + 1} of ${savedTrialWorkspaceGuidedStepCount} saved`;
+      return {
+        title: savedTrialWorkspaceAtFinalStep
+          ? "Saved final checkpoint ready to reopen"
+          : "Saved walkthrough checkpoint available",
+        detail: savedTrialWorkspaceAtFinalStep
+          ? "Reopen the saved final checkpoint before handing the synthetic proof to this readout. No completion or decision state is stored."
+          : "Continue the saved synthetic walkthrough before treating this readout as the final checkpoint handoff.",
+        packetLabel: savedTrialWorkspacePacket.packetLabel,
+        checkpointLabel: savedStepLabel,
+        stateLabel: savedTrialWorkspaceAtFinalStep ? "Reopen final step" : "Continue demo",
+        tone: "warn"
+      };
+    }
+    if (trialWorkspaceDraftMatchesSelection) {
+      return {
+        title: "Synthetic walkthrough ready to begin",
+        detail: "Begin the five-step guided demo before opening its final checkpoint handoff.",
+        packetLabel: selectedSyntheticPacket.packetLabel,
+        checkpointLabel: "Setup ready",
+        stateLabel: "Begin demo first",
+        tone: "neutral"
+      };
+    }
+    return {
+      title: "Guided checkpoint not started",
+      detail: "Start with the fixed synthetic preset before using the Trial Readout handoff.",
+      packetLabel: selectedSyntheticPacket.packetLabel,
+      checkpointLabel: "Not started",
+      stateLabel: "Start demo first",
       tone: "neutral"
     };
   })();
@@ -3648,14 +3723,18 @@ export function CaseProofPage({
                     <div className="caseproof-guided-review-final">
                       <ClipboardCheck size={19} />
                       <div>
-                        <strong>Final human-review step reached</strong>
-                        <span>{`Next safe action: ${selectedSyntheticPacket.nextAction}`}</span>
+                        <strong>Final guided checkpoint reached</strong>
+                        <span>
+                          {`Packet next safe action remains ${selectedSyntheticPacket.nextAction}. Open the read-only Trial Readout next; nothing is completed or approved.`}
+                        </span>
                       </div>
                     </div>
                   ) : null}
                 </div>
 
-                <div className="caseproof-guided-review-actions">
+                <div
+                  className={`caseproof-guided-review-actions${guidedReviewAtFinalStep ? " is-final" : ""}`}
+                >
                   <button
                     type="button"
                     disabled={guidedReviewStepIndex === 0}
@@ -3665,10 +3744,20 @@ export function CaseProofPage({
                     Previous
                   </button>
                   {guidedReviewAtFinalStep ? (
-                    <button type="button" onClick={beginGuidedReview}>
-                      <RotateCcw size={17} />
-                      Restart demo
-                    </button>
+                    <>
+                      <button type="button" onClick={beginGuidedReview}>
+                        <RotateCcw size={17} />
+                        Restart demo
+                      </button>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={openTrialReadoutFromGuidedReview}
+                      >
+                        Open Trial Readout
+                        <ChevronRight size={17} />
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
@@ -4589,6 +4678,41 @@ export function CaseProofPage({
             <span>Progress snapshot for the synthetic demo before any staging decision.</span>
           </div>
           <StatusPill tone="warn">Progress snapshot</StatusPill>
+        </div>
+        <div
+          className="caseproof-trial-readout-handoff"
+          role="region"
+          aria-label="Guided demo to Trial Readout handoff"
+        >
+          <div className="caseproof-trial-readout-handoff-heading">
+            <div>
+              <span>Guided handoff</span>
+              <h3>{trialReadoutHandoff.title}</h3>
+              <p>{trialReadoutHandoff.detail}</p>
+            </div>
+            <StatusPill tone={trialReadoutHandoff.tone}>{trialReadoutHandoff.stateLabel}</StatusPill>
+          </div>
+          <div className="caseproof-trial-readout-handoff-facts">
+            <div>
+              <span>Demo packet</span>
+              <strong>{trialReadoutHandoff.packetLabel}</strong>
+            </div>
+            <div>
+              <span>Guided checkpoint</span>
+              <strong>{trialReadoutHandoff.checkpointLabel}</strong>
+            </div>
+            <div>
+              <span>Readout state</span>
+              <strong>Derived only</strong>
+            </div>
+            <div>
+              <span>Decision state</span>
+              <strong>Not saved</strong>
+            </div>
+          </div>
+          <small>
+            Synthetic proof only. No answer, note, completion, approval, route, send, staging, or pilot state is created.
+          </small>
         </div>
         <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial readout surface">
           <div className="caseproof-mini-group">

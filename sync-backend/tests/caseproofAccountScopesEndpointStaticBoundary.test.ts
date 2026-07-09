@@ -114,6 +114,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Start demo");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue saved demo");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review final step");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialReadoutFromGuidedReview");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readout");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Guided demo to Trial Readout handoff"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Final checkpoint ready for readout");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof synthetic trial workbench"'
     );
@@ -1105,6 +1111,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Prepare new preview");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("CaseProof demo start");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Continue saved demo");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Open Trial Readout");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Guided demo to Trial Readout handoff");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1191,8 +1199,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof demo start");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Continue saved demo");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open Trial Readout");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Guided demo to Trial Readout handoff");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("CaseProof demo start");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Continue saved demo");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Open Trial Readout");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Guided demo to Trial Readout handoff");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Freshness evidence");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Patients source status");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Compare Patient source status");

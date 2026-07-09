@@ -583,6 +583,24 @@ label {
   color: var(--ccm-secondary-text);
 }
 
+.caseproof-workspace-persistence-note {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-left: 3px solid var(--ccm-primary-blue);
+  background: var(--ccm-soft-surface);
+  color: var(--ccm-secondary-text);
+  font-size: 0.82rem;
+}
+
+.caseproof-workspace-persistence-note span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .caseproof-workspace-draft-ready,
 .caseproof-workspace-draft-empty {
   grid-column: 1 / -1;
@@ -595,6 +613,10 @@ label {
   padding: 14px;
   border-left: 3px solid var(--ccm-primary-blue);
   background: var(--ccm-selected-field);
+}
+
+.caseproof-workspace-draft-ready.is-saved {
+  border-left-color: #1f784c;
 }
 
 .caseproof-workspace-draft-heading,
@@ -678,17 +700,32 @@ label {
   background: var(--ccm-soft-surface);
 }
 
+.caseproof-workspace-draft-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .caseproof-workspace-preview-actions {
   justify-content: flex-end;
 }
 
-.caseproof-workspace-draft-empty button,
+.caseproof-workspace-draft-empty-actions button,
 .caseproof-workspace-preview-actions button {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
+}
+
+.caseproof-workspace-draft-empty-actions .caseproof-workspace-remove-button,
+.caseproof-workspace-preview-actions .caseproof-workspace-remove-button {
+  border-color: var(--ccm-divider);
+  background: transparent;
+  color: var(--ccm-secondary-text);
 }
 
 .caseproof-workbench-summary span,
@@ -3077,7 +3114,8 @@ textarea {
     display: grid;
   }
 
-  .caseproof-workspace-draft-empty button,
+  .caseproof-workspace-draft-empty-actions,
+  .caseproof-workspace-draft-empty-actions button,
   .caseproof-workspace-preview-actions button {
     width: 100%;
   }

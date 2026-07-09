@@ -96,6 +96,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/components/Shell.tsx",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
+      "web/src/domain/caseProofSyntheticTrialWorkspaceDraftStore.ts",
       "web/src/pages/CaseProofPage.tsx",
       "web/src/pages/SettingsPage.tsx",
       "web/src/routes/routes.ts",
@@ -118,9 +119,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet journey");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="Synthetic trial workspace draft"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      'aria-label="Prepared synthetic workspace entry preview"'
+      '"Prepared synthetic workspace entry preview"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      '"Saved synthetic trial workspace draft"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Prepare entry preview");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Save draft locally");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open saved draft");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Remove saved draft");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "import.meta.env.DEV && syntheticDraftPersistenceEnabled"
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="Guided synthetic packet review"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Begin guided demo");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Guided module navigator");
@@ -143,6 +153,26 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkspaceDraft.ts")).not.toMatch(
       /\b(?:fetch|localStorage|sessionStorage|XMLHttpRequest)\b|apiClient/u
     );
+    const draftStoreSource = readRepoFile(
+      "web/src/domain/caseProofSyntheticTrialWorkspaceDraftStore.ts"
+    );
+    expect(draftStoreSource).toContain(
+      "clinic-case-manager-caseproof-synthetic-trial-workspace-draft-v1"
+    );
+    expect(draftStoreSource).toContain("window.localStorage");
+    expect(draftStoreSource).toContain("schemaVersion");
+    expect(draftStoreSource).toContain("packetLabel");
+    expect(draftStoreSource).toContain("savedAt");
+    expect(draftStoreSource).not.toMatch(
+      /\b(?:fetch|sessionStorage|XMLHttpRequest|WebSocket|EventSource|sendBeacon|serviceWorker)\b|apiClient/u
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).not.toMatch(
+      /\b(?:localStorage|sessionStorage|XMLHttpRequest|WebSocket|EventSource|sendBeacon|serviceWorker)\b|apiClient/u
+    );
+    const webConfigSource = readRepoFile("web/src/config.ts");
+    expect(webConfigSource).toContain("VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED");
+    expect(webConfigSource).toContain("import.meta.env.DEV");
+    expect(webConfigSource).toContain('value === "true"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof trial milestone map section"'
     );
@@ -919,6 +949,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial workspace entry draft");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Entry preview ready");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Prepare entry preview");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Saved locally");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Local saving available");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Preset changed");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Save draft locally");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open saved draft");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Remove saved draft");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Prepare new preview");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1048,6 +1085,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial workspace entry draft");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Entry preview ready");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Prepare entry preview");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Saved locally");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Local saving available");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Preset changed");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Save draft locally");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Open saved draft");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Remove saved draft");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Prepare new preview");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1221,6 +1265,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial workspace entry draft");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Entry preview ready");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Prepare entry preview");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Saved locally");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Local saving available");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Preset changed");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Save draft locally");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Open saved draft");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Remove saved draft");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Prepare new preview");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Review");

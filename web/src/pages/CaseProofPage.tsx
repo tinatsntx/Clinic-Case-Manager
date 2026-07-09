@@ -5,13 +5,17 @@ import {
   ClipboardCheck,
   Compass,
   FlaskConical,
+  FolderOpen,
   Gauge,
   Play,
   RotateCcw,
+  Save,
   ShieldCheck,
+  Trash2,
   Workflow
 } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
+import { webConfig } from "../config";
 import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
@@ -48,6 +52,12 @@ import {
   createSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraft
 } from "../domain/caseProofSyntheticTrialWorkspaceDraft";
+import {
+  clearSyntheticCaseProofTrialWorkspaceDraft,
+  loadSyntheticCaseProofTrialWorkspaceDraft,
+  saveSyntheticCaseProofTrialWorkspaceDraft,
+  type CaseProofSyntheticTrialWorkspaceDraftPersistenceState
+} from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
 type CaseProofTone = "neutral" | "good" | "warn" | "danger";
@@ -380,7 +390,9 @@ export function CaseProofPage({
   labDirectoryError,
   lastRefreshedAt,
   webBuildLabel,
-  onOpenSettings
+  onOpenSettings,
+  syntheticDraftPersistenceEnabled = webConfig.caseProofSyntheticDraftPersistenceEnabled,
+  syntheticDraftStorage
 }: {
   backendConnected: boolean;
   backendService: string | null;
@@ -390,7 +402,11 @@ export function CaseProofPage({
   lastRefreshedAt: string | null;
   webBuildLabel: string;
   onOpenSettings: () => void;
+  syntheticDraftPersistenceEnabled?: boolean;
+  syntheticDraftStorage?: Storage | null;
 }) {
+  const syntheticDraftPersistenceAllowed =
+    import.meta.env.DEV && syntheticDraftPersistenceEnabled;
   const workflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
   const workflowSummary = summarizeCaseProofDemoWorkflowPreview(workflowPreview);
   const workflowChecklist = getSyntheticCaseProofDemoWorkflowChecklist();
@@ -418,14 +434,32 @@ export function CaseProofPage({
   const syntheticTrialPackets = getSyntheticCaseProofTrialPackets();
   const firstSyntheticTrialPacket = syntheticTrialPackets[0]!;
   const syntheticTrialPacketSummary = summarizeSyntheticCaseProofTrialPackets(syntheticTrialPackets);
+  const [trialWorkspacePersistence, setTrialWorkspacePersistence] =
+    useState<CaseProofSyntheticTrialWorkspaceDraftPersistenceState>(() =>
+      loadSyntheticCaseProofTrialWorkspaceDraft({
+        enabled: syntheticDraftPersistenceAllowed,
+        storage: syntheticDraftStorage
+      })
+    );
+  const initialSavedDraftRecord =
+    trialWorkspacePersistence.status === "saved" ? trialWorkspacePersistence.record : null;
+  const initialSavedPacket = initialSavedDraftRecord
+    ? syntheticTrialPackets.find((packet) => packet.packetLabel === initialSavedDraftRecord.packetLabel)
+    : undefined;
   const [selectedSyntheticPacketLabel, setSelectedSyntheticPacketLabel] = useState(
-    firstSyntheticTrialPacket.packetLabel
+    initialSavedPacket?.packetLabel ?? firstSyntheticTrialPacket.packetLabel
   );
   const [syntheticWorkbenchFilter, setSyntheticWorkbenchFilter] =
     useState<CaseProofSyntheticWorkbenchFilter>("all");
   const [trialWorkspaceDraft, setTrialWorkspaceDraft] =
-    useState<CaseProofSyntheticTrialWorkspaceDraft | null>(null);
+    useState<CaseProofSyntheticTrialWorkspaceDraft | null>(() =>
+      initialSavedPacket ? createSyntheticCaseProofTrialWorkspaceDraft(initialSavedPacket) : null
+    );
   const [focusWorkspacePrepareAfterReset, setFocusWorkspacePrepareAfterReset] = useState(false);
+  const [focusWorkspaceDraftAfterPersistence, setFocusWorkspaceDraftAfterPersistence] = useState(false);
+  const [trialWorkspacePersistenceFeedback, setTrialWorkspacePersistenceFeedback] = useState<string | null>(
+    null
+  );
   const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
@@ -443,6 +477,10 @@ export function CaseProofPage({
   const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(selectedSyntheticPacket);
   const trialWorkspaceDraftMatchesSelection =
     trialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
+  const savedTrialWorkspaceDraft =
+    trialWorkspacePersistence.status === "saved" ? trialWorkspacePersistence.record : null;
+  const savedTrialWorkspaceDraftMatchesSelection =
+    savedTrialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
   const guidedReviewActive =
     trialWorkspaceDraftMatchesSelection && guidedReviewPacketLabel === selectedSyntheticPacket.packetLabel;
   const activeGuidedReviewStep = guidedReviewSteps[guidedReviewStepIndex] ?? guidedReviewSteps[0]!;
@@ -476,6 +514,12 @@ export function CaseProofPage({
       setFocusWorkspacePrepareAfterReset(false);
     }
   }, [focusWorkspacePrepareAfterReset, trialWorkspaceDraft]);
+  useEffect(() => {
+    if (trialWorkspaceDraft && focusWorkspaceDraftAfterPersistence) {
+      trialWorkspaceDraftRef.current?.focus();
+      setFocusWorkspaceDraftAfterPersistence(false);
+    }
+  }, [focusWorkspaceDraftAfterPersistence, trialWorkspaceDraft, trialWorkspacePersistence]);
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError }),
     {
@@ -498,7 +542,8 @@ export function CaseProofPage({
       label: "Safeguards",
       status: "Locked",
       tone: "neutral",
-      detail: "Writes, uploads, AI review, public links, production flags, and PHI behavior remain off."
+      detail:
+        "Backend writes, uploads, AI review, public links, production flags, and PHI behavior remain off."
     } satisfies CaseProofSignal
   ];
   const accountSignal = signals.find((signal) => signal.label === "Account scope") ?? accountStatus(accountScopes);
@@ -2806,6 +2851,7 @@ export function CaseProofPage({
   const selectSyntheticTrialPacket = (packetLabel: string) => {
     if (packetLabel !== selectedSyntheticPacketLabel) {
       resetTrialWorkspaceFlow();
+      setTrialWorkspacePersistenceFeedback(null);
     }
     setSelectedSyntheticPacketLabel(packetLabel);
   };
@@ -2819,17 +2865,90 @@ export function CaseProofPage({
 
     if (nextSelectedPacketLabel !== selectedSyntheticPacketLabel) {
       resetTrialWorkspaceFlow();
+      setTrialWorkspacePersistenceFeedback(null);
     }
     setSyntheticWorkbenchFilter(filter);
     setSelectedSyntheticPacketLabel(nextSelectedPacketLabel);
   };
   const prepareTrialWorkspacePreview = () => {
     resetGuidedReview();
+    setTrialWorkspacePersistenceFeedback(null);
     setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
   };
   const resetPreparedTrialWorkspacePreview = () => {
     setFocusWorkspacePrepareAfterReset(true);
+    setTrialWorkspacePersistenceFeedback(null);
     resetTrialWorkspaceFlow();
+  };
+  const savePreparedTrialWorkspaceDraft = () => {
+    if (!trialWorkspaceDraftMatchesSelection) {
+      return;
+    }
+
+    const result = saveSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket.packetLabel, {
+      enabled: syntheticDraftPersistenceAllowed,
+      storage: syntheticDraftStorage
+    });
+    if (result.status === "saved") {
+      setTrialWorkspacePersistence(result);
+      setTrialWorkspacePersistenceFeedback(
+        "Saved on this browser for local development evaluation only. The draft is not shared."
+      );
+      setFocusWorkspaceDraftAfterPersistence(true);
+      return;
+    }
+
+    if (trialWorkspacePersistence.status !== "saved") {
+      setTrialWorkspacePersistence(result);
+    }
+    setTrialWorkspacePersistenceFeedback(
+      result.status === "disabled"
+        ? "Local draft saving is disabled in this build. The preview remains available for this session."
+        : "Browser saving is unavailable. The preview remains available for this session."
+    );
+  };
+  const openSavedTrialWorkspaceDraft = () => {
+    if (!savedTrialWorkspaceDraft) {
+      return;
+    }
+
+    const savedPacket = syntheticTrialPackets.find(
+      (packet) => packet.packetLabel === savedTrialWorkspaceDraft.packetLabel
+    );
+    if (!savedPacket) {
+      return;
+    }
+
+    setSyntheticWorkbenchFilter("all");
+    setSelectedSyntheticPacketLabel(savedPacket.packetLabel);
+    resetGuidedReview();
+    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(savedPacket));
+    setTrialWorkspacePersistenceFeedback(`Opened saved synthetic draft ${savedPacket.packetLabel}.`);
+    setFocusWorkspaceDraftAfterPersistence(true);
+  };
+  const removeSavedTrialWorkspaceDraft = () => {
+    const result = clearSyntheticCaseProofTrialWorkspaceDraft({
+      enabled: syntheticDraftPersistenceAllowed,
+      storage: syntheticDraftStorage
+    });
+    if (result.status !== "empty") {
+      setTrialWorkspacePersistenceFeedback(
+        result.status === "disabled"
+          ? "Local draft saving is disabled in this build."
+          : "The saved draft could not be removed because browser storage is unavailable."
+      );
+      return;
+    }
+
+    const removedSelectedDraft = savedTrialWorkspaceDraftMatchesSelection;
+    setTrialWorkspacePersistence(result);
+    setTrialWorkspacePersistenceFeedback("Saved synthetic draft removed from this browser.");
+    if (removedSelectedDraft) {
+      setFocusWorkspacePrepareAfterReset(true);
+      resetTrialWorkspaceFlow();
+    } else if (trialWorkspaceDraftMatchesSelection) {
+      setFocusWorkspaceDraftAfterPersistence(true);
+    }
   };
   const beginGuidedReview = () => {
     if (!trialWorkspaceDraftMatchesSelection) {
@@ -2841,6 +2960,39 @@ export function CaseProofPage({
   const openGuidedReviewStep = (stepIndex: number) => {
     setGuidedReviewStepIndex(stepIndex);
   };
+  const trialWorkspaceDraftStatus = savedTrialWorkspaceDraftMatchesSelection
+    ? "Saved locally"
+    : trialWorkspaceDraftMatchesSelection
+      ? "Draft ready | Not saved"
+      : savedTrialWorkspaceDraft
+        ? "Preset changed"
+        : "Not prepared";
+  const trialWorkspaceDraftStatusTone: CaseProofTone = savedTrialWorkspaceDraftMatchesSelection
+    ? "good"
+    : trialWorkspaceDraftMatchesSelection
+      ? "good"
+      : savedTrialWorkspaceDraft
+        ? "warn"
+        : "neutral";
+  const trialWorkspaceDraftStateLabel = savedTrialWorkspaceDraftMatchesSelection
+    ? "Local browser | Saved"
+    : trialWorkspacePersistence.status === "unavailable"
+      ? "Session only | Save unavailable"
+      : "Read-only | Not saved";
+  const defaultPersistenceMessage = !syntheticDraftPersistenceAllowed
+    ? "Local draft saving is disabled in this build."
+    : trialWorkspacePersistence.status === "saved" && !savedTrialWorkspaceDraftMatchesSelection
+      ? `A saved draft exists for ${trialWorkspacePersistence.record.packetLabel}. This preset has not replaced it.`
+      : trialWorkspacePersistence.status === "saved"
+        ? `Saved in this browser at ${formatFreshnessDate(trialWorkspacePersistence.record.savedAt)}. Not shared or sent.`
+        : trialWorkspacePersistence.status === "invalid"
+          ? "An invalid saved draft was discarded. Prepare a fixed synthetic preset to save a clean draft."
+          : trialWorkspacePersistence.status === "unavailable"
+            ? "Browser saving is unavailable. Prepared previews remain in memory for this session."
+            : "Local/dev saving is enabled. Only the fixed synthetic packet label and save time can be stored.";
+  const visiblePersistenceMessage = trialWorkspacePersistenceFeedback ?? defaultPersistenceMessage;
+  const canSavePreparedTrialWorkspaceDraft =
+    syntheticDraftPersistenceAllowed && trialWorkspacePersistence.status !== "unavailable";
 
   return (
     <div className="page-stack caseproof-module">
@@ -2848,7 +3000,7 @@ export function CaseProofPage({
         <div>
           <h1>CaseProof</h1>
           <span className="eyebrow-label">Doctor-office module</span>
-          <p>Read-only setup, readiness, and synthetic packet proof for clinic-to-lab exchange.</p>
+          <p>Synthetic setup, readiness, and packet proof for clinic-to-lab exchange.</p>
         </div>
         <div className="status-cluster">
           <ShieldCheck size={20} />
@@ -2881,7 +3033,7 @@ export function CaseProofPage({
           </article>
           <article className="metric-card metric-card--warn">
             <span>Next setup action</span>
-            <strong>Read-only</strong>
+            <strong>{syntheticDraftPersistenceAllowed ? "Synthetic draft saving" : "Read-only"}</strong>
             <small>{nextSetupAction(signals)}</small>
           </article>
         </div>
@@ -2916,7 +3068,7 @@ export function CaseProofPage({
           </article>
           <article>
             <span>Runtime posture</span>
-            <strong>Preview only</strong>
+            <strong>{syntheticDraftPersistenceAllowed ? "Local saving available" : "Preview only"}</strong>
           </article>
         </div>
 
@@ -2942,8 +3094,8 @@ export function CaseProofPage({
               <span>Trial workspace entry draft</span>
               <strong>{selectedSyntheticPacket.labLabel}</strong>
             </div>
-            <StatusPill tone={trialWorkspaceDraftMatchesSelection ? "good" : "neutral"}>
-              {trialWorkspaceDraftMatchesSelection ? "Preview ready | Not saved" : "Not prepared"}
+            <StatusPill tone={trialWorkspaceDraftStatusTone}>
+              {trialWorkspaceDraftStatus}
             </StatusPill>
           </div>
           <div className="caseproof-workspace-preview-facts">
@@ -2961,21 +3113,28 @@ export function CaseProofPage({
             </div>
             <div>
               <span>Draft state</span>
-              <strong>Read-only | Not saved</strong>
+              <strong>{trialWorkspaceDraftStateLabel}</strong>
             </div>
           </div>
 
           {trialWorkspaceDraftMatchesSelection && trialWorkspaceDraft ? (
             <section
               ref={trialWorkspaceDraftRef}
-              className="caseproof-workspace-draft-ready"
-              aria-label="Prepared synthetic workspace entry preview"
-              aria-live="polite"
+              className={`caseproof-workspace-draft-ready${
+                savedTrialWorkspaceDraftMatchesSelection ? " is-saved" : ""
+              }`}
+              aria-label={
+                savedTrialWorkspaceDraftMatchesSelection
+                  ? "Saved synthetic trial workspace draft"
+                  : "Prepared synthetic workspace entry preview"
+              }
               tabIndex={-1}
             >
               <div className="caseproof-workspace-draft-heading">
                 <div>
-                  <span>Entry preview ready</span>
+                  <span>
+                    {savedTrialWorkspaceDraftMatchesSelection ? "Saved draft ready" : "Entry preview ready"}
+                  </span>
                   <strong>{trialWorkspaceDraft.workspaceLabel}</strong>
                 </div>
                 <StatusPill tone={selectedSyntheticPacket.tone}>
@@ -3021,34 +3180,89 @@ export function CaseProofPage({
                 <strong>{trialWorkspaceDraft.nextAction}</strong>
               </div>
               <div className="caseproof-workspace-preview-actions">
+                {canSavePreparedTrialWorkspaceDraft && !savedTrialWorkspaceDraftMatchesSelection ? (
+                  <button type="button" onClick={savePreparedTrialWorkspaceDraft}>
+                    <Save size={17} />
+                    Save draft locally
+                  </button>
+                ) : null}
                 <button type="button" onClick={beginGuidedReview}>
                   {guidedReviewActive ? <RotateCcw size={17} /> : <Play size={17} />}
                   {guidedReviewActive ? "Restart guided demo" : "Begin guided demo"}
                 </button>
-                <button type="button" onClick={resetPreparedTrialWorkspacePreview}>
-                  <RotateCcw size={17} />
-                  Reset preview
-                </button>
+                {savedTrialWorkspaceDraftMatchesSelection ? (
+                  <button
+                    type="button"
+                    className="caseproof-workspace-remove-button"
+                    onClick={removeSavedTrialWorkspaceDraft}
+                  >
+                    <Trash2 size={17} />
+                    Remove saved draft
+                  </button>
+                ) : (
+                  <button type="button" onClick={resetPreparedTrialWorkspacePreview}>
+                    <RotateCcw size={17} />
+                    Reset preview
+                  </button>
+                )}
               </div>
             </section>
           ) : (
             <div className="caseproof-workspace-draft-empty">
               <div>
-                <strong>Entry preview not prepared</strong>
-                <span>The selected packet remains a fixed synthetic preset.</span>
+                <strong>
+                  {savedTrialWorkspaceDraft ? "Saved draft belongs to another preset" : "Entry preview not prepared"}
+                </strong>
+                <span>
+                  {savedTrialWorkspaceDraft
+                    ? `${savedTrialWorkspaceDraft.packetLabel} remains unchanged until you open or remove it. Preparing this preset will not overwrite it.`
+                    : "The selected packet remains a fixed synthetic preset."}
+                </span>
               </div>
-              <button
-                ref={prepareTrialWorkspaceButtonRef}
-                type="button"
-                onClick={prepareTrialWorkspacePreview}
-              >
-                <ClipboardCheck size={17} />
-                Prepare entry preview
-              </button>
+              <div className="caseproof-workspace-draft-empty-actions">
+                {savedTrialWorkspaceDraft ? (
+                  <button type="button" onClick={openSavedTrialWorkspaceDraft}>
+                    <FolderOpen size={17} />
+                    Open saved draft
+                  </button>
+                ) : null}
+                <button
+                  ref={prepareTrialWorkspaceButtonRef}
+                  type="button"
+                  onClick={prepareTrialWorkspacePreview}
+                >
+                  <ClipboardCheck size={17} />
+                  {savedTrialWorkspaceDraft ? "Prepare new preview" : "Prepare entry preview"}
+                </button>
+                {savedTrialWorkspaceDraft ? (
+                  <button
+                    type="button"
+                    className="caseproof-workspace-remove-button"
+                    onClick={removeSavedTrialWorkspaceDraft}
+                  >
+                    <Trash2 size={17} />
+                    Remove saved draft
+                  </button>
+                ) : null}
+              </div>
             </div>
           )}
 
-          <small>No workspace, account, membership, invite, or delivery state is created.</small>
+          <div
+            className="caseproof-workspace-persistence-note"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <Save size={16} aria-hidden="true" />
+            <span>{visiblePersistenceMessage}</span>
+          </div>
+          <small>
+            No backend workspace, account, membership, invite, or delivery state is created.
+            {syntheticDraftPersistenceAllowed
+              ? " Local saving stores only a fixed synthetic packet label and save time in this browser."
+              : ""}
+          </small>
         </section>
 
         <div className="caseproof-workbench-layout">

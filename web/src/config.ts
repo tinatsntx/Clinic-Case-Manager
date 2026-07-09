@@ -15,6 +15,13 @@ function liveRefreshIntervalFromEnv(value: unknown): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 30_000;
 }
 
+export function caseProofSyntheticDraftPersistenceEnabledFromEnv(
+  value: unknown,
+  developmentMode: boolean
+): boolean {
+  return developmentMode && value === "true";
+}
+
 const defaultRedirectUri =
   typeof window === "undefined" ? "/auth/callback" : `${window.location.origin}/auth/callback`;
 
@@ -23,6 +30,10 @@ export const webConfig = {
   devAuthEnabled: import.meta.env.VITE_DEV_AUTH_ENABLED !== "false",
   authMode: authModeFromEnv(import.meta.env.VITE_AUTH_MODE),
   cdlLiveRefreshIntervalMs: liveRefreshIntervalFromEnv(import.meta.env.VITE_CDL_LIVE_REFRESH_INTERVAL_MS),
+  caseProofSyntheticDraftPersistenceEnabled: caseProofSyntheticDraftPersistenceEnabledFromEnv(
+    import.meta.env.VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED,
+    import.meta.env.DEV
+  ),
   oidc: {
     authority: import.meta.env.VITE_OIDC_AUTHORITY || "",
     clientId: import.meta.env.VITE_OIDC_CLIENT_ID || "",

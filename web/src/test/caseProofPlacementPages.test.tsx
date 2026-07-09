@@ -13,6 +13,13 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Trial workspace entry draft")).not.toBeInTheDocument();
   expect(screen.queryByText("Entry preview ready")).not.toBeInTheDocument();
   expect(screen.queryByText("Prepare entry preview")).not.toBeInTheDocument();
+  expect(screen.queryByText("Saved locally")).not.toBeInTheDocument();
+  expect(screen.queryByText("Local saving available")).not.toBeInTheDocument();
+  expect(screen.queryByText("Preset changed")).not.toBeInTheDocument();
+  expect(screen.queryByText("Save draft locally")).not.toBeInTheDocument();
+  expect(screen.queryByText("Open saved draft")).not.toBeInTheDocument();
+  expect(screen.queryByText("Remove saved draft")).not.toBeInTheDocument();
+  expect(screen.queryByText("Prepare new preview")).not.toBeInTheDocument();
   expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();
@@ -96,6 +103,13 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Trial workspace entry draft")).not.toBeInTheDocument();
     expect(screen.queryByText("Entry preview ready")).not.toBeInTheDocument();
     expect(screen.queryByText("Prepare entry preview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Saved locally")).not.toBeInTheDocument();
+    expect(screen.queryByText("Local saving available")).not.toBeInTheDocument();
+    expect(screen.queryByText("Preset changed")).not.toBeInTheDocument();
+    expect(screen.queryByText("Save draft locally")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open saved draft")).not.toBeInTheDocument();
+    expect(screen.queryByText("Remove saved draft")).not.toBeInTheDocument();
+    expect(screen.queryByText("Prepare new preview")).not.toBeInTheDocument();
     expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();

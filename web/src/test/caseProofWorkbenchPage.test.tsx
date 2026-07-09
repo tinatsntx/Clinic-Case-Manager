@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
 import { CaseProofPage } from "../pages/CaseProofPage";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
@@ -25,7 +26,13 @@ const labDirectoryEntries = [
   }
 ] as CaseProofLabDirectoryEntry[];
 
-function renderCaseProofPage() {
+function renderCaseProofPage({
+  persistenceEnabled = false,
+  storage = window.localStorage
+}: {
+  persistenceEnabled?: boolean;
+  storage?: Storage | null;
+} = {}) {
   return render(
     <CaseProofPage
       backendConnected
@@ -36,11 +43,14 @@ function renderCaseProofPage() {
       lastRefreshedAt="2026-07-09T20:00:00.000Z"
       webBuildLabel="synthetic-build"
       onOpenSettings={vi.fn()}
+      syntheticDraftPersistenceEnabled={persistenceEnabled}
+      syntheticDraftStorage={storage}
     />
   );
 }
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -154,7 +164,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(workspacePreview).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
-    expect(within(workspacePreview).getByText("No workspace, account, membership, invite, or delivery state is created.")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).getByText(
+        "No backend workspace, account, membership, invite, or delivery state is created."
+      )
+    ).toBeInTheDocument();
     expect(within(workspacePreview).queryByRole("button", { name: "Begin guided demo" })).not.toBeInTheDocument();
 
     fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
@@ -246,5 +260,207 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(xhrOpen).not.toHaveBeenCalled();
     expect(openWindow).not.toHaveBeenCalled();
     expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+  });
+
+  it("saves, restores, reopens, and removes one gated local synthetic draft", () => {
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const historyWrite = vi.spyOn(window.history, "pushState");
+    const networkRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const openWindow = vi.spyOn(window, "open");
+    const firstRender = renderCaseProofPage({ persistenceEnabled: true });
+
+    let workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    let workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+    expect(within(workbench).getByText("Local saving available")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).getByText(
+        "Local/dev saving is enabled. Only the fixed synthetic packet label and save time can be stored."
+      )
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    let preparedPreview = within(workspacePreview).getByRole("region", {
+      name: "Prepared synthetic workspace entry preview"
+    });
+    expect(within(preparedPreview).getByRole("button", { name: "Save draft locally" })).toBeInTheDocument();
+    fireEvent.click(within(preparedPreview).getByRole("button", { name: "Save draft locally" }));
+
+    let savedPreview = within(workspacePreview).getByRole("region", {
+      name: "Saved synthetic trial workspace draft"
+    });
+    expect(savedPreview).toHaveFocus();
+    expect(within(workspacePreview).getByText("Saved locally")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Local browser | Saved")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).getByText(
+        "Saved on this browser for local development evaluation only. The draft is not shared."
+      )
+    ).toBeInTheDocument();
+    expect(within(savedPreview).queryByRole("button", { name: "Save draft locally" })).not.toBeInTheDocument();
+    expect(within(savedPreview).getByRole("button", { name: "Remove saved draft" })).toBeInTheDocument();
+
+    const serialized = window.localStorage.getItem(
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY
+    );
+    expect(Object.keys(JSON.parse(serialized ?? "{}")).sort()).toEqual([
+      "packetLabel",
+      "savedAt",
+      "schemaVersion"
+    ]);
+    expect(JSON.parse(serialized ?? "{}")).toMatchObject({
+      schemaVersion: 1,
+      packetLabel: "SYN-TRIAL-001"
+    });
+
+    fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" }));
+    expect(within(workspacePreview).getByText("Preset changed")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Saved draft belongs to another preset")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).getByText(
+        "SYN-TRIAL-001 remains unchanged until you open or remove it. Preparing this preset will not overwrite it."
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Open saved draft" }));
+    savedPreview = within(workspacePreview).getByRole("region", {
+      name: "Saved synthetic trial workspace draft"
+    });
+    expect(savedPreview).toHaveFocus();
+    expect(
+      within(workbench).getByRole("button", { name: "Open SYN-TRIAL-001" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    firstRender.unmount();
+    renderCaseProofPage({ persistenceEnabled: true });
+    workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    workspacePreview = within(workbench).getByRole("region", { name: "Synthetic trial workspace draft" });
+    savedPreview = within(workspacePreview).getByRole("region", {
+      name: "Saved synthetic trial workspace draft"
+    });
+    expect(within(savedPreview).getByText("Synthetic Lab Alpha trial preview")).toBeInTheDocument();
+    expect(
+      within(workbench).getByRole("button", { name: "Open SYN-TRIAL-001" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(within(savedPreview).getByRole("button", { name: "Remove saved draft" }));
+    expect(
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
+    ).toBeNull();
+    expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Saved synthetic draft removed from this browser.")).toBeInTheDocument();
+    expect(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" })).toHaveFocus();
+
+    expect(storageWrite).toHaveBeenCalledTimes(1);
+    expect(storageRemove).toHaveBeenCalledTimes(1);
+    expect(historyWrite).not.toHaveBeenCalled();
+    expect(networkRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+  });
+
+  it("falls back to an in-memory preview when gated browser storage is unavailable", () => {
+    const unavailableStorage = {
+      get length() {
+        return 0;
+      },
+      clear: vi.fn(),
+      getItem: vi.fn(() => {
+        throw new Error("unavailable");
+      }),
+      key: vi.fn(() => null),
+      removeItem: vi.fn(),
+      setItem: vi.fn()
+    } satisfies Storage;
+
+    renderCaseProofPage({ persistenceEnabled: true, storage: unavailableStorage });
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    const workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+    expect(
+      within(workspacePreview).getByText(
+        "Browser saving is unavailable. Prepared previews remain in memory for this session."
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    const preparedPreview = within(workspacePreview).getByRole("region", {
+      name: "Prepared synthetic workspace entry preview"
+    });
+    expect(within(preparedPreview).queryByRole("button", { name: "Save draft locally" })).not.toBeInTheDocument();
+    expect(within(preparedPreview).getByRole("button", { name: "Begin guided demo" })).toBeInTheDocument();
+    expect(unavailableStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved preset separate and removes it without changing the current packet", () => {
+    renderCaseProofPage({ persistenceEnabled: true });
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    const workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Save draft locally" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" }));
+
+    expect(within(workspacePreview).getByText("Preset changed")).toBeInTheDocument();
+    expect(within(workspacePreview).getByRole("button", { name: "Prepare new preview" })).toBeInTheDocument();
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Remove saved draft" }));
+
+    expect(
+      within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(workspacePreview).getByText("Synthetic Lab Beta")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
+    expect(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" })).toBeInTheDocument();
+    expect(
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
+    ).toBeNull();
+  });
+
+  it("preserves the saved indication when browser removal fails", () => {
+    renderCaseProofPage({ persistenceEnabled: true });
+    const workspacePreview = screen.getByRole("region", { name: "Synthetic trial workspace draft" });
+
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Save draft locally" }));
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => {
+      throw new Error("blocked");
+    });
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Remove saved draft" }));
+
+    expect(within(workspacePreview).getByText("Saved locally")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).getByText(
+        "The saved draft could not be removed because browser storage is unavailable."
+      )
+    ).toBeInTheDocument();
+    expect(
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
+    ).not.toBeNull();
+    expect(removeItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards malformed browser state and returns to the fixed synthetic start", () => {
+    window.localStorage.setItem(
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: 1, packetLabel: "UNKNOWN", note: "unsafe" })
+    );
+
+    renderCaseProofPage({ persistenceEnabled: true });
+    const workspacePreview = screen.getByRole("region", { name: "Synthetic trial workspace draft" });
+    expect(within(workspacePreview).getByText("Synthetic Lab Alpha")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
+    expect(
+      within(workspacePreview).getByText(
+        "An invalid saved draft was discarded. Prepare a fixed synthetic preset to save a clean draft."
+      )
+    ).toBeInTheDocument();
+    expect(
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
+    ).toBeNull();
   });
 });

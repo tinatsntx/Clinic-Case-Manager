@@ -81,7 +81,6 @@ const implementedCaseProofRuntimeFlagFiles = [
 ];
 
 const webRuntimeBoundaryFiles = [
-  "web/src/config.ts",
   "web/src/App.tsx",
   "web/src/routes/routes.ts",
   "web/src/api/client.ts"
@@ -642,7 +641,7 @@ describe("CaseProof runtime gate planning docs", () => {
       ...filesInDirectory("deploy/render", ".yml")
     ];
     const filesDefiningCaseProofFlags = existingFiles(flagFiles).filter((relativePath) =>
-      /CASEPROOF_/.test(readRepoFile(relativePath))
+      /\bCASEPROOF_/.test(readRepoFile(relativePath))
     );
 
     expect(filesDefiningCaseProofFlags.sort()).toEqual([...implementedCaseProofRuntimeFlagFiles].sort());
@@ -658,6 +657,25 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false");
+    expect(readRepoFile("web/.env.example")).toContain(
+      "VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED=true"
+    );
+    expect(readRepoFile("web/src/config.ts")).toContain(
+      "VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED"
+    );
+    expect(readRepoFile("web/src/config.ts")).toContain("import.meta.env.DEV");
+    for (const relativePath of [
+      "sync-backend/src/config.ts",
+      "sync-backend/.env.example",
+      "scripts/web-sync-production-preflight.mjs",
+      "scripts/web-sync-phi-production-gate.mjs",
+      ...filesInDirectory("deploy/render", ".yaml"),
+      ...filesInDirectory("deploy/render", ".yml")
+    ]) {
+      expect(readRepoFile(relativePath), relativePath).not.toContain(
+        "VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED"
+      );
+    }
   });
 
   it("registers only the approved backend routes and approved web CaseProof tab route", () => {

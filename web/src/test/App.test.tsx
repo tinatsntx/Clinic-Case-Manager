@@ -1216,6 +1216,12 @@ describe("Clinic Case Manager web app", () => {
     const selectedPacketJourney = within(selectedPacketDetail).getByLabelText("Selected packet journey");
     expect(within(selectedPacketJourney).getByRole("heading", { name: "Packet journey" })).toBeInTheDocument();
     expect(within(selectedPacketJourney).getAllByRole("listitem")).toHaveLength(5);
+    const workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace preview"
+    });
+    expect(within(workspacePreview).getByText("Synthetic Lab Alpha")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
+    expect(within(workbench).getByRole("button", { name: "Begin guided demo" })).toBeInTheDocument();
     expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("checkbox")).not.toBeInTheDocument();

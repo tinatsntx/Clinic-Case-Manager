@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   filterSyntheticCaseProofTrialPackets,
+  getSyntheticCaseProofGuidedReviewSteps,
   getSyntheticCaseProofTrialPackets,
   summarizeSyntheticCaseProofTrialPackets
 } from "../domain/caseProofSyntheticTrialWorkbench";
@@ -87,6 +88,38 @@ describe("CaseProof synthetic trial workbench", () => {
     expect(Object.isFrozen(routeBlocked)).toBe(true);
     expect(ready[0]).not.toBe(source[0]);
     expect(JSON.stringify(source)).toBe(sourceSnapshot);
+  });
+
+  it("derives an immutable five-step guided review for every synthetic packet", () => {
+    const packets = getSyntheticCaseProofTrialPackets();
+    const guidedReviews = packets.map((packet) => getSyntheticCaseProofGuidedReviewSteps(packet));
+
+    expect(guidedReviews.map((steps) => steps.map((step) => step.label))).toEqual([
+      ["Intake", "Packet evidence", "Missing information", "Route draft", "Human review"],
+      ["Intake", "Packet evidence", "Missing information", "Route draft", "Human review"],
+      ["Intake", "Packet evidence", "Missing information", "Route draft", "Human review"]
+    ]);
+    expect(guidedReviews[0]?.[1]?.evidenceLabel).toBe("4 of 4 required items present");
+    expect(guidedReviews[1]?.[1]?.evidenceLabel).toBe("3 of 4 required items present");
+    expect(guidedReviews[1]?.[2]?.evidenceLabel).toBe("Finish note needs detail");
+    expect(guidedReviews[2]?.[3]?.outcomeLabel).toBe("Route status remains blocked for owner review.");
+    expect(guidedReviews[0]?.[4]?.outcomeLabel).toBe("Review packet evidence");
+
+    for (const steps of guidedReviews) {
+      expect(steps).toHaveLength(5);
+      expect(Object.isFrozen(steps)).toBe(true);
+      expect(steps.every((step) => Object.isFrozen(step))).toBe(true);
+    }
+
+    expect(() => {
+      (guidedReviews[0][0] as { reviewPrompt: string }).reviewPrompt = "Mutated";
+    }).toThrow();
+
+    const serialized = JSON.stringify(guidedReviews);
+    expect(serialized).toContain("Workspace context is synthetic and not saved.");
+    expect(serialized).not.toMatch(
+      /patient|\bphi\b|\bsend\b|\bupload\b|\bAI\b|openai|production|real account|token|email|public link|persistence/i
+    );
   });
 
   it("uses unmistakably synthetic labels and avoids patient, PHI, send, upload, AI, or production language", () => {

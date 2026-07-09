@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Compass,
   FlaskConical,
   Gauge,
+  Play,
+  RotateCcw,
   ShieldCheck,
   Workflow
 } from "lucide-react";
@@ -36,6 +39,7 @@ import {
 } from "../domain/caseProofHumanReviewPreview";
 import {
   filterSyntheticCaseProofTrialPackets,
+  getSyntheticCaseProofGuidedReviewSteps,
   getSyntheticCaseProofTrialPackets,
   summarizeSyntheticCaseProofTrialPackets,
   type CaseProofSyntheticWorkbenchFilter
@@ -414,6 +418,9 @@ export function CaseProofPage({
   );
   const [syntheticWorkbenchFilter, setSyntheticWorkbenchFilter] =
     useState<CaseProofSyntheticWorkbenchFilter>("all");
+  const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
+  const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
+  const guidedReviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
   const visibleSyntheticTrialPackets = filterSyntheticCaseProofTrialPackets(
     syntheticTrialPackets,
@@ -423,6 +430,10 @@ export function CaseProofPage({
     visibleSyntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
     visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
+  const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(selectedSyntheticPacket);
+  const guidedReviewActive = guidedReviewPacketLabel === selectedSyntheticPacket.packetLabel;
+  const activeGuidedReviewStep = guidedReviewSteps[guidedReviewStepIndex] ?? guidedReviewSteps[0]!;
+  const guidedReviewAtFinalStep = guidedReviewStepIndex === guidedReviewSteps.length - 1;
   const activePhase =
     caseProofModulePhases.find((phase) => phase.id === activeModulePhase) ?? caseProofModulePhases[0];
   const activeModuleSections = caseProofModuleSections.filter((section) => section.phase === activeModulePhase);
@@ -436,6 +447,11 @@ export function CaseProofPage({
     { id: "needs_information", label: "Needs info", count: syntheticTrialPacketSummary.needsInformation },
     { id: "route_blocked", label: "Blocked", count: syntheticTrialPacketSummary.routeBlocked }
   ];
+  useEffect(() => {
+    if (guidedReviewActive) {
+      guidedReviewHeadingRef.current?.focus();
+    }
+  }, [guidedReviewActive, guidedReviewStepIndex]);
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError }),
     {
@@ -2755,14 +2771,36 @@ export function CaseProofPage({
     section?.focus({ preventScroll: true });
     section?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
+  const resetGuidedReview = () => {
+    setGuidedReviewPacketLabel(null);
+    setGuidedReviewStepIndex(0);
+  };
+  const selectSyntheticTrialPacket = (packetLabel: string) => {
+    if (packetLabel !== selectedSyntheticPacketLabel) {
+      resetGuidedReview();
+    }
+    setSelectedSyntheticPacketLabel(packetLabel);
+  };
   const selectSyntheticWorkbenchFilter = (filter: CaseProofSyntheticWorkbenchFilter) => {
     const nextPackets = filterSyntheticCaseProofTrialPackets(syntheticTrialPackets, filter);
+    const nextSelectedPacketLabel = nextPackets.some(
+      (packet) => packet.packetLabel === selectedSyntheticPacketLabel
+    )
+      ? selectedSyntheticPacketLabel
+      : (nextPackets[0]?.packetLabel ?? firstSyntheticTrialPacket.packetLabel);
+
+    if (nextSelectedPacketLabel !== selectedSyntheticPacketLabel) {
+      resetGuidedReview();
+    }
     setSyntheticWorkbenchFilter(filter);
-    setSelectedSyntheticPacketLabel((current) =>
-      nextPackets.some((packet) => packet.packetLabel === current)
-        ? current
-        : (nextPackets[0]?.packetLabel ?? firstSyntheticTrialPacket.packetLabel)
-    );
+    setSelectedSyntheticPacketLabel(nextSelectedPacketLabel);
+  };
+  const beginGuidedReview = () => {
+    setGuidedReviewPacketLabel(selectedSyntheticPacket.packetLabel);
+    setGuidedReviewStepIndex(0);
+  };
+  const openGuidedReviewStep = (stepIndex: number) => {
+    setGuidedReviewStepIndex(stepIndex);
   };
 
   return (
@@ -2858,6 +2896,35 @@ export function CaseProofPage({
           ))}
         </div>
 
+        <section className="caseproof-workspace-preview" aria-label="Synthetic trial workspace preview">
+          <div className="caseproof-workspace-preview-heading">
+            <FlaskConical size={19} />
+            <div>
+              <span>Trial workspace preview</span>
+              <strong>{selectedSyntheticPacket.labLabel}</strong>
+            </div>
+          </div>
+          <div className="caseproof-workspace-preview-facts">
+            <div>
+              <span>Access</span>
+              <strong>Trial reviewer preview</strong>
+            </div>
+            <div>
+              <span>Data</span>
+              <strong>Synthetic only</strong>
+            </div>
+            <div>
+              <span>State</span>
+              <strong>Read-only | Not saved</strong>
+            </div>
+            <div>
+              <span>Provisioning</span>
+              <strong>Unavailable</strong>
+            </div>
+          </div>
+          <small>Workspace and invite creation are unavailable in this preview.</small>
+        </section>
+
         <div className="caseproof-workbench-layout">
           <div className="caseproof-workbench-inbox" aria-label="Synthetic demo packet inbox">
             <div className="caseproof-workbench-label">
@@ -2877,7 +2944,7 @@ export function CaseProofPage({
                     className={`caseproof-worklist-button${selected ? " is-selected" : ""}`}
                     aria-pressed={selected}
                     aria-label={`Open ${packet.packetLabel}`}
-                    onClick={() => setSelectedSyntheticPacketLabel(packet.packetLabel)}
+                    onClick={() => selectSyntheticTrialPacket(packet.packetLabel)}
                   >
                     <span className="caseproof-worklist-title">
                       <strong>{packet.packetLabel}</strong>
@@ -2895,7 +2962,6 @@ export function CaseProofPage({
           <section
             className="caseproof-workbench-detail"
             aria-label="Selected synthetic packet detail"
-            aria-live="polite"
           >
             <div className="caseproof-workbench-detail-heading">
               <div>
@@ -2941,6 +3007,113 @@ export function CaseProofPage({
                 ))}
               </ol>
             </div>
+
+            <div className="caseproof-guided-review-intro">
+              <div>
+                <span>Guided demo run</span>
+                <strong>Review this packet from intake through human handoff.</strong>
+                <small>Progress is local to this page and resets when the packet changes.</small>
+              </div>
+              <button type="button" onClick={beginGuidedReview}>
+                {guidedReviewActive ? <RotateCcw size={17} /> : <Play size={17} />}
+                {guidedReviewActive ? "Restart guided demo" : "Begin guided demo"}
+              </button>
+            </div>
+
+            {guidedReviewActive ? (
+              <section className="caseproof-guided-review" aria-label="Guided synthetic packet review">
+                <div className="caseproof-guided-review-progress" aria-live="polite">
+                  <div>
+                    <span>{`Step ${guidedReviewStepIndex + 1} of ${guidedReviewSteps.length}`}</span>
+                    <strong>{activeGuidedReviewStep.label}</strong>
+                  </div>
+                  <progress
+                    aria-label={`Guided demo progress: step ${guidedReviewStepIndex + 1} of ${guidedReviewSteps.length}`}
+                    max={guidedReviewSteps.length}
+                    value={guidedReviewStepIndex + 1}
+                  />
+                </div>
+
+                <div className="caseproof-guided-review-steps" role="group" aria-label="Guided demo steps">
+                  {guidedReviewSteps.map((step, index) => (
+                    <button
+                      key={step.key}
+                      type="button"
+                      className={index === guidedReviewStepIndex ? "is-active" : ""}
+                      aria-pressed={index === guidedReviewStepIndex}
+                      aria-label={`Open guided step ${index + 1}: ${step.label}`}
+                      onClick={() => openGuidedReviewStep(index)}
+                    >
+                      <span>{index + 1}</span>
+                      <small>{step.label}</small>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="caseproof-guided-review-card">
+                  <div className="caseproof-guided-review-card-heading">
+                    <div>
+                      <span>Review focus</span>
+                      <h4 ref={guidedReviewHeadingRef} tabIndex={-1}>
+                        {activeGuidedReviewStep.reviewPrompt}
+                      </h4>
+                    </div>
+                    <StatusPill tone={activeGuidedReviewStep.tone}>
+                      {activeGuidedReviewStep.statusLabel}
+                    </StatusPill>
+                  </div>
+                  <div className="caseproof-guided-review-evidence">
+                    <div>
+                      <span>Evidence in this packet</span>
+                      <strong>{activeGuidedReviewStep.evidenceLabel}</strong>
+                    </div>
+                    <div>
+                      <span>What this means</span>
+                      <strong>{activeGuidedReviewStep.outcomeLabel}</strong>
+                    </div>
+                  </div>
+                  {guidedReviewAtFinalStep ? (
+                    <div className="caseproof-guided-review-final">
+                      <ClipboardCheck size={19} />
+                      <div>
+                        <strong>Final human-review step reached</strong>
+                        <span>{`Next safe action: ${selectedSyntheticPacket.nextAction}`}</span>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="caseproof-guided-review-actions">
+                  <button
+                    type="button"
+                    disabled={guidedReviewStepIndex === 0}
+                    onClick={() => openGuidedReviewStep(guidedReviewStepIndex - 1)}
+                  >
+                    <ChevronLeft size={17} />
+                    Previous
+                  </button>
+                  {guidedReviewAtFinalStep ? (
+                    <button type="button" onClick={beginGuidedReview}>
+                      <RotateCcw size={17} />
+                      Restart demo
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openGuidedReviewStep(guidedReviewStepIndex + 1)}
+                    >
+                      Next step
+                      <ChevronRight size={17} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="caseproof-guided-review-boundary">
+                  <ShieldCheck size={17} />
+                  <span>Demo progress is transient; no workspace, invite, packet, route, or review state is created.</span>
+                </div>
+              </section>
+            ) : null}
 
             <div className="caseproof-workbench-requirements">
               <h4>Required packet evidence</h4>

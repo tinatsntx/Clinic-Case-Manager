@@ -13,6 +13,13 @@ export interface CaseProofSyntheticWorkbenchJourneyStep {
   readonly tone: CaseProofSyntheticWorkbenchJourneyStepStatus;
 }
 
+export interface CaseProofSyntheticGuidedReviewStep
+  extends CaseProofSyntheticWorkbenchJourneyStep {
+  readonly reviewPrompt: string;
+  readonly evidenceLabel: string;
+  readonly outcomeLabel: string;
+}
+
 export interface CaseProofSyntheticWorkbenchRequirement {
   readonly key: string;
   readonly label: string;
@@ -133,6 +140,61 @@ export function filterSyntheticCaseProofTrialPackets(
   return Object.freeze(filtered.map((packet) => freezePacket(copyPacket(packet))));
 }
 
+export function getSyntheticCaseProofGuidedReviewSteps(
+  packet: CaseProofSyntheticWorkbenchPacket
+): readonly CaseProofSyntheticGuidedReviewStep[] {
+  const presentRequirementCount = packet.requirements.filter(
+    (requirement) => requirement.statusLabel === "Present"
+  ).length;
+  const missingRequirementCount = packet.requirements.length - presentRequirementCount;
+
+  return Object.freeze([
+    guidedReviewStep(
+      packet,
+      "intake",
+      "Confirm the synthetic clinic, lab, case type, and intake stage.",
+      `${packet.clinicLabel} to ${packet.labLabel} | ${packet.caseTypeLabel} | ${packet.stageLabel}`,
+      "Workspace context is synthetic and not saved."
+    ),
+    guidedReviewStep(
+      packet,
+      "evidence",
+      "Compare every required item before moving to route posture.",
+      `${presentRequirementCount} of ${packet.requirements.length} required items present`,
+      missingRequirementCount === 0
+        ? "All required demo items are visible."
+        : `${missingRequirementCount} item needs more detail.`
+    ),
+    guidedReviewStep(
+      packet,
+      "missing",
+      "Check whether a human follow-up is needed.",
+      packet.missingInfoLabel,
+      packet.missingInfoLabel === "No missing items"
+        ? "No missing-information follow-up is shown."
+        : "The missing-information cue stays a preview."
+    ),
+    guidedReviewStep(
+      packet,
+      "route",
+      "Inspect the draft route posture without changing it.",
+      packet.exchangeDraftLabel,
+      packet.readinessLabel === "Ready for review"
+        ? "Draft route evidence is visible for review."
+        : packet.readinessLabel === "Needs information"
+          ? "Route review waits for the missing-information follow-up."
+          : "Route status remains blocked for owner review."
+    ),
+    guidedReviewStep(
+      packet,
+      "review",
+      "Confirm who owns the next decision.",
+      packet.humanReviewLabel,
+      packet.nextAction
+    )
+  ]);
+}
+
 export function summarizeSyntheticCaseProofTrialPackets(
   packets: readonly CaseProofSyntheticWorkbenchPacket[] = syntheticPackets
 ): CaseProofSyntheticWorkbenchSummary {
@@ -211,6 +273,26 @@ function journeyStep(
   tone: CaseProofSyntheticWorkbenchJourneyStepStatus
 ): CaseProofSyntheticWorkbenchJourneyStep {
   return Object.freeze({ key, label, statusLabel, tone });
+}
+
+function guidedReviewStep(
+  packet: CaseProofSyntheticWorkbenchPacket,
+  key: string,
+  reviewPrompt: string,
+  evidenceLabel: string,
+  outcomeLabel: string
+): CaseProofSyntheticGuidedReviewStep {
+  const journeyStep = packet.journey.find((step) => step.key === key);
+  if (!journeyStep) {
+    throw new Error(`Synthetic guided review step is missing: ${key}`);
+  }
+
+  return Object.freeze({
+    ...journeyStep,
+    reviewPrompt,
+    evidenceLabel,
+    outcomeLabel
+  });
 }
 
 function freezePacket(

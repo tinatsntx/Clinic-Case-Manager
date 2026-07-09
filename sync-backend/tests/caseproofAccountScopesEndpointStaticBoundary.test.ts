@@ -116,6 +116,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="Synthetic packet filters"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="Selected packet journey"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet journey");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="Synthetic trial workspace preview"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="Guided synthetic packet review"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Begin guided demo");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Guided module navigator");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof journey stages"');
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).toContain(
@@ -123,6 +126,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).toContain(
       "filterSyntheticCaseProofTrialPackets"
+    );
+    expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).toContain(
+      "getSyntheticCaseProofGuidedReviewSteps"
     );
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).not.toMatch(
       /\b(?:fetch|localStorage|sessionStorage|XMLHttpRequest)\b|apiClient/u
@@ -900,6 +906,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Guided module navigator");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Synthetic packet filters");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Packet journey");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Trial workspace preview");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Guided demo run");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1026,6 +1034,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Guided module navigator");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Synthetic packet filters");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Packet journey");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Trial workspace preview");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Guided demo run");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Controlled Staging Demo Review");
@@ -1196,6 +1206,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Guided module navigator");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Synthetic packet filters");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Packet journey");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Trial workspace preview");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Guided demo run");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Demo Boundaries");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Controlled Staging Demo Review");

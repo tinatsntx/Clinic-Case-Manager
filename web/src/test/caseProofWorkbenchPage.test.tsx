@@ -495,6 +495,21 @@ describe("CaseProof synthetic trial workbench page", () => {
         source: "Controlled Staging Scope Brief to staging readiness handoff",
         action: "Continue to Controlled Staging Readiness",
         destination: "CaseProof controlled staging readiness section"
+      },
+      {
+        source: "Controlled Staging Readiness to staging demo readiness",
+        action: "Continue to Controlled Staging Demo Readiness",
+        destination: "CaseProof controlled staging demo readiness section"
+      },
+      {
+        source: "Controlled Staging Demo Readiness to demo review",
+        action: "Continue to Controlled Staging Demo Review",
+        destination: "CaseProof controlled staging demo review section"
+      },
+      {
+        source: "Controlled Staging Demo Review to production pilot path",
+        action: "Continue to Production Pilot Path",
+        destination: "CaseProof production pilot path section"
       }
     ];
 

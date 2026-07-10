@@ -72,6 +72,23 @@ function expectDecisionPathAbsent() {
   }
 }
 
+function expectStagingDemoPathAbsent() {
+  for (const buttonName of [
+    "Continue to Controlled Staging Demo Readiness",
+    "Continue to Controlled Staging Demo Review",
+    "Continue to Production Pilot Path"
+  ]) {
+    expect(screen.queryByRole("button", { name: buttonName })).not.toBeInTheDocument();
+  }
+  for (const regionName of [
+    "Controlled Staging Readiness to staging demo readiness",
+    "Controlled Staging Demo Readiness to demo review",
+    "Controlled Staging Demo Review to production pilot path"
+  ]) {
+    expect(screen.queryByRole("region", { name: regionName })).not.toBeInTheDocument();
+  }
+}
+
 function expectCaseProofAbsent(container: HTMLElement) {
   expect(container.textContent).not.toMatch(/CaseProof/i);
   expect(screen.queryByText("Synthetic Trial Workbench")).not.toBeInTheDocument();
@@ -244,6 +261,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Production Pilot Gate Review")).not.toBeInTheDocument();
     expect(screen.queryByText("Pilot Gate Next Action")).not.toBeInTheDocument();
     expectDecisionPathAbsent();
+    expectStagingDemoPathAbsent();
     fireEvent.click(caseProofButton);
     expect(openCaseProof).toHaveBeenCalledTimes(1);
   });
@@ -257,6 +275,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.getByRole("textbox", { name: "Executive report preview" })).toBeInTheDocument();
     expectCaseProofAbsent(container);
     expectDecisionPathAbsent();
+    expectStagingDemoPathAbsent();
   });
 
   it("keeps the Settings directly mounted surface free of the Review-To-Readout bridge", () => {
@@ -283,6 +302,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(container.textContent).toMatch(/CaseProof readiness/i);
     expectReviewToReadoutBridgeAbsent();
     expectDecisionPathAbsent();
+    expectStagingDemoPathAbsent();
   });
 
   it("keeps the exact-focus owner path inside the CaseProof review and staging sections", () => {
@@ -304,6 +324,21 @@ describe("CaseProof page placement boundaries", () => {
         "CaseProof controlled staging scope brief section",
         "Controlled Staging Scope Brief to staging readiness handoff",
         "Continue to Controlled Staging Readiness"
+      ],
+      [
+        "CaseProof controlled staging readiness section",
+        "Controlled Staging Readiness to staging demo readiness",
+        "Continue to Controlled Staging Demo Readiness"
+      ],
+      [
+        "CaseProof controlled staging demo readiness section",
+        "Controlled Staging Demo Readiness to demo review",
+        "Continue to Controlled Staging Demo Review"
+      ],
+      [
+        "CaseProof controlled staging demo review section",
+        "Controlled Staging Demo Review to production pilot path",
+        "Continue to Production Pilot Path"
       ]
     ] as const;
 

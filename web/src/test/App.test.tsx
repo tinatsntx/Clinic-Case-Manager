@@ -2225,7 +2225,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(controlledStagingSurface).getByText("Unavailable")).toBeInTheDocument();
     expect(within(controlledStagingSurface).getByText("Pilot promotion")).toBeInTheDocument();
     expect(within(controlledStagingSurface).getByText("Separate gate")).toBeInTheDocument();
-    expect(within(controlledStagingReadiness).queryByRole("button")).not.toBeInTheDocument();
+    const stagingDemoReadinessHandoff = within(controlledStagingReadiness).getByRole("region", {
+      name: "Controlled Staging Readiness to staging demo readiness"
+    });
+    expect(within(stagingDemoReadinessHandoff).getByRole("button", {
+      name: "Continue to Controlled Staging Demo Readiness"
+    })).toBeInTheDocument();
+    expect(within(controlledStagingReadiness).getAllByRole("button")).toHaveLength(1);
     expect(within(controlledStagingReadiness).queryByRole("link")).not.toBeInTheDocument();
     expect(within(controlledStagingReadiness).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(controlledStagingReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2266,7 +2272,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(controlledStagingDemoSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(controlledStagingDemoSurface).getByText("Pilot boundary")).toBeInTheDocument();
     expect(within(controlledStagingDemoSurface).getByText("Still separate")).toBeInTheDocument();
-    expect(within(controlledStagingDemoReadiness).queryByRole("button")).not.toBeInTheDocument();
+    const stagingDemoReviewHandoff = within(controlledStagingDemoReadiness).getByRole("region", {
+      name: "Controlled Staging Demo Readiness to demo review"
+    });
+    expect(within(stagingDemoReviewHandoff).getByRole("button", {
+      name: "Continue to Controlled Staging Demo Review"
+    })).toBeInTheDocument();
+    expect(within(controlledStagingDemoReadiness).getAllByRole("button")).toHaveLength(1);
     expect(within(controlledStagingDemoReadiness).queryByRole("link")).not.toBeInTheDocument();
     expect(within(controlledStagingDemoReadiness).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(controlledStagingDemoReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2311,7 +2323,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(controlledStagingDemoReviewSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(controlledStagingDemoReviewSurface).getByText("AI and clinical")).toBeInTheDocument();
     expect(within(controlledStagingDemoReviewSurface).getByText("Off")).toBeInTheDocument();
-    expect(within(controlledStagingDemoReview).queryByRole("button")).not.toBeInTheDocument();
+    const productionPilotPathHandoff = within(controlledStagingDemoReview).getByRole("region", {
+      name: "Controlled Staging Demo Review to production pilot path"
+    });
+    expect(within(productionPilotPathHandoff).getByRole("button", {
+      name: "Continue to Production Pilot Path"
+    })).toBeInTheDocument();
+    expect(within(controlledStagingDemoReview).getAllByRole("button")).toHaveLength(1);
     expect(within(controlledStagingDemoReview).queryByRole("link")).not.toBeInTheDocument();
     expect(within(controlledStagingDemoReview).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(controlledStagingDemoReview).queryByRole("checkbox")).not.toBeInTheDocument();

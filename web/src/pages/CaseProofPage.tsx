@@ -3102,6 +3102,18 @@ export function CaseProofPage({
     setActiveModulePhase("staging");
     openModuleSection("caseproof-staging-readiness");
   };
+  const openStagingDemoReadinessFromStagingReadiness = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-demo-readiness");
+  };
+  const openStagingDemoReviewFromDemoReadiness = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-demo-review");
+  };
+  const openProductionPilotPathFromDemoReview = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-pilot-path");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -5146,11 +5158,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Controlled Staging Readiness to staging demo readiness"
+        >
+          <div>
+            <span>Next staging step</span>
+            <h3>Rehearse controlled staging</h3>
+            <p>Review the synthetic evidence and boundaries a controlled staging demo would inspect.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openStagingDemoReadinessFromStagingReadiness}>
+            <FlaskConical size={17} />
+            Continue to Controlled Staging Demo Readiness
+          </button>
+          <small>
+            Focus only. Staging remains closed; no request, schedule, approval, workspace, or runtime state is created.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-demo-readiness"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof controlled staging demo readiness section"
         tabIndex={-1}
       >
@@ -5191,11 +5221,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Controlled Staging Demo Readiness to demo review"
+        >
+          <div>
+            <span>Next staging step</span>
+            <h3>Review controlled staging proof</h3>
+            <p>Carry the synthetic evidence, blockers, and support expectations into the owner-held demo review.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openStagingDemoReviewFromDemoReadiness}>
+            <ClipboardCheck size={17} />
+            Continue to Controlled Staging Demo Review
+          </button>
+          <small>
+            Focus only. No findings, notes, signoff, staging result, pilot decision, or runtime transition is saved.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-demo-review"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof controlled staging demo review section"
         tabIndex={-1}
       >
@@ -5236,11 +5284,30 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Controlled Staging Demo Review to production pilot path"
+        >
+          <div>
+            <span>Next staging step</span>
+            <h3>Inspect the closed pilot path</h3>
+            <p>Review what must be proven after staging and before any production pilot question.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openProductionPilotPathFromDemoReview}>
+            <ShieldCheck size={17} />
+            Continue to Production Pilot Path
+          </button>
+          <small>
+            Focus only. Pilot guidance remains closed; no request, nomination, approval, PHI entry, production flag, or
+            runtime state is created.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-pilot-path"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof production pilot path section"
         tabIndex={-1}
       >

@@ -1413,7 +1413,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("pins the exact-focus CaseProof owner path and keeps its four handoffs off operational surfaces", () => {
+  it("pins the exact-focus CaseProof owner path and keeps its seven handoffs off operational surfaces", () => {
     const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
     const handoffs = [
       [
@@ -1443,6 +1443,27 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
         'aria-label="Controlled Staging Scope Brief to staging readiness handoff"',
         "Continue to Controlled Staging Readiness",
         "openStagingReadinessFromScope"
+      ],
+      [
+        "openStagingDemoReadinessFromStagingReadiness",
+        'openModuleSection("caseproof-demo-readiness");',
+        'aria-label="Controlled Staging Readiness to staging demo readiness"',
+        "Continue to Controlled Staging Demo Readiness",
+        "openStagingDemoReadinessFromStagingReadiness"
+      ],
+      [
+        "openStagingDemoReviewFromDemoReadiness",
+        'openModuleSection("caseproof-demo-review");',
+        'aria-label="Controlled Staging Demo Readiness to demo review"',
+        "Continue to Controlled Staging Demo Review",
+        "openStagingDemoReviewFromDemoReadiness"
+      ],
+      [
+        "openProductionPilotPathFromDemoReview",
+        'openModuleSection("caseproof-pilot-path");',
+        'aria-label="Controlled Staging Demo Review to production pilot path"',
+        "Continue to Production Pilot Path",
+        "openProductionPilotPathFromDemoReview"
       ]
     ] as const;
 

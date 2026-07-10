@@ -1,6 +1,6 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-07-09. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-07-10. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
@@ -22,6 +22,8 @@ CaseProof Platform direction:
 - Tina must eventually be able to create or invite a lab trial account/workspace. Trial users should land in a guided CaseProof onboarding experience with a Getting Started / Setup Checklist.
 - Static help comes before AI help. Any future AI help assistant must answer only from CaseProof docs/workflow/setup guidance and refuse clinical, diagnostic, treatment-planning, patient-specific, VA, external-data-sharing, or real-case questions.
 - Prioritize visible product progress, onboarding, trial readiness, and in-app guidance over more invisible guard-only work unless a guard is failing.
+
+CURRENT PRIORITY OVERRIDE addendum as of 2026-07-10 CaseProof staging-demo-to-pilot path: Controlled Staging Readiness now presents a primary continuation through Controlled Staging Demo Readiness and Controlled Staging Demo Review into Production Pilot Path. Three exact-focus actions keep Staging active, preserve URL and CaseProof storage, and create no request, schedule, workspace, finding, note, signoff, staging result, pilot decision, production flag, or runtime transition. Continue next by connecting Production Pilot Path through the existing Pilot Evidence Checklist, Production Pilot Gate Review, and Pilot Gate Next Action without adding panels or enabling backend route/API calls, saved pilot state, invite delivery, workspace/account/membership provisioning, sending, upload/storage expansion, public links, lab exchange, AI/model calls, production flags, real-case identity, PHI entry, or PHI behavior.
 
 CURRENT PRIORITY OVERRIDE addendum as of 2026-07-09 CaseProof owner-decision-to-staging-readiness path: Trial Readout now presents a primary continuation through Readout-To-Decision Brief, Trial Decision Brief, Controlled Staging Scope Brief, and Controlled Staging Readiness while retaining the report-back loop as an explicitly optional path. Four exact-focus actions preserve the synthetic packet/checkpoint pointer, URL, and history; keep decision framing in Review; switch to Staging only for the existing owner/staging guidance; and create no saved readout, decision, note, signoff, approval, scope, checklist, request, schedule, staging state, pilot state, or runtime transition. Continue next by connecting Controlled Staging Readiness through the existing Controlled Staging Demo Readiness and Controlled Staging Demo Review into Production Pilot Path without adding panels or enabling backend route/API calls, invite delivery, workspace/account/membership provisioning, sending, upload/storage expansion, public links, lab exchange, AI/model calls, production flags, real-case identity, PHI entry, or PHI behavior.
 

@@ -3086,6 +3086,22 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readout");
   };
+  const openReadoutDecisionBriefFromReadout = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-decision-bridge");
+  };
+  const openTrialDecisionFromDecisionBrief = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-trial-decision");
+  };
+  const openStagingScopeFromTrialDecision = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-staging-scope");
+  };
+  const openStagingReadinessFromScope = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-staging-readiness");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -4869,29 +4885,42 @@ export function CaseProofPage({
         <div
           className="caseproof-review-continuation"
           role="region"
+          aria-label="Trial Readout to decision brief handoff"
+        >
+          <div>
+            <span>Owner decision path</span>
+            <h3>Frame the owner decision</h3>
+            <p>Carry the derived readout, visible blockers, and owner follow-up into decision preparation.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openReadoutDecisionBriefFromReadout}>
+            <Compass size={17} />
+            Continue to Readout-To-Decision Brief
+          </button>
+          <small>Decision framing only. Nothing is saved, approved, submitted, or started.</small>
+        </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
           aria-label="Trial Readout to report-back handoff"
         >
           <div>
-            <span>Next review step</span>
+            <span>Optional report-back path</span>
             <h3>Prepare the trial report-back</h3>
-            <p>
-              Review workflow clarity, packet evidence, missing-information cues, route blockers, and owner follow-up
-              before discussing any controlled staging scope.
-            </p>
+            <p>Review workflow clarity, evidence, missing-information cues, blockers, and follow-up before owner review.</p>
           </div>
           <button type="button" className="primary-button" onClick={openTrialReportBackFromReadout}>
             <ClipboardCheck size={17} />
             Open Report-Back Checklist
           </button>
           <small>
-            Viewing aid only. No report, answer, note, acceptance, decision, or checklist state is captured.
+            Viewing aid only. No report, answer, note, acceptance, or checklist state is captured.
           </small>
         </div>
       </section>
 
       <section
         id="caseproof-decision-bridge"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof readout to decision brief section"
         tabIndex={-1}
       >
@@ -4932,11 +4961,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Readout-To-Decision Brief to Trial Decision Brief"
+        >
+          <div>
+            <span>Next owner step</span>
+            <h3>Review the decision inputs</h3>
+            <p>Use the readout checkpoint, scope cue, and synthetic evidence to review the owner decision frame.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialDecisionFromDecisionBrief}>
+            <ClipboardCheck size={17} />
+            Continue to Trial Decision Brief
+          </button>
+          <small>
+            Viewing aid only. No decision, signoff, approval, or staging transition is created.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-trial-decision"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof trial decision brief section"
         tabIndex={-1}
       >
@@ -4977,11 +5024,27 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Trial Decision Brief to staging scope handoff"
+        >
+          <div>
+            <span>Next staging step</span>
+            <h3>Define the staging question</h3>
+            <p>Carry the synthetic evidence, blockers, and human-owned posture into staging-scope review.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openStagingScopeFromTrialDecision}>
+            <Workflow size={17} />
+            Continue to Controlled Staging Scope Brief
+          </button>
+          <small>Scope guidance only. No request, schedule, approval, or staging state is created.</small>
+        </div>
       </section>
 
       <section
         id="caseproof-staging-scope"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof controlled staging scope brief section"
         tabIndex={-1}
       >
@@ -5022,11 +5085,27 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Controlled Staging Scope Brief to staging readiness handoff"
+        >
+          <div>
+            <span>Next staging step</span>
+            <h3>Inspect staging readiness</h3>
+            <p>Use the defined scope and exclusions to review what must be true before a controlled staging demo.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openStagingReadinessFromScope}>
+            <ShieldCheck size={17} />
+            Continue to Controlled Staging Readiness
+          </button>
+          <small>Readiness guidance only. Staging remains closed and no checklist or decision is saved.</small>
+        </div>
       </section>
 
       <section
         id="caseproof-staging-readiness"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof controlled staging readiness section"
         tabIndex={-1}
       >

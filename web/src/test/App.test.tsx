@@ -1999,16 +1999,33 @@ describe("Clinic Case Manager web app", () => {
     expect(
       within(readoutToReportBack).getByRole("heading", { name: "Prepare the trial report-back" })
     ).toBeInTheDocument();
-    expect(within(readoutToReportBack).getByText("Next review step")).toBeInTheDocument();
+    expect(within(readoutToReportBack).getByText("Optional report-back path")).toBeInTheDocument();
     expect(
       within(readoutToReportBack).getByText(
-        "Viewing aid only. No report, answer, note, acceptance, decision, or checklist state is captured."
+        "Viewing aid only. No report, answer, note, acceptance, or checklist state is captured."
       )
     ).toBeInTheDocument();
     expect(
       within(readoutToReportBack).getByRole("button", { name: "Open Report-Back Checklist" })
     ).toBeInTheDocument();
-    expect(within(trialReadout).getAllByRole("button")).toHaveLength(1);
+    const readoutToDecisionHandoff = within(trialReadout).getByRole("region", {
+      name: "Trial Readout to decision brief handoff"
+    });
+    expect(within(readoutToDecisionHandoff).getByText("Owner decision path")).toBeInTheDocument();
+    expect(
+      within(readoutToDecisionHandoff).getByRole("heading", { name: "Frame the owner decision" })
+    ).toBeInTheDocument();
+    expect(
+      within(readoutToDecisionHandoff).getByText(
+        "Decision framing only. Nothing is saved, approved, submitted, or started."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(readoutToDecisionHandoff).getByRole("button", {
+        name: "Continue to Readout-To-Decision Brief"
+      })
+    ).toBeInTheDocument();
+    expect(within(trialReadout).getAllByRole("button")).toHaveLength(2);
     expect(within(trialReadout).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialReadout).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialReadout).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2051,7 +2068,20 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readoutToDecisionBriefSurface).getByText("Unavailable")).toBeInTheDocument();
     expect(within(readoutToDecisionBriefSurface).getByText("AI/PHI")).toBeInTheDocument();
     expect(within(readoutToDecisionBriefSurface).getByText("Off")).toBeInTheDocument();
-    expect(within(readoutToDecisionBrief).queryByRole("button")).not.toBeInTheDocument();
+    const decisionBriefHandoff = within(readoutToDecisionBrief).getByRole("region", {
+      name: "Readout-To-Decision Brief to Trial Decision Brief"
+    });
+    expect(
+      within(decisionBriefHandoff).getByRole("heading", { name: "Review the decision inputs" })
+    ).toBeInTheDocument();
+    expect(
+      within(decisionBriefHandoff).getByText(
+        "Viewing aid only. No decision, signoff, approval, or staging transition is created."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(decisionBriefHandoff).getByRole("button", { name: "Continue to Trial Decision Brief" })
+    ).toBeInTheDocument();
     expect(within(readoutToDecisionBrief).queryByRole("link")).not.toBeInTheDocument();
     expect(within(readoutToDecisionBrief).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(readoutToDecisionBrief).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2088,7 +2118,20 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialDecisionBriefSurface).getByText("Scope only")).toBeInTheDocument();
     expect(within(trialDecisionBriefSurface).getByText("Blocked outcomes")).toBeInTheDocument();
     expect(within(trialDecisionBriefSurface).getByText("Still blocked")).toBeInTheDocument();
-    expect(within(trialDecisionBrief).queryByRole("button")).not.toBeInTheDocument();
+    const scopeBriefHandoff = within(trialDecisionBrief).getByRole("region", {
+      name: "Trial Decision Brief to staging scope handoff"
+    });
+    expect(
+      within(scopeBriefHandoff).getByRole("heading", { name: "Define the staging question" })
+    ).toBeInTheDocument();
+    expect(
+      within(scopeBriefHandoff).getByText(
+        "Scope guidance only. No request, schedule, approval, or staging state is created."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(scopeBriefHandoff).getByRole("button", { name: "Continue to Controlled Staging Scope Brief" })
+    ).toBeInTheDocument();
     expect(within(trialDecisionBrief).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialDecisionBrief).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialDecisionBrief).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2129,7 +2172,20 @@ describe("Clinic Case Manager web app", () => {
     expect(within(controlledStagingScopeSurface).getByText("Off")).toBeInTheDocument();
     expect(within(controlledStagingScopeSurface).getByText("Pilot path")).toBeInTheDocument();
     expect(within(controlledStagingScopeSurface).getByText("Separate gate")).toBeInTheDocument();
-    expect(within(controlledStagingScopeBrief).queryByRole("button")).not.toBeInTheDocument();
+    const stagingReadinessHandoff = within(controlledStagingScopeBrief).getByRole("region", {
+      name: "Controlled Staging Scope Brief to staging readiness handoff"
+    });
+    expect(
+      within(stagingReadinessHandoff).getByRole("heading", { name: "Inspect staging readiness" })
+    ).toBeInTheDocument();
+    expect(
+      within(stagingReadinessHandoff).getByText(
+        "Readiness guidance only. Staging remains closed and no checklist or decision is saved."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(stagingReadinessHandoff).getByRole("button", { name: "Continue to Controlled Staging Readiness" })
+    ).toBeInTheDocument();
     expect(within(controlledStagingScopeBrief).queryByRole("link")).not.toBeInTheDocument();
     expect(within(controlledStagingScopeBrief).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(controlledStagingScopeBrief).queryByRole("checkbox")).not.toBeInTheDocument();

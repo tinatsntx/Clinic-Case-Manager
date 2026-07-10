@@ -1,15 +1,75 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { defaultCdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import { DashboardPage } from "../pages/DashboardPage";
+import { CaseProofPage } from "../pages/CaseProofPage";
 import { ExecutiveReportPage } from "../pages/ExecutiveReportPage";
 import { SettingsPage } from "../pages/SettingsPage";
+import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
+
+const accountScopes = [
+  {
+    accountId: "acct-synthetic-clinic",
+    accountKind: "doctor_office",
+    userId: "synthetic-operator",
+    membershipRole: "operator"
+  }
+] as CaseProofAccountScope[];
+
+const labDirectoryEntries = [
+  {
+    id: "lab.synthetic-ready",
+    entryKind: "caseproof_lab",
+    displayName: "Synthetic Ready Lab",
+    connectionStatus: "connected",
+    caseProofVerificationStatus: "verified",
+    manualPacketAllowed: true,
+    seamlessExchangeEligible: true,
+    synthetic: true
+  }
+] as CaseProofLabDirectoryEntry[];
+
+function renderCaseProofPage() {
+  return render(
+    <CaseProofPage
+      backendConnected
+      backendService="sync-backend"
+      accountScopes={accountScopes}
+      labDirectoryEntries={labDirectoryEntries}
+      labDirectoryError={false}
+      lastRefreshedAt="2026-07-09T20:00:00.000Z"
+      webBuildLabel="synthetic-build"
+      onOpenSettings={vi.fn()}
+      syntheticDraftPersistenceEnabled={false}
+      syntheticDraftStorage={window.localStorage}
+    />
+  );
+}
 
 function expectReviewToReadoutBridgeAbsent() {
   expect(screen.queryByRole("button", { name: "Continue to Trial Readout" })).not.toBeInTheDocument();
   expect(
     screen.queryByRole("region", { name: "Review-To-Readout Handoff to Trial Readout" })
   ).not.toBeInTheDocument();
+}
+
+function expectDecisionPathAbsent() {
+  for (const buttonName of [
+    "Continue to Readout-To-Decision Brief",
+    "Continue to Trial Decision Brief",
+    "Continue to Controlled Staging Scope Brief",
+    "Continue to Controlled Staging Readiness"
+  ]) {
+    expect(screen.queryByRole("button", { name: buttonName })).not.toBeInTheDocument();
+  }
+  for (const regionName of [
+    "Trial Readout to decision brief handoff",
+    "Readout-To-Decision Brief to Trial Decision Brief",
+    "Trial Decision Brief to staging scope handoff",
+    "Controlled Staging Scope Brief to staging readiness handoff"
+  ]) {
+    expect(screen.queryByRole("region", { name: regionName })).not.toBeInTheDocument();
+  }
 }
 
 function expectCaseProofAbsent(container: HTMLElement) {
@@ -183,6 +243,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByText("Controlled Staging Demo Review")).not.toBeInTheDocument();
     expect(screen.queryByText("Production Pilot Gate Review")).not.toBeInTheDocument();
     expect(screen.queryByText("Pilot Gate Next Action")).not.toBeInTheDocument();
+    expectDecisionPathAbsent();
     fireEvent.click(caseProofButton);
     expect(openCaseProof).toHaveBeenCalledTimes(1);
   });
@@ -195,6 +256,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.getByRole("heading", { name: "Executive Report" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Executive report preview" })).toBeInTheDocument();
     expectCaseProofAbsent(container);
+    expectDecisionPathAbsent();
   });
 
   it("keeps the Settings directly mounted surface free of the Review-To-Readout bridge", () => {
@@ -220,5 +282,37 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
     expect(container.textContent).toMatch(/CaseProof readiness/i);
     expectReviewToReadoutBridgeAbsent();
+    expectDecisionPathAbsent();
+  });
+
+  it("keeps the exact-focus owner path inside the CaseProof review and staging sections", () => {
+    renderCaseProofPage();
+
+    const handoffs = [
+      ["CaseProof trial readout section", "Trial Readout to decision brief handoff", "Continue to Readout-To-Decision Brief"],
+      [
+        "CaseProof readout to decision brief section",
+        "Readout-To-Decision Brief to Trial Decision Brief",
+        "Continue to Trial Decision Brief"
+      ],
+      [
+        "CaseProof trial decision brief section",
+        "Trial Decision Brief to staging scope handoff",
+        "Continue to Controlled Staging Scope Brief"
+      ],
+      [
+        "CaseProof controlled staging scope brief section",
+        "Controlled Staging Scope Brief to staging readiness handoff",
+        "Continue to Controlled Staging Readiness"
+      ]
+    ] as const;
+
+    for (const [sectionName, regionName, buttonName] of handoffs) {
+      const section = screen.getByRole("region", { name: sectionName });
+      const handoff = within(section).getByRole("region", { name: regionName });
+      expect(within(handoff).getByRole("button", { name: buttonName })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: buttonName })).toHaveLength(1);
+      expect(screen.getAllByRole("region", { name: regionName })).toHaveLength(1);
+    }
   });
 });

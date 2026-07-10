@@ -444,6 +444,83 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
   });
 
+  it("follows the focus-only owner path from readout through staging readiness", () => {
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+    const historyWrite = vi.spyOn(window.history, "pushState");
+    const networkRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const openWindow = vi.spyOn(window, "open");
+    renderCaseProofPage();
+
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Start demo" }));
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Begin demo" }));
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(within(guidedReview).getByRole("button", { name: "Next step" }));
+    }
+
+    const progress = within(guidedReview).getByRole("progressbar");
+    const journeyStages = screen.getByRole("group", { name: "CaseProof journey stages" });
+    const packet = within(workbench).getByRole("button", { name: "Open SYN-TRIAL-001" });
+    const workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+    const locationBeforePath = window.location.href;
+    const historyStateBeforePath = window.history.state;
+
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Open Trial Readout" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial readout section" })).toHaveFocus();
+    expect(within(journeyStages).getByRole("button", { name: "Review" })).toHaveAttribute("aria-pressed", "true");
+
+    const handoffs = [
+      {
+        source: "Trial Readout to decision brief handoff",
+        action: "Continue to Readout-To-Decision Brief",
+        destination: "CaseProof readout to decision brief section"
+      },
+      {
+        source: "Readout-To-Decision Brief to Trial Decision Brief",
+        action: "Continue to Trial Decision Brief",
+        destination: "CaseProof trial decision brief section"
+      },
+      {
+        source: "Trial Decision Brief to staging scope handoff",
+        action: "Continue to Controlled Staging Scope Brief",
+        destination: "CaseProof controlled staging scope brief section"
+      },
+      {
+        source: "Controlled Staging Scope Brief to staging readiness handoff",
+        action: "Continue to Controlled Staging Readiness",
+        destination: "CaseProof controlled staging readiness section"
+      }
+    ];
+
+    for (const [index, handoff] of handoffs.entries()) {
+      const source = screen.getByRole("region", { name: handoff.source });
+      fireEvent.click(within(source).getByRole("button", { name: handoff.action }));
+      expect(screen.getByRole("region", { name: handoff.destination })).toHaveFocus();
+      expect(
+        within(journeyStages).getByRole("button", { name: index === 0 ? "Review" : "Staging" })
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(progress).toHaveValue(5);
+      expect(packet).toHaveAttribute("aria-pressed", "true");
+      expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
+      expect(window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
+      expect(window.location.href).toBe(locationBeforePath);
+      expect(window.history.state).toBe(historyStateBeforePath);
+    }
+
+    expect(storageWrite).not.toHaveBeenCalled();
+    expect(historyWrite).not.toHaveBeenCalled();
+    expect(networkRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+  });
+
   it("saves, restores, reopens, and removes one gated local synthetic draft", () => {
     const storageWrite = vi.spyOn(Storage.prototype, "setItem");
     const storageRemove = vi.spyOn(Storage.prototype, "removeItem");

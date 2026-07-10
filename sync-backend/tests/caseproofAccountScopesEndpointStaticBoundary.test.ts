@@ -1413,6 +1413,61 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
+  it("pins the exact-focus CaseProof owner path and keeps its four handoffs off operational surfaces", () => {
+    const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
+    const handoffs = [
+      [
+        "openReadoutDecisionBriefFromReadout",
+        'openModuleSection("caseproof-decision-bridge");',
+        'aria-label="Trial Readout to decision brief handoff"',
+        "Continue to Readout-To-Decision Brief",
+        "openReadoutDecisionBriefFromReadout"
+      ],
+      [
+        "openTrialDecisionFromDecisionBrief",
+        'openModuleSection("caseproof-trial-decision");',
+        'aria-label="Readout-To-Decision Brief to Trial Decision Brief"',
+        "Continue to Trial Decision Brief",
+        "openTrialDecisionFromDecisionBrief"
+      ],
+      [
+        "openStagingScopeFromTrialDecision",
+        'openModuleSection("caseproof-staging-scope");',
+        'aria-label="Trial Decision Brief to staging scope handoff"',
+        "Continue to Controlled Staging Scope Brief",
+        "openStagingScopeFromTrialDecision"
+      ],
+      [
+        "openStagingReadinessFromScope",
+        'openModuleSection("caseproof-staging-readiness");',
+        'aria-label="Controlled Staging Scope Brief to staging readiness handoff"',
+        "Continue to Controlled Staging Readiness",
+        "openStagingReadinessFromScope"
+      ]
+    ] as const;
+
+    for (const [handler, target, region, button, clickHandler] of handoffs) {
+      expect(caseProofPage).toContain(`const ${handler} = () => {`);
+      expect(caseProofPage).toContain(target);
+      expect(caseProofPage).toContain(region);
+      expect(caseProofPage).toContain(`onClick={${clickHandler}}`);
+      expect(caseProofPage).toContain(button);
+    }
+
+    for (const surface of [
+      "web/src/pages/DashboardPage.tsx",
+      "web/src/pages/SettingsPage.tsx",
+      "web/src/pages/ExecutiveReportPage.tsx"
+    ]) {
+      const source = readRepoFile(surface);
+      for (const [handler, , region, button] of handoffs) {
+        expect(source).not.toContain(handler);
+        expect(source).not.toContain(region);
+        expect(source).not.toContain(button);
+      }
+    }
+  });
+
   it("keeps production preflight and PHI gate requiring CASEPROOF_ACCOUNTS_ENABLED=false", () => {
     const productionPreflightSource = readRepoFile("scripts/web-sync-production-preflight.mjs");
     const phiGateSource = readRepoFile("scripts/web-sync-phi-production-gate.mjs");

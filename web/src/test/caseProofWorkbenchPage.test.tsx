@@ -479,61 +479,83 @@ describe("CaseProof synthetic trial workbench page", () => {
       {
         source: "Trial Readout to decision brief handoff",
         action: "Continue to Readout-To-Decision Brief",
-        destination: "CaseProof readout to decision brief section"
+        destination: "CaseProof readout to decision brief section",
+        phase: "Review"
       },
       {
         source: "Readout-To-Decision Brief to Trial Decision Brief",
         action: "Continue to Trial Decision Brief",
-        destination: "CaseProof trial decision brief section"
+        destination: "CaseProof trial decision brief section",
+        phase: "Staging"
       },
       {
         source: "Trial Decision Brief to staging scope handoff",
         action: "Continue to Controlled Staging Scope Brief",
-        destination: "CaseProof controlled staging scope brief section"
+        destination: "CaseProof controlled staging scope brief section",
+        phase: "Staging"
       },
       {
         source: "Controlled Staging Scope Brief to staging readiness handoff",
         action: "Continue to Controlled Staging Readiness",
-        destination: "CaseProof controlled staging readiness section"
+        destination: "CaseProof controlled staging readiness section",
+        phase: "Staging"
       },
       {
         source: "Controlled Staging Readiness to staging demo readiness",
         action: "Continue to Controlled Staging Demo Readiness",
-        destination: "CaseProof controlled staging demo readiness section"
+        destination: "CaseProof controlled staging demo readiness section",
+        phase: "Staging"
       },
       {
         source: "Controlled Staging Demo Readiness to demo review",
         action: "Continue to Controlled Staging Demo Review",
-        destination: "CaseProof controlled staging demo review section"
+        destination: "CaseProof controlled staging demo review section",
+        phase: "Staging"
       },
       {
         source: "Controlled Staging Demo Review to production pilot path",
         action: "Continue to Production Pilot Path",
-        destination: "CaseProof production pilot path section"
+        destination: "CaseProof production pilot path section",
+        phase: "Staging"
       },
       {
         source: "Production Pilot Path to pilot evidence checklist",
         action: "Continue to Pilot Evidence Checklist",
-        destination: "CaseProof pilot evidence checklist section"
+        destination: "CaseProof pilot evidence checklist section",
+        phase: "Staging"
       },
       {
         source: "Pilot Evidence Checklist to production pilot gate review",
         action: "Continue to Production Pilot Gate Review",
-        destination: "CaseProof production pilot gate review section"
+        destination: "CaseProof production pilot gate review section",
+        phase: "Staging"
       },
       {
         source: "Production Pilot Gate Review to pilot gate next action",
         action: "Continue to Pilot Gate Next Action",
-        destination: "CaseProof pilot gate next action section"
+        destination: "CaseProof pilot gate next action section",
+        phase: "Staging"
+      },
+      {
+        source: "Pilot Gate Next Action to trial outcome brief",
+        action: "Continue to Trial Outcome Brief",
+        destination: "CaseProof trial outcome brief section",
+        phase: "Review"
+      },
+      {
+        source: "Trial Outcome Brief to trial setup handoff",
+        action: "Continue to Trial Setup Handoff",
+        destination: "CaseProof trial setup handoff surface",
+        phase: "Start"
       }
     ];
 
-    for (const [index, handoff] of handoffs.entries()) {
+    for (const handoff of handoffs) {
       const source = screen.getByRole("region", { name: handoff.source });
       fireEvent.click(within(source).getByRole("button", { name: handoff.action }));
       expect(screen.getByRole("region", { name: handoff.destination })).toHaveFocus();
       expect(
-        within(journeyStages).getByRole("button", { name: index === 0 ? "Review" : "Staging" })
+        within(journeyStages).getByRole("button", { name: handoff.phase })
       ).toHaveAttribute("aria-pressed", "true");
       expect(progress).toHaveValue(5);
       expect(packet).toHaveAttribute("aria-pressed", "true");

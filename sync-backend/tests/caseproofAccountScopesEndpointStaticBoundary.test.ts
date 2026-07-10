@@ -173,6 +173,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review final demo step");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Guided module navigator");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof journey stages"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      '{ label: "Trial Setup Handoff", phase: "start", target: "caseproof-trial-setup-handoff" }'
+    );
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).toContain(
       "getSyntheticCaseProofTrialPackets"
     );
@@ -1413,7 +1416,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("pins the exact-focus CaseProof owner path and keeps its seven handoffs off operational surfaces", () => {
+  it("pins the exact-focus CaseProof owner path and keeps its twelve handoffs off operational surfaces", () => {
     const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
     const handoffs = [
       [
@@ -1485,6 +1488,20 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
         'aria-label="Production Pilot Gate Review to pilot gate next action"',
         "Continue to Pilot Gate Next Action",
         "openPilotGateNextActionFromGateReview"
+      ],
+      [
+        "openTrialOutcomeFromPilotNext",
+        'openModuleSection("caseproof-trial-outcome");',
+        'aria-label="Pilot Gate Next Action to trial outcome brief"',
+        "Continue to Trial Outcome Brief",
+        "openTrialOutcomeFromPilotNext"
+      ],
+      [
+        "openTrialSetupHandoffFromOutcome",
+        'openModuleSection("caseproof-trial-setup-handoff");',
+        'aria-label="Trial Outcome Brief to trial setup handoff"',
+        "Continue to Trial Setup Handoff",
+        "openTrialSetupHandoffFromOutcome"
       ]
     ] as const;
 

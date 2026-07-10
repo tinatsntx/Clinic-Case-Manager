@@ -155,7 +155,7 @@ const caseProofModuleSections: ReadonlyArray<{
   { label: "Production Pilot Gate Review", phase: "staging", target: "caseproof-pilot-gate" },
   { label: "Pilot Gate Next Action", phase: "staging", target: "caseproof-pilot-next" },
   { label: "Trial Outcome Brief", phase: "review", target: "caseproof-trial-outcome" },
-  { label: "Trial Setup Handoff", phase: "start", target: "caseproof-next-safe-action" },
+  { label: "Trial Setup Handoff", phase: "start", target: "caseproof-trial-setup-handoff" },
   { label: "Controlled Staging Prerequisites", phase: "staging", target: "caseproof-next-safe-action" },
   { label: "Staging And Pilot Review", phase: "staging", target: "caseproof-next-safe-action" },
   { label: "Guided Onboarding", phase: "start", target: "caseproof-guided-onboarding" },
@@ -3126,6 +3126,14 @@ export function CaseProofPage({
     setActiveModulePhase("staging");
     openModuleSection("caseproof-pilot-next");
   };
+  const openTrialOutcomeFromPilotNext = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-outcome");
+  };
+  const openTrialSetupHandoffFromOutcome = () => {
+    setActiveModulePhase("start");
+    openModuleSection("caseproof-trial-setup-handoff");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -5554,11 +5562,33 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Pilot Gate Next Action to trial outcome brief"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Review the synthetic trial outcome</h3>
+            <p>
+              Focus-only review of what the synthetic trial shows and which staging or pilot questions remain open. No
+              outcome is saved, approved, or executed.
+            </p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialOutcomeFromPilotNext}>
+            <ClipboardCheck size={17} />
+            Continue to Trial Outcome Brief
+          </button>
+          <small>
+            Focus only. No outcome, pilot request, staging run, PHI entry, approval, production change, or runtime
+            action is created or saved.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-trial-outcome"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof trial outcome brief section"
         tabIndex={-1}
       >
@@ -5598,6 +5628,28 @@ export function CaseProofPage({
               ))}
             </div>
           </div>
+        </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Trial Outcome Brief to trial setup handoff"
+        >
+          <div>
+            <span>Next setup step</span>
+            <h3>Frame the next owner review</h3>
+            <p>
+              Use the synthetic outcome signals to identify setup questions for a later owner conversation. This does
+              not create setup, provisioning, access, or a trial handoff.
+            </p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialSetupHandoffFromOutcome}>
+            <FolderOpen size={17} />
+            Continue to Trial Setup Handoff
+          </button>
+          <small>
+            Focus only. No workspace, invite, account, lab connection, approval, saved decision, PHI entry, or runtime
+            action is created.
+          </small>
         </div>
       </section>
 
@@ -6191,7 +6243,13 @@ export function CaseProofPage({
               detail="No sending, uploads, AI review, public links, production flags, account switching, or PHI entry."
             />
           </div>
-          <div className="caseproof-trial-path" role="region" aria-label="CaseProof trial setup handoff surface">
+          <div
+            id="caseproof-trial-setup-handoff"
+            className="caseproof-trial-path caseproof-review-target"
+            role="region"
+            aria-label="CaseProof trial setup handoff surface"
+            tabIndex={-1}
+          >
             <div className="caseproof-mini-group">
               <h3>Trial Setup Handoff</h3>
               <div className="caseproof-mini-list">

@@ -2511,13 +2511,16 @@ describe("Clinic Case Manager web app", () => {
     expect(within(pilotGateNextActionSurface).getByText("Off")).toBeInTheDocument();
     expect(within(pilotGateNextActionSurface).getByText("Data scope")).toBeInTheDocument();
     expect(within(pilotGateNextActionSurface).getByText("Synthetic only")).toBeInTheDocument();
-    expect(within(pilotGateNextAction).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(pilotGateNextAction).getByRole("button", {
+      name: "Continue to Trial Outcome Brief"
+    })).toBeInTheDocument();
+    expect(within(pilotGateNextAction).getAllByRole("button")).toHaveLength(1);
     expect(within(pilotGateNextAction).queryByRole("link")).not.toBeInTheDocument();
     expect(within(pilotGateNextAction).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(pilotGateNextAction).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(pilotGateNextAction).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(pilotGateNextAction).queryByRole("combobox")).not.toBeInTheDocument();
-    expect(pilotGateNextAction.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    expect(pilotGateNextAction.querySelector("a,input,select,textarea,form")).toBeNull();
 
     const trialOutcomeBrief = within(mainSurface).getByRole("region", {
       name: "CaseProof trial outcome brief section"
@@ -2550,7 +2553,10 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialOutcomeSurface).getByText("Closed gate")).toBeInTheDocument();
     expect(within(trialOutcomeSurface).getByText("AI and clinical")).toBeInTheDocument();
     expect(within(trialOutcomeSurface).getByText("Off")).toBeInTheDocument();
-    expect(within(trialOutcomeBrief).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialOutcomeBrief).getByRole("button", {
+      name: "Continue to Trial Setup Handoff"
+    })).toBeInTheDocument();
+    expect(within(trialOutcomeBrief).getAllByRole("button")).toHaveLength(1);
     expect(within(trialOutcomeBrief).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialOutcomeBrief).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialOutcomeBrief).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2900,6 +2906,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialSetupHandoff).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialSetupHandoff).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialSetupHandoff.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    fireEvent.click(within(moduleSections).getByRole("button", { name: /^Trial Setup Handoff$/ }));
+    expect(trialSetupHandoff).toHaveFocus();
     const ownerSetupEvidence = within(gatesAndNext).getByRole("region", {
       name: "CaseProof controlled staging prerequisites surface"
     });

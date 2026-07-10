@@ -225,7 +225,7 @@ describe("CaseProof web account-scope display boundary", () => {
     expect(readRepoFile("web/src/routes/routes.ts")).toContain('| { name: "caseproof" }');
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('ariaLabel="Open CaseProof module"');
-    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('actionLabel="Open module"');
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('badge="Synthetic-safe"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toMatch(/\b(?:accountScopes?|CaseProofAccountScope|activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);

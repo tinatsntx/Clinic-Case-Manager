@@ -934,7 +934,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       /\b(?:startStaging|launchPilot|runPilot|approvePilot|savePilot|submitPilot)\b/u
     );
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('ariaLabel="Open CaseProof module"');
-    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('actionLabel="Open module"');
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('badge="Synthetic-safe"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain('aria-label="CaseProof dashboard summary"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Account scope");

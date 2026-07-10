@@ -53,38 +53,44 @@ export function DataStatusPanel({
     : cdlDeltas.length
       ? cdlDeltas.slice(0, 2).join("; ")
       : "Counts aligned";
+  const summaryStatus = cdlDeltas.length
+    ? `Counts differ: ${syncSummary}`
+    : stale
+      ? "Refresh recommended"
+      : "Current view";
 
   return (
     <aside className="sidebar-data-status" aria-label="Data status">
-      <div className="sidebar-data-status-heading">
-        <strong>Data status</strong>
-        <small>{stale ? "Refresh recommended" : "Current view"}</small>
-      </div>
-      <dl className="sidebar-data-status-list">
-        <div>
-          <dt>Backend</dt>
-          <dd>
-            <StatusPill tone={health?.ok ? "good" : "danger"}>{health?.ok ? "Online" : "Unavailable"}</StatusPill>
-          </dd>
+      <details className="sidebar-data-status-disclosure">
+        <summary>
+          <span>
+            <strong>Data status</strong>
+            <small>{summaryStatus}</small>
+          </span>
+          <StatusPill tone={health?.ok ? "good" : "danger"}>{health?.ok ? "Online" : "Unavailable"}</StatusPill>
+        </summary>
+        <div className="sidebar-data-status-details">
+          <dl className="sidebar-data-status-list">
+            <div>
+              <dt>Web</dt>
+              <dd>{formatSidebarDate(lastRefreshedAt)}</dd>
+            </div>
+            <div>
+              <dt>Web build</dt>
+              <dd>{webBuildLabel}</dd>
+            </div>
+            <div>
+              <dt>Phone capture</dt>
+              <dd>{formatSidebarDate(iphoneDashboardSnapshot?.capturedAt)}</dd>
+            </div>
+            <div>
+              <dt>CDL row</dt>
+              <dd>{formatSidebarDate(newestCaseUpdate)}</dd>
+            </div>
+          </dl>
+          <small className="sidebar-data-status-note">Sync: {syncSummary}</small>
         </div>
-        <div>
-          <dt>Web</dt>
-          <dd>{formatSidebarDate(lastRefreshedAt)}</dd>
-        </div>
-        <div>
-          <dt>Web build</dt>
-          <dd>{webBuildLabel}</dd>
-        </div>
-        <div>
-          <dt>Phone capture</dt>
-          <dd>{formatSidebarDate(iphoneDashboardSnapshot?.capturedAt)}</dd>
-        </div>
-        <div>
-          <dt>CDL row</dt>
-          <dd>{formatSidebarDate(newestCaseUpdate)}</dd>
-        </div>
-      </dl>
-      <small className="sidebar-data-status-note">Sync: {syncSummary}</small>
+      </details>
     </aside>
   );
 }

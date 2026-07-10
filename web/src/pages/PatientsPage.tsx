@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, ArrowLeft, RefreshCw, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type ApiClient } from "../api/client";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
@@ -354,6 +354,7 @@ export function PatientsPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [detailFocusRequest, setDetailFocusRequest] = useState(0);
   const detailPanelRef = useRef<HTMLElement | null>(null);
+  const patientRowRefs = useRef(new Map<string, HTMLTableRowElement>());
 
   // Create / edit form state
   const [formDisplayKey, setFormDisplayKey] = useState("");
@@ -416,6 +417,14 @@ export function PatientsPage({
   function clearSelectedPatient() {
     setLocalSelected(null);
     onSelectPatient?.(null);
+  }
+
+  function returnToPatientList() {
+    const selectedPatientId = selected?.record.id ?? null;
+    clearSelectedPatient();
+    if (selectedPatientId) {
+      requestAnimationFrame(() => patientRowRefs.current.get(selectedPatientId)?.focus());
+    }
   }
 
   function openCreate() {
@@ -883,6 +892,13 @@ export function PatientsPage({
                       {visiblePatients.map((p) => (
                         <tr
                           key={p.record.id}
+                          ref={(node) => {
+                            if (node) {
+                              patientRowRefs.current.set(p.record.id, node);
+                            } else {
+                              patientRowRefs.current.delete(p.record.id);
+                            }
+                          }}
                           className={`patient-table-row${selected?.record.id === p.record.id ? " selected-row" : ""}`}
                           onClick={() => openPatient(p)}
                           onKeyDown={(event) => {
@@ -892,7 +908,7 @@ export function PatientsPage({
                             }
                           }}
                           tabIndex={0}
-                          aria-label={`Open details for ${p.record.displayKey}`}
+                          aria-label={`Patient row ${p.record.displayKey}`}
                           aria-selected={selected?.record.id === p.record.id}
                         >
                           <td>
@@ -920,7 +936,7 @@ export function PatientsPage({
                             <div style={{ display: "flex", gap: "4px" }}>
                               <button
                                 type="button"
-                                aria-label={`View ${p.record.displayKey}`}
+                                aria-label={`Open details for ${p.record.displayKey}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   openPatient(p);
@@ -971,7 +987,13 @@ export function PatientsPage({
                 tabIndex={-1}
               >
                 <div className="section-heading">
-                  <h2>{selected.record.displayKey}</h2>
+                  <div>
+                    <span className="eyebrow-label">Patient record</span>
+                    <h2>{selected.record.displayKey}</h2>
+                  </div>
+                  <button type="button" onClick={returnToPatientList} aria-label="Back to patient list">
+                    <ArrowLeft size={16} /> Back to list
+                  </button>
                 </div>
                 <dl className="detail-list">
                   <dt>Display Key</dt>
@@ -984,6 +1006,8 @@ export function PatientsPage({
                       {selected.record.riskLevel}
                     </span>
                   </dd>
+                  <dt>Source</dt>
+                  <dd>{caseDerived ? "Synced CDL case fallback" : "Patient sync record"}</dd>
                 </dl>
                 <h3>Linked CDL Cases ({selectedLinkedCases.length})</h3>
                 {selectedLinkedCases.length === 0 ? (
@@ -1052,6 +1076,17 @@ export function PatientsPage({
                   </div>
                 )}
               </section>
+            ) : !selected ? (
+              <aside className="content-band patient-detail-placeholder" aria-label="Patient detail placeholder">
+                <span className="patient-detail-placeholder-icon" aria-hidden="true">
+                  <Users size={24} />
+                </span>
+                <div>
+                  <h2>Select a patient</h2>
+                  <p>Choose a row or use Open details to see the patient record, linked CDL cases, and tasks here.</p>
+                </div>
+                {caseDerived ? <small>These rows were recovered from synced CDL case identifiers.</small> : null}
+              </aside>
             ) : null}
           </div>
         </>

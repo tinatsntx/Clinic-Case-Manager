@@ -209,7 +209,7 @@ describe("CaseProof page placement boundaries", () => {
       />
     );
 
-    expect(screen.getByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open synced patients" })).toBeInTheDocument();
     const caseProofButton = screen.getByRole("button", { name: "Open CaseProof module" });
     expect(caseProofButton).toBeInTheDocument();

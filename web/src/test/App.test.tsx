@@ -2368,7 +2368,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(productionPilotSurface).getByText("Unavailable")).toBeInTheDocument();
     expect(within(productionPilotSurface).getByText("Rollback/support")).toBeInTheDocument();
     expect(within(productionPilotSurface).getByText("Required")).toBeInTheDocument();
-    expect(within(productionPilotPath).queryByRole("button")).not.toBeInTheDocument();
+    const pilotEvidenceChecklistHandoff = within(productionPilotPath).getByRole("region", {
+      name: "Production Pilot Path to pilot evidence checklist"
+    });
+    expect(within(pilotEvidenceChecklistHandoff).getByRole("button", {
+      name: "Continue to Pilot Evidence Checklist"
+    })).toBeInTheDocument();
+    expect(within(productionPilotPath).getAllByRole("button")).toHaveLength(1);
     expect(within(productionPilotPath).queryByRole("link")).not.toBeInTheDocument();
     expect(within(productionPilotPath).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(productionPilotPath).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2407,7 +2413,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(pilotEvidenceSurface).getByText("Off")).toBeInTheDocument();
     expect(within(pilotEvidenceSurface).getByText("Runtime path")).toBeInTheDocument();
     expect(within(pilotEvidenceSurface).getByText("Unavailable")).toBeInTheDocument();
-    expect(within(pilotEvidenceChecklist).queryByRole("button")).not.toBeInTheDocument();
+    const productionPilotGateReviewHandoff = within(pilotEvidenceChecklist).getByRole("region", {
+      name: "Pilot Evidence Checklist to production pilot gate review"
+    });
+    expect(within(productionPilotGateReviewHandoff).getByRole("button", {
+      name: "Continue to Production Pilot Gate Review"
+    })).toBeInTheDocument();
+    expect(within(pilotEvidenceChecklist).getAllByRole("button")).toHaveLength(1);
     expect(within(pilotEvidenceChecklist).queryByRole("link")).not.toBeInTheDocument();
     expect(within(pilotEvidenceChecklist).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(pilotEvidenceChecklist).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -2450,7 +2462,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(productionPilotGateSurface).getByText("Off")).toBeInTheDocument();
     expect(within(productionPilotGateSurface).getByText("Pilot launch")).toBeInTheDocument();
     expect(within(productionPilotGateSurface).getByText("Blocked")).toBeInTheDocument();
-    expect(within(productionPilotGateReview).queryByRole("button")).not.toBeInTheDocument();
+    const pilotGateNextActionHandoff = within(productionPilotGateReview).getByRole("region", {
+      name: "Production Pilot Gate Review to pilot gate next action"
+    });
+    expect(within(pilotGateNextActionHandoff).getByRole("button", {
+      name: "Continue to Pilot Gate Next Action"
+    })).toBeInTheDocument();
+    expect(within(productionPilotGateReview).getAllByRole("button")).toHaveLength(1);
     expect(within(productionPilotGateReview).queryByRole("link")).not.toBeInTheDocument();
     expect(within(productionPilotGateReview).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(productionPilotGateReview).queryByRole("checkbox")).not.toBeInTheDocument();

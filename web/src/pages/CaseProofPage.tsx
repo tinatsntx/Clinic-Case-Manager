@@ -3114,6 +3114,18 @@ export function CaseProofPage({
     setActiveModulePhase("staging");
     openModuleSection("caseproof-pilot-path");
   };
+  const openPilotEvidenceFromPilotPath = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-pilot-evidence");
+  };
+  const openPilotGateReviewFromEvidence = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-pilot-gate");
+  };
+  const openPilotGateNextActionFromGateReview = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-pilot-next");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -5348,11 +5360,33 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Production Pilot Path to pilot evidence checklist"
+        >
+          <div>
+            <span>Next pilot-gate step</span>
+            <h3>Review the pilot evidence boundary</h3>
+            <p>
+              Inspect the synthetic and owner-held evidence required for a future pilot review; this page does not
+              create, approve, or start a pilot.
+            </p>
+          </div>
+          <button type="button" className="primary-button" onClick={openPilotEvidenceFromPilotPath}>
+            <ClipboardCheck size={17} />
+            Continue to Pilot Evidence Checklist
+          </button>
+          <small>
+            Focus only. No checklist state, pilot nomination, PHI entry, production setting, or runtime action is
+            created.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-pilot-evidence"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof pilot evidence checklist section"
         tabIndex={-1}
       >
@@ -5393,11 +5427,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Pilot Evidence Checklist to production pilot gate review"
+        >
+          <div>
+            <span>Next pilot-gate step</span>
+            <h3>Carry evidence into the closed gate review</h3>
+            <p>Use the visible evidence gaps to frame owner review; nothing here confirms readiness or authorizes a pilot.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openPilotGateReviewFromEvidence}>
+            <ShieldCheck size={17} />
+            Continue to Production Pilot Gate Review
+          </button>
+          <small>
+            Focus only. No evidence item, staging result, signoff, approval, pilot decision, or saved state is recorded.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-pilot-gate"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof production pilot gate review section"
         tabIndex={-1}
       >
@@ -5438,11 +5490,30 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Production Pilot Gate Review to pilot gate next action"
+        >
+          <div>
+            <span>Next pilot-gate step</span>
+            <h3>Prepare the owner handoff</h3>
+            <p>Review the remaining owner-held prerequisites while the production pilot gate stays closed.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openPilotGateNextActionFromGateReview}>
+            <ChevronRight size={17} />
+            Continue to Pilot Gate Next Action
+          </button>
+          <small>
+            Focus only. No request, ticket, schedule, nomination, case selection, PHI entry, production change, or
+            pilot state is created.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-pilot-next"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof pilot gate next action section"
         tabIndex={-1}
       >

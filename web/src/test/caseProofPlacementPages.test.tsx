@@ -76,14 +76,20 @@ function expectStagingDemoPathAbsent() {
   for (const buttonName of [
     "Continue to Controlled Staging Demo Readiness",
     "Continue to Controlled Staging Demo Review",
-    "Continue to Production Pilot Path"
+    "Continue to Production Pilot Path",
+    "Continue to Pilot Evidence Checklist",
+    "Continue to Production Pilot Gate Review",
+    "Continue to Pilot Gate Next Action"
   ]) {
     expect(screen.queryByRole("button", { name: buttonName })).not.toBeInTheDocument();
   }
   for (const regionName of [
     "Controlled Staging Readiness to staging demo readiness",
     "Controlled Staging Demo Readiness to demo review",
-    "Controlled Staging Demo Review to production pilot path"
+    "Controlled Staging Demo Review to production pilot path",
+    "Production Pilot Path to pilot evidence checklist",
+    "Pilot Evidence Checklist to production pilot gate review",
+    "Production Pilot Gate Review to pilot gate next action"
   ]) {
     expect(screen.queryByRole("region", { name: regionName })).not.toBeInTheDocument();
   }
@@ -167,6 +173,8 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Pilot Gate Next Action")).not.toBeInTheDocument();
   expect(screen.queryByText("Next Action Packet")).not.toBeInTheDocument();
   expect(screen.queryByText("Closed Runtime Actions")).not.toBeInTheDocument();
+  expect(screen.queryByText("Pilot Evidence Checklist")).not.toBeInTheDocument();
+  expect(screen.queryByText("Pilot Evidence")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /CaseProof/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /CaseProof/i })).not.toBeInTheDocument();
 }
@@ -339,6 +347,21 @@ describe("CaseProof page placement boundaries", () => {
         "CaseProof controlled staging demo review section",
         "Controlled Staging Demo Review to production pilot path",
         "Continue to Production Pilot Path"
+      ],
+      [
+        "CaseProof production pilot path section",
+        "Production Pilot Path to pilot evidence checklist",
+        "Continue to Pilot Evidence Checklist"
+      ],
+      [
+        "CaseProof pilot evidence checklist section",
+        "Pilot Evidence Checklist to production pilot gate review",
+        "Continue to Production Pilot Gate Review"
+      ],
+      [
+        "CaseProof production pilot gate review section",
+        "Production Pilot Gate Review to pilot gate next action",
+        "Continue to Pilot Gate Next Action"
       ]
     ] as const;
 

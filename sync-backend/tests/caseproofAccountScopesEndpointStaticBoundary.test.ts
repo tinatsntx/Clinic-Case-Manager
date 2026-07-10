@@ -1464,6 +1464,27 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
         'aria-label="Controlled Staging Demo Review to production pilot path"',
         "Continue to Production Pilot Path",
         "openProductionPilotPathFromDemoReview"
+      ],
+      [
+        "openPilotEvidenceFromPilotPath",
+        'openModuleSection("caseproof-pilot-evidence");',
+        'aria-label="Production Pilot Path to pilot evidence checklist"',
+        "Continue to Pilot Evidence Checklist",
+        "openPilotEvidenceFromPilotPath"
+      ],
+      [
+        "openPilotGateReviewFromEvidence",
+        'openModuleSection("caseproof-pilot-gate");',
+        'aria-label="Pilot Evidence Checklist to production pilot gate review"',
+        "Continue to Production Pilot Gate Review",
+        "openPilotGateReviewFromEvidence"
+      ],
+      [
+        "openPilotGateNextActionFromGateReview",
+        'openModuleSection("caseproof-pilot-next");',
+        'aria-label="Production Pilot Gate Review to pilot gate next action"',
+        "Continue to Pilot Gate Next Action",
+        "openPilotGateNextActionFromGateReview"
       ]
     ] as const;
 

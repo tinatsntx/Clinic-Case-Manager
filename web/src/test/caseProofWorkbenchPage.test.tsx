@@ -510,6 +510,21 @@ describe("CaseProof synthetic trial workbench page", () => {
         source: "Controlled Staging Demo Review to production pilot path",
         action: "Continue to Production Pilot Path",
         destination: "CaseProof production pilot path section"
+      },
+      {
+        source: "Production Pilot Path to pilot evidence checklist",
+        action: "Continue to Pilot Evidence Checklist",
+        destination: "CaseProof pilot evidence checklist section"
+      },
+      {
+        source: "Pilot Evidence Checklist to production pilot gate review",
+        action: "Continue to Production Pilot Gate Review",
+        destination: "CaseProof production pilot gate review section"
+      },
+      {
+        source: "Production Pilot Gate Review to pilot gate next action",
+        action: "Continue to Pilot Gate Next Action",
+        destination: "CaseProof pilot gate next action section"
       }
     ];
 

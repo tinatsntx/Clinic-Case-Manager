@@ -89,7 +89,7 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     const source = readRepoFile("web/src/types.ts");
     const start = source.indexOf("export interface CaseProofAccountScope");
     expect(start).toBeGreaterThanOrEqual(0);
-    const end = source.indexOf("\nexport interface CaseProofLabDirectoryEntry", start);
+    const end = source.indexOf("\nexport interface CaseProofSyntheticTrialWorkspace", start);
     expect(end).toBeGreaterThan(start);
     const typeSource = source.slice(start, end);
 

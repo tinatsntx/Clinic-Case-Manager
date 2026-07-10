@@ -1020,6 +1020,9 @@ function AppContent({
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}
         onOpenSettings={() => setRoute({ name: "settings" })}
+        trialWorkspaceClient={apiClient}
+        trialWorkspaceActorKey={session?.userId ?? null}
+        canManageTrialWorkspace={canEdit}
       />
     );
   } else if (route.name === "settings") {

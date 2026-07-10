@@ -48,7 +48,9 @@ describe("CaseProof execution goal V2 docs", () => {
       .join("\n");
 
     expect(packetHead).toContain("## Active Mission Capsule - Goal V2");
-    expect(packetHead).toContain("patch hash `665db6c75727fe67f514985504b05be20f6813e5`");
+    expect(packetHead).toContain(
+      "Current M2 capability: authenticated users can read one actor-scoped synthetic workspace; operator/admin users can create it idempotently or reset it."
+    );
     expect(handoffHead).toContain("## 2026-07-10 Active Goal V2 Handoff");
     expect(handoffHead).toContain("Historical slice entries below are provenance");
   });

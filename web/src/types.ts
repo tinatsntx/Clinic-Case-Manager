@@ -27,6 +27,14 @@ export interface CaseProofAccountScope {
   membershipRole: string;
 }
 
+export interface CaseProofSyntheticTrialWorkspace {
+  workspaceId: string;
+  accountKind: "demo";
+  environment: "demo";
+  synthetic: true;
+  membershipRole: "owner";
+}
+
 export interface CaseProofLabDirectoryEntry {
   id: string;
   entryKind: string;

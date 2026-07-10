@@ -1,8 +1,20 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ApiClient } from "../api/client";
 import { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
 import { CaseProofPage } from "../pages/CaseProofPage";
-import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
+import type {
+  CaseProofAccountScope,
+  CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialWorkspace
+} from "../types";
+
+type TrialWorkspaceClient = Pick<
+  ApiClient,
+  | "getCaseProofSyntheticTrialWorkspace"
+  | "createCaseProofSyntheticTrialWorkspace"
+  | "resetCaseProofSyntheticTrialWorkspace"
+>;
 
 const accountScopes = [
   {
@@ -26,14 +38,22 @@ const labDirectoryEntries = [
   }
 ] as CaseProofLabDirectoryEntry[];
 
-function renderCaseProofPage({
-  persistenceEnabled = false,
-  storage = window.localStorage
-}: {
+type RenderCaseProofPageOptions = {
   persistenceEnabled?: boolean;
   storage?: Storage | null;
-} = {}) {
-  return render(
+  trialWorkspaceClient?: TrialWorkspaceClient;
+  trialWorkspaceActorKey?: string | null;
+  canManageTrialWorkspace?: boolean;
+};
+
+function caseProofPage({
+  persistenceEnabled = false,
+  storage = window.localStorage,
+  trialWorkspaceClient,
+  trialWorkspaceActorKey = "synthetic-operator",
+  canManageTrialWorkspace = false
+}: RenderCaseProofPageOptions = {}) {
+  return (
     <CaseProofPage
       backendConnected
       backendService="sync-backend"
@@ -43,10 +63,17 @@ function renderCaseProofPage({
       lastRefreshedAt="2026-07-09T20:00:00.000Z"
       webBuildLabel="synthetic-build"
       onOpenSettings={vi.fn()}
+      trialWorkspaceClient={trialWorkspaceClient}
+      trialWorkspaceActorKey={trialWorkspaceActorKey}
+      canManageTrialWorkspace={canManageTrialWorkspace}
       syntheticDraftPersistenceEnabled={persistenceEnabled}
       syntheticDraftStorage={storage}
     />
   );
+}
+
+function renderCaseProofPage(options: RenderCaseProofPageOptions = {}) {
+  return render(caseProofPage(options));
 }
 
 afterEach(() => {
@@ -55,6 +82,134 @@ afterEach(() => {
 });
 
 describe("CaseProof synthetic trial workbench page", () => {
+  it("creates, continues, and resets one actor-scoped synthetic workspace", async () => {
+    const workspace: CaseProofSyntheticTrialWorkspace = {
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      accountKind: "demo",
+      environment: "demo",
+      synthetic: true,
+      membershipRole: "owner"
+    };
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: null
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace, created: true }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined)
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+
+    fireEvent.click(within(runtime).getByRole("button", { name: "Create synthetic workspace" }));
+    expect(await within(runtime).findByText("Workspace active")).toBeInTheDocument();
+    expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).toHaveBeenCalledTimes(1);
+    expect(
+      within(runtime).getByText(
+        "Synthetic workspace created for this signed-in user. No invite, case, upload, route, or send was created."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Prepared synthetic workspace entry preview" })
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(runtime).getByRole("button", { name: "Continue workspace" }));
+    expect(screen.getByRole("region", { name: "Guided synthetic packet review" })).toBeInTheDocument();
+
+    fireEvent.click(within(runtime).getByRole("button", { name: "Reset workspace" }));
+    await waitFor(() =>
+      expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).toHaveBeenCalledWith(
+        workspace.workspaceId
+      )
+    );
+    expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+    expect(within(runtime).queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument();
+    expect(
+      within(runtime).getByText(
+        "Backend synthetic workspace reset. Its demo account and owner membership are inactive; any browser-local demo draft was left unchanged."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Guided synthetic packet review" })).toBeInTheDocument();
+  });
+
+  it("restores backend truth after a reset conflict", async () => {
+    const workspace: CaseProofSyntheticTrialWorkspace = {
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      accountKind: "demo",
+      environment: "demo",
+      synthetic: true,
+      membershipRole: "owner"
+    };
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi
+        .fn()
+        .mockResolvedValueOnce({ available: true, workspace })
+        .mockResolvedValueOnce({ available: true, workspace: null }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockRejectedValue(new Error("stale"))
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    expect(await within(runtime).findByText("Workspace active")).toBeInTheDocument();
+    fireEvent.click(within(runtime).getByRole("button", { name: "Reset workspace" }));
+
+    expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+    expect(
+      within(runtime).getByText("Reset response could not be applied. Backend workspace status was refreshed.")
+    ).toBeInTheDocument();
+    expect(trialWorkspaceClient.getCaseProofSyntheticTrialWorkspace).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a completed workspace mutation after the signed-in actor changes", async () => {
+    const staleWorkspace: CaseProofSyntheticTrialWorkspace = {
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      accountKind: "demo",
+      environment: "demo",
+      synthetic: true,
+      membershipRole: "owner"
+    };
+    let resolveCreate: ((result: { workspace: CaseProofSyntheticTrialWorkspace; created: boolean }) => void) | null = null;
+    const actorAClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockImplementation(
+        () => new Promise((resolve) => {
+          resolveCreate = resolve;
+        })
+      ),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined)
+    };
+    const actorBClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: staleWorkspace, created: true }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined)
+    };
+    const view = renderCaseProofPage({
+      trialWorkspaceClient: actorAClient,
+      trialWorkspaceActorKey: "actor-a",
+      canManageTrialWorkspace: true
+    });
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+    fireEvent.click(within(runtime).getByRole("button", { name: "Create synthetic workspace" }));
+
+    view.rerender(caseProofPage({
+      trialWorkspaceClient: actorBClient,
+      trialWorkspaceActorKey: "actor-b",
+      canManageTrialWorkspace: true
+    }));
+    expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveCreate?.({ workspace: staleWorkspace, created: true });
+    });
+    expect(within(runtime).getByText("Ready to create")).toBeInTheDocument();
+    expect(within(runtime).queryByText("Workspace active")).not.toBeInTheDocument();
+  });
+
   it("switches synthetic packets and navigates every visible module stage without runtime controls", () => {
     renderCaseProofPage();
 
@@ -288,7 +443,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).toBeInTheDocument();
     expect(
       within(restartedReview).getByText(
-        "Demo progress is session-only; no workspace, invite, packet, route, approval, or review decision is created."
+        "Demo progress is session-only; no invite, packet, route, approval, or review decision is created."
       )
     ).toBeInTheDocument();
 
@@ -625,7 +780,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     let workspacePreview = within(workbench).getByRole("region", {
       name: "Synthetic trial workspace draft"
     });
-    expect(within(workbench).getByText("Local saving available")).toBeInTheDocument();
+    expect(within(workbench).getByText("Disabled")).toBeInTheDocument();
     expect(
       within(workspacePreview).getByText(
         "Local/dev saving is enabled. Only the fixed synthetic packet label, save time, and guided-step pointer can be stored."

@@ -4,6 +4,10 @@ Updated: 2026-07-10. This is the single document to start or restart the autonom
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
+## Current Mission State
+
+M0 is complete, M1 is visible, and M2 is active. The first production-fail-closed M2 capability is an authenticated actor-scoped synthetic trial-workspace lifecycle: idempotent create, minimized read, and soft reset using only existing CaseProof account and membership tables, surfaced inside the existing workbench. Its local full-suite, build, Compose, responsive-browser, and scan gates pass; guarded publish and exact-SHA CI remain. After that closeout, continue with resumable workspace-scoped onboarding/checklist progress. Do not return to passive panel or focus-only ladders.
+
 ## Active Goal V2 (paste this to start or replace the loop)
 
 This is the only active operating prompt in this file. The older prompt and slice addenda below remain as historical/test provenance; they must not drive priority.

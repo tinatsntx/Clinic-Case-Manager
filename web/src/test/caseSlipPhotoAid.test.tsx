@@ -48,6 +48,18 @@ function makeApi() {
     exportBackendData: vi.fn().mockRejectedValue(new Error("disabled")),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
+    getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
+    createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+      created: true,
+      workspace: {
+        workspaceId: "00000000-0000-4000-8000-00000000de00",
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "owner"
+      }
+    } as const),
+    resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
     extractCaseFields: vi.fn().mockResolvedValue(null),
     aiExtractAvailable: vi.fn().mockResolvedValue(false)
   };

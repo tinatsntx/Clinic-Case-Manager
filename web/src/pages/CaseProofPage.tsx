@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Gauge,
   Play,
+  Plus,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -15,6 +16,7 @@ import {
   Workflow
 } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
+import type { ApiClient } from "../api/client";
 import { webConfig } from "../config";
 import {
   getSyntheticCaseProofDemoPacketDetails,
@@ -58,7 +60,11 @@ import {
   saveSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraftPersistenceState
 } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
-import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
+import type {
+  CaseProofAccountScope,
+  CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialWorkspace
+} from "../types";
 
 type CaseProofTone = "neutral" | "good" | "warn" | "danger";
 
@@ -68,6 +74,17 @@ interface CaseProofSignal {
   detail: string;
   tone: CaseProofTone;
 }
+
+type CaseProofTrialWorkspaceClient = Pick<
+  ApiClient,
+  | "getCaseProofSyntheticTrialWorkspace"
+  | "createCaseProofSyntheticTrialWorkspace"
+  | "resetCaseProofSyntheticTrialWorkspace"
+>;
+
+type CaseProofTrialWorkspaceRuntimeState =
+  | { status: "unavailable" | "loading" | "empty" | "error"; workspace: null }
+  | { status: "ready"; workspace: CaseProofSyntheticTrialWorkspace };
 
 const caseProofModulePhases = [
   {
@@ -396,6 +413,9 @@ export function CaseProofPage({
   lastRefreshedAt,
   webBuildLabel,
   onOpenSettings,
+  trialWorkspaceClient,
+  trialWorkspaceActorKey = null,
+  canManageTrialWorkspace = false,
   syntheticDraftPersistenceEnabled = webConfig.caseProofSyntheticDraftPersistenceEnabled,
   syntheticDraftStorage
 }: {
@@ -407,6 +427,9 @@ export function CaseProofPage({
   lastRefreshedAt: string | null;
   webBuildLabel: string;
   onOpenSettings: () => void;
+  trialWorkspaceClient?: CaseProofTrialWorkspaceClient;
+  trialWorkspaceActorKey?: string | null;
+  canManageTrialWorkspace?: boolean;
   syntheticDraftPersistenceEnabled?: boolean;
   syntheticDraftStorage?: Storage | null;
 }) {
@@ -465,6 +488,18 @@ export function CaseProofPage({
   const [trialWorkspacePersistenceFeedback, setTrialWorkspacePersistenceFeedback] = useState<string | null>(
     null
   );
+  const [trialWorkspaceRuntime, setTrialWorkspaceRuntime] =
+    useState<CaseProofTrialWorkspaceRuntimeState>(() =>
+      trialWorkspaceClient
+        ? { status: "loading", workspace: null }
+        : { status: "unavailable", workspace: null }
+    );
+  const [trialWorkspaceRuntimeBusy, setTrialWorkspaceRuntimeBusy] = useState(false);
+  const [trialWorkspaceRuntimeFeedback, setTrialWorkspaceRuntimeFeedback] = useState<string | null>(null);
+  const trialWorkspaceClientRef = useRef(trialWorkspaceClient);
+  const trialWorkspaceActorKeyRef = useRef(trialWorkspaceActorKey);
+  trialWorkspaceClientRef.current = trialWorkspaceClient;
+  trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
   const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
@@ -522,6 +557,44 @@ export function CaseProofPage({
     { id: "route_blocked", label: "Blocked", count: syntheticTrialPacketSummary.routeBlocked }
   ];
   useEffect(() => {
+    setTrialWorkspaceRuntimeBusy(false);
+    if (!trialWorkspaceClient) {
+      setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
+      setTrialWorkspaceRuntimeFeedback(null);
+      return;
+    }
+
+    let cancelled = false;
+    setTrialWorkspaceRuntime({ status: "loading", workspace: null });
+    setTrialWorkspaceRuntimeFeedback(null);
+    void trialWorkspaceClient
+      .getCaseProofSyntheticTrialWorkspace()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available) {
+          setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
+          return;
+        }
+        setTrialWorkspaceRuntime(
+          result.workspace
+            ? { status: "ready", workspace: result.workspace }
+            : { status: "empty", workspace: null }
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrialWorkspaceRuntime({ status: "error", workspace: null });
+          setTrialWorkspaceRuntimeFeedback("Workspace status could not be loaded. No changes were made.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [trialWorkspaceActorKey, trialWorkspaceClient]);
+  useEffect(() => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus();
     }
@@ -561,13 +634,54 @@ export function CaseProofPage({
       status: "Locked",
       tone: "neutral",
       detail:
-        "Backend writes, uploads, AI review, public links, production flags, and PHI behavior remain off."
+        "Case, packet, route, exchange, upload, AI, public-link, production, and PHI behavior remains off."
     } satisfies CaseProofSignal
   ];
   const accountSignal = signals.find((signal) => signal.label === "Account scope") ?? accountStatus(accountScopes);
   const labSignal =
     signals.find((signal) => signal.label === "Lab directory") ??
     labDirectoryStatus({ labDirectoryEntries, labDirectoryError });
+  const trialWorkspaceCapabilitySignal: CaseProofSignal = (() => {
+    switch (trialWorkspaceRuntime.status) {
+      case "ready":
+        return {
+          label: "Synthetic workspace",
+          status: "Active",
+          tone: "good",
+          detail: "One actor-scoped demo account and owner membership are active for this signed-in user."
+        };
+      case "empty":
+        return {
+          label: "Synthetic workspace",
+          status: canManageTrialWorkspace ? "Ready to create" : "View only",
+          tone: "warn",
+          detail: canManageTrialWorkspace
+            ? "Create one isolated demo account and owner membership before continuing the guided trial."
+            : "This role can inspect workspace status but cannot create or reset it."
+        };
+      case "loading":
+        return {
+          label: "Synthetic workspace",
+          status: "Checking",
+          tone: "neutral",
+          detail: "Reading actor-scoped synthetic workspace state from the backend."
+        };
+      case "error":
+        return {
+          label: "Synthetic workspace",
+          status: "Unavailable",
+          tone: "danger",
+          detail: "The backend did not return a safe workspace state; no workspace action is available."
+        };
+      default:
+        return {
+          label: "Synthetic workspace",
+          status: "Disabled",
+          tone: "neutral",
+          detail: "The production-fail-closed synthetic workspace lifecycle is unavailable in this environment."
+        };
+    }
+  })();
   const trialMilestoneMap: CaseProofSignal[] = [
     {
       label: "First visit",
@@ -598,9 +712,9 @@ export function CaseProofPage({
   const trialMilestoneBoundaries: CaseProofSignal[] = [
     {
       label: "Workspace",
-      status: "Demo only",
-      tone: "neutral",
-      detail: "No trial workspace provisioning, invite delivery, account switching, or real lab connection is created."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Invite delivery, account switching, and real lab connections remain closed.`
     },
     {
       label: "Runtime actions",
@@ -657,9 +771,9 @@ export function CaseProofPage({
     },
     {
       label: "Workspace creation",
-      status: "Not enabled",
-      tone: "neutral",
-      detail: "No account provisioning, account switching, or trial workspace write path is available."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} No invite, account switching, or production provisioning is enabled.`
     },
     {
       label: "Live data",
@@ -843,9 +957,9 @@ export function CaseProofPage({
     },
     {
       label: "Runtime actions",
-      status: "Unavailable",
+      status: "Workspace lifecycle only",
       tone: "neutral",
-      detail: "No forms, writes, invites, account provisioning, uploads, storage, public links, sending, exchange, or AI runtime."
+      detail: "Only gated synthetic workspace create/reset can write; invites, cases, packets, routing, uploads, public links, sending, exchange, and AI remain closed."
     },
     {
       label: "Decision state",
@@ -1189,9 +1303,9 @@ export function CaseProofPage({
     },
     {
       label: "Trial workspace",
-      status: "Visible shell",
-      tone: "warn",
-      detail: "The lab trial path is visible, but workspace creation and invite delivery remain disabled."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Invite delivery remains disabled.`
     },
     {
       label: "Production pilot",
@@ -1211,13 +1325,13 @@ export function CaseProofPage({
       label: "What is disabled?",
       status: "Protected",
       tone: "neutral",
-      detail: "Writes, sending, uploads, public links, AI runtime, real exchange, and PHI are off."
+      detail: "Case and packet writes, sending, uploads, public links, AI runtime, real exchange, production, and PHI are off."
     },
     {
       label: "What is missing?",
       status: "Trial execution",
       tone: "warn",
-      detail: "Workspace creation, invite delivery, account provisioning, and controlled staging remain future slices."
+      detail: "Resumable onboarding, invite delivery, controlled staging, and production pilot evidence remain future capabilities."
     },
     {
       label: "What comes next?",
@@ -1307,15 +1421,15 @@ export function CaseProofPage({
   const trialOnboarding: CaseProofSignal[] = [
     {
       label: "Synthetic trial workspace",
-      status: "Visible shell",
-      tone: "warn",
-      detail: "A lab can see the intended trial runway inside CaseProof without creating a real account."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: trialWorkspaceCapabilitySignal.detail
     },
     {
       label: "Lab invite path",
       status: "Planned only",
       tone: "neutral",
-      detail: "No invite creation, email, public link, account provisioning, or external sharing is available."
+      detail: "No invite creation, email, public link, invite-linked role grant, or external sharing is available."
     },
     {
       label: "Guided onboarding",
@@ -1365,9 +1479,9 @@ export function CaseProofPage({
   const trialGateChecklist: CaseProofSignal[] = [
     {
       label: "Workspace creation",
-      status: "Not enabled",
-      tone: "neutral",
-      detail: "The path describes a trial workspace without creating accounts or switching active scope."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} It does not switch an active clinic or lab account.`
     },
     {
       label: "Invite delivery",
@@ -1417,9 +1531,9 @@ export function CaseProofPage({
   const trialWorkspaceSetupBoundaries: CaseProofSignal[] = [
     {
       label: "Workspace provisioning",
-      status: "Not created",
-      tone: "neutral",
-      detail: "No workspace, lab account, membership, invite, token, or active-account switch is created by this module."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} No lab account, invite, token, or active-account switch is created.`
     },
     {
       label: "Setup state",
@@ -1475,9 +1589,9 @@ export function CaseProofPage({
     },
     {
       label: "Account changes",
-      status: "Not provisioned",
+      status: "Invite changes closed",
       tone: "warn",
-      detail: "No account, membership, workspace, lab connection, role grant, or account switch is created."
+      detail: "The synthetic workspace may create one demo owner membership; invites, lab connections, role grants, and account switching remain unavailable."
     },
     {
       label: "Trial state",
@@ -1527,9 +1641,9 @@ export function CaseProofPage({
     },
     {
       label: "Workspace creation",
-      status: "Not created",
-      tone: "warn",
-      detail: "No account, membership, workspace, lab connection, role grant, or account switch is provisioned."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Lab connections, invite role grants, and account switching are not provisioned.`
     },
     {
       label: "Progress state",
@@ -1581,7 +1695,7 @@ export function CaseProofPage({
       label: "Setup actions",
       status: "Closed",
       tone: "neutral",
-      detail: "No workspace, account, lab connection, invite delivery, staging, pilot, or production setup action runs here."
+      detail: "Beyond the gated synthetic workspace lifecycle, no lab connection, invite delivery, staging, pilot, or production setup action runs here."
     },
     {
       label: "Data scope",
@@ -1605,9 +1719,9 @@ export function CaseProofPage({
     },
     {
       label: "Trial account",
-      status: "Not provisioned",
-      tone: "neutral",
-      detail: "No invite acceptance, account provisioning, or account switching path is present."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Invite acceptance and account switching are not present.`
     },
     {
       label: "Trial user landing",
@@ -1671,7 +1785,7 @@ export function CaseProofPage({
       label: "Who owns the next step?",
       status: "Owner review",
       tone: "warn",
-      detail: "Tina or an owner scopes any future invite, workspace creation, staging proof, or production pilot outside this read-only module."
+      detail: "Tina or an owner scopes any future invite, resumable onboarding, staging proof, or production pilot outside this module."
     }
   ];
   const trialEvaluationReadout: CaseProofSignal[] = [
@@ -2083,7 +2197,7 @@ export function CaseProofPage({
       status: "Still blocked",
       tone: "warn",
       detail:
-        "Invite delivery, account provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
+        "Invite delivery, lab provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
     }
   ];
   const controlledStagingScope: CaseProofSignal[] = [
@@ -2102,10 +2216,9 @@ export function CaseProofPage({
     },
     {
       label: "Workspace need",
-      status: "Not provisioned",
-      tone: "warn",
-      detail:
-        "Trial workspace creation, invite acceptance, account switching, and lab provisioning remain future owner-scoped work."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Invite acceptance, account switching, and lab provisioning remain future owner-scoped work.`
     },
     {
       label: "Evidence owner",
@@ -2128,7 +2241,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No sending, automatic email, upload/storage, public link, lab exchange, status event, or account provisioning is available."
+        "No sending, automatic email, upload/storage, public link, lab exchange, status event, or staging provisioning is available."
     },
     {
       label: "AI and PHI",
@@ -2155,9 +2268,9 @@ export function CaseProofPage({
     },
     {
       label: "Workspace scope",
-      status: "Not provisioned",
-      tone: "warn",
-      detail: "Trial workspace creation and invite delivery remain future owner-scoped work, not active runtime."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Invite delivery and staging workspace promotion remain future owner-scoped work.`
     },
     {
       label: "Account/lab proof",
@@ -2192,7 +2305,7 @@ export function CaseProofPage({
       label: "Runtime actions",
       status: "Unavailable",
       tone: "neutral",
-      detail: "No backend staging route, form, write path, invite delivery, account provisioning, public link, or exchange action exists."
+      detail: "No backend staging route, staging form/write path, invite delivery, lab provisioning, public link, or exchange action exists."
     },
     {
       label: "Pilot promotion",
@@ -2243,7 +2356,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No backend staging route, API call, write path, form, invite delivery, account provisioning, sending, upload, public link, or exchange action exists."
+        "No backend staging route, staging write path, form, invite delivery, lab provisioning, sending, upload, public link, or exchange action exists."
     },
     {
       label: "Data boundary",
@@ -2423,7 +2536,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No write path, invite delivery, account provisioning, sending, uploads, public links, exchange, or AI runtime exists."
+        "No staging or pilot write path, invite delivery, lab provisioning, sending, uploads, public links, exchange, or AI runtime exists."
     }
   ];
   const productionPilotGateReview: CaseProofSignal[] = [
@@ -2582,7 +2695,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No writes, sending, automatic email, upload/storage, public link, lab exchange, status event, or account provisioning exists."
+        "No case, packet, route, staging, or pilot writes; sending, automatic email, upload/storage, public links, lab exchange, and status events remain unavailable."
     },
     {
       label: "Production",
@@ -2629,9 +2742,9 @@ export function CaseProofPage({
   const trialSetupHandoffBoundaries: CaseProofSignal[] = [
     {
       label: "Workspace action",
-      status: "Closed",
-      tone: "neutral",
-      detail: "No workspace provisioning, invite delivery, account creation, or account switching is available."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Invite delivery, lab provisioning, and account switching remain closed.`
     },
     {
       label: "Exchange action",
@@ -2693,9 +2806,9 @@ export function CaseProofPage({
     },
     {
       label: "Workspace prerequisite",
-      status: "Not provisioned",
-      tone: "warn",
-      detail: "No trial workspace, invite delivery, account creation, lab connection, or account switching is available."
+      status: trialWorkspaceCapabilitySignal.status,
+      tone: trialWorkspaceCapabilitySignal.tone,
+      detail: `${trialWorkspaceCapabilitySignal.detail} Invite delivery, lab connections, staging promotion, and account switching remain unavailable.`
     },
     {
       label: "Safety prerequisite",
@@ -2730,7 +2843,7 @@ export function CaseProofPage({
       status: "Visible only",
       tone: "warn",
       detail:
-        "Workspace, invite, lab connection, and account provisioning gaps are shown as prerequisites only, not as enabled setup actions."
+        "Invite, lab connection, resumable onboarding, and staging-provisioning gaps are prerequisites only, not enabled setup actions."
     },
     {
       label: "Pilot question",
@@ -3178,6 +3291,108 @@ export function CaseProofPage({
     }
     prepareTrialWorkspacePreview();
   };
+  const isCurrentTrialWorkspaceOperation = (
+    client: CaseProofTrialWorkspaceClient,
+    actorKey: string | null
+  ) =>
+    trialWorkspaceClientRef.current === client &&
+    trialWorkspaceActorKeyRef.current === actorKey;
+  const createSyntheticTrialWorkspace = async () => {
+    if (!trialWorkspaceClient || !canManageTrialWorkspace || trialWorkspaceRuntimeBusy) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    setTrialWorkspaceRuntimeBusy(true);
+    setTrialWorkspaceRuntimeFeedback(null);
+    try {
+      const result = await operationClient.createCaseProofSyntheticTrialWorkspace();
+      if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        return;
+      }
+      setTrialWorkspaceRuntime({ status: "ready", workspace: result.workspace });
+      setTrialWorkspaceRuntimeFeedback(
+        result.created
+          ? "Synthetic workspace created for this signed-in user. No invite, case, upload, route, or send was created."
+          : "Existing synthetic workspace restored for this signed-in user. No duplicate workspace was created."
+      );
+      prepareTrialWorkspacePreview();
+    } catch {
+      if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setTrialWorkspaceRuntimeFeedback("Synthetic workspace could not be created. No changes were made.");
+      }
+    } finally {
+      if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setTrialWorkspaceRuntimeBusy(false);
+      }
+    }
+  };
+  const continueSyntheticTrialWorkspace = () => {
+    if (trialWorkspaceRuntime.status !== "ready") {
+      return;
+    }
+    openDemoFromEntryCue();
+  };
+  const resetSyntheticTrialWorkspace = async () => {
+    if (
+      !trialWorkspaceClient ||
+      !canManageTrialWorkspace ||
+      trialWorkspaceRuntime.status !== "ready" ||
+      trialWorkspaceRuntimeBusy
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedWorkspaceId = trialWorkspaceRuntime.workspace.workspaceId;
+    setTrialWorkspaceRuntimeBusy(true);
+    setTrialWorkspaceRuntimeFeedback(null);
+    try {
+      await operationClient.resetCaseProofSyntheticTrialWorkspace(expectedWorkspaceId);
+      if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        return;
+      }
+      setTrialWorkspaceRuntime({ status: "empty", workspace: null });
+      setTrialWorkspaceRuntimeFeedback(
+        "Backend synthetic workspace reset. Its demo account and owner membership are inactive; any browser-local demo draft was left unchanged."
+      );
+    } catch {
+      if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        return;
+      }
+      try {
+        const refreshed = await operationClient.getCaseProofSyntheticTrialWorkspace();
+        if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          return;
+        }
+        if (!refreshed.available) {
+          setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
+        } else {
+          setTrialWorkspaceRuntime(
+            refreshed.workspace
+              ? { status: "ready", workspace: refreshed.workspace }
+              : { status: "empty", workspace: null }
+          );
+        }
+        setTrialWorkspaceRuntimeFeedback(
+          "Reset response could not be applied. Backend workspace status was refreshed."
+        );
+      } catch {
+        if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          setTrialWorkspaceRuntime({ status: "error", workspace: null });
+          setTrialWorkspaceRuntimeFeedback(
+            "Synthetic workspace could not be reset or refreshed. No further action is available."
+          );
+        }
+      }
+    } finally {
+      if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setTrialWorkspaceRuntimeBusy(false);
+      }
+    }
+  };
   const trialWorkspaceDraftStatus = savedTrialWorkspaceDraftMatchesSelection
     ? savedGuidedReviewStepIndex === null
       ? "Saved | Ready to begin"
@@ -3219,6 +3434,46 @@ export function CaseProofPage({
             ? "Browser saving is unavailable. Prepared previews remain in memory for this session."
             : "Local/dev saving is enabled. Only the fixed synthetic packet label, save time, and guided-step pointer can be stored.";
   const visiblePersistenceMessage = trialWorkspacePersistenceFeedback ?? defaultPersistenceMessage;
+  const trialWorkspaceRuntimeSummary: {
+    status: string;
+    detail: string;
+    tone: CaseProofTone;
+  } = (() => {
+    switch (trialWorkspaceRuntime.status) {
+      case "loading":
+        return {
+          status: "Checking workspace",
+          detail: "Reading the signed-in user's synthetic workspace state.",
+          tone: "neutral"
+        };
+      case "empty":
+        return {
+          status: canManageTrialWorkspace ? "Ready to create" : "Operator access required",
+          detail: canManageTrialWorkspace
+            ? "No synthetic trial workspace exists for this signed-in user."
+            : "This signed-in role can view workspace status but cannot create or reset it.",
+          tone: "warn"
+        };
+      case "ready":
+        return {
+          status: "Workspace active",
+          detail: "One actor-scoped synthetic demo account and owner membership are active.",
+          tone: "good"
+        };
+      case "error":
+        return {
+          status: "Status unavailable",
+          detail: "The backend did not return a safe workspace state.",
+          tone: "danger"
+        };
+      default:
+        return {
+          status: "Runtime disabled",
+          detail: "The synthetic workspace lifecycle is unavailable in this environment.",
+          tone: "neutral"
+        };
+    }
+  })();
   const canSavePreparedTrialWorkspaceDraft =
     syntheticDraftPersistenceAllowed && trialWorkspacePersistence.status !== "unavailable";
   const guidedReviewLaunchLabel = guidedReviewActive
@@ -3301,7 +3556,7 @@ export function CaseProofPage({
     }
     return {
       title: "Start the synthetic demo",
-      detail: "Prepare a read-only demo workspace using generated packet evidence and closed runtime actions.",
+      detail: "Create or continue an isolated synthetic workspace, then review generated packet evidence with protected actions closed.",
       progressLabel: "Not started",
       actionLabel: "Start demo",
       packetLabel: selectedSyntheticPacket.packetLabel,
@@ -3418,7 +3673,9 @@ export function CaseProofPage({
           </div>
         </div>
         <small>
-          {demoEntryStorageLabel}. No workspace, invite, route, approval, or send state is created.
+          {demoEntryStorageLabel}. {trialWorkspaceRuntime.status === "ready"
+            ? "The synthetic demo account and owner membership are active; no invite, case, route, approval, or send state is created."
+            : "No invite, case, route, approval, or send state is created."}
         </small>
       </section>
 
@@ -3447,8 +3704,14 @@ export function CaseProofPage({
           </article>
           <article className="metric-card metric-card--warn">
             <span>Next setup action</span>
-            <strong>{syntheticDraftPersistenceAllowed ? "Synthetic draft saving" : "Read-only"}</strong>
-            <small>{nextSetupAction(signals)}</small>
+            <strong>
+              {trialWorkspaceRuntime.status === "ready"
+                ? "Continue synthetic trial"
+                : trialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace
+                  ? "Create synthetic workspace"
+                  : "Review workspace status"}
+            </strong>
+            <small>{trialWorkspaceCapabilitySignal.detail}</small>
           </article>
         </div>
       </section>
@@ -3462,7 +3725,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Synthetic Trial Workbench</h2>
-            <span>Demo-only packet inbox with local drill-in details and closed runtime actions.</span>
+            <span>Demo-only packet inbox with an isolated workspace lifecycle and protected actions closed.</span>
           </div>
           <StatusPill tone="good">{`${syntheticTrialPacketSummary.total} demo packets`}</StatusPill>
         </div>
@@ -3482,7 +3745,7 @@ export function CaseProofPage({
           </article>
           <article>
             <span>Runtime posture</span>
-            <strong>{syntheticDraftPersistenceAllowed ? "Local saving available" : "Preview only"}</strong>
+            <strong>{trialWorkspaceCapabilitySignal.status}</strong>
           </article>
         </div>
 
@@ -3528,6 +3791,50 @@ export function CaseProofPage({
             <div>
               <span>Draft state</span>
               <strong>{trialWorkspaceDraftStateLabel}</strong>
+            </div>
+          </div>
+
+          <div
+            className={`caseproof-workspace-runtime caseproof-workspace-runtime--${trialWorkspaceRuntimeSummary.tone}`}
+            aria-label="Synthetic workspace runtime"
+          >
+            <div className="caseproof-workspace-runtime-copy" role="status" aria-live="polite">
+              <span>Backend workspace</span>
+              <strong>{trialWorkspaceRuntimeSummary.status}</strong>
+              <small>{trialWorkspaceRuntimeFeedback ?? trialWorkspaceRuntimeSummary.detail}</small>
+            </div>
+            <div className="caseproof-workspace-runtime-actions">
+              {trialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace ? (
+                <button
+                  type="button"
+                  onClick={() => void createSyntheticTrialWorkspace()}
+                  disabled={trialWorkspaceRuntimeBusy}
+                >
+                  <Plus size={17} />
+                  {trialWorkspaceRuntimeBusy ? "Creating workspace" : "Create synthetic workspace"}
+                </button>
+              ) : null}
+              {trialWorkspaceRuntime.status === "ready" ? (
+                <button
+                  type="button"
+                  onClick={continueSyntheticTrialWorkspace}
+                  disabled={trialWorkspaceRuntimeBusy}
+                >
+                  <Play size={17} />
+                  Continue workspace
+                </button>
+              ) : null}
+              {trialWorkspaceRuntime.status === "ready" && canManageTrialWorkspace ? (
+                <button
+                  type="button"
+                  className="caseproof-workspace-remove-button"
+                  onClick={() => void resetSyntheticTrialWorkspace()}
+                  disabled={trialWorkspaceRuntimeBusy}
+                >
+                  <RotateCcw size={17} />
+                  {trialWorkspaceRuntimeBusy ? "Resetting workspace" : "Reset workspace"}
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -3678,7 +3985,9 @@ export function CaseProofPage({
             <span>{visiblePersistenceMessage}</span>
           </div>
           <small>
-            No backend workspace, account, membership, invite, or delivery state is created.
+            {trialWorkspaceRuntime.status === "ready"
+              ? "The backend stores only a synthetic demo account and owner membership. No invite, case, upload, route, or delivery state is created."
+              : "No backend workspace, account, membership, invite, or delivery state is created."}
             {syntheticDraftPersistenceAllowed
               ? " Local saving stores only a fixed synthetic packet label, save time, and guided-step pointer in this browser."
               : ""}
@@ -3878,8 +4187,8 @@ export function CaseProofPage({
                   <ShieldCheck size={17} />
                   <span>
                     {savedTrialWorkspaceDraftMatchesSelection
-                      ? "Only this fixed synthetic preset and current guided-step pointer are saved in this browser; no workspace, invite, packet, route, approval, or review decision is created."
-                      : "Demo progress is session-only; no workspace, invite, packet, route, approval, or review decision is created."}
+                      ? "Only this fixed synthetic preset and current guided-step pointer are saved in this browser; no invite, packet, route, approval, or review decision is created."
+                      : "Demo progress is session-only; no invite, packet, route, approval, or review decision is created."}
                   </span>
                 </div>
               </section>
@@ -4274,9 +4583,9 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Trial Workspace</h2>
-            <span>Read-only lab trial runway; visible onboarding without invite delivery or account creation.</span>
+            <span>Synthetic trial runway with a gated workspace lifecycle; invite delivery and protected actions remain closed.</span>
           </div>
-          <StatusPill tone="warn">Visible shell</StatusPill>
+          <StatusPill tone="warn">Gated runtime</StatusPill>
         </div>
         <div className="caseproof-mini-list">
           {trialOnboarding.map((item) => (
@@ -4330,7 +4639,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Trial Workspace Setup Snapshot</h2>
-            <span>Read-only synthetic snapshot of the future lab trial workspace shell and hard boundaries.</span>
+            <span>Current actor-scoped synthetic workspace posture and the boundaries that remain closed.</span>
           </div>
           <StatusPill tone="warn">Snapshot only</StatusPill>
         </div>
@@ -4420,7 +4729,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Lab Onboarding Flow</h2>
-            <span>Read-only path for how a future trial lab should enter and evaluate the synthetic workspace.</span>
+            <span>Guided path for how a trial lab should enter and evaluate the synthetic workspace.</span>
           </div>
           <StatusPill tone="warn">Guidance only</StatusPill>
         </div>
@@ -5672,7 +5981,7 @@ export function CaseProofPage({
             Continue to Trial Setup Handoff
           </button>
           <small>
-            Focus only. No workspace, invite, account, lab connection, approval, saved decision, PHI entry, or runtime
+            Focus only. No additional workspace, invite, lab connection, approval, saved decision, PHI entry, or protected runtime
             action is created.
           </small>
         </div>
@@ -6480,7 +6789,9 @@ export function CaseProofPage({
         </div>
         <div className="caseproof-boundary-list" role="list">
           {[
-            "No writes or create/update/delete calls.",
+            trialWorkspaceRuntime.status === "ready" || trialWorkspaceRuntime.status === "empty"
+              ? "Only synthetic workspace create/reset can write; no case, packet, route, exchange, staging, or production write is available."
+              : "No case, packet, route, exchange, staging, or production write is available.",
             "No sending, dispatch, lab exchange, uploads, storage, or public links.",
             "No AI/model calls or diagnostic behavior.",
             "No production flag enablement, account switching, or PHI behavior."

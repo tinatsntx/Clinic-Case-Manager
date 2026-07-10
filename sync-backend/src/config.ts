@@ -54,6 +54,7 @@ export interface AppConfig {
   caseProofAccountsEnabled: boolean;
   caseProofLabDirectoryEnabled: boolean;
   caseProofExternalExchangeEnabled: boolean;
+  caseProofSyntheticTrialWorkspaceEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -112,7 +113,7 @@ function intEnv(value: string | undefined, defaultValue: number): number {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const nodeEnv = env.NODE_ENV || "development";
+  const nodeEnv = (env.NODE_ENV || "development").trim().toLowerCase();
   const devAuthEnabled = boolEnv(env.DEV_AUTH_ENABLED, false);
   const authMode = authModeEnv(env.AUTH_MODE);
   const databaseUrl = env.DATABASE_URL;
@@ -156,6 +157,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const caseProofAccountsEnabled = boolEnv(env.CASEPROOF_ACCOUNTS_ENABLED, false);
   const caseProofLabDirectoryEnabled = boolEnv(env.CASEPROOF_LAB_DIRECTORY_ENABLED, false);
   const caseProofExternalExchangeEnabled = boolEnv(env.CASEPROOF_EXTERNAL_EXCHANGE_ENABLED, false);
+  const caseProofSyntheticTrialWorkspaceEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED,
+    false
+  );
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
@@ -177,6 +182,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
     requiredOidcValue("SYNTHETIC_OIDC_CLIENT_ID", syntheticOidcClientId);
     requiredOidcValue("SYNTHETIC_OIDC_REDIRECT_URI", syntheticOidcRedirectUri);
+  }
+
+  if (caseProofSyntheticTrialWorkspaceEnabled) {
+    if (!caseProofAccountsEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED requires the CaseProof accounts runtime gate."
+      );
+    }
+    if (!databaseUrl) {
+      throw new Error("DATABASE_URL is required when CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=true.");
+    }
+    if (nodeEnv === "production") {
+      throw new Error("CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED must be false in production.");
+    }
   }
 
   if (nodeEnv === "production") {
@@ -256,6 +275,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofAccountsEnabled,
     caseProofLabDirectoryEnabled,
     caseProofExternalExchangeEnabled,
+    caseProofSyntheticTrialWorkspaceEnabled,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken
@@ -307,6 +327,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofAccountsEnabled: false,
     caseProofLabDirectoryEnabled: false,
     caseProofExternalExchangeEnabled: false,
+    caseProofSyntheticTrialWorkspaceEnabled: false,
     aiExtractEnabled: false,
     ...overrides
   };

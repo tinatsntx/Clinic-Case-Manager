@@ -11,11 +11,12 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 ## Active Goal V2 Mission Capsule
 
 - Authority: `MASTER_GOAL_PROMPT.md` Active Goal V2 and `VISION.md` Capability Graduation And Product Shape. Historical entries below are provenance, not a priority queue.
-- Current git evidence: local `main` merge `d8a0218bffa8cd59884ac6960469903700f744cc`; fetched `origin/main` `68fcabb366c1a190a58e0377c9cb2d0ca7d9ca5e`; local is ahead by the CaseProof closeout plus merge.
-- Preservation evidence: six-file closeout patch `665db6c75727fe67f514985504b05be20f6813e5` landed as `93a0d3d2` and merged with upstream patient/dashboard commits `653b4f1f` and `68fcabb3` without conflict.
-- Local M0 proof: full web 409 tests, full backend 1727 tests, both builds, Compose config, and the Goal V2 static contract pass. Real-browser QA proved Dashboard -> Patients, two intercepted synthetic endpoint rows, `SYNTHETIC, P5001` detail drill-in/back control, and no 390px horizontal overflow; remaining local 404s are disabled optional sync routes.
-- Current mission: publish and close exact-SHA CI, then begin the first production-fail-closed synthetic trial-workspace capability without adding another focus-only continuation.
-- Next capability after baseline proof: the first useful production-fail-closed synthetic trial-workspace create/reset or onboarding-progress path. Passive panels, labels, guards, and CI-only evidence do not graduate this milestone.
+- Mission baseline: clean `main` and `origin/main` at `118dd1c66efe8b2025b569cc2c69506ef51df50d`; Goal V2 adoption passed Web Sync CI run `29124291518`.
+- M0 is complete. M1 has a visible synthetic journey. M2 is now in progress with the first real runtime capability: actor-scoped synthetic trial-workspace create/read/reset using the existing account and membership tables.
+- Isolation evidence: create/reset runs under a per-actor transaction lock; the route derives identity only from backend auth; duplicate or malformed active demo membership state fails closed; reset requires the current workspace ETag and soft-revokes/disables only that synthetic pair.
+- Visible result: the existing Synthetic Trial Workbench always shows backend workspace posture and, when safely enabled for operator/admin users, offers Create synthetic workspace, Continue workspace, and Reset workspace without adding another panel.
+- Current local proof: focused backend lifecycle/config 21 tests and focused web API/workbench 18 tests pass; full backend is 210 files / 1,748 tests and full web is 28 files / 418 tests; both builds, Compose config, zero-console desktop/390px/320px browser QA, diff hygiene, and changed-line secret/PHI review pass. Guarded publish and exact-SHA CI remain before mission graduation.
+- Next M2 capability: resumable actor-scoped onboarding/checklist progress in the same synthetic workspace. Passive panels, labels, guards, and CI-only evidence do not graduate it.
 - Protected boundaries remain: no real PHI, production deploy/migration/flag enablement, external sending, public links, upload/storage expansion, real lab exchange, real-case AI, VA external sharing, or paid/destructive/vendor action without explicit specific approval.
 
 ## Current CaseProof Platform Loop

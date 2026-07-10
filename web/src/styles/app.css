@@ -830,6 +830,69 @@ label {
   border-left: 2px solid var(--ccm-divider);
 }
 
+.caseproof-workspace-runtime {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--ccm-divider);
+  background: var(--ccm-soft-surface);
+}
+
+.caseproof-workspace-runtime--good {
+  border-left-color: #1f784c;
+}
+
+.caseproof-workspace-runtime--warn {
+  border-left-color: #b47500;
+}
+
+.caseproof-workspace-runtime--danger {
+  border-left-color: #b42318;
+}
+
+.caseproof-workspace-runtime-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-workspace-runtime-copy span,
+.caseproof-workspace-runtime-copy small {
+  color: var(--ccm-secondary-text);
+  font-size: 0.78rem;
+}
+
+.caseproof-workspace-runtime-copy strong,
+.caseproof-workspace-runtime-copy small {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-workspace-runtime-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.caseproof-workspace-runtime-actions button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.caseproof-workspace-runtime-actions .caseproof-workspace-remove-button {
+  border-color: var(--ccm-divider);
+  background: transparent;
+  color: var(--ccm-secondary-text);
+}
+
 .caseproof-workspace-preview > small {
   grid-column: 1 / -1;
   color: var(--ccm-secondary-text);
@@ -3746,6 +3809,7 @@ textarea {
 
   .caseproof-workspace-draft-heading,
   .caseproof-workspace-draft-empty,
+  .caseproof-workspace-runtime,
   .caseproof-workspace-preview-actions,
   .caseproof-guided-review-card-heading {
     display: grid;
@@ -3753,6 +3817,8 @@ textarea {
 
   .caseproof-workspace-draft-empty-actions,
   .caseproof-workspace-draft-empty-actions button,
+  .caseproof-workspace-runtime-actions,
+  .caseproof-workspace-runtime-actions button,
   .caseproof-workspace-preview-actions button {
     width: 100%;
   }

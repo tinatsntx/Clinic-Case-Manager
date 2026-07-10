@@ -57,6 +57,18 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     listOperationalAssets: vi.fn().mockResolvedValue(null),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
+    getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
+    createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+      created: true,
+      workspace: {
+        workspaceId: "00000000-0000-4000-8000-00000000de00",
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "owner"
+      }
+    } as const),
+    resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
     exportBackendData: vi.fn().mockRejectedValue(new ApiError(404, { error: "not_found" })),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",

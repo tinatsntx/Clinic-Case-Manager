@@ -195,7 +195,8 @@ describe("CaseProof platform index", () => {
       "app.ts",
       "routes/caseProofAccountScopes.ts",
       "routes/caseProofExternalExchange.ts",
-      "routes/caseProofLabDirectory.ts"
+      "routes/caseProofLabDirectory.ts",
+      "routes/caseProofSyntheticTrialWorkspace.ts"
     ]);
   });
 

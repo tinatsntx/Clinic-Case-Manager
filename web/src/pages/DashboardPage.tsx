@@ -576,8 +576,8 @@ export function DashboardPage({
             />
             <WorkspaceLink
               title="CaseProof"
-              value="Read-only"
-              detail="Demo, setup, help"
+              value="Trial module"
+              detail="Demo, workspace, help"
               icon={<ShieldCheck size={19} />}
               ariaLabel="Open CaseProof module"
               badge="Synthetic-safe"

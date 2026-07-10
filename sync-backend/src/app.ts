@@ -19,6 +19,8 @@ import {
   PostgresCaseProofExternalExchangeDraftStore,
   type CaseProofExternalExchangeDraftTerminalWriteStore
 } from "./platform/caseProofPostgresExternalExchangeDraftStore";
+import { PostgresCaseProofSyntheticTrialWorkspaceStore } from "./platform/caseProofPostgresSyntheticTrialWorkspaceStore";
+import type { CaseProofSyntheticTrialWorkspaceStore } from "./platform/caseProofSyntheticTrialWorkspaceStore";
 import type { AuditWriter } from "./routes/deviceRecords";
 import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
@@ -29,6 +31,7 @@ import {
   type CaseProofExternalExchangeDraftSourceRetriever
 } from "./routes/caseProofExternalExchange";
 import { registerCaseProofLabDirectoryRoutes } from "./routes/caseProofLabDirectory";
+import { registerCaseProofSyntheticTrialWorkspaceRoutes } from "./routes/caseProofSyntheticTrialWorkspace";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
@@ -50,6 +53,7 @@ export interface BuildAppOptions {
   caseProofLabDirectoryStore?: ClosableCaseProofLabDirectoryStore;
   caseProofExternalExchangeDraftStore?: ClosableCaseProofExternalExchangeDraftStore;
   caseProofExternalExchangeDraftSourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever;
+  caseProofSyntheticTrialWorkspaceStore?: ClosableCaseProofSyntheticTrialWorkspaceStore;
   labWorkLogStore?: LabWorkLogStore;
   fetchFn?: FetchFn;
 }
@@ -63,6 +67,10 @@ type ClosableCaseProofLabDirectoryStore = CaseProofLabDirectoryStore & {
 };
 
 type ClosableCaseProofExternalExchangeDraftStore = CaseProofExternalExchangeDraftTerminalWriteStore & {
+  close?: () => Promise<void>;
+};
+
+type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {
   close?: () => Promise<void>;
 };
 
@@ -165,6 +173,20 @@ function postgresCaseProofExternalExchangeDraftStore(
   return draftStore;
 }
 
+function postgresCaseProofSyntheticTrialWorkspaceStore(
+  databaseUrl: string
+): ClosableCaseProofSyntheticTrialWorkspaceStore {
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+  });
+  const workspaceStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+    pool
+  ) as ClosableCaseProofSyntheticTrialWorkspaceStore;
+  workspaceStore.close = () => pool.end();
+  return workspaceStore;
+}
+
 export function buildApp({
   config,
   store,
@@ -172,13 +194,17 @@ export function buildApp({
   caseProofLabDirectoryStore,
   caseProofExternalExchangeDraftStore,
   caseProofExternalExchangeDraftSourceRetriever,
+  caseProofSyntheticTrialWorkspaceStore,
   labWorkLogStore,
   fetchFn
 }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
   const shouldResolveCaseProofAccountStore =
-    config.caseProofAccountsEnabled || config.caseProofLabDirectoryEnabled || config.caseProofExternalExchangeEnabled;
+    config.caseProofAccountsEnabled ||
+    config.caseProofLabDirectoryEnabled ||
+    config.caseProofExternalExchangeEnabled ||
+    config.caseProofSyntheticTrialWorkspaceEnabled;
   const resolvedCaseProofAccountStore =
     caseProofAccountStore ??
     (shouldResolveCaseProofAccountStore && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
@@ -191,6 +217,11 @@ export function buildApp({
     caseProofExternalExchangeDraftStore ??
     (config.caseProofExternalExchangeEnabled && config.databaseUrl
       ? postgresCaseProofExternalExchangeDraftStore(config.databaseUrl)
+      : undefined);
+  const resolvedCaseProofSyntheticTrialWorkspaceStore =
+    caseProofSyntheticTrialWorkspaceStore ??
+    (config.caseProofSyntheticTrialWorkspaceEnabled && config.databaseUrl
+      ? postgresCaseProofSyntheticTrialWorkspaceStore(config.databaseUrl)
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
@@ -248,7 +279,15 @@ export function buildApp({
     origin: config.corsOrigin.split(",").map((origin) => origin.trim()),
     credentials: false,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Accept", "Authorization", "Content-Type", "X-Dev-Role", "X-Dev-User", "X-Import-Session-Code"]
+    allowedHeaders: [
+      "Accept",
+      "Authorization",
+      "Content-Type",
+      "If-Match",
+      "X-Dev-Role",
+      "X-Dev-User",
+      "X-Import-Session-Code"
+    ]
   });
   app.register(formBody);
   app.register(multipart, {
@@ -285,6 +324,11 @@ export function buildApp({
     resolvedCaseProofExternalExchangeDraftStore,
     caseProofExternalExchangeDraftSourceRetriever
   );
+  registerCaseProofSyntheticTrialWorkspaceRoutes(
+    app,
+    config,
+    resolvedCaseProofSyntheticTrialWorkspaceStore
+  );
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
@@ -318,6 +362,7 @@ export function buildApp({
     await resolvedCaseProofAccountStore?.close?.();
     await resolvedCaseProofLabDirectoryStore?.close?.();
     await resolvedCaseProofExternalExchangeDraftStore?.close?.();
+    await resolvedCaseProofSyntheticTrialWorkspaceStore?.close?.();
   });
 
   return app;

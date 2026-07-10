@@ -42,6 +42,14 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/app.ts"
   },
   {
+    modulePath: "./platform/caseProofPostgresSyntheticTrialWorkspaceStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
+    modulePath: "./platform/caseProofSyntheticTrialWorkspaceStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
     modulePath: "../platform/accountIsolation",
     relativePath: "sync-backend/src/routes/caseProofAccountScopes.ts"
   },
@@ -136,6 +144,10 @@ const approvedRuntimePlatformImports = [
   {
     modulePath: "../platform/labDirectoryApiPolicy",
     relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
+  },
+  {
+    modulePath: "../platform/caseProofSyntheticTrialWorkspaceStore.js",
+    relativePath: "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts"
   }
 ];
 

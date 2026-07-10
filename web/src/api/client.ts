@@ -3,6 +3,7 @@ import type {
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialWorkspace,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
   ExtractCasePayload,
@@ -45,6 +46,15 @@ export interface ApiClient {
   listOperationalAssets(): Promise<OperationalAssetEnvelope[] | null>;
   listCaseProofAccountScopes(): Promise<CaseProofAccountScope[] | null>;
   listCaseProofLabDirectoryEntries(): Promise<CaseProofLabDirectoryEntry[] | null>;
+  getCaseProofSyntheticTrialWorkspace(): Promise<{
+    available: boolean;
+    workspace: CaseProofSyntheticTrialWorkspace | null;
+  }>;
+  createCaseProofSyntheticTrialWorkspace(): Promise<{
+    workspace: CaseProofSyntheticTrialWorkspace;
+    created: boolean;
+  }>;
+  resetCaseProofSyntheticTrialWorkspace(workspaceId: string): Promise<void>;
   exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -176,6 +186,30 @@ function parseCaseProofLabDirectoryEntry(value: unknown): CaseProofLabDirectoryE
     manualPacketAllowed,
     seamlessExchangeEligible,
     synthetic
+  };
+}
+
+function parseCaseProofSyntheticTrialWorkspace(value: unknown): CaseProofSyntheticTrialWorkspace {
+  if (typeof value !== "object" || value === null) {
+    throw new Error("Malformed synthetic trial workspace response");
+  }
+  const source = value as Record<string, unknown>;
+  if (
+    typeof source.workspaceId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(source.workspaceId) ||
+    source.accountKind !== "demo" ||
+    source.environment !== "demo" ||
+    source.synthetic !== true ||
+    source.membershipRole !== "owner"
+  ) {
+    throw new Error("Malformed synthetic trial workspace response");
+  }
+  return {
+    workspaceId: source.workspaceId,
+    accountKind: "demo",
+    environment: "demo",
+    synthetic: true,
+    membershipRole: "owner"
   };
 }
 
@@ -396,6 +430,41 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         }
         throw error;
       }
+    },
+    getCaseProofSyntheticTrialWorkspace: async () => {
+      try {
+        const response = await request<{ workspace: unknown | null }>("/v1/caseproof/synthetic-trial-workspace");
+        return {
+          available: true,
+          workspace: response.workspace === null ? null : parseCaseProofSyntheticTrialWorkspace(response.workspace)
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspace: null };
+        }
+        throw error;
+      }
+    },
+    createCaseProofSyntheticTrialWorkspace: async () => {
+      const response = await request<{ workspace: unknown; created: unknown }>("/v1/caseproof/synthetic-trial-workspace", {
+        method: "POST"
+      });
+      if (typeof response.created !== "boolean") {
+        throw new Error("Malformed synthetic trial workspace response");
+      }
+      return {
+        workspace: parseCaseProofSyntheticTrialWorkspace(response.workspace),
+        created: response.created
+      };
+    },
+    resetCaseProofSyntheticTrialWorkspace: async (workspaceId) => {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(workspaceId)) {
+        throw new Error("Invalid synthetic trial workspace id");
+      }
+      await request<unknown>("/v1/caseproof/synthetic-trial-workspace", {
+        method: "DELETE",
+        headers: { "If-Match": `"${workspaceId}"` }
+      });
     },
     exportBackendData: () => request<BackendExportDocument>("/v1/exports/backend-data"),
     dryRunIphoneBackup: (payload) =>

@@ -1,15 +1,15 @@
 # CaseProof Production Gates Plan
 
 Generated: 2026-06-18
-Updated: 2026-06-20
+Updated: 2026-07-10
 
-Status: `CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, and `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED` are implemented as disabled required-false runtime gates. This document itself enables no additional route, store, UI, auth behavior, account read, account write, public link, attachment, AI call, external exchange, sending, or production behavior.
+Status: `CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, and `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED` are implemented as disabled required-false runtime gates. The synthetic trial-workspace gate is additionally rejected by backend config in production. This document enables no production behavior.
 
 ## Implemented Disabled Flag
 
-`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, and `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
+`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, and `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
 
-These flags are runtime gate placeholders only. The approved lab-directory route reads the lab-directory flag only to preserve disabled-by-default 404 behavior when it is false. The external exchange/send flag has no route consumer, dispatcher, queue, write path, lab-acceptance path, status-event path, API client method, or UI consumer. There is no owner-approved window for setting either flag to `true`.
+The synthetic trial-workspace flag has one narrow non-production consumer: authenticated local, test, development, or synthetic-staging create/read/reset of a generic demo account and owner membership. It requires the accounts flag and a database, returns `404` before auth while disabled, and cannot be loaded as enabled when `NODE_ENV=production`. It does not enable invites, cases, uploads, sending, public links, exchange, AI, or PHI behavior. The other flags retain their existing bounded consumers and production gates. There is no production-approved window for the synthetic trial-workspace flag.
 
 The lab-directory flag has a dedicated boundary document at `docs/caseproof-lab-directory-feature-flag-plan.md`. Remaining CaseProof feature flags are planning placeholders only and are not implemented.
 
@@ -27,7 +27,7 @@ CASEPROOF_AI_REVIEW_ENABLED=false
 
 ## Required-False Production Policy
 
-Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`, `CASEPROOF_LAB_DIRECTORY_ENABLED=false`, and `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
+Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`, `CASEPROOF_LAB_DIRECTORY_ENABLED=false`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, and `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false`. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
 
 Any future owner-approved override should record:
 

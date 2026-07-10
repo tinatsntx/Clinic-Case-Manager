@@ -208,6 +208,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED),
+    "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false; synthetic trial workspaces are not permitted in production."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.EXECUTIVE_REPORT_API_ENABLED),
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."

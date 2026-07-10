@@ -3,6 +3,10 @@
 Generated: 2026-06-18
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
+## Current Graduation State
+
+M0 stable baseline is complete and M1 provides a visible synthetic journey. M2 is in progress: the first authenticated, actor-scoped synthetic trial workspace can now be created, read, continued, and reset in non-production environments behind a production-fail-closed gate. It stores only a generic demo account and owner membership, fails closed on ambiguous active membership, and appears inside the existing workbench. The next graduation requirement is resumable onboarding/checklist progress scoped to that workspace; invite delivery, production behavior, PHI, sending, uploads, public links, real exchange, and AI runtime remain closed.
+
 ## Why this vision exists
 
 Clinic Case Manager started as the doctor-office / clinic-side command center for dental-lab case work. The next product direction is larger:

@@ -2,6 +2,16 @@
 
 Updated: 2026-07-10
 
+## Active Mission Capsule - Goal V2
+
+- Authority: `MASTER_GOAL_PROMPT.md` Active Goal V2. Older NEXT markers and slice ladders in this packet are historical provenance only.
+- Product rule: ship cohesive user capabilities and milestone gates. Do not extend the passive/focus-only panel chain unless fixing a reproduced defect.
+- Current checkout evidence: local `main` is at merge `d8a0218bffa8cd59884ac6960469903700f744cc`; fetched `origin/main` is `68fcabb366c1a190a58e0377c9cb2d0ca7d9ca5e`; local is ahead by the CaseProof status-closeout commit plus merge.
+- Preservation evidence: the six-file CaseProof closeout had pre-commit patch hash `665db6c75727fe67f514985504b05be20f6813e5`, landed as `93a0d3d2`, and was merged with upstream patient/dashboard commits `653b4f1f` and `68fcabb3` without conflict.
+- Immediate mission: publish the tested merged state and close exact-SHA CI, then implement the first useful production-fail-closed synthetic trial-workspace create/reset or onboarding-progress capability. Do not add another focus-only continuation.
+- Current local proof: focused closeout web 143 tests and backend static 7 tests passed; after upstream merge, full web passed 409 tests, full backend passed 1727 tests, both builds and Compose config passed. Real-browser QA proved Dashboard -> Patients, two intercepted synthetic endpoint rows, row-to-detail drill-in for `SYNTHETIC, P5001`, a working back control, and no 390px horizontal overflow. The local backend's remaining console 404s are disabled optional sync routes. Hosted CI does not yet cover this merged state or Goal V2 rewrite.
+- Coordination rule: read this capsule only for current state. Update it at mission boundaries, not after every micro-change. Keep history below for provenance and static-test compatibility.
+
 ## Coordination Mode
 
 - Smooth Stack: work in small verified slices, keep boundaries explicit, and move only after evidence is recorded.

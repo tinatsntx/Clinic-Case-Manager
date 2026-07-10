@@ -2,7 +2,16 @@
 
 Updated: 2026-07-10
 
-## Current Goal
+## Active Goal V2 Mission Capsule
+
+- Authoritative prompt: `MASTER_GOAL_PROMPT.md` Active Goal V2. Historical next-slice entries in this file are provenance only.
+- Local `main`: merge `d8a0218bffa8cd59884ac6960469903700f744cc`; fetched `origin/main`: `68fcabb366c1a190a58e0377c9cb2d0ca7d9ca5e`; local is ahead by the CaseProof closeout plus merge.
+- Preservation evidence: six-file patch `665db6c75727fe67f514985504b05be20f6813e5` landed as `93a0d3d2` and merged with upstream patient/dashboard commits `653b4f1f` and `68fcabb3`; Goal V2 docs remain the current uncommitted scope.
+- Local M0 proof: full web 409 tests, full backend 1727 tests, both builds, Compose config, and Goal V2 static tests pass. Browser QA proved Dashboard -> Patients, two intercepted synthetic rows, `SYNTHETIC, P5001` detail/back behavior, and no 390px horizontal overflow; optional gated local routes remain 404 by design.
+- Immediate mission: publish and close exact-SHA CI, then implement a real production-fail-closed synthetic trial-workspace create/reset or onboarding-progress capability without another focus-only link.
+- Product rule: cohesive user capability and milestone evidence outrank panel count, focus-link count, docs churn, or CI-marker count.
+
+## Historical Coordination Context
 
 Use Smooth Stack. Coordinate with Tina's exact GPT-5.5 Pro Standard mastermind thread only, without Chrome/browser control, through `.codex/mastermind-packet.md`, this status file, and GitHub.
 

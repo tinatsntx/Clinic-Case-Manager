@@ -107,6 +107,19 @@ Required product behavior:
 
 The overall CaseProof goal is not complete until the product is visible, demoable, trial-ready, and has a controlled path to production pilot.
 
+## Capability Graduation And Product Shape
+
+The requirements above describe information and outcomes that must be available; they do not require one permanent panel for every noun. Existing route maps, briefs, checklists, readouts, boundary summaries, and handoff sections are an implementation inventory, not an immutable information architecture.
+
+- Consolidate, reorder, or remove duplicate passive sections when a simpler workflow preserves their unique information and safety boundaries.
+- A first-time evaluator should encounter one clear entry, one coherent synthetic case journey, one useful readout, and one next action. Long catalogs of previews are not a substitute for that journey.
+- The existing focus-only continuation chain is considered substantially complete. Add another navigation-only transition only to fix a reproduced accessibility or workflow defect.
+- A visible milestone graduates only when it changes a user-observable capability, fixes a real blocker, or produces executable acceptance evidence. A docs-only refresh, static guard, badge, label, or CI marker does not graduate a product milestone by itself.
+- Trial readiness requires safe synthetic runtime behavior, not only descriptions of future behavior. Local, test, development, and synthetic-staging implementations may create/reset isolated synthetic workspaces, persist bounded onboarding/checklist progress, and exercise scoped read/write APIs behind production-fail-closed gates.
+- Production data, production flags, external delivery, public links, uploads/storage expansion, real lab exchange, and real-case AI remain separately gated.
+- Product evidence should include an unfamiliar evaluator completing the synthetic journey without Tina narration, responsive browser proof, account-boundary tests, and a truthful record of what remains closed.
+- When a workflow meets its acceptance criteria, mark it graduated and stop extending it with narrower variants. Move to the next unmet capability.
+
 ## Product Modules
 
 ### 1. Clinic Case Manager: doctor-office / clinic-side module

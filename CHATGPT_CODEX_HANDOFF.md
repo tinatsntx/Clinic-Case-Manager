@@ -3,6 +3,17 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## 2026-07-10 Active Goal V2 Handoff
+
+- Active execution contract: `MASTER_GOAL_PROMPT.md` Active Goal V2. `VISION.md` remains the product compass.
+- Historical slice entries below are provenance and static-test compatibility, not a priority queue. Do not follow a stale `next slice` marker without checking the current capsule, git, tests, and CI.
+- Current state after reconciliation: local `main` merge `d8a0218bffa8cd59884ac6960469903700f744cc`; `origin/main` `68fcabb366c1a190a58e0377c9cb2d0ca7d9ca5e`. The six-file closeout was preserved as patch `665db6c75727fe67f514985504b05be20f6813e5`, committed at `93a0d3d2`, and merged with upstream patient/dashboard commits `653b4f1f` and `68fcabb3` without conflict.
+- Local verification after merge: full web 409 tests, full backend 1727 tests, both builds, Compose config, and the Goal V2 static contract pass. Real-browser QA proved Dashboard -> Patients, two intercepted synthetic endpoint rows, row-to-detail drill-in for `SYNTHETIC, P5001`, a working back control, and no 390px horizontal overflow; remaining local console 404s are disabled optional sync routes.
+- Immediate mission: publish and close exact-SHA CI, do not add another focus-only CaseProof continuation, then move to a real production-fail-closed synthetic trial-workspace capability.
+- Product graduation rule: another passive panel, badge, label, static guard, docs-only refresh, or CI-evidence-only commit is not progress unless it fixes a named defect or closes a milestone blocker. Consolidation and safe synthetic runtime are now first-class work.
+- Standing safety remains: no real PHI, production enablement/deploy/migration, external sending, public links, upload/storage expansion, real lab exchange, real-case AI, VA external sharing, or paid/destructive/vendor action without explicit specific approval.
+- Update this short section only at mission boundaries. Do not append another long current-state essay after every slice.
+
 ## 2026-07-10 Current Continuation Note
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`

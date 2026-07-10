@@ -1,0 +1,55 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+function readRepoFile(path: string): string {
+  return readFileSync(resolve(repoRoot, path), "utf8");
+}
+
+describe("CaseProof execution goal V2 docs", () => {
+  it("makes the capability-first goal authoritative ahead of historical slice instructions", () => {
+    const masterGoal = readRepoFile("MASTER_GOAL_PROMPT.md");
+    const activeGoalIndex = masterGoal.indexOf("## Active Goal V2");
+    const historicalGoalIndex = masterGoal.indexOf("## Historical Goal V1");
+
+    expect(activeGoalIndex).toBeGreaterThanOrEqual(0);
+    expect(historicalGoalIndex).toBeGreaterThan(activeGoalIndex);
+
+    const activeGoal = masterGoal.slice(activeGoalIndex, historicalGoalIndex);
+    expect(activeGoal).toContain("cohesive user-workflow missions, not micro-slices");
+    expect(activeGoal).toContain("synthetic-only read and write APIs");
+    expect(activeGoal).toContain("Production remains disabled");
+    expect(activeGoal).toContain("Dashboard navigation, Patients list, and patient detail/drill-in");
+    expect(activeGoal).toContain("A new passive panel, focus-only link");
+  });
+
+  it("aligns the vision and short loop contract with capability graduation", () => {
+    const vision = readRepoFile("VISION.md");
+    const loop = readRepoFile("CODEX_AUTONOMOUS_LOOP.md");
+
+    expect(vision).toContain("## Capability Graduation And Product Shape");
+    expect(vision).toContain("production-fail-closed gates");
+    expect(vision).toContain("Production data, production flags, external delivery");
+    expect(loop).toContain("Active Goal V2 is the authoritative execution prompt");
+    expect(loop).toContain("Passive mockups and closed controls alone do not satisfy completion");
+  });
+
+  it("puts a current Goal V2 capsule before historical packet and handoff entries", () => {
+    const packetHead = readRepoFile(".codex/mastermind-packet.md")
+      .split(/\r?\n/)
+      .slice(0, 35)
+      .join("\n");
+    const handoffHead = readRepoFile("CHATGPT_CODEX_HANDOFF.md")
+      .split(/\r?\n/)
+      .slice(0, 35)
+      .join("\n");
+
+    expect(packetHead).toContain("## Active Mission Capsule - Goal V2");
+    expect(packetHead).toContain("patch hash `665db6c75727fe67f514985504b05be20f6813e5`");
+    expect(handoffHead).toContain("## 2026-07-10 Active Goal V2 Handoff");
+    expect(handoffHead).toContain("Historical slice entries below are provenance");
+  });
+});

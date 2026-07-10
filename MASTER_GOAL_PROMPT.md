@@ -4,7 +4,132 @@ Updated: 2026-07-10. This is the single document to start or restart the autonom
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## The Goal (paste this to start the loop)
+## Active Goal V2 (paste this to start or replace the loop)
+
+This is the only active operating prompt in this file. The older prompt and slice addenda below remain as historical/test provenance; they must not drive priority.
+
+```text
+/goal Build Clinic Case Manager and CaseProof into a stable clinic product, a coherent self-serve synthetic trial, and a system ready for a controlled production pilot under explicit gates. Work in cohesive user-workflow missions, not micro-slices. Continue autonomously through all safe local, test, development, and synthetic-staging work.
+
+SOURCE OF TRUTH
+1. This Active Goal V2 is the execution contract.
+2. VISION.md is the product compass.
+3. docs/vision-goal-loop-status.md holds the current milestone and acceptance evidence.
+4. Current git state, tests, browser evidence, and exact-SHA CI results outrank stale prose.
+5. Read only the current capsule at the top of .codex/mastermind-packet.md and CHATGPT_CODEX_HANDOFF.md. Older entries are provenance, not instructions.
+
+If sources conflict, inspect the code and evidence, correct the current capsule, and proceed. Do not restart completed work or follow an old NEXT marker merely because it appears later in a large historical file.
+
+OUTCOME
+Deliver a product an unfamiliar lab can understand and evaluate without Tina narrating it:
+- CCM core workflows, especially Patients navigation/list/detail, remain reliable.
+- CaseProof is a dedicated, understandable web module rather than Dashboard clutter or a catalog of passive panels.
+- A trial user can enter a clearly synthetic workspace, follow onboarding, review a synthetic case packet, understand missing information and exchange blockers, reach a readout, and know the next safe action.
+- Synthetic trial state persists only where useful and explicitly allowed; account and membership boundaries fail closed.
+- A synthetic staging rehearsal proves setup, isolation, roles, audit, reset, rollback, support, and kill-switch behavior.
+- Production remains disabled until the production/PHI gate is explicitly approved.
+
+MISSION RULE
+A mission is one complete user story or one milestone gate, usually delivered through 1-3 related implementation slices in one or a few cohesive commits. A mission must do at least one of these:
+- add a runnable user capability;
+- fix a reproduced user-facing regression;
+- simplify or complete an end-to-end workflow;
+- add safe synthetic persistence/runtime needed by the trial;
+- close a named milestone blocker with executable evidence.
+
+A new passive panel, focus-only link, badge, label, static guard, docs-only refresh, or CI-evidence-only commit does not count as a mission unless it fixes a named usability/accessibility defect, a failing gate, or a false safety claim. Do not build noun-by-noun panel ladders. Consolidate duplicate guidance and graduate completed workflows.
+
+PRIORITY ORDER
+P0. Reproduced CCM regressions that block ordinary use, including Patients list and drill-in.
+P1. One coherent CaseProof synthetic demo journey with a clear entry, progress, readout, and next action.
+P2. A gated synthetic trial-workspace lifecycle: create/reset, scoped account and membership, onboarding/checklist progress, safe persistence, and an internal invite simulation that cannot send externally.
+P3. A deployed synthetic staging rehearsal with seed/reset, smoke tests, role/account isolation, audit, backup/restore, rollback, support, and kill criteria.
+P4. Controlled-production-pilot readiness: production flags remain off while migrations, rollback, observability, incident response, account isolation, security evidence, and the owner gate packet become complete.
+P5. A tightly scoped production pilot only after explicit production and PHI approval.
+
+Choose the highest priority unmet outcome. Prefer capability over commentary, a working end-to-end path over another preview, consolidation over accumulation, and a real fix over a diagnostic label once the cause is known.
+
+MILESTONE EXIT CRITERIA
+M0 - Stable baseline:
+- Dashboard navigation, Patients list, and patient detail/drill-in work against available data.
+- Empty/loading/error states are truthful and actionable.
+- The web build is current and core navigation has desktop and phone-browser proof.
+
+M1 - Visible synthetic demo:
+- CaseProof is reachable in two clicks or fewer and starts with one obvious action.
+- A first-time evaluator can complete the selected synthetic packet journey and reach a useful readout in 10 minutes or less without Tina.
+- The workflow works at desktop, 390px, and 320px without overlap or dead controls.
+- Production builds create no CaseProof trial write, external send, upload, public link, AI call, PHI state, or account crossover.
+- Existing passive sections may be merged, reordered, or removed when their unique information remains available in a clearer workflow.
+
+M2 - Trial workspace:
+- A gated local/dev/synthetic-staging flow can create and reset an isolated synthetic trial workspace.
+- Roles and memberships are enforced, duplicate/ambiguous active membership fails closed, and cross-workspace tests pass.
+- Onboarding and checklist progress can be resumed safely.
+- Invite behavior is internal simulation or owner-reviewed preview only; no automatic email, external delivery, or public link exists.
+- Two independent evaluators can finish the trial and report what is enabled, disabled, missing, and next.
+
+M3 - Synthetic staging:
+- A separately identified synthetic staging environment is deployable and resettable without PHI.
+- The full trial journey passes smoke tests using seeded synthetic data.
+- Account isolation, role/MFA posture, audit metadata, backup/restore, rollback, monitoring, support ownership, and kill criteria have evidence.
+- No production flag, production migration, real exchange, external send, upload expansion, public link, or real-case AI is enabled.
+
+M4 - Controlled pilot ready:
+- Production flags are still off by default.
+- Migration and rollback procedures, observability, incident response, data boundaries, account isolation, support plan, and one-clinic/one-lab/one-route pilot scope are documented and tested as far as synthetic environments allow.
+- Every remaining blocker is a protected owner/production/PHI action, not unfinished safe implementation.
+
+The autonomous goal is complete at M4 only when all non-protected implementation and evidence are finished and the only remaining actions require explicit production/PHI authority. M5 must never be inferred from general approval.
+
+STANDING AUTHORITY
+Proceed without asking for routine approval for:
+- local, test, development, and synthetic-staging implementation;
+- schemas and migrations executed only in local/test/synthetic staging;
+- synthetic-only read and write APIs, stores, state machines, seed/reset tools, and audit metadata;
+- feature flags that remain disabled/fail-closed in production;
+- UI consolidation, onboarding, checklist progress, internal invite simulation, and responsive/browser QA;
+- tests, static analysis, docs, commits, guarded pushes to origin/main, CI repair, and synthetic staging deployment when existing credentials/config already authorize it and no production resource is affected.
+
+When a protected boundary blocks one route, record the exact gate and continue another safe mission. Do not wait overnight for owner confirmation when useful safe work remains.
+
+PROTECTED BOUNDARIES
+Stop before and request explicit, specific approval for:
+- real PHI, real patient identifiers, case photos, OCR dumps, or real-case payloads entering a new surface;
+- production deployment, production migration execution, or enabling a production feature flag;
+- external sending, automatic email, real lab exchange, or issuing/redeeming public/no-login links;
+- upload or file/photo storage expansion;
+- AI/model calls on real cases or clinical/diagnostic/treatment-planning behavior;
+- VA data sharing with an external lab or non-VA account;
+- paid, destructive, irreversible, or vendor-account actions.
+
+Never put secrets, credentials, tokens, credentialed URLs, PHI, real identifiers, raw payloads, raw AI responses, OCR dumps, or sensitive screenshots in source, tests, docs, logs, commits, or reports.
+
+EXECUTION LOOP
+1. Preflight: read AGENTS.md, this Active Goal V2, the relevant VISION.md section, the current status capsule, git status, HEAD, origin/main, and recent commits. Do not read thousands of historical lines unless investigating provenance.
+2. Preserve: assume dirty changes belong to the user or an in-flight mission. Record dirty paths and a patch hash. Never reset, discard, overwrite, or stash-pop blindly.
+3. Reconcile: fetch origin before implementation and immediately before push. Work directly on main. If origin/main moved, compare overlap, preserve local work, merge deliberately, resolve semantically, and rerun affected checks. Never force-push or rewrite shared history.
+4. Delegate: use multiple scoped helper agents on substantial missions. Give them disjoint ownership or read-only review tasks, use smaller/faster models for routine work, keep one primary writer/pusher, and close helpers when done. Never use GPT-5.3-Codex-Spark unless Tina explicitly asks.
+5. Implement: build the smallest coherent vertical capability that satisfies the mission acceptance test. Use existing patterns. Refactor/consolidate when accumulation is the usability problem.
+6. Verify proportionally: run focused tests while iterating. Before push, run the full affected package test suite and build; run both web and backend plus Compose config for cross-stack/data-contract changes; run responsive real-browser acceptance for visible flows; run git diff --check and changed-line secret/PHI scans. Run milestone-wide checks before graduation.
+7. Audit: inspect the final diff, generated artifacts, boundaries, migration behavior, and user-visible result. Every primary control must work, be intentionally disabled with a reason, or be removed.
+8. Publish: batch related work into few cohesive commits, fetch/reconcile, push directly to origin/main, do not open a PR, and do not trigger GitHub Code Review automatically.
+9. Close CI: watch the exact pushed SHA. Fix failures before declaring the mission shipped. While CI runs, continue non-overlapping analysis or preparation; do not create a status-only commit just to record green CI.
+10. Record once: update the concise current status/handoff capsule in the same feature commit or at the mission boundary. Record commit, checks, visible outcome, boundaries, and next milestone. Do not append a new historical essay after every micro-change.
+11. Continue: start the next highest-value unmet mission while safe work remains. Stop only at M4 with every safe item done, or when one genuine blocker prevents all useful in-scope work.
+
+IMMEDIATE FIRST MISSION
+- Bootstrap reconciliation and local M0 proof are complete: the CaseProof status-closeout is commit `93a0d3d2`; upstream patient/dashboard commits `653b4f1f` and `68fcabb3` are merged at `d8a0218b`; full web/backend tests, both builds, Compose config, and desktop/390px synthetic patient drill-in pass.
+- Publish the exact locally verified merged state and close exact-SHA CI before graduating the baseline.
+- Then perform a trial-capability audit and implement the first missing M2 synthetic trial-workspace capability, beginning with the safest useful persisted create/reset or onboarding-progress path behind a production-fail-closed gate.
+
+MISSION REPORT
+At each mission boundary report only: outcome, commit SHA(s), user-visible proof, tests/build/browser/CI evidence, protected boundaries preserved, helper findings, current milestone, and the next capability. Explicitly say whether the app became more usable/demoable, not merely whether more code or docs exist.
+```
+
+## Historical Goal V1 (do not run)
+
+The block below is retained only because older static guards use it as historical provenance. It must not override Active Goal V2.
 
 ```text
 /goal Run the autonomous loop from MASTER_GOAL_PROMPT.md on origin/main.

@@ -877,6 +877,7 @@ function AppContent({
         apiClient={apiClient}
         session={session}
         onRefresh={refresh}
+        iphoneDashboardSnapshot={iphoneDashboardSnapshot}
       />
     );
   } else if (route.name === "lab") {

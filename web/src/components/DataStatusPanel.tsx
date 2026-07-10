@@ -12,11 +12,9 @@ function formatSidebarDate(value: string | null | undefined): string {
   );
 }
 
-function signedCountDelta(label: string, sourceValue: number, webValue: number): string | null {
-  const delta = sourceValue - webValue;
-  if (delta === 0) return null;
-  const direction = delta > 0 ? "more" : "fewer";
-  return `${Math.abs(delta)} ${direction} ${label}`;
+function countSourceComparison(label: string, phoneValue: number, webValue: number): string | null {
+  if (phoneValue === webValue) return null;
+  return `${label} ${phoneValue} phone / ${webValue} web`;
 }
 
 export function DataStatusPanel({
@@ -41,19 +39,19 @@ export function DataStatusPanel({
   const needsReview = openCases.filter(hasCdlQualityIssues);
   const newestCaseUpdate = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))[0]?.sync.updatedAt ?? null;
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
-  const cdlDeltas = iphoneCounts
+  const countComparisons = iphoneCounts
     ? [
-        signedCountDelta("open", iphoneCounts.casesOpen, openCases.length),
-        signedCountDelta("overdue", iphoneCounts.overdueCases, overdue.length),
-        signedCountDelta("review", iphoneCounts.reviewQueue, needsReview.length)
+        countSourceComparison("open", iphoneCounts.casesOpen, openCases.length),
+        countSourceComparison("overdue", iphoneCounts.overdueCases, overdue.length),
+        countSourceComparison("review", iphoneCounts.reviewQueue, needsReview.length)
       ].filter((item): item is string => item !== null)
     : [];
   const syncSummary = !iphoneCounts
     ? "Phone capture pending"
-    : cdlDeltas.length
-      ? cdlDeltas.slice(0, 2).join("; ")
+    : countComparisons.length
+      ? countComparisons.slice(0, 2).join("; ")
       : "Counts aligned";
-  const summaryStatus = cdlDeltas.length
+  const summaryStatus = countComparisons.length
     ? `Counts differ: ${syncSummary}`
     : stale
       ? "Refresh recommended"

@@ -84,10 +84,10 @@ export function DoctorsPage({
       <header className="page-header">
         <div>
           <h1>Doctors</h1>
-          <p>Provider queues grouped from the synced CDL case list.</p>
+          <p>Provider queues grouped from synced CDL rows. Overdue candidates use the browser&apos;s local rule.</p>
         </div>
         <div className="status-cluster">
-          <StatusPill tone={totals.overdue > 0 ? "danger" : "good"}>{`${totals.overdue} overdue`}</StatusPill>
+          <StatusPill tone={totals.overdue > 0 ? "danger" : "good"}>{`${totals.overdue} web overdue candidates`}</StatusPill>
           <StatusPill tone={totals.review > 0 ? "warn" : "neutral"}>{`${totals.review} review`}</StatusPill>
         </div>
       </header>
@@ -112,10 +112,10 @@ export function DoctorsPage({
         <article className={`metric-card doctor-metric-card metric-card--${totals.overdue ? "danger" : "good"}`}>
           <div className="metric-card-top">
             <AlertTriangle size={22} />
-            <span>Overdue</span>
+            <span>Web overdue candidates</span>
           </div>
           <strong>{totals.overdue}</strong>
-          <small>Past CDL rule</small>
+          <small>Browser-local rule</small>
         </article>
         <article className={`metric-card doctor-metric-card metric-card--${totals.review ? "warn" : "good"}`}>
           <div className="metric-card-top">
@@ -147,7 +147,7 @@ export function DoctorsPage({
                 <small>Updated {formatDate(queue.latestUpdatedAt)}</small>
                 <span className="doctor-card-stats">
                   <StatusPill tone={queue.open > 0 ? "neutral" : "good"}>{`${queue.open} open`}</StatusPill>
-                  <StatusPill tone={queue.overdue > 0 ? "danger" : "neutral"}>{`${queue.overdue} overdue`}</StatusPill>
+                  <StatusPill tone={queue.overdue > 0 ? "danger" : "neutral"}>{`${queue.overdue} web candidates`}</StatusPill>
                   <StatusPill tone={queue.needsReview > 0 ? "warn" : "neutral"}>{`${queue.needsReview} review`}</StatusPill>
                 </span>
               </button>

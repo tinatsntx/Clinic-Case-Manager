@@ -875,6 +875,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(primaryNavigation).getByText("System")).toBeInTheDocument();
     expect(within(primaryNavigation).getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
+    const webOverdueCard = screen.getByRole("button", { name: "Open overdue queue" });
+    expect(within(webOverdueCard).getAllByText("Web estimate").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" })).toBeInTheDocument();
@@ -3106,9 +3108,15 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/Live operations snapshot/)).not.toBeInTheDocument();
     const priorities = screen.getByRole("region", { name: "Today's priorities" });
     expect(within(priorities).getByText("Active cases")).toBeInTheDocument();
-    expect(within(priorities).getByText("Overdue returns")).toBeInTheDocument();
+    const overdueCard = within(priorities).getByText("Overdue returns").closest("article");
+    expect(overdueCard).not.toBeNull();
     expect(within(priorities).getByText("Needs review")).toBeInTheDocument();
     expect(within(priorities).getByText("Due today")).toBeInTheDocument();
+    expect(within(overdueCard as HTMLElement).getByText("9")).toBeInTheDocument();
+    expect(within(overdueCard as HTMLElement).getByText("Latest synced iPhone count")).toBeInTheDocument();
+    expect(within(overdueCard as HTMLElement).getByText("iPhone source")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View overdue source details" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open overdue queue" })).not.toBeInTheDocument();
     const casesOpenCard = screen.getByRole("button", { name: "Open active queue" });
     expect(within(casesOpenCard).queryByText("67")).not.toBeInTheDocument();
     expect(within(casesOpenCard).getByText(/currently at CDL/i)).toBeInTheDocument();
@@ -3122,12 +3130,25 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labCard).getByText("0 overdue in phone snapshot")).toBeInTheDocument();
     const reportsCard = screen.getByRole("button", { name: "Open reports" });
     expect(within(reportsCard).getByText("Daily and operational reporting")).toBeInTheDocument();
+    expect(within(reportsCard).getByText("View")).toBeInTheDocument();
     expect(screen.queryByText("Equipment Due")).not.toBeInTheDocument();
     expect(screen.queryByText("Asset Data")).not.toBeInTheDocument();
     expect(screen.getByText(/Sync:/)).toBeInTheDocument();
-    expect(screen.getAllByText(/66 more open/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/open 67 phone \/ 1 web/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Foreground Auto-Sync on/)).not.toBeInTheDocument();
     expect(screen.getByText(/synced CDL rows/i)).toBeInTheDocument();
+
+    expect(screen.getByText(/Latest synced phone count captured/i)).toBeInTheDocument();
+    expect(screen.getByText(/latest synced iPhone count is the Dashboard source/i)).toBeInTheDocument();
+    const reviewWebCandidates = screen.getByRole("button", { name: "Review 1 web candidate for overdue status" });
+    await userEvent.click(reviewWebCandidates);
+
+    expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
+    expect(screen.getByText("9 iPhone overdue")).toBeInTheDocument();
+    expect(screen.getByText(/Overdue sources differ:/i)).toBeInTheDocument();
+    expect(screen.getByText(/This table shows 1 synced-row candidate under the web's local rule/i)).toBeInTheDocument();
+    expect(screen.getByText("Web overdue candidates queue - 1 cases in view")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show web overdue candidates" })).toBeInTheDocument();
   });
 
   it("opens synced patients from the dashboard patient count", async () => {
@@ -3951,6 +3972,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Synthetic Provider Alpha").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Synthetic Provider Beta").length).toBeGreaterThan(0);
     expect(screen.getAllByText("1 open").length).toBeGreaterThan(0);
+    expect(screen.getByText("Web overdue candidates")).toBeInTheDocument();
+    expect(screen.getByText("Browser-local rule")).toBeInTheDocument();
+    expect(screen.getAllByText(/web candidates/i).length).toBeGreaterThan(0);
 
     await userEvent.click(screen.getByRole("button", { name: /Synthetic Provider Beta/i }));
     const selectedDoctor = screen.getByRole("heading", { name: "Synthetic Provider Beta" }).closest("section");

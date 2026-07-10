@@ -51,7 +51,7 @@ function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): n
 
 function focusQueueLabel(filter: CaseRouteFilter): string {
   const labels: Record<CaseRouteFilter, string> = {
-    attention: "Attention",
+    attention: "Web Attention",
     open: "Active Cases",
     overdue: "Overdue Returns",
     review: "Needs Review",
@@ -178,7 +178,10 @@ function QueuePreview({
   icon,
   items,
   onOpenCase,
-  onOpenCaseQueue
+  onOpenCaseQueue,
+  actionLabel,
+  actionAriaLabel,
+  emptyMessage = "Nothing in this queue."
 }: {
   title: string;
   count: number;
@@ -189,6 +192,9 @@ function QueuePreview({
   items: CDLCaseSyncEnvelope[];
   onOpenCase: (id: string) => void;
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
+  actionLabel?: string;
+  actionAriaLabel?: string;
+  emptyMessage?: string;
 }) {
   return (
     <div className={`queue-panel queue-panel--${tone}`}>
@@ -200,8 +206,13 @@ function QueuePreview({
             <small>{summary}</small>
           </span>
         </div>
-        <button type="button" className="link-button" onClick={() => onOpenCaseQueue(filter)} aria-label={queueActionLabel(title)}>
-          {count} total
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => onOpenCaseQueue(filter)}
+          aria-label={actionAriaLabel ?? queueActionLabel(title)}
+        >
+          {actionLabel ?? `${count} total`}
         </button>
       </div>
       <div className="queue-panel-list">
@@ -226,7 +237,7 @@ function QueuePreview({
             </button>
           ))
         ) : (
-          <small className="queue-empty">Nothing in this queue.</small>
+          <small className="queue-empty">{emptyMessage}</small>
         )}
       </div>
     </div>
@@ -312,6 +323,9 @@ export function DashboardPage({
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
+  const phoneOverdueCount = iphoneCounts?.overdueCases ?? null;
+  const overdueHeadlineCount = phoneOverdueCount ?? overdue.length;
+  const webOverdueCandidateLabel = `${overdue.length} web ${overdue.length === 1 ? "candidate" : "candidates"}`;
   const focusQueues: Record<CaseRouteFilter, CDLCaseSyncEnvelope[]> = {
     attention,
     open: openCases,
@@ -323,11 +337,15 @@ export function DashboardPage({
     all: cases
   };
   const focusedQueue = focusQueues[selectedFocus] ?? overdue;
-  const focusedQueueItems = [...focusedQueue].sort(sortByDueThenUpdated).slice(0, 4);
+  const focusedQueueUsesPhoneSnapshot = selectedFocus === "overdue" && phoneOverdueCount !== null;
+  const focusedQueueCount = focusedQueueUsesPhoneSnapshot ? phoneOverdueCount : focusedQueue.length;
+  const focusedQueueItems = focusedQueueUsesPhoneSnapshot
+    ? []
+    : [...focusedQueue].sort(sortByDueThenUpdated).slice(0, 4);
   const focusedQueueTone: "default" | "good" | "warn" | "danger" =
-    selectedFocus === "attention" || selectedFocus === "overdue" || selectedFocus === "review" ? (focusedQueue.length ? "danger" : "good") :
-    selectedFocus === "due-today" || selectedFocus === "at-cdl" ? (focusedQueue.length ? "warn" : "default") :
-    focusedQueue.length ? "default" : "good";
+    selectedFocus === "attention" || selectedFocus === "overdue" || selectedFocus === "review" ? (focusedQueueCount ? "danger" : "good") :
+    selectedFocus === "due-today" || selectedFocus === "at-cdl" ? (focusedQueueCount ? "warn" : "default") :
+    focusedQueueCount ? "default" : "good";
   return (
     <div className="page-stack dashboard-page-stack">
       <header className="page-header">
@@ -367,13 +385,15 @@ export function DashboardPage({
           />
           <MetricCard
             title="Overdue returns"
-            value={overdue.length}
-            note="Past the CDL turnaround rule"
+            value={overdueHeadlineCount}
+            note={phoneOverdueCount !== null ? "Latest synced iPhone count" : "Web estimate from synced rows"}
             icon={<AlertTriangle size={22} />}
-            tone={overdue.length ? "danger" : "good"}
-            actionLabel="Open overdue queue"
-            ariaLabel="Open overdue queue"
-            onClick={() => onOpenCaseQueue("overdue")}
+            badge={phoneOverdueCount !== null ? "iPhone source" : "Web estimate"}
+            badgeTone={phoneOverdueCount !== null ? "good" : "warn"}
+            tone={overdueHeadlineCount ? "danger" : "good"}
+            actionLabel={phoneOverdueCount === null ? "Open overdue queue" : undefined}
+            ariaLabel={phoneOverdueCount === null ? "Open overdue queue" : undefined}
+            onClick={phoneOverdueCount === null ? () => onOpenCaseQueue("overdue") : undefined}
           />
           <MetricCard
             title="Needs review"
@@ -406,17 +426,19 @@ export function DashboardPage({
               <h2>Priority queue</h2>
             </div>
             <div className="section-heading-meta">
-              <span>{focusedQueue.length} {focusQueueLabel(selectedFocus).toLowerCase()}</span>
-              <button type="button" className="link-button" onClick={() => onOpenCaseQueue(selectedFocus)}>
-                Open full queue
-              </button>
+              <span>{focusedQueueCount} {focusQueueLabel(selectedFocus).toLowerCase()}</span>
+              {focusedQueueUsesPhoneSnapshot ? null : (
+                <button type="button" className="link-button" onClick={() => onOpenCaseQueue(selectedFocus)}>
+                  Open full queue
+                </button>
+              )}
             </div>
           </div>
           <div className="queue-shortcut-grid dashboard-shortcut-grid" aria-label="CDL queue filters">
             <QueueShortcut
-              label="Attention"
+              label="Web attention"
               count={attention.length}
-              note="Overdue or needs review"
+              note="Review + web candidates"
               filter="attention"
               icon={<AlertTriangle size={18} />}
               tone={attention.length ? "danger" : "good"}
@@ -435,11 +457,11 @@ export function DashboardPage({
             />
             <QueueShortcut
               label="Overdue"
-              count={overdue.length}
-              note="Past CDL rule"
+              count={overdueHeadlineCount}
+              note={phoneOverdueCount !== null ? "iPhone snapshot" : "Web estimate"}
               filter="overdue"
               icon={<AlertTriangle size={18} />}
-              tone={overdue.length ? "danger" : "good"}
+              tone={overdueHeadlineCount ? "danger" : "good"}
               selected={selectedFocus === "overdue"}
               onSelect={setSelectedFocus}
             />
@@ -488,14 +510,27 @@ export function DashboardPage({
           </div>
           <QueuePreview
             title={focusQueueLabel(selectedFocus)}
-            count={focusedQueue.length}
-            summary={focusedQueue.length ? "Open a row to inspect the case" : "No rows need attention in this queue"}
+            count={focusedQueueCount}
+            summary={
+              focusedQueueUsesPhoneSnapshot
+                ? `Latest synced phone count captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}`
+                : focusedQueueCount
+                  ? "Open a row to inspect the case"
+                  : "No rows need attention in this queue"
+            }
             tone={focusedQueueTone}
             filter={selectedFocus}
             icon={<ClipboardList size={18} />}
             items={focusedQueueItems}
             onOpenCase={onOpenCase}
             onOpenCaseQueue={onOpenCaseQueue}
+            actionLabel={focusedQueueUsesPhoneSnapshot ? `Review ${webOverdueCandidateLabel}` : undefined}
+            actionAriaLabel={focusedQueueUsesPhoneSnapshot ? `Review ${webOverdueCandidateLabel} for overdue status` : undefined}
+            emptyMessage={
+              focusedQueueUsesPhoneSnapshot
+                ? "The latest synced iPhone count is the Dashboard source. It does not include row IDs, so web candidates stay separate and cannot be presented as the exact iPhone cases."
+                : undefined
+            }
           />
         </section>
 
@@ -525,7 +560,7 @@ export function DashboardPage({
             />
             <WorkspaceLink
               title="Reports"
-              value={overdue.length}
+              value="View"
               detail="Daily and operational reporting"
               icon={<FileText size={19} />}
               ariaLabel="Open reports"
@@ -533,7 +568,7 @@ export function DashboardPage({
             />
             <WorkspaceLink
               title="Executive"
-              value={attention.length}
+              value="View"
               detail="Risk and provider overview"
               icon={<CheckCircle2 size={19} />}
               ariaLabel="Open executive report"

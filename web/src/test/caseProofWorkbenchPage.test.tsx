@@ -547,6 +547,18 @@ describe("CaseProof synthetic trial workbench page", () => {
         action: "Continue to Trial Setup Handoff",
         destination: "CaseProof trial setup handoff surface",
         phase: "Start"
+      },
+      {
+        source: "Trial Setup Handoff to controlled staging prerequisites",
+        action: "Continue to Controlled Staging Prerequisites",
+        destination: "CaseProof controlled staging prerequisites surface",
+        phase: "Staging"
+      },
+      {
+        source: "Controlled Staging Prerequisites to staging and pilot review",
+        action: "Continue to Staging And Pilot Review",
+        destination: "CaseProof staging and pilot review surface",
+        phase: "Staging"
       }
     ];
 

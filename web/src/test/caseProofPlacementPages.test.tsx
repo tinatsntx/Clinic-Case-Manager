@@ -81,7 +81,9 @@ function expectStagingDemoPathAbsent() {
     "Continue to Production Pilot Gate Review",
     "Continue to Pilot Gate Next Action",
     "Continue to Trial Outcome Brief",
-    "Continue to Trial Setup Handoff"
+    "Continue to Trial Setup Handoff",
+    "Continue to Controlled Staging Prerequisites",
+    "Continue to Staging And Pilot Review"
   ]) {
     expect(screen.queryByRole("button", { name: buttonName })).not.toBeInTheDocument();
   }
@@ -93,7 +95,9 @@ function expectStagingDemoPathAbsent() {
     "Pilot Evidence Checklist to production pilot gate review",
     "Production Pilot Gate Review to pilot gate next action",
     "Pilot Gate Next Action to trial outcome brief",
-    "Trial Outcome Brief to trial setup handoff"
+    "Trial Outcome Brief to trial setup handoff",
+    "Trial Setup Handoff to controlled staging prerequisites",
+    "Controlled Staging Prerequisites to staging and pilot review"
   ]) {
     expect(screen.queryByRole("region", { name: regionName })).not.toBeInTheDocument();
   }
@@ -376,6 +380,16 @@ describe("CaseProof page placement boundaries", () => {
         "CaseProof trial outcome brief section",
         "Trial Outcome Brief to trial setup handoff",
         "Continue to Trial Setup Handoff"
+      ],
+      [
+        "CaseProof next safe action section",
+        "Trial Setup Handoff to controlled staging prerequisites",
+        "Continue to Controlled Staging Prerequisites"
+      ],
+      [
+        "CaseProof next safe action section",
+        "Controlled Staging Prerequisites to staging and pilot review",
+        "Continue to Staging And Pilot Review"
       ]
     ] as const;
 

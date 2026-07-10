@@ -176,6 +176,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       '{ label: "Trial Setup Handoff", phase: "start", target: "caseproof-trial-setup-handoff" }'
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toMatch(
+      /\{\s*label:\s*"Controlled Staging Prerequisites",\s*phase:\s*"staging",\s*target:\s*"caseproof-controlled-staging-prerequisites"\s*\}/u
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toMatch(
+      /\{\s*label:\s*"Staging And Pilot Review",\s*phase:\s*"staging",\s*target:\s*"caseproof-staging-pilot-review"\s*\}/u
+    );
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).toContain(
       "getSyntheticCaseProofTrialPackets"
     );
@@ -1416,7 +1422,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("pins the exact-focus CaseProof owner path and keeps its twelve handoffs off operational surfaces", () => {
+  it("pins the exact-focus CaseProof owner path and keeps its fourteen handoffs off operational surfaces", () => {
     const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
     const handoffs = [
       [
@@ -1502,6 +1508,20 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
         'aria-label="Trial Outcome Brief to trial setup handoff"',
         "Continue to Trial Setup Handoff",
         "openTrialSetupHandoffFromOutcome"
+      ],
+      [
+        "openControlledStagingPrerequisitesFromSetupHandoff",
+        'openModuleSection("caseproof-controlled-staging-prerequisites");',
+        'aria-label="Trial Setup Handoff to controlled staging prerequisites"',
+        "Continue to Controlled Staging Prerequisites",
+        "openControlledStagingPrerequisitesFromSetupHandoff"
+      ],
+      [
+        "openStagingPilotReviewFromPrerequisites",
+        'openModuleSection("caseproof-staging-pilot-review");',
+        'aria-label="Controlled Staging Prerequisites to staging and pilot review"',
+        "Continue to Staging And Pilot Review",
+        "openStagingPilotReviewFromPrerequisites"
       ]
     ] as const;
 

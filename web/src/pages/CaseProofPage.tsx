@@ -156,8 +156,12 @@ const caseProofModuleSections: ReadonlyArray<{
   { label: "Pilot Gate Next Action", phase: "staging", target: "caseproof-pilot-next" },
   { label: "Trial Outcome Brief", phase: "review", target: "caseproof-trial-outcome" },
   { label: "Trial Setup Handoff", phase: "start", target: "caseproof-trial-setup-handoff" },
-  { label: "Controlled Staging Prerequisites", phase: "staging", target: "caseproof-next-safe-action" },
-  { label: "Staging And Pilot Review", phase: "staging", target: "caseproof-next-safe-action" },
+  {
+    label: "Controlled Staging Prerequisites",
+    phase: "staging",
+    target: "caseproof-controlled-staging-prerequisites"
+  },
+  { label: "Staging And Pilot Review", phase: "staging", target: "caseproof-staging-pilot-review" },
   { label: "Guided Onboarding", phase: "start", target: "caseproof-guided-onboarding" },
   { label: "Gates/Setup", phase: "status", target: "caseproof-gates" },
   { label: "Next Safe Action", phase: "status", target: "caseproof-next-safe-action" }
@@ -3133,6 +3137,14 @@ export function CaseProofPage({
   const openTrialSetupHandoffFromOutcome = () => {
     setActiveModulePhase("start");
     openModuleSection("caseproof-trial-setup-handoff");
+  };
+  const openControlledStagingPrerequisitesFromSetupHandoff = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-controlled-staging-prerequisites");
+  };
+  const openStagingPilotReviewFromPrerequisites = () => {
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-staging-pilot-review");
   };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
@@ -6279,7 +6291,36 @@ export function CaseProofPage({
               </div>
             </div>
           </div>
-          <div className="caseproof-trial-path" role="region" aria-label="CaseProof controlled staging prerequisites surface">
+          <div
+            className="caseproof-review-continuation"
+            role="region"
+            aria-label="Trial Setup Handoff to controlled staging prerequisites"
+          >
+            <div>
+              <span>Next staging step</span>
+              <h3>Controlled Staging Review</h3>
+              <p>Read-only view of evidence and open questions for a possible future staging discussion.</p>
+            </div>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={openControlledStagingPrerequisitesFromSetupHandoff}
+            >
+              <ShieldCheck size={17} />
+              Continue to Controlled Staging Prerequisites
+            </button>
+            <small>
+              Focus only. No setup, provisioning, request, schedule, approval, checklist state, decision, PHI entry, or
+              staging run is created or saved.
+            </small>
+          </div>
+          <div
+            id="caseproof-controlled-staging-prerequisites"
+            className="caseproof-trial-path caseproof-review-target"
+            role="region"
+            aria-label="CaseProof controlled staging prerequisites surface"
+            tabIndex={-1}
+          >
             <div className="caseproof-mini-group">
               <h3>Owner Setup Evidence</h3>
               <div className="caseproof-mini-list">
@@ -6309,7 +6350,32 @@ export function CaseProofPage({
               </div>
             </div>
           </div>
-          <div className="caseproof-trial-path" role="region" aria-label="CaseProof staging and pilot review surface">
+          <div
+            className="caseproof-review-continuation"
+            role="region"
+            aria-label="Controlled Staging Prerequisites to staging and pilot review"
+          >
+            <div>
+              <span>Next staging step</span>
+              <h3>Pilot Boundary Review</h3>
+              <p>Read-only view of what remains owner-held before any separately authorized staging or pilot work.</p>
+            </div>
+            <button type="button" className="primary-button" onClick={openStagingPilotReviewFromPrerequisites}>
+              <ClipboardCheck size={17} />
+              Continue to Staging And Pilot Review
+            </button>
+            <small>
+              Focus only. No staging or pilot execution, approval, nomination, case selection, PHI entry, production
+              change, runtime action, or saved review state is created.
+            </small>
+          </div>
+          <div
+            id="caseproof-staging-pilot-review"
+            className="caseproof-trial-path caseproof-review-target"
+            role="region"
+            aria-label="CaseProof staging and pilot review surface"
+            tabIndex={-1}
+          >
             <div className="caseproof-mini-group">
               <h3>Review Inputs</h3>
               <div className="caseproof-mini-list">

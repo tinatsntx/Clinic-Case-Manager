@@ -2906,6 +2906,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialSetupHandoff).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialSetupHandoff).queryByRole("combobox")).not.toBeInTheDocument();
     expect(trialSetupHandoff.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    const stagingPrerequisitesHandoff = within(gatesAndNext).getByRole("region", {
+      name: "Trial Setup Handoff to controlled staging prerequisites"
+    });
+    expect(within(stagingPrerequisitesHandoff).getByRole("button", {
+      name: "Continue to Controlled Staging Prerequisites"
+    })).toBeInTheDocument();
+    expect(within(stagingPrerequisitesHandoff).getAllByRole("button")).toHaveLength(1);
     fireEvent.click(within(moduleSections).getByRole("button", { name: /^Trial Setup Handoff$/ }));
     expect(trialSetupHandoff).toHaveFocus();
     const ownerSetupEvidence = within(gatesAndNext).getByRole("region", {
@@ -2933,6 +2940,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(ownerSetupEvidence).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(ownerSetupEvidence).queryByRole("combobox")).not.toBeInTheDocument();
     expect(ownerSetupEvidence.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    const stagingPilotReviewHandoff = within(gatesAndNext).getByRole("region", {
+      name: "Controlled Staging Prerequisites to staging and pilot review"
+    });
+    expect(within(stagingPilotReviewHandoff).getByRole("button", {
+      name: "Continue to Staging And Pilot Review"
+    })).toBeInTheDocument();
+    expect(within(stagingPilotReviewHandoff).getAllByRole("button")).toHaveLength(1);
     const stagingPilotReview = within(gatesAndNext).getByRole("region", {
       name: "CaseProof staging and pilot review surface"
     });
@@ -2963,6 +2977,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(stagingPilotReview).queryByRole("spinbutton")).not.toBeInTheDocument();
     expect(within(stagingPilotReview).queryByRole("switch")).not.toBeInTheDocument();
     expect(stagingPilotReview.querySelector("a,button,input,select,textarea,form")).toBeNull();
+
+    fireEvent.click(within(journeyStages).getByRole("button", { name: "Staging" }));
+    expect(within(journeyStages).getByRole("button", { name: "Staging" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(moduleSections).getByRole("button", { name: "Controlled Staging Prerequisites" }));
+    expect(ownerSetupEvidence).toHaveFocus();
+    fireEvent.click(within(moduleSections).getByRole("button", { name: "Staging And Pilot Review" }));
+    expect(stagingPilotReview).toHaveFocus();
 
     const boundaries = within(mainSurface).getByRole("region", { name: "CaseProof workflow boundaries" });
     expect(within(boundaries).getByText("No writes or create/update/delete calls.")).toBeInTheDocument();

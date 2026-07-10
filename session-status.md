@@ -4517,3 +4517,27 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
+
+### 2026-07-10 CaseProof Setup-To-Gate Review Verification Summary
+
+- Connected the existing Trial Setup Handoff to Controlled Staging Prerequisites and then to Staging And Pilot Review with two exact-focus, read-only actions in the primary CaseProof module.
+- Added exact Staging navigator targets and regression coverage for sequential focus/phase behavior, CaseProof-only placement, and static no-runtime boundaries.
+- Local verification passed: focused web 3 files / 143 tests; focused backend static guard 1 file / 6 tests; full web 27 files / 409 tests; full backend 207 files / 1723 tests; web build; backend build; Docker Compose config; desktop and 390px browser QA with exact focus, Staging state, unchanged URL, no CaseProof storage, and no horizontal overflow.
+- Helper reviews found no correctness, focus/navigation, safety, or regression-coverage issues.
+- Boundaries remain closed: no setup or provisioning, request, schedule, approval, checklist or decision state, staging run, pilot execution, case selection, backend route/API call, invite delivery, workspace/account/membership provisioning, sending, upload/storage expansion, public link, lab exchange, AI/model call, production enablement, real-case identity, PHI entry, or PHI behavior.
+
+### CURRENT_STATE
+- branch: main
+- feature commit hash: pending until the setup-to-gate review feature commit is created
+- push status: not pushed yet; hosted CI evidence currently points to outcome-to-setup commit `e26c2090a1a96f374ae49632e60af729552fa749` with Web Sync CI run `29099938328`
+- clean/dirty working tree: dirty only with the intended CaseProof setup-to-gate implementation, tests, and coordination/status docs
+- current repo state: locally verified exact-focus path from Trial Setup Handoff through Controlled Staging Prerequisites into Staging And Pilot Review; hosted CI pending
+
+### RISK_MATRIX
+- known risks: no issues found in local tests, browser QA, or helper review; hosted CI remains pending until push
+- side effects: focus and in-memory navigator phase only; no URL, storage, network, or workflow-state side effect
+- skipped checks: iOS build/tests, because this web-only slice runs on Windows and does not change iOS sources
+- environmental limitations: known local 404 probes for unavailable synthetic backend routes; no sensitive data used
+
+### LOOP_CONTROL
+LOOP_STATUS: CONTINUE

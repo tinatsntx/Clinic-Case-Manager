@@ -130,6 +130,14 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readiness Questions");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialEvaluationFromReadiness");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue to Trial Evaluation");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialScorecardFromEvaluation");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue to Trial Evaluation Scorecard");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialWorksheetFromScorecard");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue to Trial Review Worksheet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openSelfReviewFromWorksheet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue to Self-Guided Review");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openReviewHandoffFromSelfReview");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue to Review-To-Readout Handoff");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="Trial Readiness Questions to evaluation handoff"'
     );
@@ -848,6 +856,18 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Viewing aid only. No response, score, note, decision, staging scope, approval, or runtime action is captured."
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Trial Evaluation to scorecard handoff"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Trial Evaluation Scorecard to worksheet handoff"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Trial Review Worksheet to self-guided review handoff"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Self-Guided Review to readout handoff"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Question Boundaries");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Can the lab follow the story?");

@@ -111,7 +111,10 @@ describe("CaseProof synthetic trial workbench page", () => {
         phase: "Review",
         labels: [
           "Trial Evaluation",
+          "Trial Evaluation Scorecard",
+          "Trial Review Worksheet",
           "Self-Guided Review",
+          "Review-To-Readout Handoff",
           "Trial Readout",
           "Trial Report-Back Checklist",
           "Trial Readiness Questions",
@@ -150,6 +153,14 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(screen.getByRole("region", { name: "CaseProof trial readiness questions" })).toHaveFocus();
     fireEvent.click(within(navigator).getByRole("button", { name: "Trial Evaluation" }));
     expect(screen.getByRole("region", { name: "CaseProof trial evaluation section" })).toHaveFocus();
+    fireEvent.click(within(navigator).getByRole("button", { name: "Trial Evaluation Scorecard" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial evaluation scorecard section" })).toHaveFocus();
+    fireEvent.click(within(navigator).getByRole("button", { name: "Trial Review Worksheet" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial review worksheet section" })).toHaveFocus();
+    fireEvent.click(within(navigator).getByRole("button", { name: "Self-Guided Review" }));
+    expect(screen.getByRole("region", { name: "CaseProof self-guided review section" })).toHaveFocus();
+    fireEvent.click(within(navigator).getByRole("button", { name: "Review-To-Readout Handoff" }));
+    expect(screen.getByRole("region", { name: "CaseProof review to readout handoff section" })).toHaveFocus();
 
     expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
@@ -361,6 +372,30 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(window.location.href).toBe(locationBeforeEvaluation);
     expect(window.history.state).toBe(historyStateBeforeEvaluation);
     expect(screen.getByRole("region", { name: "CaseProof trial evaluation scorecard section" })).toBeInTheDocument();
+
+    const trialScorecard = screen.getByRole("region", { name: "CaseProof trial evaluation scorecard section" });
+    const trialWorksheet = screen.getByRole("region", { name: "CaseProof trial review worksheet section" });
+    const selfGuidedReview = screen.getByRole("region", { name: "CaseProof self-guided review section" });
+    const reviewToReadout = screen.getByRole("region", { name: "CaseProof review to readout handoff section" });
+    fireEvent.click(within(trialEvaluation).getByRole("button", { name: "Continue to Trial Evaluation Scorecard" }));
+    expect(trialScorecard).toHaveFocus();
+    fireEvent.click(within(trialScorecard).getByRole("button", { name: "Continue to Trial Review Worksheet" }));
+    expect(trialWorksheet).toHaveFocus();
+    fireEvent.click(within(trialWorksheet).getByRole("button", { name: "Continue to Self-Guided Review" }));
+    expect(selfGuidedReview).toHaveFocus();
+    fireEvent.click(
+      within(selfGuidedReview).getByRole("button", { name: "Continue to Review-To-Readout Handoff" })
+    );
+    expect(reviewToReadout).toHaveFocus();
+    expect(
+      within(screen.getByRole("group", { name: "CaseProof journey stages" })).getByRole("button", {
+        name: "Review"
+      })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(restartedReview).getByRole("progressbar")).toHaveValue(5);
+    expect(window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
+    expect(window.location.href).toBe(locationBeforeEvaluation);
+    expect(window.history.state).toBe(historyStateBeforeEvaluation);
 
     fireEvent.click(within(restartedReview).getByRole("button", { name: "Restart demo" }));
     expect(within(restartedReview).getByRole("progressbar")).toHaveValue(1);
@@ -619,6 +654,18 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).toBe(finalRecordBeforeHandoff);
     fireEvent.click(screen.getByRole("button", { name: "Continue to Trial Evaluation" }));
     expect(screen.getByRole("region", { name: "CaseProof trial evaluation section" })).toHaveFocus();
+    expect(storageWrite).toHaveBeenCalledTimes(storageWritesBeforeHandoff);
+    expect(
+      window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
+    ).toBe(finalRecordBeforeHandoff);
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Trial Evaluation Scorecard" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial evaluation scorecard section" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Trial Review Worksheet" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial review worksheet section" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Self-Guided Review" }));
+    expect(screen.getByRole("region", { name: "CaseProof self-guided review section" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Review-To-Readout Handoff" }));
+    expect(screen.getByRole("region", { name: "CaseProof review to readout handoff section" })).toHaveFocus();
     expect(storageWrite).toHaveBeenCalledTimes(storageWritesBeforeHandoff);
     expect(
       window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)

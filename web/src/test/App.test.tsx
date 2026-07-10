@@ -1771,7 +1771,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialEvaluationGuide).getByText("Not started")).toBeInTheDocument();
     expect(within(trialEvaluationGuide).getByText("Go-live path")).toBeInTheDocument();
     expect(within(trialEvaluationGuide).getByText("Closed gate")).toBeInTheDocument();
-    expect(within(trialEvaluation).queryByRole("button")).not.toBeInTheDocument();
+    const evaluationToScorecard = within(trialEvaluation).getByRole("region", {
+      name: "Trial Evaluation to scorecard handoff"
+    });
+    expect(
+      within(evaluationToScorecard).getByRole("button", { name: "Continue to Trial Evaluation Scorecard" })
+    ).toBeInTheDocument();
+    expect(within(trialEvaluation).getAllByRole("button")).toHaveLength(1);
     expect(within(trialEvaluation).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialEvaluation).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialEvaluation).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -1813,7 +1819,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialEvaluationScorecardSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(trialEvaluationScorecardSurface).getByText("AI help")).toBeInTheDocument();
     expect(within(trialEvaluationScorecardSurface).getByText("Off")).toBeInTheDocument();
-    expect(within(trialEvaluationScorecard).queryByRole("button")).not.toBeInTheDocument();
+    const scorecardToWorksheet = within(trialEvaluationScorecard).getByRole("region", {
+      name: "Trial Evaluation Scorecard to worksheet handoff"
+    });
+    expect(
+      within(scorecardToWorksheet).getByRole("button", { name: "Continue to Trial Review Worksheet" })
+    ).toBeInTheDocument();
+    expect(within(trialEvaluationScorecard).getAllByRole("button")).toHaveLength(1);
     expect(within(trialEvaluationScorecard).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialEvaluationScorecard).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialEvaluationScorecard).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -1854,7 +1866,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialReviewWorksheetSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(trialReviewWorksheetSurface).getByText("AI/clinical")).toBeInTheDocument();
     expect(within(trialReviewWorksheetSurface).getByText("Off")).toBeInTheDocument();
-    expect(within(trialReviewWorksheet).queryByRole("button")).not.toBeInTheDocument();
+    const worksheetToSelfReview = within(trialReviewWorksheet).getByRole("region", {
+      name: "Trial Review Worksheet to self-guided review handoff"
+    });
+    expect(
+      within(worksheetToSelfReview).getByRole("button", { name: "Continue to Self-Guided Review" })
+    ).toBeInTheDocument();
+    expect(within(trialReviewWorksheet).getAllByRole("button")).toHaveLength(1);
     expect(within(trialReviewWorksheet).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialReviewWorksheet).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialReviewWorksheet).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -1886,7 +1904,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selfGuidedReviewSurface).getByText("Are blockers understandable?")).toBeInTheDocument();
     expect(within(selfGuidedReviewSurface).getByText("Is the next action clear?")).toBeInTheDocument();
     expect(within(selfGuidedReviewSurface).getByText("Human-owned")).toBeInTheDocument();
-    expect(within(selfGuidedReview).queryByRole("button")).not.toBeInTheDocument();
+    const selfReviewToReadout = within(selfGuidedReview).getByRole("region", {
+      name: "Self-Guided Review to readout handoff"
+    });
+    expect(
+      within(selfReviewToReadout).getByRole("button", { name: "Continue to Review-To-Readout Handoff" })
+    ).toBeInTheDocument();
+    expect(within(selfGuidedReview).getAllByRole("button")).toHaveLength(1);
     expect(within(selfGuidedReview).queryByRole("link")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(selfGuidedReview).queryByRole("checkbox")).not.toBeInTheDocument();

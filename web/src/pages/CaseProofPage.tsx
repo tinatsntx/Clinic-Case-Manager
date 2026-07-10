@@ -3066,6 +3066,22 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-evaluation");
   };
+  const openTrialScorecardFromEvaluation = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-scorecard");
+  };
+  const openTrialWorksheetFromScorecard = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-worksheet");
+  };
+  const openSelfReviewFromWorksheet = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-self-review");
+  };
+  const openReviewHandoffFromSelfReview = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-review-handoff");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -4496,11 +4512,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Trial Evaluation to scorecard handoff"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Compare the evaluation signals</h3>
+            <p>Open the read-only scorecard to compare workflow clarity, packet evidence, blockers, and ownership.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialScorecardFromEvaluation}>
+            <Gauge size={17} />
+            Continue to Trial Evaluation Scorecard
+          </button>
+          <small>
+            Scorecard viewing only. No score, answer, note, acceptance, decision, approval, or review state is saved.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-trial-scorecard"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof trial evaluation scorecard section"
         tabIndex={-1}
       >
@@ -4541,11 +4575,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Trial Evaluation Scorecard to worksheet handoff"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Carry the signals into review</h3>
+            <p>Use the static worksheet to turn followability, evidence, blockers, and owner follow-up into prompts.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialWorksheetFromScorecard}>
+            <ClipboardCheck size={17} />
+            Continue to Trial Review Worksheet
+          </button>
+          <small>
+            Worksheet viewing only. No answer, score, note, comment, decision, signoff, or checklist state is saved.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-trial-worksheet"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof trial review worksheet section"
         tabIndex={-1}
       >
@@ -4586,11 +4638,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Trial Review Worksheet to self-guided review handoff"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Open the self-guided review</h3>
+            <p>Follow the existing script and prompts without Tina narrating or the app capturing responses.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openSelfReviewFromWorksheet}>
+            <Compass size={17} />
+            Continue to Self-Guided Review
+          </button>
+          <small>
+            Review guidance only. No response, note, comment, decision, acceptance, signoff, or runtime action is saved.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-self-review"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof self-guided review section"
         tabIndex={-1}
       >
@@ -4631,11 +4701,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Self-Guided Review to readout handoff"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Prepare the readout handoff</h3>
+            <p>Confirm the visible review checkpoints, then open the passive bridge into Trial Readout.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openReviewHandoffFromSelfReview}>
+            <Workflow size={17} />
+            Continue to Review-To-Readout Handoff
+          </button>
+          <small>
+            Handoff guidance only. No readout, answer, note, decision, signoff, or runtime transition is saved.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-review-handoff"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof review to readout handoff section"
         tabIndex={-1}
       >

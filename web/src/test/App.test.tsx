@@ -2978,6 +2978,33 @@ describe("Clinic Case Manager web app", () => {
     expect(within(stagingPilotReview).queryByRole("switch")).not.toBeInTheDocument();
     expect(stagingPilotReview.querySelector("a,button,input,select,textarea,form")).toBeNull();
 
+    const stagingToGates = within(gatesAndNext).getByRole("region", {
+      name: "Staging And Pilot Review to gates and setup"
+    });
+    expect(within(stagingToGates).getByRole("button", { name: "Continue to Gates/Setup" })).toBeInTheDocument();
+    expect(within(stagingToGates).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(stagingToGates).getByRole("button", { name: "Continue to Gates/Setup" }));
+    const gatesSetup = within(gatesAndNext).getByRole("region", { name: "CaseProof gates and setup section" });
+    expect(gatesSetup).toHaveFocus();
+    expect(gatesSetup).toHaveAttribute("id", "caseproof-gates");
+    expect(within(journeyStages).getByRole("button", { name: "Status" })).toHaveAttribute("aria-pressed", "true");
+
+    const statusCloseout = within(gatesAndNext).getByRole("region", { name: "CaseProof status closeout" });
+    expect(within(statusCloseout).getByRole("button", { name: "Continue to Next Safe Action" })).toBeInTheDocument();
+    expect(within(statusCloseout).getByRole("button", { name: "Continue to Workflow Boundaries" })).toBeInTheDocument();
+    fireEvent.click(within(statusCloseout).getByRole("button", { name: "Continue to Next Safe Action" }));
+    const nextSafeAction = within(gatesAndNext).getByRole("region", { name: "CaseProof next safe action section" });
+    expect(nextSafeAction).toHaveFocus();
+    expect(nextSafeAction).toHaveAttribute("id", "caseproof-next-safe-action");
+    expect(within(journeyStages).getByRole("button", { name: "Status" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(statusCloseout).getByRole("button", { name: "Continue to Workflow Boundaries" }));
+    const workflowBoundaries = within(mainSurface).getByRole("region", { name: "CaseProof workflow boundaries" });
+    expect(workflowBoundaries).toHaveFocus();
+    expect(workflowBoundaries).toHaveAttribute("id", "caseproof-workflow-boundaries");
+    expect(within(journeyStages).getByRole("button", { name: "Status" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(moduleSections).getByRole("button", { name: "Workflow Boundaries" }));
+    expect(workflowBoundaries).toHaveFocus();
+
     fireEvent.click(within(journeyStages).getByRole("button", { name: "Staging" }));
     expect(within(journeyStages).getByRole("button", { name: "Staging" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(moduleSections).getByRole("button", { name: "Controlled Staging Prerequisites" }));

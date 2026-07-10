@@ -1296,6 +1296,15 @@ label {
   gap: 3px;
 }
 
+.caseproof-review-continuation .caseproof-review-continuation-actions {
+  grid-template-columns: repeat(2, minmax(0, auto));
+  gap: 8px;
+}
+
+.caseproof-status-closeout {
+  grid-column: 1 / -1;
+}
+
 .caseproof-review-continuation span,
 .caseproof-review-continuation small,
 .caseproof-review-continuation p {
@@ -3374,6 +3383,10 @@ textarea {
   .caseproof-review-continuation .primary-button {
     width: 100%;
     white-space: normal;
+  }
+
+  .caseproof-review-continuation .caseproof-review-continuation-actions {
+    grid-template-columns: 1fr;
   }
 
   .caseproof-review-continuation small {

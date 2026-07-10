@@ -164,7 +164,8 @@ const caseProofModuleSections: ReadonlyArray<{
   { label: "Staging And Pilot Review", phase: "staging", target: "caseproof-staging-pilot-review" },
   { label: "Guided Onboarding", phase: "start", target: "caseproof-guided-onboarding" },
   { label: "Gates/Setup", phase: "status", target: "caseproof-gates" },
-  { label: "Next Safe Action", phase: "status", target: "caseproof-next-safe-action" }
+  { label: "Next Safe Action", phase: "status", target: "caseproof-next-safe-action" },
+  { label: "Workflow Boundaries", phase: "status", target: "caseproof-workflow-boundaries" }
 ];
 
 function countText(count: number, label: string): string {
@@ -3145,6 +3146,18 @@ export function CaseProofPage({
   const openStagingPilotReviewFromPrerequisites = () => {
     setActiveModulePhase("staging");
     openModuleSection("caseproof-staging-pilot-review");
+  };
+  const openGatesFromStagingPilotReview = () => {
+    setActiveModulePhase("status");
+    openModuleSection("caseproof-gates");
+  };
+  const openNextSafeActionFromGates = () => {
+    setActiveModulePhase("status");
+    openModuleSection("caseproof-next-safe-action");
+  };
+  const openWorkflowBoundariesFromGates = () => {
+    setActiveModulePhase("status");
+    openModuleSection("caseproof-workflow-boundaries");
   };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
@@ -6405,10 +6418,59 @@ export function CaseProofPage({
               </div>
             </div>
           </div>
+          <div
+            className="caseproof-review-continuation"
+            role="region"
+            aria-label="Staging And Pilot Review to gates and setup"
+          >
+            <div>
+              <span>Final status step</span>
+              <h3>Confirm Closed Gates</h3>
+              <p>Review the existing gate posture before ending the synthetic walkthrough.</p>
+            </div>
+            <button type="button" className="primary-button" onClick={openGatesFromStagingPilotReview}>
+              <ShieldCheck size={17} />
+              Continue to Gates/Setup
+            </button>
+            <small>
+              Focus only. No gate decision, setup request, staging run, pilot action, approval, PHI entry, production
+              change, or saved status is created.
+            </small>
+          </div>
         </section>
+        <div
+          className="caseproof-review-continuation caseproof-status-closeout"
+          role="region"
+          aria-label="CaseProof status closeout"
+        >
+          <div>
+            <span>Final status check</span>
+            <h3>Close The Synthetic Review</h3>
+            <p>Confirm the current next action or the boundaries that remain closed.</p>
+          </div>
+          <div className="caseproof-review-continuation-actions">
+            <button type="button" className="primary-button" onClick={openNextSafeActionFromGates}>
+              <ChevronRight size={17} />
+              Continue to Next Safe Action
+            </button>
+            <button type="button" className="primary-button" onClick={openWorkflowBoundariesFromGates}>
+              <Workflow size={17} />
+              Continue to Workflow Boundaries
+            </button>
+          </div>
+          <small>
+            Focus only. No gate result, next action, setup state, staging state, pilot state, production change, or
+            runtime action is created or saved.
+          </small>
+        </div>
       </section>
 
-      <section className="content-band" aria-label="CaseProof workflow boundaries">
+      <section
+        id="caseproof-workflow-boundaries"
+        className="content-band caseproof-review-target"
+        aria-label="CaseProof workflow boundaries"
+        tabIndex={-1}
+      >
         <div className="section-heading">
           <div>
             <h2>Boundaries</h2>

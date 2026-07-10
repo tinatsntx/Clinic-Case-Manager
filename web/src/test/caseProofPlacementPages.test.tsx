@@ -390,6 +390,11 @@ describe("CaseProof page placement boundaries", () => {
         "CaseProof next safe action section",
         "Controlled Staging Prerequisites to staging and pilot review",
         "Continue to Staging And Pilot Review"
+      ],
+      [
+        "CaseProof next safe action section",
+        "Staging And Pilot Review to gates and setup",
+        "Continue to Gates/Setup"
       ]
     ] as const;
 
@@ -400,5 +405,11 @@ describe("CaseProof page placement boundaries", () => {
       expect(screen.getAllByRole("button", { name: buttonName })).toHaveLength(1);
       expect(screen.getAllByRole("region", { name: regionName })).toHaveLength(1);
     }
+
+    const statusCloseout = screen.getByRole("region", { name: "CaseProof status closeout" });
+    expect(within(statusCloseout).getByRole("button", { name: "Continue to Next Safe Action" })).toBeInTheDocument();
+    expect(within(statusCloseout).getByRole("button", { name: "Continue to Workflow Boundaries" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Continue to Next Safe Action" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Continue to Workflow Boundaries" })).toHaveLength(1);
   });
 });

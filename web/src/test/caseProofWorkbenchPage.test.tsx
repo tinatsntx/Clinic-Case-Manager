@@ -127,7 +127,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       },
       {
         phase: "Status",
-        labels: ["Overview/Readiness", "Accounts", "Labs", "Gates/Setup", "Next Safe Action"]
+        labels: ["Overview/Readiness", "Accounts", "Labs", "Gates/Setup", "Next Safe Action", "Workflow Boundaries"]
       }
     ];
 
@@ -559,6 +559,13 @@ describe("CaseProof synthetic trial workbench page", () => {
         action: "Continue to Staging And Pilot Review",
         destination: "CaseProof staging and pilot review surface",
         phase: "Staging"
+      },
+      {
+        source: "Staging And Pilot Review to gates and setup",
+        action: "Continue to Gates/Setup",
+        destination: "CaseProof gates and setup section",
+        targetId: "caseproof-gates",
+        phase: "Status"
       }
     ];
 
@@ -569,6 +576,9 @@ describe("CaseProof synthetic trial workbench page", () => {
       expect(
         within(journeyStages).getByRole("button", { name: handoff.phase })
       ).toHaveAttribute("aria-pressed", "true");
+      if (handoff.targetId) {
+        expect(screen.getByRole("region", { name: handoff.destination })).toHaveAttribute("id", handoff.targetId);
+      }
       expect(progress).toHaveValue(5);
       expect(packet).toHaveAttribute("aria-pressed", "true");
       expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
@@ -576,6 +586,23 @@ describe("CaseProof synthetic trial workbench page", () => {
       expect(window.location.href).toBe(locationBeforePath);
       expect(window.history.state).toBe(historyStateBeforePath);
     }
+
+    const statusCloseout = screen.getByRole("region", { name: "CaseProof status closeout" });
+    expect(within(statusCloseout).getByRole("button", { name: "Continue to Next Safe Action" })).toBeInTheDocument();
+    expect(within(statusCloseout).getByRole("button", { name: "Continue to Workflow Boundaries" })).toBeInTheDocument();
+    fireEvent.click(within(statusCloseout).getByRole("button", { name: "Continue to Next Safe Action" }));
+    const nextSafeAction = screen.getByRole("region", { name: "CaseProof next safe action section" });
+    expect(nextSafeAction).toHaveFocus();
+    expect(nextSafeAction).toHaveAttribute("id", "caseproof-next-safe-action");
+    expect(within(journeyStages).getByRole("button", { name: "Status" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(statusCloseout).getByRole("button", { name: "Continue to Workflow Boundaries" }));
+    const workflowBoundaries = screen.getByRole("region", { name: "CaseProof workflow boundaries" });
+    expect(workflowBoundaries).toHaveFocus();
+    expect(workflowBoundaries).toHaveAttribute("id", "caseproof-workflow-boundaries");
+    expect(within(journeyStages).getByRole("button", { name: "Status" })).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
+    expect(window.location.href).toBe(locationBeforePath);
+    expect(window.history.state).toBe(historyStateBeforePath);
 
     expect(storageWrite).not.toHaveBeenCalled();
     expect(historyWrite).not.toHaveBeenCalled();

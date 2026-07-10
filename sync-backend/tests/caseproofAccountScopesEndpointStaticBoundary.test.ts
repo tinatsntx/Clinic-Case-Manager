@@ -182,6 +182,15 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toMatch(
       /\{\s*label:\s*"Staging And Pilot Review",\s*phase:\s*"staging",\s*target:\s*"caseproof-staging-pilot-review"\s*\}/u
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      '{ label: "Gates/Setup", phase: "status", target: "caseproof-gates" }'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      '{ label: "Next Safe Action", phase: "status", target: "caseproof-next-safe-action" }'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      '{ label: "Workflow Boundaries", phase: "status", target: "caseproof-workflow-boundaries" }'
+    );
     expect(readRepoFile("web/src/domain/caseProofSyntheticTrialWorkbench.ts")).toContain(
       "getSyntheticCaseProofTrialPackets"
     );
@@ -1422,7 +1431,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("pins the exact-focus CaseProof owner path and keeps its fourteen handoffs off operational surfaces", () => {
+  it("pins the exact-focus CaseProof owner path and keeps its seventeen handoffs off operational surfaces", () => {
     const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
     const handoffs = [
       [
@@ -1522,6 +1531,27 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
         'aria-label="Controlled Staging Prerequisites to staging and pilot review"',
         "Continue to Staging And Pilot Review",
         "openStagingPilotReviewFromPrerequisites"
+      ],
+      [
+        "openGatesFromStagingPilotReview",
+        'openModuleSection("caseproof-gates");',
+        'aria-label="Staging And Pilot Review to gates and setup"',
+        "Continue to Gates/Setup",
+        "openGatesFromStagingPilotReview"
+      ],
+      [
+        "openNextSafeActionFromGates",
+        'openModuleSection("caseproof-next-safe-action");',
+        'aria-label="CaseProof status closeout"',
+        "Continue to Next Safe Action",
+        "openNextSafeActionFromGates"
+      ],
+      [
+        "openWorkflowBoundariesFromGates",
+        'openModuleSection("caseproof-workflow-boundaries");',
+        'aria-label="CaseProof status closeout"',
+        "Continue to Workflow Boundaries",
+        "openWorkflowBoundariesFromGates"
       ]
     ] as const;
 
@@ -1545,6 +1575,19 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
         expect(source).not.toContain(button);
       }
     }
+  });
+
+  it("keeps the status closeout CaseProof-only and denies runtime, API, storage, and form behavior", () => {
+    const source = readRepoFile("web/src/pages/CaseProofPage.tsx");
+
+    expect(source).toContain('aria-label="CaseProof status closeout"');
+    expect(source).toContain("Continue to Next Safe Action");
+    expect(source).toContain("Continue to Workflow Boundaries");
+    expect(source).toContain('aria-label="Staging And Pilot Review to gates and setup"');
+    expect(source).toContain("Continue to Gates/Setup");
+    expect(source).not.toMatch(
+      /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|serviceWorker|localStorage|sessionStorage|onSubmit|FormData|createCase|updateCase|deleteCase|createPatient|updatePatient|deletePatient)\b/u
+    );
   });
 
   it("keeps production preflight and PHI gate requiring CASEPROOF_ACCOUNTS_ENABLED=false", () => {

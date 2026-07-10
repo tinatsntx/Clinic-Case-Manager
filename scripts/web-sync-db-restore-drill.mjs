@@ -293,6 +293,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "sourceCaseProofExternalExchangeDraftCount"
   });
   commands.push({
+    label: "Record source CaseProof synthetic trial onboarding progress count",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress;"],
+    captureKey: "sourceCaseProofSyntheticTrialOnboardingProgressCount"
+  });
+  commands.push({
     label: "Record a known synthetic case identifier",
     command: "psql",
     args: [sourceUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC, stable_id DESC LIMIT 1;"],
@@ -353,6 +359,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     command: "psql",
     args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_external_exchange_drafts;"],
     captureKey: "restoredCaseProofExternalExchangeDraftCount"
+  });
+  commands.push({
+    label: "Verify restored CaseProof synthetic trial onboarding progress count",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress;"],
+    captureKey: "restoredCaseProofSyntheticTrialOnboardingProgressCount"
   });
   commands.push({
     label: "Verify restored synthetic sample exists",
@@ -424,6 +436,8 @@ export function validateRestoreVerification(captures) {
   const restoredCaseProofLabDirectoryCount = trim(captures.restoredCaseProofLabDirectoryCount);
   const sourceCaseProofExternalExchangeDraftCount = trim(captures.sourceCaseProofExternalExchangeDraftCount);
   const restoredCaseProofExternalExchangeDraftCount = trim(captures.restoredCaseProofExternalExchangeDraftCount);
+  const sourceCaseProofSyntheticTrialOnboardingProgressCount = trim(captures.sourceCaseProofSyntheticTrialOnboardingProgressCount);
+  const restoredCaseProofSyntheticTrialOnboardingProgressCount = trim(captures.restoredCaseProofSyntheticTrialOnboardingProgressCount);
   const sourceSampleStableId = trim(captures.sourceSampleStableId);
   const restoredSampleStableId = trim(captures.restoredSampleStableId);
   const failures = [];
@@ -464,6 +478,12 @@ export function validateRestoreVerification(captures) {
   if (!restoredCaseProofExternalExchangeDraftCount) {
     failures.push("Restored CaseProof external exchange draft count was empty.");
   }
+  if (!sourceCaseProofSyntheticTrialOnboardingProgressCount) {
+    failures.push("Source CaseProof synthetic trial onboarding progress count was empty.");
+  }
+  if (!restoredCaseProofSyntheticTrialOnboardingProgressCount) {
+    failures.push("Restored CaseProof synthetic trial onboarding progress count was empty.");
+  }
   if (sourceCaseCount && !/^\d+$/.test(sourceCaseCount)) {
     failures.push("Source case count was not numeric.");
   }
@@ -499,6 +519,12 @@ export function validateRestoreVerification(captures) {
   }
   if (restoredCaseProofExternalExchangeDraftCount && !/^\d+$/.test(restoredCaseProofExternalExchangeDraftCount)) {
     failures.push("Restored CaseProof external exchange draft count was not numeric.");
+  }
+  if (sourceCaseProofSyntheticTrialOnboardingProgressCount && !/^\d+$/.test(sourceCaseProofSyntheticTrialOnboardingProgressCount)) {
+    failures.push("Source CaseProof synthetic trial onboarding progress count was not numeric.");
+  }
+  if (restoredCaseProofSyntheticTrialOnboardingProgressCount && !/^\d+$/.test(restoredCaseProofSyntheticTrialOnboardingProgressCount)) {
+    failures.push("Restored CaseProof synthetic trial onboarding progress count was not numeric.");
   }
   if (/^\d+$/.test(sourceCaseCount) && /^\d+$/.test(restoredCaseCount) && sourceCaseCount !== restoredCaseCount) {
     failures.push(`Source/restored case counts differ (${sourceCaseCount} vs ${restoredCaseCount}).`);
@@ -546,6 +572,15 @@ export function validateRestoreVerification(captures) {
       `Source/restored CaseProof external exchange draft counts differ (${sourceCaseProofExternalExchangeDraftCount} vs ${restoredCaseProofExternalExchangeDraftCount}).`
     );
   }
+  if (
+    /^\d+$/.test(sourceCaseProofSyntheticTrialOnboardingProgressCount) &&
+    /^\d+$/.test(restoredCaseProofSyntheticTrialOnboardingProgressCount) &&
+    sourceCaseProofSyntheticTrialOnboardingProgressCount !== restoredCaseProofSyntheticTrialOnboardingProgressCount
+  ) {
+    failures.push(
+      `Source/restored CaseProof synthetic trial onboarding progress counts differ (${sourceCaseProofSyntheticTrialOnboardingProgressCount} vs ${restoredCaseProofSyntheticTrialOnboardingProgressCount}).`
+    );
+  }
   if (!sourceSampleStableId) {
     failures.push("Source sample stable_id was empty.");
   }
@@ -571,6 +606,8 @@ export function validateRestoreVerification(captures) {
     restoredCaseProofLabDirectoryCount,
     sourceCaseProofExternalExchangeDraftCount,
     restoredCaseProofExternalExchangeDraftCount,
+    sourceCaseProofSyntheticTrialOnboardingProgressCount,
+    restoredCaseProofSyntheticTrialOnboardingProgressCount,
     sourceSampleStableId,
     restoredSampleStableId
   };
@@ -578,7 +615,7 @@ export function validateRestoreVerification(captures) {
 
 export function formatRestoreVerificationResult(result) {
   if (result.ok) {
-    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, and sample stable_id.\n`;
+    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, CaseProof synthetic trial onboarding progress count ${result.sourceCaseProofSyntheticTrialOnboardingProgressCount}, and sample stable_id.\n`;
   }
 
   return [

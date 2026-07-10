@@ -1,6 +1,6 @@
 # Vision Goal Loop Status
 
-Generated: 2026-06-22
+Generated: 2026-07-10
 
 This is the live scoreboard for `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, and the legacy CCM parity backlog. Update it after every pushed slice before choosing the next unmet goal.
 
@@ -11,12 +11,12 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 ## Active Goal V2 Mission Capsule
 
 - Authority: `MASTER_GOAL_PROMPT.md` Active Goal V2 and `VISION.md` Capability Graduation And Product Shape. Historical entries below are provenance, not a priority queue.
-- Mission baseline: clean `main` and `origin/main` at `118dd1c66efe8b2025b569cc2c69506ef51df50d`; Goal V2 adoption passed Web Sync CI run `29124291518`.
-- M0 is complete. M1 has a visible synthetic journey. M2 is now in progress with the first real runtime capability: actor-scoped synthetic trial-workspace create/read/reset using the existing account and membership tables.
-- Isolation evidence: create/reset runs under a per-actor transaction lock; the route derives identity only from backend auth; duplicate or malformed active demo membership state fails closed; reset requires the current workspace ETag and soft-revokes/disables only that synthetic pair.
-- Visible result: the existing Synthetic Trial Workbench always shows backend workspace posture and, when safely enabled for operator/admin users, offers Create synthetic workspace, Continue workspace, and Reset workspace without adding another panel.
-- Current local proof: focused backend lifecycle/config 21 tests and focused web API/workbench 18 tests pass; full backend is 210 files / 1,748 tests and full web is 28 files / 418 tests; both builds, Compose config, zero-console desktop/390px/320px browser QA, diff hygiene, and changed-line secret/PHI review pass. Guarded publish and exact-SHA CI remain before mission graduation.
-- Next M2 capability: resumable actor-scoped onboarding/checklist progress in the same synthetic workspace. Passive panels, labels, guards, and CI-only evidence do not graduate it.
+- Proven baseline: the actor-scoped synthetic trial-workspace lifecycle is published at `132f6288c9030a524d3bfe9f7915a541467b0875`; Web Sync CI run `29128410167` passed all five jobs for that exact SHA.
+- M0 is complete. M1 has a visible synthetic journey. M2 now includes actor-scoped synthetic trial-workspace create/read/reset plus persisted four-step onboarding progress in the same workbench.
+- Isolation evidence: lifecycle and progress writes run under per-actor transaction locks; the route derives identity only from backend auth; duplicate or malformed active demo membership fails closed; reset requires the current workspace ETag and soft-revokes/disables only that synthetic pair; progress requires the exact active workspace and expected revision.
+- Visible result: operator/admin users can create a synthetic workspace, check four Getting Started steps, reload without losing progress, and reset back to a disabled `0 of 4` state. Viewer access stays read-only.
+- Current local proof: full backend is 211 files / 1,765 tests and full web is 28 files / 431 tests; both builds and Compose config pass. Browser QA proves create, save, reload persistence, reset clearing, 1280px/390px/320px fit, no horizontal overflow, and 54px-or-taller checklist rows; isolated QA shows only expected disabled/unavailable readiness-route probes. Guarded publish and exact-SHA CI remain before mission graduation.
+- Next M2 capability: an actor-scoped internal synthetic invite simulation and owner-reviewed preview only. It must create no recipient PII, invite token, public link, email, external delivery, production behavior, PHI, upload, exchange, or AI runtime. Passive panels, labels, guards, and CI-only evidence do not graduate it.
 - Protected boundaries remain: no real PHI, production deploy/migration/flag enablement, external sending, public links, upload/storage expansion, real lab exchange, real-case AI, VA external sharing, or paid/destructive/vendor action without explicit specific approval.
 
 ## Current CaseProof Platform Loop

@@ -4,7 +4,7 @@ Generated: 2026-06-19
 
 Updated: 2026-06-20
 
-Status: schema-only SQL migration implemented after Tina provided the exact approval phrase. This slice adds `019_caseproof_lab_directory.sql` and metadata-only restore-drill count coverage for `caseproof_lab_directory_entries`. It does not add runtime routes, store methods, service wiring, UI, auth or config behavior changes, writes, seeds, production flag enablement, production migration execution, public or no-login links, lab exchange, uploads or storage, AI/model calls, or PHI behavior.
+Status: schema-only SQL migration implemented after Tina provided the exact approval phrase. This slice adds `019_caseproof_lab_directory.sql` and metadata-only restore-drill count coverage for `caseproof_lab_directory_entries`. The repository also contains `022_caseproof_synthetic_trial_onboarding_progress.sql` as an authorized local/test/dev synthetic capability under an existing production-forbidden runtime gate; that file does not record or authorize a production migration run. This slice does not add runtime routes, store methods, service wiring, UI, auth or config behavior changes, writes, seeds, production flag enablement, production migration execution, public or no-login links, lab exchange, uploads or storage, AI/model calls, or PHI behavior.
 
 ## Purpose
 
@@ -23,6 +23,7 @@ The CaseProof SQL migrations currently present are:
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
 - `020_caseproof_external_exchange_drafts.sql`
+- `022_caseproof_synthetic_trial_onboarding_progress.sql` (local/test/dev synthetic only)
 
 The CaseProof tables currently approved are:
 
@@ -30,6 +31,7 @@ The CaseProof tables currently approved are:
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
 - `caseproof_external_exchange_drafts`
+- `caseproof_synthetic_trial_onboarding_progress` (local/test/dev synthetic only)
 
 No CaseProof case-packet, separate missing-info draft, routing-decision, attachment, AI-review, public-link, lab-exchange, write-path, seed, route, UI, or production enablement schema is approved by this migration.
 
@@ -159,4 +161,4 @@ It implements only the approved SQL migration and metadata-only restore-drill co
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the migration filename and table are concrete, the exact approval phrase is documented, the column/constraint/test checklist is present, the slice says no runtime behavior is added, and the migration folder contains only the approved CaseProof SQL files `018_caseproof_accounts.sql`, `019_caseproof_lab_directory.sql`, and `020_caseproof_external_exchange_drafts.sql`.
+`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the migration filename and table are concrete, the exact approval phrase is documented, the column/constraint/test checklist is present, the slice says no runtime behavior is added, and the migration folder contains only the approved CaseProof SQL files `018_caseproof_accounts.sql`, `019_caseproof_lab_directory.sql`, `020_caseproof_external_exchange_drafts.sql`, and local/test/dev-only `022_caseproof_synthetic_trial_onboarding_progress.sql`.

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: design safety record only. No owner approval is recorded here for additional SQL migrations beyond the approved `018_caseproof_accounts.sql`, `019_caseproof_lab_directory.sql`, and `020_caseproof_external_exchange_drafts.sql` schema-only files, or for additional tables, columns, indexes, constraints, restore-drill code, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
+Status: design safety record only. The repository includes `022_caseproof_synthetic_trial_onboarding_progress.sql` as an authorized local/test/dev synthetic capability under an existing production-forbidden runtime gate. No owner approval is recorded here for production migration execution, or for additional SQL migrations beyond the bounded `018_caseproof_accounts.sql`, `019_caseproof_lab_directory.sql`, `020_caseproof_external_exchange_drafts.sql`, and `022_caseproof_synthetic_trial_onboarding_progress.sql` files, or for additional tables, columns, indexes, constraints, restore-drill code, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production flag enablement, or PHI behavior.
 
 ## Design Scope
 
@@ -13,10 +13,14 @@ The current approved SQL boundary remains:
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
 - `020_caseproof_external_exchange_drafts.sql`
+- `022_caseproof_synthetic_trial_onboarding_progress.sql` (local/test/dev synthetic only)
 - `caseproof_accounts`
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
 - `caseproof_external_exchange_drafts`
+- `caseproof_synthetic_trial_onboarding_progress` (local/test/dev synthetic only)
+
+The `022` migration and table are not evidence of a production migration run and do not authorize a production migration window.
 
 Every later CaseProof schema phase requires a separate exact approval before SQL is added.
 

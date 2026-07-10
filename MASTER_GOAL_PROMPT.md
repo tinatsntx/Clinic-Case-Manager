@@ -6,7 +6,7 @@ It supersedes the previous parity-only goal after owner approval. The old parity
 
 ## Current Mission State
 
-M0 is complete, M1 is visible, and M2 is active. The first production-fail-closed M2 capability is an authenticated actor-scoped synthetic trial-workspace lifecycle: idempotent create, minimized read, and soft reset using only existing CaseProof account and membership tables, surfaced inside the existing workbench. Its local full-suite, build, Compose, responsive-browser, and scan gates pass; guarded publish and exact-SHA CI remain. After that closeout, continue with resumable workspace-scoped onboarding/checklist progress. Do not return to passive panel or focus-only ladders.
+M0 is complete, M1 is visible, and M2 is active. The actor-scoped synthetic trial-workspace lifecycle is published at `132f6288c9030a524d3bfe9f7915a541467b0875`, with Web Sync CI run `29128410167` green. A persisted four-step Getting Started checklist is now implemented inside that workspace with actor isolation, canonical steps, revision/ETag conflict protection, reload persistence, and reset clearing; its local full-suite, build, Compose, and responsive-browser gates pass, while guarded publish and exact-SHA CI remain. After closeout, continue with an internal synthetic invite simulation and owner-reviewed preview that creates no token, public link, email, external delivery, recipient PII, or production behavior. Do not return to passive panel or focus-only ladders.
 
 ## Active Goal V2 (paste this to start or replace the loop)
 

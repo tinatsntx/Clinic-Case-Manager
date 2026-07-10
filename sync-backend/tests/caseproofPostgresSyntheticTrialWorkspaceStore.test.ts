@@ -9,6 +9,12 @@ const actorId = "synthetic_actor_01";
 const workspaceId = "00000000-0000-0000-0000-000000000901";
 const membershipId = "00000000-0000-0000-0000-000000000902";
 const now = "2026-07-10T12:00:00.000Z";
+const onboardingSteps = [
+  "review-demo-workflow",
+  "inspect-packet-readiness",
+  "review-closed-actions",
+  "identify-next-safe-action"
+] as const;
 
 class QueueingPool implements CaseProofSyntheticTrialWorkspaceStoreQueryClient {
   readonly queries: { text: string; values?: unknown[] }[] = [];
@@ -28,6 +34,7 @@ class QueueingTransactionClient implements CaseProofSyntheticTrialWorkspaceStore
   readonly queries: { text: string; values?: unknown[] }[] = [];
   releaseCount = 0;
   throwOnMembershipUpdate = false;
+  throwOnOnboardingMutation = false;
 
   constructor(private readonly queuedRows: Record<string, unknown>[][] = []) {}
 
@@ -35,6 +42,12 @@ class QueueingTransactionClient implements CaseProofSyntheticTrialWorkspaceStore
     this.queries.push({ text, values });
     if (this.throwOnMembershipUpdate && /UPDATE\s+caseproof_account_memberships/iu.test(text)) {
       throw new Error("synthetic membership update failure");
+    }
+    if (
+      this.throwOnOnboardingMutation &&
+      /(?:INSERT\s+INTO|UPDATE)\s+caseproof_synthetic_trial_onboarding_progress/iu.test(text)
+    ) {
+      throw new Error("synthetic onboarding progress mutation failure");
     }
     return { rows: this.queuedRows.shift() ?? [] };
   }
@@ -117,6 +130,24 @@ function insertedMembershipRow(id: string, accountId: string): Record<string, un
   };
 }
 
+function onboardingProgressRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    user_id: actorId,
+    schema_version: 1,
+    revision: 1,
+    review_demo_workflow: true,
+    inspect_packet_readiness: false,
+    review_closed_actions: true,
+    identify_next_safe_action: false,
+    created_at: now,
+    updated_at: now,
+    ...overrides
+  };
+}
+
 function normalizedSql(sql: string): string {
   return sql.replace(/\s+/gu, " ").trim();
 }
@@ -127,7 +158,9 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "constructor",
       "createForActor",
       "getForActor",
-      "resetForActor"
+      "getOnboardingProgressForActor",
+      "resetForActor",
+      "saveOnboardingProgressForActor"
     ]);
   });
 
@@ -305,6 +338,158 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     await expect(connectedStore.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "unavailable" });
     expect(connectedPool.connectCount).toBe(1);
     expect(connectedPool.queries).toEqual([]);
+    expect(connectedPool.transactionClient.releaseCount).toBe(1);
+    expect(normalizedSql(connectedPool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("reads only the active actor-owned workspace progress and exposes a frozen revision-zero snapshot when absent", async () => {
+    const absentPool = new QueueingPool([[candidateRow()], []]);
+    const absentStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(absentPool);
+
+    await expect(absentStore.getOnboardingProgressForActor(actorId)).resolves.toEqual({
+      status: "ready",
+      progress: { workspaceId, completedStepIds: [], revision: 0 }
+    });
+    const absentResult = await absentStore.getOnboardingProgressForActor("invalid actor id");
+    expect(absentResult).toEqual({ status: "ambiguous" });
+    expect(absentPool.queries).toHaveLength(2);
+
+    const completedPool = new QueueingPool([[candidateRow()], [onboardingProgressRow()]]);
+    const completedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(completedPool);
+    const completed = await completedStore.getOnboardingProgressForActor(actorId);
+    expect(completed).toEqual({
+      status: "ready",
+      progress: {
+        workspaceId,
+        completedStepIds: [onboardingSteps[0], onboardingSteps[2]],
+        revision: 1
+      }
+    });
+    expect(Object.isFrozen(completed)).toBe(true);
+    expect(Object.isFrozen(completed.status === "ready" ? completed.progress : null)).toBe(true);
+    expect(Object.isFrozen(completed.status === "ready" ? completed.progress.completedStepIds : null)).toBe(true);
+    expect(JSON.stringify(completed)).not.toContain(actorId);
+
+    const progressQuery = normalizedSql(completedPool.queries[1].text);
+    expect(progressQuery).toContain("FROM caseproof_synthetic_trial_onboarding_progress");
+    expect(progressQuery).toContain("WHERE workspace_id = $1 AND user_id = $2");
+    expect(progressQuery).not.toMatch(/SELECT\s+\*/iu);
+    expect(completedPool.queries[1].values).toEqual([workspaceId, actorId]);
+  });
+
+  it("fails closed for malformed or duplicate onboarding rows and database failures", async () => {
+    const malformedPool = new QueueingPool([
+      [candidateRow()],
+      [onboardingProgressRow({ schema_version: 2 })],
+      [candidateRow()],
+      [onboardingProgressRow(), onboardingProgressRow({ revision: 2 })]
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool);
+    await expect(store.getOnboardingProgressForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    await expect(store.getOnboardingProgressForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+
+    const unavailablePool = new QueueingPool([], () => {
+      throw new Error("synthetic onboarding database failure");
+    });
+    await expect(new PostgresCaseProofSyntheticTrialWorkspaceStore(unavailablePool).getOnboardingProgressForActor(actorId)).resolves.toEqual({
+      status: "unavailable"
+    });
+  });
+
+  it("inserts revision one and updates exact revisions under the per-actor transaction lock", async () => {
+    const insertPool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [],
+      [
+        onboardingProgressRow({
+          review_demo_workflow: true,
+          inspect_packet_readiness: false,
+          review_closed_actions: false,
+          identify_next_safe_action: true
+        })
+      ],
+      []
+    ]);
+    const insertStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(insertPool);
+    await expect(
+      insertStore.saveOnboardingProgressForActor(actorId, [onboardingSteps[3], onboardingSteps[0]], workspaceId, 0)
+    ).resolves.toEqual({
+      status: "saved",
+      progress: { workspaceId, completedStepIds: [onboardingSteps[0], onboardingSteps[3]], revision: 1 }
+    });
+    expect(normalizedSql(insertPool.queries[1].text)).toBe("SELECT pg_advisory_xact_lock(hashtext($1::text))");
+    expect(insertPool.queries[1].values).toEqual([actorId]);
+    const insert = normalizedSql(insertPool.queries[4].text);
+    expect(insert).toContain("INSERT INTO caseproof_synthetic_trial_onboarding_progress");
+    expect(insert).toContain("$1, 'demo', TRUE, $2, 1, 1, $3, $4, $5, $6");
+    expect(insertPool.queries[4].values).toEqual([workspaceId, actorId, true, false, false, true]);
+    expect(normalizedSql(insertPool.queries[5].text)).toBe("COMMIT");
+
+    const updatePool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [onboardingProgressRow()],
+      [onboardingProgressRow({ revision: 2, review_demo_workflow: false, review_closed_actions: false, identify_next_safe_action: true })],
+      []
+    ]);
+    const updateStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(updatePool);
+    await expect(updateStore.saveOnboardingProgressForActor(actorId, [onboardingSteps[3]], workspaceId, 1)).resolves.toEqual({
+      status: "saved",
+      progress: { workspaceId, completedStepIds: [onboardingSteps[3]], revision: 2 }
+    });
+    const update = normalizedSql(updatePool.queries[4].text);
+    expect(update).toContain("UPDATE caseproof_synthetic_trial_onboarding_progress");
+    expect(update).toContain("WHERE workspace_id = $1 AND user_id = $2 AND revision = $3");
+    expect(update).toContain("AND account_kind = 'demo' AND synthetic = TRUE AND schema_version = 1");
+    expect(updatePool.queries[4].values).toEqual([workspaceId, actorId, 1, false, false, false, true]);
+  });
+
+  it("rejects invalid steps and stale workspace or revision preconditions without mutating", async () => {
+    const invalidPool = new QueueingPool();
+    const invalidStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(invalidPool);
+    await expect(
+      invalidStore.saveOnboardingProgressForActor(actorId, [onboardingSteps[0], onboardingSteps[0]], workspaceId, 0)
+    ).resolves.toEqual({ status: "ambiguous" });
+    await expect(invalidStore.saveOnboardingProgressForActor(actorId, ["not-allowed"], workspaceId, 0)).resolves.toEqual({
+      status: "ambiguous"
+    });
+    await expect(
+      invalidStore.saveOnboardingProgressForActor(actorId, [], "not-a-workspace-id", 0)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(invalidPool.queries).toEqual([]);
+
+    const staleWorkspacePool = new QueueingPool([[], [], [candidateRow()], []]);
+    const staleWorkspaceStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(staleWorkspacePool);
+    await expect(
+      staleWorkspaceStore.saveOnboardingProgressForActor(actorId, [], "00000000-0000-0000-0000-000000000999", 0)
+    ).resolves.toEqual({ status: "stale" });
+    expect(normalizedSql(staleWorkspacePool.queries[3].text)).toBe("ROLLBACK");
+
+    const staleRevisionPool = new QueueingPool([[], [], [candidateRow()], [onboardingProgressRow()], []]);
+    const staleRevisionStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(staleRevisionPool);
+    await expect(staleRevisionStore.saveOnboardingProgressForActor(actorId, [], workspaceId, 0)).resolves.toEqual({
+      status: "stale"
+    });
+    expect(normalizedSql(staleRevisionPool.queries[4].text)).toBe("ROLLBACK");
+  });
+
+  it("rolls back ambiguous or unavailable onboarding saves without crossing actor/workspace scope", async () => {
+    const ambiguousPool = new QueueingPool([[], [], [candidateRow(), candidateRow({ membership_id: "00000000-0000-0000-0000-000000000903" })], []]);
+    const ambiguousStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(ambiguousPool);
+    await expect(ambiguousStore.saveOnboardingProgressForActor(actorId, [], workspaceId, 0)).resolves.toEqual({
+      status: "ambiguous"
+    });
+    expect(normalizedSql(ambiguousPool.queries[3].text)).toBe("ROLLBACK");
+
+    const connectedPool = new ConnectedQueueingPool([[], [], [candidateRow()], []]);
+    connectedPool.transactionClient.throwOnOnboardingMutation = true;
+    const connectedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(connectedPool);
+    await expect(connectedStore.saveOnboardingProgressForActor(actorId, [], workspaceId, 0)).resolves.toEqual({
+      status: "unavailable"
+    });
     expect(connectedPool.transactionClient.releaseCount).toBe(1);
     expect(normalizedSql(connectedPool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
   });

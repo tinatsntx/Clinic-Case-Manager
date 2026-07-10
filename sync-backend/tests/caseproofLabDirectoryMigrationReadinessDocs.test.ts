@@ -141,7 +141,8 @@ describe("CaseProof lab directory migration readiness docs", () => {
     expect(caseProofMigrations).toEqual([
       "018_caseproof_accounts.sql",
       futureMigrationFilename,
-      "020_caseproof_external_exchange_drafts.sql"
+      "020_caseproof_external_exchange_drafts.sql",
+      "022_caseproof_synthetic_trial_onboarding_progress.sql"
     ]);
     expect(sources).toContain(`CREATE TABLE IF NOT EXISTS ${futureTableName}`);
     expect(sources).not.toMatch(

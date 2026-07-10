@@ -5,7 +5,7 @@ Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-M0 stable baseline is complete and M1 provides a visible synthetic journey. M2 is in progress: the first authenticated, actor-scoped synthetic trial workspace can now be created, read, continued, and reset in non-production environments behind a production-fail-closed gate. It stores only a generic demo account and owner membership, fails closed on ambiguous active membership, and appears inside the existing workbench. The next graduation requirement is resumable onboarding/checklist progress scoped to that workspace; invite delivery, production behavior, PHI, sending, uploads, public links, real exchange, and AI runtime remain closed.
+M0 stable baseline is complete and M1 provides a visible synthetic journey. M2 is in progress: an authenticated actor-scoped synthetic trial workspace can be created, read, continued, and reset in non-production environments behind a production-fail-closed gate, and its four-step Getting Started progress now persists across reloads with actor/workspace isolation and revision conflict protection. It stores only a generic demo account, owner membership, and canonical checklist booleans, fails closed on ambiguous or replaced workspace state, and remains visible inside the existing workbench. The next graduation requirement is an internal synthetic invite simulation and owner-reviewed preview only; recipient PII, invite tokens, public links, email or external delivery, production behavior, PHI, sending, uploads, real exchange, and AI runtime remain closed.
 
 ## Why this vision exists
 

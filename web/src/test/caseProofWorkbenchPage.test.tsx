@@ -6,6 +6,7 @@ import { CaseProofPage } from "../pages/CaseProofPage";
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialWorkspace
 } from "../types";
 
@@ -14,7 +15,30 @@ type TrialWorkspaceClient = Pick<
   | "getCaseProofSyntheticTrialWorkspace"
   | "createCaseProofSyntheticTrialWorkspace"
   | "resetCaseProofSyntheticTrialWorkspace"
->;
+> &
+  Partial<
+    Pick<
+      ApiClient,
+      | "getCaseProofSyntheticTrialOnboardingProgress"
+      | "saveCaseProofSyntheticTrialOnboardingProgress"
+    >
+  >;
+
+const activeWorkspace: CaseProofSyntheticTrialWorkspace = {
+  workspaceId: "11111111-1111-4111-8111-111111111111",
+  accountKind: "demo",
+  environment: "demo",
+  synthetic: true,
+  membershipRole: "owner"
+};
+
+function onboardingProgress(
+  workspaceId = activeWorkspace.workspaceId,
+  completedStepIds: CaseProofSyntheticTrialOnboardingProgress["completedStepIds"] = [],
+  revision = 0
+): CaseProofSyntheticTrialOnboardingProgress {
+  return { workspaceId, completedStepIds, revision };
+}
 
 const accountScopes = [
   {
@@ -208,6 +232,283 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     expect(within(runtime).getByText("Ready to create")).toBeInTheDocument();
     expect(within(runtime).queryByText("Workspace active")).not.toBeInTheDocument();
+  });
+
+  it("shows an empty saved onboarding checklist for an active synthetic workspace", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress()
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    expect(await within(checklist).findByText("0 of 4 complete")).toBeInTheDocument();
+    expect(within(checklist).getByText("Ready to begin")).toBeInTheDocument();
+    expect(within(checklist).getByRole("progressbar")).toHaveAttribute("value", "0");
+    expect(within(checklist).getAllByRole("checkbox")).toHaveLength(4);
+    expect(within(checklist).getByRole("checkbox", { name: "Review synthetic demo workflow" })).not.toBeChecked();
+  });
+
+  it("persists a full canonical checklist and reloads the saved progress", async () => {
+    const savedProgress = onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1);
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi
+        .fn()
+        .mockResolvedValueOnce({ available: true, progress: onboardingProgress() })
+        .mockResolvedValueOnce({ available: true, progress: savedProgress }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue(savedProgress)
+    };
+    const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    const step = await within(checklist).findByRole("checkbox", { name: "Review synthetic demo workflow" });
+    fireEvent.click(step);
+    await waitFor(() =>
+      expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).toHaveBeenCalledWith(
+        ["review-demo-workflow"],
+        onboardingProgress()
+      )
+    );
+    expect(step).toBeChecked();
+    expect(within(checklist).getByText("1 of 4 complete")).toBeInTheDocument();
+
+    view.unmount();
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+    const reloadedChecklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    expect(
+      await within(reloadedChecklist).findByRole("checkbox", { name: "Review synthetic demo workflow" })
+    ).toBeChecked();
+  });
+
+  it("renders saved onboarding progress as read-only for a viewer", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 2)
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    const step = await within(checklist).findByRole("checkbox", { name: "Review synthetic demo workflow" });
+    expect(step).toBeChecked();
+    expect(step).toBeDisabled();
+    expect(within(checklist).getByText("View only")).toBeInTheDocument();
+  });
+
+  it("restores backend onboarding truth after a failed save", async () => {
+    const restoredProgress = onboardingProgress(activeWorkspace.workspaceId, ["review-closed-actions"], 4);
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi
+        .fn()
+        .mockResolvedValueOnce({ available: true, progress: onboardingProgress() })
+        .mockResolvedValueOnce({ available: true, progress: restoredProgress }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockRejectedValue(new Error("stale"))
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    fireEvent.click(await within(checklist).findByRole("checkbox", { name: "Review synthetic demo workflow" }));
+    expect(
+      await within(checklist).findByText(
+        "Backend truth was restored. The requested checklist change was not recorded."
+      )
+    ).toBeInTheDocument();
+    expect(within(checklist).getByRole("checkbox", { name: "Review synthetic demo workflow" })).not.toBeChecked();
+    expect(within(checklist).getByRole("checkbox", { name: "Review closed actions" })).toBeChecked();
+  });
+
+  it("reports a committed checklist change truthfully after an ambiguous save response", async () => {
+    const committedProgress = onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1);
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi
+        .fn()
+        .mockResolvedValueOnce({ available: true, progress: onboardingProgress() })
+        .mockResolvedValueOnce({ available: true, progress: committedProgress }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockRejectedValue(new Error("connection lost"))
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    fireEvent.click(await within(checklist).findByRole("checkbox", { name: "Review synthetic demo workflow" }));
+
+    expect(
+      await within(checklist).findByText("Backend truth was refreshed. The requested checklist change is saved.")
+    ).toBeInTheDocument();
+    expect(within(checklist).getByRole("checkbox", { name: "Review synthetic demo workflow" })).toBeChecked();
+  });
+
+  it("refreshes the workspace lifecycle when failed-save recovery finds no active workspace", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi
+        .fn()
+        .mockResolvedValueOnce({ available: true, workspace: activeWorkspace })
+        .mockResolvedValueOnce({ available: true, workspace: null }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress()
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockRejectedValue(new Error("stale workspace"))
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    fireEvent.click(await within(checklist).findByRole("checkbox", { name: "Review synthetic demo workflow" }));
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+    expect(within(checklist).getByText("Workspace required")).toBeInTheDocument();
+    expect(
+      within(checklist).getByText(
+        "Backend workspace state was refreshed. The previous workspace is no longer active, so the checklist change was not applied."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("suppresses stale onboarding progress after an actor switch", async () => {
+    const actorBWorkspace: CaseProofSyntheticTrialWorkspace = { ...activeWorkspace, workspaceId: "22222222-2222-4222-8222-222222222222" };
+    let resolveActorAProgress: ((value: { available: boolean; progress: CaseProofSyntheticTrialOnboardingProgress }) => void) | null = null;
+    const actorAClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockImplementation(
+        () => new Promise((resolve) => {
+          resolveActorAProgress = resolve;
+        })
+      ),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn()
+    };
+    const actorBClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: actorBWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: actorBWorkspace, created: false }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(actorBWorkspace.workspaceId)
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn()
+    };
+    const view = renderCaseProofPage({
+      trialWorkspaceClient: actorAClient,
+      trialWorkspaceActorKey: "actor-a",
+      canManageTrialWorkspace: true
+    });
+    await waitFor(() => expect(actorAClient.getCaseProofSyntheticTrialOnboardingProgress).toHaveBeenCalledTimes(1));
+
+    view.rerender(caseProofPage({
+      trialWorkspaceClient: actorBClient,
+      trialWorkspaceActorKey: "actor-b",
+      canManageTrialWorkspace: true
+    }));
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    expect(await within(checklist).findByText("0 of 4 complete")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveActorAProgress?.({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1)
+      });
+    });
+    expect(within(checklist).getByRole("checkbox", { name: "Review synthetic demo workflow" })).not.toBeChecked();
+  });
+
+  it("clears old onboarding progress on reset and isolates a new workspace", async () => {
+    const newWorkspace: CaseProofSyntheticTrialWorkspace = { ...activeWorkspace, workspaceId: "33333333-3333-4333-8333-333333333333" };
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: newWorkspace, created: true }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi
+        .fn()
+        .mockResolvedValueOnce({
+          available: true,
+          progress: onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1)
+        })
+        .mockResolvedValueOnce({ available: true, progress: onboardingProgress(newWorkspace.workspaceId) }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    expect(await within(checklist).findByRole("checkbox", { name: "Review synthetic demo workflow" })).toBeChecked();
+    fireEvent.click(within(screen.getByLabelText("Synthetic workspace runtime")).getByRole("button", { name: "Reset workspace" }));
+    expect(await within(checklist).findByText("Workspace required")).toBeInTheDocument();
+    expect(within(checklist).getByRole("checkbox", { name: "Review synthetic demo workflow" })).not.toBeChecked();
+
+    fireEvent.click(within(screen.getByLabelText("Synthetic workspace runtime")).getByRole("button", { name: "Create synthetic workspace" }));
+    expect(await within(checklist).findByText("0 of 4 complete")).toBeInTheDocument();
+    expect(within(checklist).getByRole("checkbox", { name: "Review synthetic demo workflow" })).not.toBeChecked();
+  });
+
+  it("ignores a pending save that resolves after the same actor replaces the workspace", async () => {
+    const newWorkspace: CaseProofSyntheticTrialWorkspace = {
+      ...activeWorkspace,
+      workspaceId: "44444444-4444-4444-8444-444444444444"
+    };
+    let resolveOldWorkspaceSave:
+      | ((progress: CaseProofSyntheticTrialOnboardingProgress) => void)
+      | null = null;
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: newWorkspace, created: true }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+      getCaseProofSyntheticTrialOnboardingProgress: vi
+        .fn()
+        .mockResolvedValueOnce({ available: true, progress: onboardingProgress(activeWorkspace.workspaceId) })
+        .mockResolvedValueOnce({ available: true, progress: onboardingProgress(newWorkspace.workspaceId) }),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockImplementation(
+        () =>
+          new Promise<CaseProofSyntheticTrialOnboardingProgress>((resolve) => {
+            resolveOldWorkspaceSave = resolve;
+          })
+      )
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");
+    const oldWorkspaceStep = await within(checklist).findByRole("checkbox", {
+      name: "Review synthetic demo workflow"
+    });
+    fireEvent.click(oldWorkspaceStep);
+    await waitFor(() => expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).toHaveBeenCalledTimes(1));
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    fireEvent.click(within(runtime).getByRole("button", { name: "Reset workspace" }));
+    expect(await within(checklist).findByText("Workspace required")).toBeInTheDocument();
+    fireEvent.click(within(runtime).getByRole("button", { name: "Create synthetic workspace" }));
+    expect(await within(checklist).findByText("0 of 4 complete")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveOldWorkspaceSave?.(
+        onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1)
+      );
+    });
+
+    expect(within(checklist).getByText("0 of 4 complete")).toBeInTheDocument();
+    expect(within(checklist).getByRole("checkbox", { name: "Review synthetic demo workflow" })).not.toBeChecked();
+    expect(within(checklist).queryByText("Onboarding completion was saved.", { exact: false })).not.toBeInTheDocument();
   });
 
   it("switches synthetic packets and navigates every visible module stage without runtime controls", () => {

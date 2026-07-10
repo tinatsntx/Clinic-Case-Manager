@@ -35,6 +35,22 @@ export interface CaseProofSyntheticTrialWorkspace {
   membershipRole: "owner";
 }
 
+export const CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS = [
+  "review-demo-workflow",
+  "inspect-packet-readiness",
+  "review-closed-actions",
+  "identify-next-safe-action"
+] as const;
+
+export type CaseProofSyntheticTrialOnboardingStepId =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS)[number];
+
+export interface CaseProofSyntheticTrialOnboardingProgress {
+  workspaceId: string;
+  completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[];
+  revision: number;
+}
+
 export interface CaseProofLabDirectoryEntry {
   id: string;
   entryKind: string;

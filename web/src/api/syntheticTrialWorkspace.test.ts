@@ -2,12 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiClient } from "./client";
 
 const path = "http://test.local/v1/caseproof/synthetic-trial-workspace";
+const onboardingProgressPath = `${path}/onboarding-progress`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
   environment: "demo",
   synthetic: true,
   membershipRole: "owner"
+} as const;
+
+const onboardingProgress = {
+  workspaceId: workspace.workspaceId,
+  completedStepIds: ["review-demo-workflow", "identify-next-safe-action"],
+  revision: 3
 } as const;
 
 function response(status: number, body: unknown) {
@@ -110,6 +117,70 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       "Invalid synthetic trial workspace id"
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("gets onboarding progress, returns unavailable for a 404, and minimizes the response", async () => {
+    fetchMock.mockResolvedValueOnce(response(200, {
+      progress: { ...onboardingProgress, completedStepIds: [...onboardingProgress.completedStepIds].reverse(), actorId: "hidden" }
+    }));
+    await expect(makeClient().getCaseProofSyntheticTrialOnboardingProgress!()).resolves.toEqual({
+      available: true,
+      progress: onboardingProgress
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(onboardingProgressPath, expect.objectContaining({ credentials: "omit" }));
+
+    fetchMock.mockResolvedValueOnce(response(404, { error: "not_found" }));
+    await expect(makeClient().getCaseProofSyntheticTrialOnboardingProgress!()).resolves.toEqual({
+      available: false,
+      progress: null
+    });
+  });
+
+  it("saves canonical onboarding progress with the expected revision", async () => {
+    fetchMock.mockResolvedValue(response(200, { progress: { ...onboardingProgress, revision: 4 } }));
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialOnboardingProgress!(
+        ["identify-next-safe-action", "review-demo-workflow"],
+        onboardingProgress
+      )
+    ).resolves.toEqual({ ...onboardingProgress, revision: 4 });
+
+    expect(fetchMock).toHaveBeenCalledWith(onboardingProgressPath, expect.objectContaining({ method: "PUT" }));
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBe(JSON.stringify({ completedStepIds: onboardingProgress.completedStepIds }));
+    expect((request.headers as Headers).get("If-Match")).toBe('"11111111-1111-4111-8111-111111111111:3"');
+  });
+
+  it("rejects a saved onboarding response for a different workspace or non-advancing revision", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, {
+        progress: { ...onboardingProgress, workspaceId: "22222222-2222-4222-8222-222222222222", revision: 4 }
+      }))
+      .mockResolvedValueOnce(response(200, { progress: onboardingProgress }));
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialOnboardingProgress!(
+        onboardingProgress.completedStepIds,
+        onboardingProgress
+      )
+    ).rejects.toThrow("Malformed synthetic trial onboarding progress response");
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialOnboardingProgress!(
+        onboardingProgress.completedStepIds,
+        onboardingProgress
+      )
+    ).rejects.toThrow("Malformed synthetic trial onboarding progress response");
+  });
+
+  it("rejects malformed onboarding progress responses", async () => {
+    fetchMock.mockResolvedValue(response(200, {
+      progress: { ...onboardingProgress, completedStepIds: ["review-demo-workflow", "unknown-step"] }
+    }));
+
+    await expect(makeClient().getCaseProofSyntheticTrialOnboardingProgress!()).rejects.toThrow(
+      "Malformed synthetic trial onboarding progress response"
+    );
   });
 
   it("propagates non-404 failures", async () => {

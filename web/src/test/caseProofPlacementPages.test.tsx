@@ -152,10 +152,10 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByText("Closed Invite Actions")).not.toBeInTheDocument();
   expect(screen.queryByText("Lab Onboarding Flow")).not.toBeInTheDocument();
   expect(screen.queryByText("Onboarding Path")).not.toBeInTheDocument();
-  expect(screen.queryByText("Closed Onboarding Actions")).not.toBeInTheDocument();
+  expect(screen.queryByText("Onboarding Boundaries")).not.toBeInTheDocument();
   expect(screen.queryByText("Setup Checklist Guide")).not.toBeInTheDocument();
   expect(screen.queryByText("Checklist Path")).not.toBeInTheDocument();
-  expect(screen.queryByText("Closed Checklist State")).not.toBeInTheDocument();
+  expect(screen.queryByText("Checklist Boundaries")).not.toBeInTheDocument();
   expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
   expect(screen.queryByText("What is CaseProof?")).not.toBeInTheDocument();
   expect(screen.queryByText("Where do I learn more?")).not.toBeInTheDocument();

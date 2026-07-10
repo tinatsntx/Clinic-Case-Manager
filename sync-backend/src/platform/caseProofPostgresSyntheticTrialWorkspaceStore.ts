@@ -4,7 +4,12 @@ import {
   mapCaseProofAccountRow,
   mapCaseProofMembershipRow
 } from "./caseProofAccountStoreContract";
+import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "./caseProofSyntheticTrialWorkspaceStore";
 import type {
+  CaseProofSyntheticTrialOnboardingProgress,
+  CaseProofSyntheticTrialOnboardingProgressLookupResult,
+  CaseProofSyntheticTrialOnboardingProgressSaveResult,
+  CaseProofSyntheticTrialOnboardingStepId,
   CaseProofSyntheticTrialWorkspaceCreateResult,
   CaseProofSyntheticTrialWorkspaceLookupResult,
   CaseProofSyntheticTrialWorkspaceRecord,
@@ -33,6 +38,21 @@ type CaseProofSyntheticTrialWorkspaceStoreClient =
   | CaseProofSyntheticTrialWorkspaceStoreConnectionProvider;
 
 const DEMO_ACCOUNT_DISPLAY_NAME = "CaseProof Trial Workspace";
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const ONBOARDING_PROGRESS_COLUMNS = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "user_id",
+  "schema_version",
+  "revision",
+  "review_demo_workflow",
+  "inspect_packet_readiness",
+  "review_closed_actions",
+  "identify_next_safe_action",
+  "created_at",
+  "updated_at"
+].join(", ");
 
 const ACTIVE_DEMO_MEMBERSHIP_ACCOUNT_COLUMNS = [
   "membership.id AS membership_id",
@@ -208,6 +228,109 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       return commitTransaction(resetResult("reset"));
     }, resetResult("unavailable"));
   }
+
+  async getOnboardingProgressForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialOnboardingProgressLookupResult> {
+    if (!isSafeActorId(actorId)) {
+      return onboardingLookupResult("ambiguous");
+    }
+
+    try {
+      const candidates = await this.client.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const lookup = lookupFromRows(candidates.rows, actorId);
+      if (lookup.status === "not_found") {
+        return onboardingLookupResult("not_found");
+      }
+      if (lookup.status === "ambiguous") {
+        return onboardingLookupResult("ambiguous");
+      }
+      if (lookup.status === "unavailable") {
+        return onboardingLookupResult("unavailable");
+      }
+
+      const progressRows = await this.client.query(onboardingProgressSelectSql(), [lookup.workspace.workspaceId, actorId]);
+      const progress = mapOnboardingProgressRows(progressRows.rows, lookup.workspace.workspaceId, actorId);
+      return progress === null
+        ? onboardingLookupResult("ambiguous")
+        : onboardingLookupResult("ready", progress);
+    } catch {
+      return onboardingLookupResult("unavailable");
+    }
+  }
+
+  async saveOnboardingProgressForActor(
+    actorId: string,
+    completedStepIds: readonly string[],
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ): Promise<CaseProofSyntheticTrialOnboardingProgressSaveResult> {
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isValidExpectedRevision(expectedRevision)
+    ) {
+      return onboardingSaveResult("ambiguous");
+    }
+
+    const canonicalCompletedStepIds = canonicalCompletedStepIdsForSave(completedStepIds);
+    if (canonicalCompletedStepIds === null) {
+      return onboardingSaveResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const lookup = lookupFromRows(candidates.rows, actorId);
+      if (lookup.status === "ambiguous") {
+        return rollbackTransaction(onboardingSaveResult("ambiguous"));
+      }
+      if (lookup.status === "unavailable") {
+        return rollbackTransaction(onboardingSaveResult("unavailable"));
+      }
+      if (lookup.status === "not_found") {
+        return rollbackTransaction(onboardingSaveResult("not_found"));
+      }
+      if (lookup.workspace.workspaceId !== expectedWorkspaceId) {
+        return rollbackTransaction(onboardingSaveResult("stale"));
+      }
+
+      const existingRows = await transactionClient.query(onboardingProgressSelectSql(), [lookup.workspace.workspaceId, actorId]);
+      const existingProgress = mapOnboardingProgressRows(existingRows.rows, lookup.workspace.workspaceId, actorId);
+      if (existingProgress === null) {
+        return rollbackTransaction(onboardingSaveResult("ambiguous"));
+      }
+      if (existingProgress.revision !== expectedRevision) {
+        return rollbackTransaction(onboardingSaveResult("stale"));
+      }
+
+      const savedRows = existingRows.rows.length === 0
+        ? await transactionClient.query(onboardingProgressInsertSql(), onboardingProgressValues(
+          lookup.workspace.workspaceId,
+          actorId,
+          canonicalCompletedStepIds
+        ))
+        : await transactionClient.query(onboardingProgressUpdateSql(), onboardingProgressUpdateValues(
+          lookup.workspace.workspaceId,
+          actorId,
+          expectedRevision,
+          canonicalCompletedStepIds
+        ));
+      if (savedRows.rows.length === 0) {
+        return rollbackTransaction(onboardingSaveResult(existingRows.rows.length === 0 ? "ambiguous" : "stale"));
+      }
+      const savedProgress = mapSavedOnboardingProgressRows(
+        savedRows.rows,
+        lookup.workspace.workspaceId,
+        actorId,
+        expectedRevision + 1
+      );
+      return savedProgress === null
+        ? rollbackTransaction(onboardingSaveResult("ambiguous"))
+        : commitTransaction(onboardingSaveResult("saved", savedProgress));
+    }, onboardingSaveResult("unavailable"));
+  }
 }
 
 function activeDemoWorkspaceCandidatesSql(): string {
@@ -220,6 +343,186 @@ function activeDemoWorkspaceCandidatesSql(): string {
             AND membership.status = 'active'
             AND membership.deleted_at IS NULL
           ORDER BY membership.account_id ASC, membership.id ASC`;
+}
+
+function onboardingProgressSelectSql(): string {
+  return `SELECT ${ONBOARDING_PROGRESS_COLUMNS}
+          FROM caseproof_synthetic_trial_onboarding_progress
+          WHERE workspace_id = $1
+            AND user_id = $2
+          ORDER BY workspace_id ASC, user_id ASC`;
+}
+
+function onboardingProgressInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_onboarding_progress (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            schema_version,
+            revision,
+            review_demo_workflow,
+            inspect_packet_readiness,
+            review_closed_actions,
+            identify_next_safe_action,
+            created_at,
+            updated_at
+          ) VALUES (
+            $1, 'demo', TRUE, $2, 1, 1, $3, $4, $5, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          RETURNING ${ONBOARDING_PROGRESS_COLUMNS}`;
+}
+
+function onboardingProgressUpdateSql(): string {
+  return `UPDATE caseproof_synthetic_trial_onboarding_progress
+          SET revision = revision + 1,
+              review_demo_workflow = $4,
+              inspect_packet_readiness = $5,
+              review_closed_actions = $6,
+              identify_next_safe_action = $7,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND revision = $3
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+            AND schema_version = 1
+          RETURNING ${ONBOARDING_PROGRESS_COLUMNS}`;
+}
+
+function onboardingProgressValues(
+  workspaceId: string,
+  actorId: string,
+  completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[]
+): unknown[] {
+  return [workspaceId, actorId, ...onboardingStepColumns(completedStepIds)];
+}
+
+function onboardingProgressUpdateValues(
+  workspaceId: string,
+  actorId: string,
+  expectedRevision: number,
+  completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[]
+): unknown[] {
+  return [workspaceId, actorId, expectedRevision, ...onboardingStepColumns(completedStepIds)];
+}
+
+function onboardingStepColumns(
+  completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[]
+): [boolean, boolean, boolean, boolean] {
+  const completed = new Set(completedStepIds);
+  return CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.map((stepId) => completed.has(stepId)) as [
+    boolean,
+    boolean,
+    boolean,
+    boolean
+  ];
+}
+
+function mapOnboardingProgressRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string
+): CaseProofSyntheticTrialOnboardingProgress | null {
+  if (rows.length === 0) {
+    return onboardingProgress(workspaceId, [], 0);
+  }
+  return rows.length === 1 ? mapOnboardingProgressRow(rows[0], workspaceId, actorId) : null;
+}
+
+function mapSavedOnboardingProgressRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  expectedRevision: number
+): CaseProofSyntheticTrialOnboardingProgress | null {
+  const progress = rows.length === 1 ? mapOnboardingProgressRow(rows[0], workspaceId, actorId) : null;
+  return progress !== null && progress.revision === expectedRevision ? progress : null;
+}
+
+function mapOnboardingProgressRow(
+  row: QueryRow,
+  workspaceId: string,
+  actorId: string
+): CaseProofSyntheticTrialOnboardingProgress | null {
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.user_id !== actorId ||
+    row.schema_version !== 1 ||
+    !isStoredRevision(row.revision) ||
+    typeof row.review_demo_workflow !== "boolean" ||
+    typeof row.inspect_packet_readiness !== "boolean" ||
+    typeof row.review_closed_actions !== "boolean" ||
+    typeof row.identify_next_safe_action !== "boolean" ||
+    !isTimestamp(row.created_at) ||
+    !isTimestamp(row.updated_at)
+  ) {
+    return null;
+  }
+
+  const completedStepIds = CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((stepId) => {
+    if (stepId === "review-demo-workflow") {
+      return row.review_demo_workflow;
+    }
+    if (stepId === "inspect-packet-readiness") {
+      return row.inspect_packet_readiness;
+    }
+    if (stepId === "review-closed-actions") {
+      return row.review_closed_actions;
+    }
+    return row.identify_next_safe_action;
+  });
+  return onboardingProgress(workspaceId, completedStepIds, row.revision);
+}
+
+function canonicalCompletedStepIdsForSave(
+  completedStepIds: readonly string[]
+): readonly CaseProofSyntheticTrialOnboardingStepId[] | null {
+  if (!Array.isArray(completedStepIds)) {
+    return null;
+  }
+  const requested = new Set<string>();
+  for (const stepId of completedStepIds) {
+    if (
+      typeof stepId !== "string" ||
+      !CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.includes(
+        stepId as CaseProofSyntheticTrialOnboardingStepId
+      ) ||
+      requested.has(stepId)
+    ) {
+      return null;
+    }
+    requested.add(stepId);
+  }
+  return Object.freeze(
+    CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((stepId) => requested.has(stepId))
+  );
+}
+
+function onboardingProgress(
+  workspaceId: string,
+  completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[],
+  revision: number
+): CaseProofSyntheticTrialOnboardingProgress {
+  return Object.freeze({
+    workspaceId,
+    completedStepIds: Object.freeze([...completedStepIds]),
+    revision
+  });
+}
+
+function isStoredRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
+
+function isValidExpectedRevision(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function isTimestamp(value: unknown): boolean {
+  return typeof value === "string" || value instanceof Date;
 }
 
 function lookupFromRows(
@@ -366,6 +669,30 @@ function resetResult(
   status: CaseProofSyntheticTrialWorkspaceResetResult["status"]
 ): CaseProofSyntheticTrialWorkspaceResetResult {
   return Object.freeze({ status });
+}
+
+function onboardingLookupResult(
+  status: CaseProofSyntheticTrialOnboardingProgressLookupResult["status"],
+  progress?: CaseProofSyntheticTrialOnboardingProgress
+): CaseProofSyntheticTrialOnboardingProgressLookupResult {
+  return status === "ready" && progress !== undefined
+    ? Object.freeze({
+        status,
+        progress: onboardingProgress(progress.workspaceId, progress.completedStepIds, progress.revision)
+      })
+    : Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function onboardingSaveResult(
+  status: CaseProofSyntheticTrialOnboardingProgressSaveResult["status"],
+  progress?: CaseProofSyntheticTrialOnboardingProgress
+): CaseProofSyntheticTrialOnboardingProgressSaveResult {
+  return status === "saved" && progress !== undefined
+    ? Object.freeze({
+        status,
+        progress: onboardingProgress(progress.workspaceId, progress.completedStepIds, progress.revision)
+      })
+    : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
 }
 
 type TransactionDecision<T> = Readonly<{

@@ -1442,8 +1442,12 @@ describe("Clinic Case Manager web app", () => {
       name: "CaseProof getting started checklist"
     });
     expect(within(gettingStarted).getByRole("heading", { name: "Getting Started" })).toBeInTheDocument();
-    expect(within(gettingStarted).getByText("Trial-readiness checklist for the visible CaseProof module.")).toBeInTheDocument();
-    expect(within(gettingStarted).getByText("Read-only checklist")).toBeInTheDocument();
+    expect(
+      within(gettingStarted).getByText(
+        "Actor-scoped onboarding progress alongside the visible CaseProof readiness context."
+      )
+    ).toBeInTheDocument();
+    expect(within(gettingStarted).getByText("Onboarding checklist")).toBeInTheDocument();
     expect(within(gettingStarted).getByText("Demo workspace")).toBeInTheDocument();
     expect(within(gettingStarted).getByText("Visible")).toBeInTheDocument();
     expect(within(gettingStarted).getByText("Synthetic demo data")).toBeInTheDocument();
@@ -1666,14 +1670,14 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labOnboardingFlowSurface).getByText("Report back")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Human-owned")).toBeInTheDocument();
     expect(
-      within(labOnboardingFlowSurface).getByRole("heading", { name: "Closed Onboarding Actions" })
+      within(labOnboardingFlowSurface).getByRole("heading", { name: "Onboarding Boundaries" })
     ).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Delivery channel")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Not active")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Workspace creation")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Disabled")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Progress state")).toBeInTheDocument();
-    expect(within(labOnboardingFlowSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getByText("Progress unavailable")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Data/runtime")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Closed")).toBeInTheDocument();
     expect(within(labOnboardingFlow).queryByRole("button")).not.toBeInTheDocument();
@@ -1711,10 +1715,10 @@ describe("Clinic Case Manager web app", () => {
     expect(within(setupChecklistGuideSurface).getByText("Owner follow-up")).toBeInTheDocument();
     expect(within(setupChecklistGuideSurface).getByText("Human-owned")).toBeInTheDocument();
     expect(
-      within(setupChecklistGuideSurface).getByRole("heading", { name: "Closed Checklist State" })
+      within(setupChecklistGuideSurface).getByRole("heading", { name: "Checklist Boundaries" })
     ).toBeInTheDocument();
     expect(within(setupChecklistGuideSurface).getByText("Checklist state")).toBeInTheDocument();
-    expect(within(setupChecklistGuideSurface).getByText("Not saved")).toBeInTheDocument();
+    expect(within(setupChecklistGuideSurface).getByText("Progress unavailable")).toBeInTheDocument();
     expect(within(setupChecklistGuideSurface).getByText("Setup actions")).toBeInTheDocument();
     expect(within(setupChecklistGuideSurface).getByText("Closed")).toBeInTheDocument();
     expect(within(setupChecklistGuideSurface).getByText("Data scope")).toBeInTheDocument();
@@ -3068,7 +3072,11 @@ describe("Clinic Case Manager web app", () => {
     expect(api.aiExtractAvailable).not.toHaveBeenCalled();
     expect(api.commitIphoneBackup).not.toHaveBeenCalled();
     expect(within(mainSurface).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(mainSurface).queryByRole("checkbox")).not.toBeInTheDocument();
+    const onboardingCheckboxes = within(mainSurface).getAllByRole("checkbox");
+    expect(onboardingCheckboxes).toHaveLength(4);
+    for (const checkbox of onboardingCheckboxes) {
+      expect(checkbox).toBeDisabled();
+    }
     expect(within(mainSurface).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(mainSurface).queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(summary).getByRole("button", { name: "Open setup details" })).toBeInTheDocument();
@@ -10298,10 +10306,10 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Closed Invite Actions")).not.toBeInTheDocument();
     expect(screen.queryByText("Lab Onboarding Flow")).not.toBeInTheDocument();
     expect(screen.queryByText("Onboarding Path")).not.toBeInTheDocument();
-    expect(screen.queryByText("Closed Onboarding Actions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Onboarding Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Setup Checklist Guide")).not.toBeInTheDocument();
     expect(screen.queryByText("Checklist Path")).not.toBeInTheDocument();
-    expect(screen.queryByText("Closed Checklist State")).not.toBeInTheDocument();
+    expect(screen.queryByText("Checklist Boundaries")).not.toBeInTheDocument();
     expect(screen.queryByText("Quick Answers")).not.toBeInTheDocument();
     expect(screen.queryByText("What is CaseProof?")).not.toBeInTheDocument();
     expect(screen.queryByText("Where do I learn more?")).not.toBeInTheDocument();

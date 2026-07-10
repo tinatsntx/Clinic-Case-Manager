@@ -8,6 +8,8 @@ import type { CaseProofSyntheticTrialWorkspaceStore } from "../src/platform/case
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const actorId = "actor-from-auth";
 const endpoint = "/v1/caseproof/synthetic-trial-workspace";
+const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
+const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 
 const workspaceRecord = (extra: Record<string, unknown> = {}) => ({
   workspaceId,
@@ -18,14 +20,33 @@ const workspaceRecord = (extra: Record<string, unknown> = {}) => ({
   ...extra
 });
 
+const onboardingProgressRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  completedStepIds,
+  revision: 2,
+  ...extra
+});
+
 class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
-  readonly calls: Array<{ method: string; actorId: string; expectedWorkspaceId?: string }> = [];
+  readonly calls: Array<{
+    method: string;
+    actorId: string;
+    expectedWorkspaceId?: string;
+    expectedRevision?: number;
+    completedStepIds?: string[];
+  }> = [];
   lookupResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>> = { status: "not_found" };
   createResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["createForActor"]>> = {
     status: "created",
     workspace: workspaceRecord()
   };
   resetResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["resetForActor"]>> = { status: "reset" };
+  onboardingProgressLookupResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["getOnboardingProgressForActor"]>
+  > = { status: "not_found" };
+  onboardingProgressSaveResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveOnboardingProgressForActor"]>
+  > = { status: "saved", progress: onboardingProgressRecord() };
 
   async getForActor(actorId: string) {
     this.calls.push({ method: "get", actorId });
@@ -40,6 +61,27 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   async resetForActor(actorId: string, expectedWorkspaceId: string) {
     this.calls.push({ method: "reset", actorId, expectedWorkspaceId });
     return this.resetResult;
+  }
+
+  async getOnboardingProgressForActor(actorId: string) {
+    this.calls.push({ method: "get-onboarding-progress", actorId });
+    return this.onboardingProgressLookupResult;
+  }
+
+  async saveOnboardingProgressForActor(
+    actorId: string,
+    requestedCompletedStepIds: string[],
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({
+      method: "save-onboarding-progress",
+      actorId,
+      completedStepIds: requestedCompletedStepIds,
+      expectedWorkspaceId,
+      expectedRevision
+    });
+    return this.onboardingProgressSaveResult;
   }
 }
 
@@ -75,9 +117,10 @@ afterEach(async () => {
 });
 
 describe("CaseProof synthetic trial workspace routes", () => {
-  it("registers the lifecycle through the application and allows the If-Match CORS header", async () => {
+  it("registers lifecycle and onboarding routes through the application and allows the If-Match CORS header", async () => {
     const store = new FakeStore();
     store.lookupResult = { status: "ready", workspace: workspaceRecord() };
+    store.onboardingProgressLookupResult = { status: "ready", progress: onboardingProgressRecord() };
     const app = buildApp({
       config: testConfig({
         caseProofAccountsEnabled: true,
@@ -99,12 +142,21 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(response.headers.vary).toContain("X-Dev-User");
     expect(response.headers.vary).toContain("X-Dev-Role");
 
+    const onboardingProgress = await app.inject({
+      method: "GET",
+      url: onboardingProgressEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(onboardingProgress.statusCode).toBe(200);
+    expect(onboardingProgress.json()).toEqual({ progress: onboardingProgressRecord() });
+    expect(onboardingProgress.headers.etag).toBe(`"${workspaceId}:2"`);
+
     const preflight = await app.inject({
       method: "OPTIONS",
-      url: endpoint,
+      url: onboardingProgressEndpoint,
       headers: {
         origin: "http://localhost:5173",
-        "access-control-request-method": "DELETE",
+        "access-control-request-method": "PUT",
         "access-control-request-headers": "if-match,x-dev-user,x-dev-role"
       }
     });
@@ -340,5 +392,260 @@ describe("CaseProof synthetic trial workspace routes", () => {
       expect(response.statusCode).toBe(expectedCode);
       expect(response.json()).toEqual(expectedBody);
     }
+  });
+
+  it("returns onboarding progress to viewer+ with cache protection, a revision ETag, and only the authenticated actor", async () => {
+    for (const role of ["viewer", "operator", "admin"] as const) {
+      const store = new FakeStore();
+      store.onboardingProgressLookupResult = {
+        status: "ready",
+        progress: onboardingProgressRecord({ phi: "do-not-return" })
+      };
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({
+        method: "GET",
+        url: onboardingProgressEndpoint,
+        headers: { ...authHeaders(role), "x-caseproof-actor-id": "spoofed-header" }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ progress: onboardingProgressRecord() });
+      expect(response.headers.etag).toBe(`"${workspaceId}:2"`);
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(response.headers.vary).toContain("Authorization");
+      expect(response.headers.vary).toContain("X-Dev-User");
+      expect(response.headers.vary).toContain("X-Dev-Role");
+      expect(store.calls).toEqual([{ method: "get-onboarding-progress", actorId }]);
+    }
+  });
+
+  it("returns null or maps safe onboarding progress lookup outcomes", async () => {
+    const notFoundStore = new FakeStore();
+    const notFoundApp = buildRouteApp(notFoundStore);
+    apps.push(notFoundApp);
+    const notFound = await notFoundApp.inject({
+      method: "GET",
+      url: onboardingProgressEndpoint,
+      headers: authHeaders()
+    });
+    expect(notFound.statusCode).toBe(200);
+    expect(notFound.json()).toEqual({ progress: null });
+    expect(notFound.headers.etag).toBeUndefined();
+
+    for (const request of [
+      { url: `${onboardingProgressEndpoint}?workspaceId=${workspaceId}` },
+      {
+        url: onboardingProgressEndpoint,
+        headers: { "content-type": "application/json", "content-length": "22" },
+        payload: JSON.stringify({ actorId: "spoofed" })
+      }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "GET",
+        url: request.url,
+        headers: { ...authHeaders(), ...request.headers },
+        payload: request.payload
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_request" });
+      expect(store.calls).toEqual([]);
+    }
+
+    for (const [result, expectedCode, expectedBody] of [
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [{ status: "unavailable" }, 503, { error: "synthetic_trial_workspace_store_unavailable" }],
+      [
+        { status: "ready", progress: onboardingProgressRecord({ completedStepIds: ["unknown-step"] }) },
+        409,
+        { error: "conflict" }
+      ]
+    ] as const) {
+      const store = new FakeStore();
+      store.onboardingProgressLookupResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({ method: "GET", url: onboardingProgressEndpoint, headers: authHeaders() });
+      expect(response.statusCode).toBe(expectedCode);
+      expect(response.json()).toEqual(expectedBody);
+    }
+
+    const unavailableApp = buildRouteApp(undefined);
+    apps.push(unavailableApp);
+    const unavailable = await unavailableApp.inject({
+      method: "GET",
+      url: onboardingProgressEndpoint,
+      headers: authHeaders()
+    });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.json()).toEqual({ error: "synthetic_trial_workspace_store_unavailable" });
+  });
+
+  it("uses the fail-closed onboarding gate before authentication or store access", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store, { caseProofSyntheticTrialWorkspaceEnabled: false, devAuthEnabled: false });
+    apps.push(app);
+
+    for (const request of [
+      { method: "GET" as const, url: onboardingProgressEndpoint },
+      {
+        method: "PUT" as const,
+        url: onboardingProgressEndpoint,
+        headers: { "if-match": `"${workspaceId}:2"`, "content-type": "application/json" },
+        payload: JSON.stringify({ completedStepIds })
+      }
+    ]) {
+      const response = await app.inject(request);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+    }
+    expect(store.calls).toEqual([]);
+  });
+
+  it("requires operator+ and rejects onboarding query, spoofing, and non-exact body shapes before store access", async () => {
+    const viewerStore = new FakeStore();
+    const viewerApp = buildRouteApp(viewerStore);
+    apps.push(viewerApp);
+    const forbidden = await viewerApp.inject({
+      method: "PUT",
+      url: onboardingProgressEndpoint,
+      headers: { ...authHeaders("viewer"), "if-match": `"${workspaceId}:2"`, "content-type": "application/json" },
+      payload: JSON.stringify({ completedStepIds })
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(viewerStore.calls).toEqual([]);
+
+    for (const request of [
+      { url: `${onboardingProgressEndpoint}?workspaceId=${workspaceId}`, payload: { completedStepIds } },
+      { url: onboardingProgressEndpoint, payload: { actorId: "spoofed", completedStepIds } },
+      { url: onboardingProgressEndpoint, payload: { workspaceId, completedStepIds } },
+      { url: onboardingProgressEndpoint, payload: { completedStepIds, revision: 2 } },
+      { url: onboardingProgressEndpoint, payload: { completedStepIds: "review-demo-workflow" } },
+      { url: onboardingProgressEndpoint, payload: { completedStepIds: ["unknown-step"] } },
+      { url: onboardingProgressEndpoint, payload: { completedStepIds: ["review-demo-workflow", "review-demo-workflow"] } }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: request.url,
+        headers: { ...authHeaders("operator"), "if-match": `"${workspaceId}:2"`, "content-type": "application/json" },
+        payload: JSON.stringify(request.payload)
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_request" });
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  it("requires a strict quoted revision ETag for onboarding writes", async () => {
+    for (const ifMatch of [
+      undefined,
+      workspaceId,
+      `"${workspaceId}"`,
+      `"${workspaceId}:"`,
+      `"${workspaceId}:-1"`,
+      `"${workspaceId}:02"`,
+      `W/"${workspaceId}:2"`,
+      '"not-a-uuid:2"',
+      `"${workspaceId}:9007199254740992"`
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: onboardingProgressEndpoint,
+        headers: {
+          ...authHeaders("operator"),
+          ...(ifMatch ? { "if-match": ifMatch } : {}),
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ completedStepIds })
+      });
+      expect(response.statusCode).toBe(ifMatch === undefined ? 428 : 400);
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  it("saves onboarding progress with only authenticated actor, completed steps, and ETag precondition", async () => {
+    const store = new FakeStore();
+    store.onboardingProgressSaveResult = {
+      status: "saved",
+      progress: onboardingProgressRecord({ completedStepIds: ["review-demo-workflow"], revision: 3, phi: "do-not-return" })
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const response = await app.inject({
+      method: "PUT",
+      url: onboardingProgressEndpoint,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${workspaceId}:2"`,
+        "content-type": "application/json",
+        "x-caseproof-actor-id": "spoofed-header"
+      },
+      payload: JSON.stringify({ completedStepIds: ["review-demo-workflow"] })
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      progress: onboardingProgressRecord({ completedStepIds: ["review-demo-workflow"], revision: 3 })
+    });
+    expect(response.headers.etag).toBe(`"${workspaceId}:3"`);
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(store.calls).toEqual([
+      {
+        method: "save-onboarding-progress",
+        actorId,
+        completedStepIds: ["review-demo-workflow"],
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 2
+      }
+    ]);
+  });
+
+  it("maps onboarding save status and malformed progress outcomes", async () => {
+    for (const [result, expectedCode, expectedBody] of [
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [{ status: "stale" }, 412, { error: "precondition_failed" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [{ status: "unavailable" }, 503, { error: "synthetic_trial_workspace_store_unavailable" }],
+      [
+        { status: "saved", progress: onboardingProgressRecord({ revision: -1 }) },
+        409,
+        { error: "conflict" }
+      ]
+    ] as const) {
+      const store = new FakeStore();
+      store.onboardingProgressSaveResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: onboardingProgressEndpoint,
+        headers: { ...authHeaders("admin"), "if-match": `"${workspaceId}:2"`, "content-type": "application/json" },
+        payload: JSON.stringify({ completedStepIds })
+      });
+      expect(response.statusCode).toBe(expectedCode);
+      expect(response.json()).toEqual(expectedBody);
+    }
+
+    const unavailableApp = buildRouteApp(undefined);
+    apps.push(unavailableApp);
+    const unavailable = await unavailableApp.inject({
+      method: "PUT",
+      url: onboardingProgressEndpoint,
+      headers: { ...authHeaders("operator"), "if-match": `"${workspaceId}:2"`, "content-type": "application/json" },
+      payload: JSON.stringify({ completedStepIds })
+    });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.json()).toEqual({ error: "synthetic_trial_workspace_store_unavailable" });
   });
 });

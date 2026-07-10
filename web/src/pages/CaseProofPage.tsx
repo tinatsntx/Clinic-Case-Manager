@@ -60,10 +60,13 @@ import {
   saveSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraftPersistenceState
 } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
+import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "../types";
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
-  CaseProofSyntheticTrialWorkspace
+  CaseProofSyntheticTrialWorkspace,
+  CaseProofSyntheticTrialOnboardingProgress,
+  CaseProofSyntheticTrialOnboardingStepId
 } from "../types";
 
 type CaseProofTone = "neutral" | "good" | "warn" | "danger";
@@ -80,11 +83,32 @@ type CaseProofTrialWorkspaceClient = Pick<
   | "getCaseProofSyntheticTrialWorkspace"
   | "createCaseProofSyntheticTrialWorkspace"
   | "resetCaseProofSyntheticTrialWorkspace"
->;
+> &
+  Partial<
+    Pick<
+      ApiClient,
+      | "getCaseProofSyntheticTrialOnboardingProgress"
+      | "saveCaseProofSyntheticTrialOnboardingProgress"
+    >
+  >;
 
 type CaseProofTrialWorkspaceRuntimeState =
   | { status: "unavailable" | "loading" | "empty" | "error"; workspace: null }
   | { status: "ready"; workspace: CaseProofSyntheticTrialWorkspace };
+
+type CaseProofOnboardingProgressRuntimeState =
+  | { status: "unavailable" | "loading" | "no_workspace" | "error"; progress: null }
+  | { status: "ready"; progress: CaseProofSyntheticTrialOnboardingProgress };
+
+const caseProofOnboardingSteps: ReadonlyArray<{
+  id: CaseProofSyntheticTrialOnboardingStepId;
+  label: string;
+}> = [
+  { id: "review-demo-workflow", label: "Review synthetic demo workflow" },
+  { id: "inspect-packet-readiness", label: "Inspect packet readiness" },
+  { id: "review-closed-actions", label: "Review closed actions" },
+  { id: "identify-next-safe-action", label: "Identify next safe action" }
+];
 
 const caseProofModulePhases = [
   {
@@ -496,10 +520,33 @@ export function CaseProofPage({
     );
   const [trialWorkspaceRuntimeBusy, setTrialWorkspaceRuntimeBusy] = useState(false);
   const [trialWorkspaceRuntimeFeedback, setTrialWorkspaceRuntimeFeedback] = useState<string | null>(null);
+  const [onboardingProgressRuntime, setOnboardingProgressRuntime] =
+    useState<CaseProofOnboardingProgressRuntimeState>(() =>
+      trialWorkspaceClient ? { status: "loading", progress: null } : { status: "unavailable", progress: null }
+    );
+  const [onboardingProgressBusy, setOnboardingProgressBusy] = useState(false);
+  const [onboardingProgressFeedback, setOnboardingProgressFeedback] = useState<string | null>(null);
+  const [onboardingProgressScope, setOnboardingProgressScope] = useState(() => ({
+    client: trialWorkspaceClient,
+    actorKey: trialWorkspaceActorKey
+  }));
   const trialWorkspaceClientRef = useRef(trialWorkspaceClient);
   const trialWorkspaceActorKeyRef = useRef(trialWorkspaceActorKey);
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
+  const onboardingWorkspaceIdRef = useRef<string | null>(
+    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
+  );
+  onboardingWorkspaceIdRef.current =
+    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null;
+  const currentOnboardingProgressRuntime: CaseProofOnboardingProgressRuntimeState =
+    onboardingProgressScope.client !== trialWorkspaceClient ||
+    onboardingProgressScope.actorKey !== trialWorkspaceActorKey ||
+    (onboardingProgressRuntime.status === "ready" &&
+      (trialWorkspaceRuntime.status !== "ready" ||
+        onboardingProgressRuntime.progress.workspaceId !== trialWorkspaceRuntime.workspace.workspaceId))
+      ? { status: "loading", progress: null }
+      : onboardingProgressRuntime;
   const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
@@ -558,9 +605,13 @@ export function CaseProofPage({
   ];
   useEffect(() => {
     setTrialWorkspaceRuntimeBusy(false);
+    setOnboardingProgressBusy(false);
+    setOnboardingProgressFeedback(null);
+    setOnboardingProgressScope({ client: trialWorkspaceClient, actorKey: trialWorkspaceActorKey });
     if (!trialWorkspaceClient) {
       setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
       setTrialWorkspaceRuntimeFeedback(null);
+      setOnboardingProgressRuntime({ status: "unavailable", progress: null });
       return;
     }
 
@@ -594,6 +645,64 @@ export function CaseProofPage({
       cancelled = true;
     };
   }, [trialWorkspaceActorKey, trialWorkspaceClient]);
+  useEffect(() => {
+    const activeWorkspace =
+      trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace : null;
+    const loadProgress = trialWorkspaceClient?.getCaseProofSyntheticTrialOnboardingProgress;
+    if (!activeWorkspace) {
+      setOnboardingProgressBusy(false);
+      setOnboardingProgressRuntime(
+        trialWorkspaceRuntime.status === "unavailable"
+          ? { status: "unavailable", progress: null }
+          : { status: "no_workspace", progress: null }
+      );
+      return;
+    }
+    if (!loadProgress) {
+      setOnboardingProgressBusy(false);
+      setOnboardingProgressFeedback(null);
+      setOnboardingProgressRuntime({ status: "unavailable", progress: null });
+      return;
+    }
+
+    let cancelled = false;
+    setOnboardingProgressScope({ client: trialWorkspaceClient, actorKey: trialWorkspaceActorKey });
+    setOnboardingProgressBusy(false);
+    setOnboardingProgressFeedback(null);
+    setOnboardingProgressRuntime({ status: "loading", progress: null });
+    void loadProgress()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available) {
+          setOnboardingProgressRuntime({ status: "unavailable", progress: null });
+          return;
+        }
+        if (!result.progress || result.progress.workspaceId !== activeWorkspace.workspaceId) {
+          setOnboardingProgressRuntime({ status: "no_workspace", progress: null });
+          return;
+        }
+        setOnboardingProgressRuntime({ status: "ready", progress: result.progress });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOnboardingProgressRuntime({ status: "error", progress: null });
+          setOnboardingProgressFeedback(
+            "Onboarding progress could not be loaded. Completion is unavailable until backend state can be verified."
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    trialWorkspaceActorKey,
+    trialWorkspaceClient,
+    trialWorkspaceRuntime.status,
+    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
+  ]);
   useEffect(() => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus();
@@ -679,6 +788,64 @@ export function CaseProofPage({
           status: "Disabled",
           tone: "neutral",
           detail: "The production-fail-closed synthetic workspace lifecycle is unavailable in this environment."
+        };
+    }
+  })();
+  const onboardingCompletedStepIds =
+    currentOnboardingProgressRuntime.status === "ready"
+      ? currentOnboardingProgressRuntime.progress.completedStepIds
+      : [];
+  const onboardingCompletedCount = onboardingCompletedStepIds.length;
+  const onboardingChecklistDisabled =
+    currentOnboardingProgressRuntime.status !== "ready" || !canManageTrialWorkspace || onboardingProgressBusy;
+  const onboardingChecklistStatus: { label: string; tone: CaseProofTone; detail: string } = (() => {
+    switch (currentOnboardingProgressRuntime.status) {
+      case "ready": {
+        const hasSavedProgress = currentOnboardingProgressRuntime.progress.revision > 0;
+        if (canManageTrialWorkspace) {
+          return hasSavedProgress
+            ? {
+                label: "Saved progress",
+                tone: "good",
+                detail: "Completion is saved only as onboarding progress; it does not change readiness or approval."
+              }
+            : {
+                label: "Ready to begin",
+                tone: "good",
+                detail: "No checklist item is saved yet. Mark a reviewed step to save actor-scoped progress."
+              };
+        }
+        return {
+          label: hasSavedProgress ? "View only" : "No saved progress",
+          tone: "neutral",
+          detail: hasSavedProgress
+            ? "Saved onboarding progress is visible to this role but cannot be changed."
+            : "No onboarding step has been saved for this workspace, and this role cannot change it."
+        };
+      }
+      case "loading":
+        return {
+          label: "Loading progress",
+          tone: "neutral",
+          detail: "Checking actor-scoped onboarding progress for the active synthetic workspace."
+        };
+      case "error":
+        return {
+          label: "Progress unavailable",
+          tone: "danger",
+          detail: "Backend onboarding progress could not be verified, so no completion can be recorded."
+        };
+      case "no_workspace":
+        return {
+          label: "Workspace required",
+          tone: "warn",
+          detail: "Create or restore a synthetic workspace before onboarding progress can be saved."
+        };
+      default:
+        return {
+          label: "Progress unavailable",
+          tone: "neutral",
+          detail: "The production-fail-closed onboarding progress route is unavailable in this environment."
         };
     }
   })();
@@ -1647,9 +1814,9 @@ export function CaseProofPage({
     },
     {
       label: "Progress state",
-      status: "Not saved",
-      tone: "warn",
-      detail: "No onboarding completion, checklist state, acceptance, note, trial decision, staging request, or pilot state is saved."
+      status: onboardingChecklistStatus.label,
+      tone: onboardingChecklistStatus.tone,
+      detail: `${onboardingChecklistStatus.detail} No acceptance, note, trial decision, staging request, or pilot state is saved.`
     },
     {
       label: "Data/runtime",
@@ -1687,9 +1854,9 @@ export function CaseProofPage({
   const setupChecklistBoundaries: CaseProofSignal[] = [
     {
       label: "Checklist state",
-      status: "Not saved",
-      tone: "warn",
-      detail: "No item can be checked off, submitted, stored, synced, or used as approval."
+      status: onboardingChecklistStatus.label,
+      tone: onboardingChecklistStatus.tone,
+      detail: `${onboardingChecklistStatus.detail} A checked item is never submission, approval, readiness, or permission to run a protected action.`
     },
     {
       label: "Setup actions",
@@ -3297,6 +3464,13 @@ export function CaseProofPage({
   ) =>
     trialWorkspaceClientRef.current === client &&
     trialWorkspaceActorKeyRef.current === actorKey;
+  const isCurrentOnboardingProgressOperation = (
+    client: CaseProofTrialWorkspaceClient,
+    actorKey: string | null,
+    workspaceId: string
+  ) =>
+    isCurrentTrialWorkspaceOperation(client, actorKey) &&
+    onboardingWorkspaceIdRef.current === workspaceId;
   const createSyntheticTrialWorkspace = async () => {
     if (!trialWorkspaceClient || !canManageTrialWorkspace || trialWorkspaceRuntimeBusy) {
       return;
@@ -3355,6 +3529,8 @@ export function CaseProofPage({
         return;
       }
       setTrialWorkspaceRuntime({ status: "empty", workspace: null });
+      setOnboardingProgressRuntime({ status: "no_workspace", progress: null });
+      setOnboardingProgressFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
         "Backend synthetic workspace reset. Its demo account and owner membership are inactive; any browser-local demo draft was left unchanged."
       );
@@ -3390,6 +3566,118 @@ export function CaseProofPage({
     } finally {
       if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         setTrialWorkspaceRuntimeBusy(false);
+      }
+    }
+  };
+  const toggleOnboardingStep = async (stepId: CaseProofSyntheticTrialOnboardingStepId) => {
+    const saveProgress = trialWorkspaceClient?.saveCaseProofSyntheticTrialOnboardingProgress;
+    const loadProgress = trialWorkspaceClient?.getCaseProofSyntheticTrialOnboardingProgress;
+    if (
+      !trialWorkspaceClient ||
+      !canManageTrialWorkspace ||
+      onboardingProgressBusy ||
+      currentOnboardingProgressRuntime.status !== "ready" ||
+      trialWorkspaceRuntime.status !== "ready" ||
+      !saveProgress ||
+      !loadProgress
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedProgress = currentOnboardingProgressRuntime.progress;
+    const expectedWorkspaceId = expectedProgress.workspaceId;
+    if (expectedWorkspaceId !== trialWorkspaceRuntime.workspace.workspaceId) {
+      return;
+    }
+    const nextCompletedStepIds = CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((id) =>
+      id === stepId
+        ? !expectedProgress.completedStepIds.includes(id)
+        : expectedProgress.completedStepIds.includes(id)
+    );
+    setOnboardingProgressBusy(true);
+    setOnboardingProgressFeedback(null);
+    try {
+      const saved = await saveProgress(
+        nextCompletedStepIds,
+        expectedProgress
+      );
+      if (!isCurrentOnboardingProgressOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+        return;
+      }
+      if (saved.workspaceId !== expectedWorkspaceId) {
+        throw new Error("Mismatched onboarding workspace");
+      }
+      setOnboardingProgressRuntime({ status: "ready", progress: saved });
+      setOnboardingProgressFeedback("Onboarding completion was saved. This progress does not change readiness or approval.");
+    } catch {
+      if (!isCurrentOnboardingProgressOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+        return;
+      }
+      try {
+        const refreshedWorkspace = await operationClient.getCaseProofSyntheticTrialWorkspace();
+        if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          return;
+        }
+        if (!refreshedWorkspace.available) {
+          setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
+          setOnboardingProgressRuntime({ status: "unavailable", progress: null });
+          setOnboardingProgressFeedback(
+            "Backend workspace state was refreshed, but onboarding progress is unavailable in this environment."
+          );
+          return;
+        }
+        if (!refreshedWorkspace.workspace) {
+          setTrialWorkspaceRuntime({ status: "empty", workspace: null });
+          setOnboardingProgressRuntime({ status: "no_workspace", progress: null });
+          setOnboardingProgressFeedback(
+            "Backend workspace state was refreshed. The previous workspace is no longer active, so the checklist change was not applied."
+          );
+          return;
+        }
+
+        setTrialWorkspaceRuntime({ status: "ready", workspace: refreshedWorkspace.workspace });
+        const refreshed = await loadProgress();
+        if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          return;
+        }
+        if (!refreshed.available) {
+          setOnboardingProgressRuntime({ status: "unavailable", progress: null });
+          setOnboardingProgressFeedback(
+            "Backend workspace state was refreshed, but onboarding progress is unavailable in this environment."
+          );
+          return;
+        }
+        if (refreshed.progress?.workspaceId !== refreshedWorkspace.workspace.workspaceId) {
+          setOnboardingProgressRuntime({ status: "error", progress: null });
+          setOnboardingProgressFeedback(
+            "Workspace state changed during recovery. Progress remains closed until backend state can be verified again."
+          );
+          return;
+        }
+
+        setOnboardingProgressRuntime({ status: "ready", progress: refreshed.progress });
+        const requestedChangeSaved =
+          refreshed.progress.completedStepIds.length === nextCompletedStepIds.length &&
+          nextCompletedStepIds.every((id) => refreshed.progress!.completedStepIds.includes(id));
+        setOnboardingProgressFeedback(
+          requestedChangeSaved
+            ? "Backend truth was refreshed. The requested checklist change is saved."
+            : "Backend truth was restored. The requested checklist change was not recorded."
+        );
+      } catch {
+        if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          setTrialWorkspaceRuntime({ status: "error", workspace: null });
+          setOnboardingProgressRuntime({ status: "error", progress: null });
+          setOnboardingProgressFeedback(
+            "The checklist change could not be saved and backend state could not be restored. No local completion was recorded."
+          );
+        }
+      }
+    } finally {
+      if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setOnboardingProgressBusy(false);
       }
     }
   };
@@ -4471,20 +4759,54 @@ export function CaseProofPage({
           <div className="section-heading">
             <div>
               <h2>Getting Started</h2>
-              <span>Trial-readiness checklist for the visible CaseProof module.</span>
+              <span>Actor-scoped onboarding progress alongside the visible CaseProof readiness context.</span>
             </div>
-            <StatusPill tone="warn">Read-only checklist</StatusPill>
+            <StatusPill tone={onboardingChecklistStatus.tone}>{onboardingChecklistStatus.label}</StatusPill>
           </div>
-          <div className="caseproof-mini-list">
-            {setupChecklist.map((item) => (
-              <MiniRow
-                key={item.label}
-                label={item.label}
-                status={item.status}
-                detail={item.detail}
-                tone={item.tone}
+          <div className="caseproof-onboarding-progress" aria-label="Synthetic workspace onboarding progress">
+            <div className="caseproof-onboarding-progress-summary">
+              <strong>{onboardingCompletedCount} of {caseProofOnboardingSteps.length} complete</strong>
+              <progress
+                value={onboardingCompletedCount}
+                max={caseProofOnboardingSteps.length}
+                aria-label={`${onboardingCompletedCount} of ${caseProofOnboardingSteps.length} onboarding steps complete`}
               />
-            ))}
+            </div>
+            <p aria-live="polite">{onboardingProgressFeedback ?? onboardingChecklistStatus.detail}</p>
+            <fieldset disabled={onboardingChecklistDisabled} aria-describedby="caseproof-onboarding-status">
+              <legend>Onboarding checklist</legend>
+              <div className="caseproof-onboarding-step-list">
+                {caseProofOnboardingSteps.map((step) => (
+                  <label key={step.id} className="caseproof-onboarding-step">
+                    <input
+                      type="checkbox"
+                      checked={onboardingCompletedStepIds.includes(step.id)}
+                      onChange={() => {
+                        void toggleOnboardingStep(step.id);
+                      }}
+                    />
+                    <span>{step.label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <span id="caseproof-onboarding-status" className="caseproof-onboarding-status">
+              {onboardingProgressBusy ? "Saving backend progress..." : onboardingChecklistStatus.label}
+            </span>
+          </div>
+          <div className="caseproof-getting-started-context">
+            <h3>Readiness Context</h3>
+            <div className="caseproof-mini-list">
+              {setupChecklist.map((item) => (
+                <MiniRow
+                  key={item.label}
+                  label={item.label}
+                  status={item.status}
+                  detail={item.detail}
+                  tone={item.tone}
+                />
+              ))}
+            </div>
           </div>
         </section>
 
@@ -4749,7 +5071,7 @@ export function CaseProofPage({
             </div>
           </div>
           <div className="caseproof-mini-group">
-            <h3>Closed Onboarding Actions</h3>
+            <h3>Onboarding Boundaries</h3>
             <div className="caseproof-mini-list">
               {labOnboardingBoundaries.map((item) => (
                 <MiniRow
@@ -4794,7 +5116,7 @@ export function CaseProofPage({
             </div>
           </div>
           <div className="caseproof-mini-group">
-            <h3>Closed Checklist State</h3>
+            <h3>Checklist Boundaries</h3>
             <div className="caseproof-mini-list">
               {setupChecklistBoundaries.map((item) => (
                 <MiniRow

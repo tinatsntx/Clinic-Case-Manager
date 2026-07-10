@@ -1,9 +1,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
-import type { CaseProofSyntheticTrialWorkspaceStore } from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
+import {
+  CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  type CaseProofSyntheticTrialWorkspaceStore
+} from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
 
 const ROUTE = "/v1/caseproof/synthetic-trial-workspace";
+const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
 
 type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
@@ -17,9 +21,18 @@ export type MinimizedSyntheticTrialWorkspace = {
   membershipRole: "owner";
 };
 
+export type MinimizedSyntheticTrialWorkspaceOnboardingProgress = {
+  workspaceId: string;
+  completedStepIds: string[];
+  revision: number;
+};
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const QUOTED_UUID_PATTERN =
   /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"$/iu;
+const QUOTED_ONBOARDING_PROGRESS_ETAG_PATTERN =
+  /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(0|[1-9][0-9]*)"$/iu;
+const ONBOARDING_STEP_IDS: ReadonlySet<string> = new Set(CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS);
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -44,7 +57,14 @@ function hasQuery(request: FastifyRequest): boolean {
 }
 
 function hasBody(request: FastifyRequest): boolean {
-  return request.body !== undefined;
+  if (request.body !== undefined) {
+    return true;
+  }
+  const contentLength = request.headers["content-length"];
+  if (contentLength !== undefined && contentLength !== "0") {
+    return true;
+  }
+  return request.headers["transfer-encoding"] !== undefined;
 }
 
 function invalidRequest(reply: FastifyReply) {
@@ -73,6 +93,42 @@ function minimizeWorkspace(workspace: unknown): MinimizedSyntheticTrialWorkspace
     synthetic: true,
     membershipRole: "owner"
   };
+}
+
+function minimizeOnboardingProgress(
+  progress: unknown
+): MinimizedSyntheticTrialWorkspaceOnboardingProgress | null {
+  if (typeof progress !== "object" || progress === null) {
+    return null;
+  }
+  const candidate = progress as Record<string, unknown>;
+  const revision = candidate.revision;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    !Array.isArray(candidate.completedStepIds) ||
+    typeof revision !== "number" ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0
+  ) {
+    return null;
+  }
+  const completedStepIds = candidate.completedStepIds;
+  if (
+    !completedStepIds.every((stepId) => typeof stepId === "string" && ONBOARDING_STEP_IDS.has(stepId)) ||
+    new Set(completedStepIds).size !== completedStepIds.length
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    completedStepIds: [...completedStepIds],
+    revision
+  };
+}
+
+function onboardingProgressEtag(progress: MinimizedSyntheticTrialWorkspaceOnboardingProgress): string {
+  return `"${progress.workspaceId}:${progress.revision}"`;
 }
 
 function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>) {
@@ -128,6 +184,51 @@ function sendResetResult(
   return reply.code(409).send({ error: "conflict" });
 }
 
+function sendOnboardingProgressLookupResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getOnboardingProgressForActor"]>>
+) {
+  if (result.status === "not_found") {
+    return reply.send({ progress: null });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_workspace_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const progress = minimizeOnboardingProgress(result.progress);
+  if (!progress) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header("ETag", onboardingProgressEtag(progress));
+  return reply.send({ progress });
+}
+
+function sendOnboardingProgressSaveResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveOnboardingProgressForActor"]>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_workspace_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const progress = minimizeOnboardingProgress(result.progress);
+  if (!progress) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header("ETag", onboardingProgressEtag(progress));
+  return reply.send({ progress });
+}
+
 function expectedWorkspaceId(request: FastifyRequest): string | null | undefined {
   const header = request.headers["if-match"];
   if (header === undefined) {
@@ -139,6 +240,43 @@ function expectedWorkspaceId(request: FastifyRequest): string | null | undefined
 
   const match = QUOTED_UUID_PATTERN.exec(header.trim());
   return match?.[1] ?? undefined;
+}
+
+function expectedOnboardingProgressVersion(
+  request: FastifyRequest
+): { workspaceId: string; revision: number } | null | undefined {
+  const header = request.headers["if-match"];
+  if (header === undefined) {
+    return null;
+  }
+  if (Array.isArray(header) || typeof header !== "string") {
+    return undefined;
+  }
+
+  const match = QUOTED_ONBOARDING_PROGRESS_ETAG_PATTERN.exec(header.trim());
+  if (!match) {
+    return undefined;
+  }
+  const revision = Number(match[2]);
+  return Number.isSafeInteger(revision) ? { workspaceId: match[1], revision } : undefined;
+}
+
+function completedOnboardingStepIds(request: FastifyRequest): string[] | null {
+  if (typeof request.body !== "object" || request.body === null || Array.isArray(request.body)) {
+    return null;
+  }
+  const body = request.body as Record<string, unknown>;
+  if (Object.keys(body).length !== 1 || !Object.hasOwn(body, "completedStepIds") || !Array.isArray(body.completedStepIds)) {
+    return null;
+  }
+  const completedStepIds = body.completedStepIds;
+  if (
+    !completedStepIds.every((stepId) => typeof stepId === "string" && ONBOARDING_STEP_IDS.has(stepId)) ||
+    new Set(completedStepIds).size !== completedStepIds.length
+  ) {
+    return null;
+  }
+  return [...completedStepIds];
 }
 
 export function registerCaseProofSyntheticTrialWorkspaceRoutes(
@@ -218,6 +356,69 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
       }
 
       return sendResetResult(reply, await store.resetForActor(request.actor!.id, expectedId));
+    }
+  );
+
+  app.get(
+    ONBOARDING_PROGRESS_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply.code(503).send({ error: "synthetic_trial_workspace_store_unavailable" });
+      }
+      return sendOnboardingProgressLookupResult(reply, await store.getOnboardingProgressForActor(request.actor!.id));
+    }
+  );
+
+  app.put(
+    ONBOARDING_PROGRESS_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request)) {
+        return invalidRequest(reply);
+      }
+      const completedStepIds = completedOnboardingStepIds(request);
+      if (!completedStepIds) {
+        return invalidRequest(reply);
+      }
+      const expected = expectedOnboardingProgressVersion(request);
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply.code(503).send({ error: "synthetic_trial_workspace_store_unavailable" });
+      }
+      return sendOnboardingProgressSaveResult(
+        reply,
+        await store.saveOnboardingProgressForActor(
+          request.actor!.id,
+          completedStepIds,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
     }
   );
 }

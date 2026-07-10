@@ -35,6 +35,8 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredCaseProofLabDirectoryCount: "0",
     sourceCaseProofExternalExchangeDraftCount: "0",
     restoredCaseProofExternalExchangeDraftCount: "0",
+    sourceCaseProofSyntheticTrialOnboardingProgressCount: "0",
+    restoredCaseProofSyntheticTrialOnboardingProgressCount: "0",
     sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
     restoredSampleStableId: "11111111-1111-4111-8111-111111111111",
     ...overrides
@@ -181,6 +183,7 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("SELECT count(*) FROM caseproof_account_memberships;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_lab_directory_entries;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_external_exchange_drafts;");
+    expect(commandText).toContain("SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress;");
     expect(commandText).toContain("ORDER BY updated_at DESC, stable_id DESC LIMIT 1");
   });
 
@@ -203,12 +206,14 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "restoredCaseProofMembershipCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofLabDirectoryCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofExternalExchangeDraftCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofSyntheticTrialOnboardingProgressCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialOnboardingProgressCount" }),
       expect.objectContaining({ captureKey: "restoredSampleStableId" })
     ]));
   });
 
   it("passes restore verification when source and restored values match", async () => {
-    const { validateRestoreVerification } = await loadDrill();
+    const { formatRestoreVerificationResult, validateRestoreVerification } = await loadDrill();
     const stableId = "11111111-1111-4111-8111-111111111111";
 
     const result = validateRestoreVerification(validVerificationCaptures({
@@ -220,11 +225,16 @@ describe("web sync database restore drill", () => {
       restoredCaseProofLabDirectoryCount: "3",
       sourceCaseProofExternalExchangeDraftCount: "4",
       restoredCaseProofExternalExchangeDraftCount: "4",
+      sourceCaseProofSyntheticTrialOnboardingProgressCount: "4",
+      restoredCaseProofSyntheticTrialOnboardingProgressCount: "4",
       sourceSampleStableId: stableId,
       restoredSampleStableId: stableId
     }));
 
     expect(result.ok).toBe(true);
+    expect(formatRestoreVerificationResult(result)).toContain(
+      "CaseProof synthetic trial onboarding progress count 4"
+    );
   });
 
   it("fails restore verification when case counts differ", async () => {
@@ -303,6 +313,40 @@ describe("web sync database restore drill", () => {
 
     expect(result.ok).toBe(false);
     expect(result.failures.join(" ")).toContain("CaseProof external exchange draft counts differ");
+  });
+
+  it("fails restore verification when CaseProof synthetic trial onboarding progress counts are empty", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofSyntheticTrialOnboardingProgressCount: ""
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("Source CaseProof synthetic trial onboarding progress count was empty");
+  });
+
+  it("fails restore verification when CaseProof synthetic trial onboarding progress counts are not numeric", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofSyntheticTrialOnboardingProgressCount: "not-a-count"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("Source CaseProof synthetic trial onboarding progress count was not numeric");
+  });
+
+  it("fails restore verification when CaseProof synthetic trial onboarding progress counts differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofSyntheticTrialOnboardingProgressCount: "2",
+      restoredCaseProofSyntheticTrialOnboardingProgressCount: "1"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("CaseProof synthetic trial onboarding progress counts differ");
   });
 
   it("fails restore verification when sample stable IDs differ", async () => {

@@ -1,9 +1,12 @@
+import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "../types";
 import type {
   AuditEvent,
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
   CaseProofSyntheticTrialWorkspace,
+  CaseProofSyntheticTrialOnboardingProgress,
+  CaseProofSyntheticTrialOnboardingStepId,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
   ExtractCasePayload,
@@ -55,6 +58,14 @@ export interface ApiClient {
     created: boolean;
   }>;
   resetCaseProofSyntheticTrialWorkspace(workspaceId: string): Promise<void>;
+  getCaseProofSyntheticTrialOnboardingProgress?(): Promise<{
+    available: boolean;
+    progress: CaseProofSyntheticTrialOnboardingProgress | null;
+  }>;
+  saveCaseProofSyntheticTrialOnboardingProgress?(
+    completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[],
+    expectedProgress: CaseProofSyntheticTrialOnboardingProgress
+  ): Promise<CaseProofSyntheticTrialOnboardingProgress>;
   exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -210,6 +221,43 @@ function parseCaseProofSyntheticTrialWorkspace(value: unknown): CaseProofSynthet
     environment: "demo",
     synthetic: true,
     membershipRole: "owner"
+  };
+}
+
+function parseCaseProofSyntheticTrialOnboardingProgress(
+  value: unknown
+): CaseProofSyntheticTrialOnboardingProgress {
+  if (typeof value !== "object" || value === null) {
+    throw new Error("Malformed synthetic trial onboarding progress response");
+  }
+  const source = value as Record<string, unknown>;
+  if (
+    typeof source.workspaceId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(source.workspaceId) ||
+    !Array.isArray(source.completedStepIds) ||
+    typeof source.revision !== "number" ||
+    !Number.isSafeInteger(source.revision) ||
+    source.revision < 0
+  ) {
+    throw new Error("Malformed synthetic trial onboarding progress response");
+  }
+  const completedStepIds = source.completedStepIds;
+  if (
+    !completedStepIds.every(
+      (stepId) =>
+        typeof stepId === "string" &&
+        (CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS as readonly string[]).includes(stepId)
+    ) ||
+    new Set(completedStepIds).size !== completedStepIds.length
+  ) {
+    throw new Error("Malformed synthetic trial onboarding progress response");
+  }
+  return {
+    workspaceId: source.workspaceId,
+    completedStepIds: CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((stepId) =>
+      completedStepIds.includes(stepId)
+    ),
+    revision: source.revision
   };
 }
 
@@ -465,6 +513,50 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         method: "DELETE",
         headers: { "If-Match": `"${workspaceId}"` }
       });
+    },
+    getCaseProofSyntheticTrialOnboardingProgress: async () => {
+      try {
+        const response = await request<{ progress: unknown | null }>(
+          "/v1/caseproof/synthetic-trial-workspace/onboarding-progress"
+        );
+        return {
+          available: true,
+          progress:
+            response.progress === null
+              ? null
+              : parseCaseProofSyntheticTrialOnboardingProgress(response.progress)
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, progress: null };
+        }
+        throw error;
+      }
+    },
+    saveCaseProofSyntheticTrialOnboardingProgress: async (completedStepIds, expectedProgress) => {
+      const expected = parseCaseProofSyntheticTrialOnboardingProgress(expectedProgress);
+      const canonicalCompletedStepIds = CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((stepId) =>
+        completedStepIds.includes(stepId)
+      );
+      if (
+        completedStepIds.length !== canonicalCompletedStepIds.length ||
+        new Set(completedStepIds).size !== completedStepIds.length
+      ) {
+        throw new Error("Invalid synthetic trial onboarding progress request");
+      }
+      const response = await request<{ progress: unknown }>(
+        "/v1/caseproof/synthetic-trial-workspace/onboarding-progress",
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${expected.workspaceId}:${expected.revision}"` },
+          body: JSON.stringify({ completedStepIds: canonicalCompletedStepIds })
+        }
+      );
+      const saved = parseCaseProofSyntheticTrialOnboardingProgress(response.progress);
+      if (saved.workspaceId !== expected.workspaceId || saved.revision <= expected.revision) {
+        throw new Error("Malformed synthetic trial onboarding progress response");
+      }
+      return saved;
     },
     exportBackendData: () => request<BackendExportDocument>("/v1/exports/backend-data"),
     dryRunIphoneBackup: (payload) =>

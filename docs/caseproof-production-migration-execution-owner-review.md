@@ -13,10 +13,14 @@ The current approved SQL boundary remains:
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
 - `020_caseproof_external_exchange_drafts.sql`
+- `022_caseproof_synthetic_trial_onboarding_progress.sql` (local/test/dev synthetic only)
 - `caseproof_accounts`
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
 - `caseproof_external_exchange_drafts`
+- `caseproof_synthetic_trial_onboarding_progress` (local/test/dev synthetic only)
+
+The `022` migration and table are not evidence of a production migration run and do not authorize a production migration window.
 
 Every production migration run requires a separate exact approval before execution.
 

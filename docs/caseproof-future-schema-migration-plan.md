@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: docs and static guards only. Phase 1 accounts SQL exists as `018_caseproof_accounts.sql`; the Phase 2 lab directory schema-only SQL exists as `019_caseproof_lab_directory.sql` with restore-drill count coverage; and the schema-only external exchange draft SQL exists as `020_caseproof_external_exchange_drafts.sql` with restore-drill count coverage. This plan does not create additional SQL migrations beyond those approved files, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
+Status: docs and static guards only. Phase 1 accounts SQL exists as `018_caseproof_accounts.sql`; the Phase 2 lab directory schema-only SQL exists as `019_caseproof_lab_directory.sql` with restore-drill count coverage; the schema-only external exchange draft SQL exists as `020_caseproof_external_exchange_drafts.sql` with restore-drill count coverage; and `022_caseproof_synthetic_trial_onboarding_progress.sql` exists as an authorized local/test/dev synthetic capability under an existing production-forbidden runtime gate with metadata-only restore-drill count coverage. This plan does not create additional SQL migrations beyond those bounded files, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
 
 ## Purpose
 
@@ -17,6 +17,7 @@ The CaseProof SQL migrations currently approved are:
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
 - `020_caseproof_external_exchange_drafts.sql`
+- `022_caseproof_synthetic_trial_onboarding_progress.sql`
 
 The CaseProof tables currently approved are:
 
@@ -24,8 +25,11 @@ The CaseProof tables currently approved are:
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
 - `caseproof_external_exchange_drafts`
+- `caseproof_synthetic_trial_onboarding_progress`
 
-No additional CaseProof migration beyond these approved schema-only files is approved by this plan.
+The `022_caseproof_synthetic_trial_onboarding_progress.sql` table is an authorized local/test/dev synthetic capability under the existing production-forbidden runtime gate. Its repository presence and restore-drill coverage do not record or authorize a production migration run.
+
+No additional CaseProof migration beyond these bounded files is approved by this plan.
 
 ## Lab Directory Readiness Package
 
@@ -49,6 +53,10 @@ The schema-only external exchange draft migration is documented in:
 - `docs/caseproof-external-exchange-draft-migration-readiness.md`
 
 That package names the migration as `020_caseproof_external_exchange_drafts.sql` and the table as `caseproof_external_exchange_drafts`. It adds only metadata-only schema and restore-drill count coverage. Runtime draft persistence, routes, dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachments, AI behavior, production migration execution, and PHI behavior remain separately gated.
+
+## Synthetic Trial Onboarding Progress Boundary
+
+The repository also contains `022_caseproof_synthetic_trial_onboarding_progress.sql` for `caseproof_synthetic_trial_onboarding_progress`. It is an authorized local/test/dev synthetic capability under the existing production-forbidden runtime gate and adds only bounded synthetic progress metadata plus metadata-only restore-drill count coverage. Its presence does not record or authorize a production migration run, runtime feature enablement, sending, uploads, links, exchange, AI behavior, or PHI behavior.
 
 ## Future Schema Phase Gates
 

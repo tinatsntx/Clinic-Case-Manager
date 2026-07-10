@@ -397,6 +397,33 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(window.location.href).toBe(locationBeforeEvaluation);
     expect(window.history.state).toBe(historyStateBeforeEvaluation);
 
+    const trialReadoutFromHandoff = screen.getByRole("region", { name: "CaseProof trial readout section" });
+    const reviewToTrialReadout = within(reviewToReadout).getByRole("region", {
+      name: "Review-To-Readout Handoff to Trial Readout"
+    });
+    expect(
+      within(reviewToTrialReadout).getByRole("button", { name: "Continue to Trial Readout" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(reviewToTrialReadout).getByRole("button", { name: "Continue to Trial Readout" }));
+    expect(trialReadoutFromHandoff).toHaveFocus();
+    expect(
+      within(screen.getByRole("group", { name: "CaseProof journey stages" })).getByRole("button", {
+        name: "Review"
+      })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(restartedReview).getByRole("progressbar")).toHaveValue(5);
+    expect(
+      within(within(workbench).getByLabelText("Synthetic demo packet inbox")).getByRole("button", {
+        name: "Open SYN-TRIAL-002"
+      })
+    ).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).toBeNull();
+    expect(window.location.href).toBe(locationBeforeEvaluation);
+    expect(window.history.state).toBe(historyStateBeforeEvaluation);
+
     fireEvent.click(within(restartedReview).getByRole("button", { name: "Restart demo" }));
     expect(within(restartedReview).getByRole("progressbar")).toHaveValue(1);
     expect(

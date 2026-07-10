@@ -1388,6 +1388,31 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
   });
 
+  it("pins the Review-To-Readout handoff action to CaseProof and keeps it off operational surfaces", () => {
+    const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
+
+    expect(caseProofPage).toContain("const openTrialReadoutFromReviewHandoff = () => {");
+    expect(caseProofPage).toContain(
+      'openModuleSection("caseproof-trial-readout");'
+    );
+    expect(caseProofPage).toContain(
+      'aria-label="Review-To-Readout Handoff to Trial Readout"'
+    );
+    expect(caseProofPage).toContain('onClick={openTrialReadoutFromReviewHandoff}');
+    expect(caseProofPage).toContain("Continue to Trial Readout");
+
+    for (const surface of [
+      "web/src/pages/DashboardPage.tsx",
+      "web/src/pages/SettingsPage.tsx",
+      "web/src/pages/ExecutiveReportPage.tsx"
+    ]) {
+      const source = readRepoFile(surface);
+      expect(source).not.toContain("openTrialReadoutFromReviewHandoff");
+      expect(source).not.toContain("Continue to Trial Readout");
+      expect(source).not.toContain("Review-To-Readout Handoff to Trial Readout");
+    }
+  });
+
   it("keeps production preflight and PHI gate requiring CASEPROOF_ACCOUNTS_ENABLED=false", () => {
     const productionPreflightSource = readRepoFile("scripts/web-sync-production-preflight.mjs");
     const phiGateSource = readRepoFile("scripts/web-sync-phi-production-gate.mjs");

@@ -3082,6 +3082,10 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-review-handoff");
   };
+  const openTrialReadoutFromReviewHandoff = () => {
+    setActiveModulePhase("review");
+    openModuleSection("caseproof-trial-readout");
+  };
   const openDemoFromEntryCue = () => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -4764,11 +4768,29 @@ export function CaseProofPage({
             </div>
           </div>
         </div>
+        <div
+          className="caseproof-review-continuation"
+          role="region"
+          aria-label="Review-To-Readout Handoff to Trial Readout"
+        >
+          <div>
+            <span>Next review step</span>
+            <h3>Open the trial readout</h3>
+            <p>Carry the visible synthetic proof, blocker translation, and owner follow-up into the existing readout.</p>
+          </div>
+          <button type="button" className="primary-button" onClick={openTrialReadoutFromReviewHandoff}>
+            <ClipboardCheck size={17} />
+            Continue to Trial Readout
+          </button>
+          <small>
+            Viewing aid only. No readout, answer, note, decision, signoff, completion, or runtime transition is saved.
+          </small>
+        </div>
       </section>
 
       <section
         id="caseproof-trial-readout"
-        className="content-band"
+        className="content-band caseproof-review-target"
         aria-label="CaseProof trial readout section"
         tabIndex={-1}
       >

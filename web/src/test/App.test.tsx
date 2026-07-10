@@ -1951,13 +1951,21 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reviewToReadoutHandoffSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(reviewToReadoutHandoffSurface).getByText("AI boundary")).toBeInTheDocument();
     expect(within(reviewToReadoutHandoffSurface).getByText("Off")).toBeInTheDocument();
-    expect(within(reviewToReadoutHandoff).queryByRole("button")).not.toBeInTheDocument();
+    const reviewToTrialReadout = within(reviewToReadoutHandoff).getByRole("region", {
+      name: "Review-To-Readout Handoff to Trial Readout"
+    });
+    expect(
+      within(reviewToTrialReadout).getByRole("button", { name: "Continue to Trial Readout" })
+    ).toBeInTheDocument();
+    expect(within(reviewToTrialReadout).getAllByRole("button")).toHaveLength(1);
     expect(within(reviewToReadoutHandoff).queryByRole("link")).not.toBeInTheDocument();
     expect(within(reviewToReadoutHandoff).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(reviewToReadoutHandoff).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(reviewToReadoutHandoff).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(reviewToReadoutHandoff).queryByRole("combobox")).not.toBeInTheDocument();
     expect(reviewToReadoutHandoff.querySelector("form")).not.toBeInTheDocument();
+    expect(storageSet).not.toHaveBeenCalled();
+    expect(storageRemove).not.toHaveBeenCalled();
 
     const trialReadout = within(mainSurface).getByRole("region", {
       name: "CaseProof trial readout section"

@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { defaultCdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import { DashboardPage } from "../pages/DashboardPage";
 import { ExecutiveReportPage } from "../pages/ExecutiveReportPage";
+import { SettingsPage } from "../pages/SettingsPage";
+
+function expectReviewToReadoutBridgeAbsent() {
+  expect(screen.queryByRole("button", { name: "Continue to Trial Readout" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Review-To-Readout Handoff to Trial Readout" })
+  ).not.toBeInTheDocument();
+}
 
 function expectCaseProofAbsent(container: HTMLElement) {
   expect(container.textContent).not.toMatch(/CaseProof/i);
@@ -37,6 +45,7 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByRole("button", { name: "Continue to Trial Review Worksheet" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Continue to Self-Guided Review" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Continue to Review-To-Readout Handoff" })).not.toBeInTheDocument();
+  expectReviewToReadoutBridgeAbsent();
   expect(screen.queryByRole("region", { name: "CaseProof demo start" })).not.toBeInTheDocument();
   expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
@@ -186,5 +195,30 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.getByRole("heading", { name: "Executive Report" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Executive report preview" })).toBeInTheDocument();
     expectCaseProofAbsent(container);
+  });
+
+  it("keeps the Settings directly mounted surface free of the Review-To-Readout bridge", () => {
+    const { container } = render(
+      <SettingsPage
+        turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
+        onOpenReports={vi.fn()}
+        backendConnected={true}
+        backendService="sync-backend"
+        doctorContactsAvailable={false}
+        pendingReviewsAvailable={false}
+        patientsAvailable={false}
+        taskItemsAvailable={false}
+        operationalAssetsAvailable={false}
+        caseProofAccountScopes={null}
+        caseProofLabDirectoryEntries={null}
+        caseProofLabDirectoryError={false}
+        lastRefreshedAt={null}
+        webBuildLabel="test"
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(container.textContent).toMatch(/CaseProof readiness/i);
+    expectReviewToReadoutBridgeAbsent();
   });
 });

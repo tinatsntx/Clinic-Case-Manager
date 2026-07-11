@@ -35,6 +35,23 @@ export interface CaseProofSyntheticTrialWorkspace {
   membershipRole: "owner";
 }
 
+export interface CaseProofSyntheticTrialInvitePreviewContract {
+  contractVersion: 1;
+  mode: "internal_synthetic_invite_simulation";
+  scope: "current_actor_workspace";
+  ownerReview: "required";
+  landing: "caseproof_trial_start";
+  recipientAccess: "none";
+  delivery: "disabled";
+  workspaceProvisioning: "not_provisioned";
+  externalSharing: "disabled";
+  production: "closed";
+  phi: "excluded";
+  uploads: "excluded";
+  exchange: "excluded";
+  aiRuntime: "excluded";
+}
+
 export const CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS = [
   "review-demo-workflow",
   "inspect-packet-readiness",

@@ -4,6 +4,7 @@ import type {
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
@@ -52,6 +53,11 @@ export interface ApiClient {
   getCaseProofSyntheticTrialWorkspace(): Promise<{
     available: boolean;
     workspace: CaseProofSyntheticTrialWorkspace | null;
+  }>;
+  getCaseProofSyntheticTrialInvitePreview?(): Promise<{
+    available: boolean;
+    workspaceId: string | null;
+    preview: CaseProofSyntheticTrialInvitePreviewContract | null;
   }>;
   createCaseProofSyntheticTrialWorkspace(): Promise<{
     workspace: CaseProofSyntheticTrialWorkspace;
@@ -221,6 +227,69 @@ function parseCaseProofSyntheticTrialWorkspace(value: unknown): CaseProofSynthet
     environment: "demo",
     synthetic: true,
     membershipRole: "owner"
+  };
+}
+
+function parseCaseProofSyntheticTrialInvitePreviewContract(
+  value: unknown
+): CaseProofSyntheticTrialInvitePreviewContract {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial invite preview response");
+  }
+
+  const source = value as Record<string, unknown>;
+  const expectedKeys = [
+    "contractVersion",
+    "mode",
+    "scope",
+    "ownerReview",
+    "landing",
+    "recipientAccess",
+    "delivery",
+    "workspaceProvisioning",
+    "externalSharing",
+    "production",
+    "phi",
+    "uploads",
+    "exchange",
+    "aiRuntime"
+  ];
+  if (
+    Object.keys(source).length !== expectedKeys.length ||
+    !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
+    source.contractVersion !== 1 ||
+    source.mode !== "internal_synthetic_invite_simulation" ||
+    source.scope !== "current_actor_workspace" ||
+    source.ownerReview !== "required" ||
+    source.landing !== "caseproof_trial_start" ||
+    source.recipientAccess !== "none" ||
+    source.delivery !== "disabled" ||
+    source.workspaceProvisioning !== "not_provisioned" ||
+    source.externalSharing !== "disabled" ||
+    source.production !== "closed" ||
+    source.phi !== "excluded" ||
+    source.uploads !== "excluded" ||
+    source.exchange !== "excluded" ||
+    source.aiRuntime !== "excluded"
+  ) {
+    throw new Error("Malformed synthetic trial invite preview response");
+  }
+
+  return {
+    contractVersion: 1,
+    mode: "internal_synthetic_invite_simulation",
+    scope: "current_actor_workspace",
+    ownerReview: "required",
+    landing: "caseproof_trial_start",
+    recipientAccess: "none",
+    delivery: "disabled",
+    workspaceProvisioning: "not_provisioned",
+    externalSharing: "disabled",
+    production: "closed",
+    phi: "excluded",
+    uploads: "excluded",
+    exchange: "excluded",
+    aiRuntime: "excluded"
   };
 }
 
@@ -489,6 +558,36 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
           return { available: false, workspace: null };
+        }
+        throw error;
+      }
+    },
+    getCaseProofSyntheticTrialInvitePreview: async () => {
+      try {
+        const response = await request<{ workspaceId: unknown; preview: unknown }>(
+          "/v1/caseproof/synthetic-trial-workspace/invite-preview"
+        );
+        if (
+          typeof response !== "object" ||
+          response === null ||
+          Array.isArray(response) ||
+          Object.keys(response).length !== 2 ||
+          !Object.prototype.hasOwnProperty.call(response, "workspaceId") ||
+          !Object.prototype.hasOwnProperty.call(response, "preview") ||
+          typeof response.workspaceId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(response.workspaceId) ||
+          response.preview === null
+        ) {
+          throw new Error("Malformed synthetic trial invite preview response");
+        }
+        return {
+          available: true,
+          workspaceId: response.workspaceId,
+          preview: parseCaseProofSyntheticTrialInvitePreviewContract(response.preview)
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspaceId: null, preview: null };
         }
         throw error;
       }

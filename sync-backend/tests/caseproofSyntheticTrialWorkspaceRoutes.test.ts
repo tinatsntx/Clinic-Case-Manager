@@ -8,8 +8,26 @@ import type { CaseProofSyntheticTrialWorkspaceStore } from "../src/platform/case
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const actorId = "actor-from-auth";
 const endpoint = "/v1/caseproof/synthetic-trial-workspace";
+const invitePreviewEndpoint = `${endpoint}/invite-preview`;
 const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
+
+const invitePreview = {
+  contractVersion: 1,
+  mode: "internal_synthetic_invite_simulation",
+  scope: "current_actor_workspace",
+  ownerReview: "required",
+  landing: "caseproof_trial_start",
+  recipientAccess: "none",
+  delivery: "disabled",
+  workspaceProvisioning: "not_provisioned",
+  externalSharing: "disabled",
+  production: "closed",
+  phi: "excluded",
+  uploads: "excluded",
+  exchange: "excluded",
+  aiRuntime: "excluded"
+};
 
 const workspaceRecord = (extra: Record<string, unknown> = {}) => ({
   workspaceId,
@@ -174,6 +192,129 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({ error: "not_found" });
     expect(store.calls).toEqual([]);
+  });
+
+  it("returns 404 for invite preview before auth or store access when disabled", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store, { caseProofSyntheticTrialWorkspaceEnabled: false, devAuthEnabled: false });
+    apps.push(app);
+
+    const response = await app.inject({ method: "GET", url: invitePreviewEndpoint });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "not_found" });
+    expect(store.calls).toEqual([]);
+  });
+
+  it("requires auth, accepts viewer+, derives the exact actor, and returns only the invite preview contract", async () => {
+    const unauthenticatedStore = new FakeStore();
+    const unauthenticatedApp = buildRouteApp(unauthenticatedStore, { devAuthEnabled: false });
+    apps.push(unauthenticatedApp);
+    const unauthenticated = await unauthenticatedApp.inject({ method: "GET", url: invitePreviewEndpoint });
+    expect(unauthenticated.statusCode).toBe(401);
+    expect(unauthenticated.json()).toEqual({ error: "authentication_required" });
+    expect(unauthenticatedStore.calls).toEqual([]);
+
+    for (const role of ["viewer", "operator", "admin"] as const) {
+      const store = new FakeStore();
+      store.lookupResult = { status: "ready", workspace: workspaceRecord({ phi: "do-not-return" }) };
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({
+        method: "GET",
+        url: invitePreviewEndpoint,
+        headers: { ...authHeaders(role), "x-caseproof-actor-id": "spoofed-header" }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ workspaceId, preview: invitePreview });
+      expect(Object.keys(response.json())).toEqual(["workspaceId", "preview"]);
+      expect(Object.keys(response.json().preview)).toEqual(Object.keys(invitePreview));
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(response.headers.vary).toContain("Authorization");
+      expect(response.headers.vary).toContain("X-Dev-User");
+      expect(response.headers.vary).toContain("X-Dev-Role");
+      expect(store.calls).toEqual([{ method: "get", actorId }]);
+    }
+  });
+
+  it("rejects invite preview query and body input before store access", async () => {
+    for (const request of [
+      { url: `${invitePreviewEndpoint}?workspaceId=${workspaceId}` },
+      {
+        url: invitePreviewEndpoint,
+        headers: { "content-type": "application/json", "content-length": "22" },
+        payload: JSON.stringify({ recipient: "spoofed" })
+      }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({
+        method: "GET",
+        url: request.url,
+        headers: { ...authHeaders(), ...request.headers },
+        payload: request.payload
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_request" });
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE"] as const)(
+    "does not expose a %s invite preview write path",
+    async (method) => {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({
+        method,
+        url: invitePreviewEndpoint,
+        headers: authHeaders()
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(store.calls).toEqual([]);
+    }
+  );
+
+  it("requires one exact active actor-owned workspace for invite preview and fails closed", async () => {
+    for (const [result, expectedCode, expectedBody] of [
+      [{ status: "not_found" }, 409, { error: "workspace_required" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [{ status: "unavailable" }, 503, { error: "synthetic_trial_workspace_store_unavailable" }],
+      [
+        { status: "ready", workspace: workspaceRecord({ workspaceId: "unsafe-workspace-id" }) },
+        409,
+        { error: "conflict" }
+      ]
+    ] as const) {
+      const store = new FakeStore();
+      store.lookupResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({ method: "GET", url: invitePreviewEndpoint, headers: authHeaders() });
+
+      expect(response.statusCode).toBe(expectedCode);
+      expect(response.json()).toEqual(expectedBody);
+      expect(store.calls).toEqual([{ method: "get", actorId }]);
+    }
+
+    const missingStoreApp = buildRouteApp(undefined);
+    apps.push(missingStoreApp);
+    const missingStore = await missingStoreApp.inject({
+      method: "GET",
+      url: invitePreviewEndpoint,
+      headers: authHeaders()
+    });
+    expect(missingStore.statusCode).toBe(503);
+    expect(missingStore.json()).toEqual({ error: "synthetic_trial_workspace_store_unavailable" });
   });
 
   it("allows viewer, operator, and admin GET access and uses the authenticated actor id", async () => {

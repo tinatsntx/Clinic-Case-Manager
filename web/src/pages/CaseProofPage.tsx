@@ -55,6 +55,11 @@ import {
   type CaseProofSyntheticTrialWorkspaceDraft
 } from "../domain/caseProofSyntheticTrialWorkspaceDraft";
 import {
+  createSyntheticCaseProofTrialInvitePreview,
+  markSyntheticCaseProofTrialInvitePreviewReviewed,
+  type CaseProofSyntheticTrialInvitePreview
+} from "../domain/caseProofSyntheticTrialInvitePreview";
+import {
   clearSyntheticCaseProofTrialWorkspaceDraft,
   loadSyntheticCaseProofTrialWorkspaceDraft,
   saveSyntheticCaseProofTrialWorkspaceDraft,
@@ -88,6 +93,7 @@ type CaseProofTrialWorkspaceClient = Pick<
     Pick<
       ApiClient,
       | "getCaseProofSyntheticTrialOnboardingProgress"
+      | "getCaseProofSyntheticTrialInvitePreview"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
     >
   >;
@@ -526,14 +532,24 @@ export function CaseProofPage({
     );
   const [onboardingProgressBusy, setOnboardingProgressBusy] = useState(false);
   const [onboardingProgressFeedback, setOnboardingProgressFeedback] = useState<string | null>(null);
+  const [syntheticInvitePreview, setSyntheticInvitePreview] =
+    useState<CaseProofSyntheticTrialInvitePreview | null>(null);
+  const [syntheticInvitePreviewBusy, setSyntheticInvitePreviewBusy] = useState(false);
+  const [syntheticInvitePreviewFeedback, setSyntheticInvitePreviewFeedback] = useState<string | null>(null);
+  const [focusInvitePreviewAfterPrepare, setFocusInvitePreviewAfterPrepare] = useState(false);
+  const [focusInvitePreviewStatusAfterReview, setFocusInvitePreviewStatusAfterReview] = useState(false);
+  const [focusInvitePreviewPrepareAfterReset, setFocusInvitePreviewPrepareAfterReset] = useState(false);
   const [onboardingProgressScope, setOnboardingProgressScope] = useState(() => ({
     client: trialWorkspaceClient,
     actorKey: trialWorkspaceActorKey
   }));
   const trialWorkspaceClientRef = useRef(trialWorkspaceClient);
   const trialWorkspaceActorKeyRef = useRef(trialWorkspaceActorKey);
+  const canManageTrialWorkspaceRef = useRef(canManageTrialWorkspace);
+  const syntheticInvitePreviewGenerationRef = useRef(0);
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
+  canManageTrialWorkspaceRef.current = canManageTrialWorkspace;
   const onboardingWorkspaceIdRef = useRef<string | null>(
     trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
   );
@@ -551,6 +567,9 @@ export function CaseProofPage({
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
   const prepareTrialWorkspaceButtonRef = useRef<HTMLButtonElement>(null);
+  const invitePreviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const invitePreviewStatusRef = useRef<HTMLDivElement>(null);
+  const invitePreviewPrepareButtonRef = useRef<HTMLButtonElement>(null);
   const guidedReviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
   const visibleSyntheticTrialPackets = filterSyntheticCaseProofTrialPackets(
@@ -561,6 +580,16 @@ export function CaseProofPage({
     visibleSyntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
     visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
+  const activeTrialWorkspaceId =
+    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null;
+  const selectedSyntheticPacketLabelRef = useRef(selectedSyntheticPacket.packetLabel);
+  selectedSyntheticPacketLabelRef.current = selectedSyntheticPacket.packetLabel;
+  const currentSyntheticInvitePreview =
+    syntheticInvitePreview &&
+    activeTrialWorkspaceId === syntheticInvitePreview.workspaceId &&
+    selectedSyntheticPacket.packetLabel === syntheticInvitePreview.packetLabel
+      ? syntheticInvitePreview
+      : null;
   const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(selectedSyntheticPacket);
   const trialWorkspaceDraftMatchesSelection =
     trialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
@@ -703,6 +732,40 @@ export function CaseProofPage({
     trialWorkspaceRuntime.status,
     trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
   ]);
+  useEffect(() => {
+    syntheticInvitePreviewGenerationRef.current += 1;
+    setSyntheticInvitePreview(null);
+    setSyntheticInvitePreviewBusy(false);
+    setSyntheticInvitePreviewFeedback(null);
+    setFocusInvitePreviewAfterPrepare(false);
+    setFocusInvitePreviewStatusAfterReview(false);
+    setFocusInvitePreviewPrepareAfterReset(false);
+  }, [
+    activeTrialWorkspaceId,
+    canManageTrialWorkspace,
+    selectedSyntheticPacket.packetLabel,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
+  useEffect(() => {
+    if (currentSyntheticInvitePreview && focusInvitePreviewAfterPrepare) {
+      invitePreviewHeadingRef.current?.focus();
+      invitePreviewHeadingRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      setFocusInvitePreviewAfterPrepare(false);
+    }
+  }, [currentSyntheticInvitePreview, focusInvitePreviewAfterPrepare]);
+  useEffect(() => {
+    if (currentSyntheticInvitePreview?.phase === "reviewed" && focusInvitePreviewStatusAfterReview) {
+      invitePreviewStatusRef.current?.focus();
+      setFocusInvitePreviewStatusAfterReview(false);
+    }
+  }, [currentSyntheticInvitePreview, focusInvitePreviewStatusAfterReview]);
+  useEffect(() => {
+    if (!currentSyntheticInvitePreview && focusInvitePreviewPrepareAfterReset) {
+      invitePreviewPrepareButtonRef.current?.focus();
+      setFocusInvitePreviewPrepareAfterReset(false);
+    }
+  }, [currentSyntheticInvitePreview, focusInvitePreviewPrepareAfterReset]);
   useEffect(() => {
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus();
@@ -1721,18 +1784,66 @@ export function CaseProofPage({
       detail: "Production remains blocked until explicit owner, PHI, account, lab, support, rollback, and production-flag gates are proven."
     }
   ];
+  const invitePreviewSummary: CaseProofSignal = syntheticInvitePreviewBusy
+    ? {
+        label: "Internal invite simulation",
+        status: "Preparing",
+        tone: "neutral",
+        detail: "The active actor-owned workspace is being verified before any preview appears."
+      }
+    : currentSyntheticInvitePreview?.phase === "reviewed"
+      ? {
+          label: "Internal invite simulation",
+          status: "Reviewed in session",
+          tone: "good",
+          detail: "The fixed synthetic preview was reviewed in this browser session; no approval or invite state was saved."
+        }
+      : currentSyntheticInvitePreview
+        ? {
+            label: "Internal invite simulation",
+            status: "Ready for review",
+            tone: "warn",
+            detail: "A fixed synthetic preview is open for owner review with every delivery and provisioning path closed."
+          }
+        : !activeTrialWorkspaceId
+          ? {
+              label: "Internal invite simulation",
+              status: "Workspace required",
+              tone: "warn",
+              detail: "Create or restore the actor-owned synthetic workspace before preparing the internal preview."
+            }
+          : !trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview
+            ? {
+                label: "Internal invite simulation",
+                status: "Unavailable",
+                tone: "neutral",
+                detail: "This environment does not expose the read-only internal preview contract."
+              }
+            : !canManageTrialWorkspace
+              ? {
+                  label: "Internal invite simulation",
+                  status: "View only",
+                  tone: "neutral",
+                  detail: "Operator or admin access is required to open and mark the session-only owner review."
+                }
+              : {
+                  label: "Internal invite simulation",
+                  status: "Ready to preview",
+                  tone: "good",
+                  detail: "The selected fixed synthetic trial can be previewed without collecting a recipient or creating an invite."
+                };
   const labInviteReadiness: CaseProofSignal[] = [
     {
       label: "Invite purpose",
-      status: "Defined only",
-      tone: "good",
-      detail: "A future trial invite would grant synthetic workspace review only after owner scope is approved."
+      status: activeTrialWorkspaceId ? "Internal simulation" : "Defined only",
+      tone: activeTrialWorkspaceId ? "good" : "neutral",
+      detail: "The fixed preview demonstrates synthetic workspace review without creating recipient access, delivery, or approval."
     },
     {
       label: "Recipient review",
-      status: "Owner-held",
-      tone: "warn",
-      detail: "Lab contact, role, and recipient approval stay outside the app until a separate gated invite slice exists."
+      status: currentSyntheticInvitePreview?.phase === "reviewed" ? "Reviewed in session" : "Owner-held",
+      tone: currentSyntheticInvitePreview?.phase === "reviewed" ? "good" : "warn",
+      detail: "No lab contact is collected. Session review checks the preview wording only and grants no access."
     },
     {
       label: "Workspace landing",
@@ -1762,9 +1873,9 @@ export function CaseProofPage({
     },
     {
       label: "Trial state",
-      status: "Not saved",
+      status: currentSyntheticInvitePreview ? "Session only" : "Not saved",
       tone: "warn",
-      detail: "No acceptance, checklist state, setup note, staging request, or pilot decision is captured."
+      detail: "Preview and review posture reset with this browser session; no acceptance, invite, setup note, or decision is saved."
     },
     {
       label: "Runtime path",
@@ -3471,6 +3582,127 @@ export function CaseProofPage({
   ) =>
     isCurrentTrialWorkspaceOperation(client, actorKey) &&
     onboardingWorkspaceIdRef.current === workspaceId;
+  const isCurrentInvitePreviewOperation = (
+    client: CaseProofTrialWorkspaceClient,
+    actorKey: string | null,
+    workspaceId: string,
+    packetLabel: string,
+    generation: number
+  ) =>
+    syntheticInvitePreviewGenerationRef.current === generation &&
+    canManageTrialWorkspaceRef.current &&
+    isCurrentTrialWorkspaceOperation(client, actorKey) &&
+    onboardingWorkspaceIdRef.current === workspaceId &&
+    selectedSyntheticPacketLabelRef.current === packetLabel;
+  const openInternalInvitePreview = () => {
+    setActiveModulePhase("start");
+    openModuleSection("caseproof-lab-invite");
+  };
+  const prepareInternalInvitePreview = async () => {
+    const loadInvitePreview = trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview;
+    if (
+      !trialWorkspaceClient ||
+      !loadInvitePreview ||
+      !canManageTrialWorkspace ||
+      syntheticInvitePreviewBusy ||
+      trialWorkspaceRuntime.status !== "ready"
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedWorkspaceId = trialWorkspaceRuntime.workspace.workspaceId;
+    const expectedPacket = selectedSyntheticPacket;
+    const operationGeneration = syntheticInvitePreviewGenerationRef.current + 1;
+    syntheticInvitePreviewGenerationRef.current = operationGeneration;
+    setSyntheticInvitePreviewBusy(true);
+    setSyntheticInvitePreviewFeedback(null);
+    try {
+      const result = await loadInvitePreview();
+      if (
+        !isCurrentInvitePreviewOperation(
+          operationClient,
+          operationActorKey,
+          expectedWorkspaceId,
+          expectedPacket.packetLabel,
+          operationGeneration
+        )
+      ) {
+        return;
+      }
+      if (!result.available || !result.preview || !result.workspaceId) {
+        setSyntheticInvitePreview(null);
+        setSyntheticInvitePreviewFeedback(
+          "Internal invite simulation is unavailable in this environment. No invite record was created."
+        );
+        return;
+      }
+      if (result.workspaceId !== expectedWorkspaceId) {
+        setSyntheticInvitePreview(null);
+        setSyntheticInvitePreviewFeedback(
+          "The active synthetic workspace changed before preview verification completed. Refresh the workspace before trying again."
+        );
+        return;
+      }
+      setSyntheticInvitePreview(
+        createSyntheticCaseProofTrialInvitePreview(result.preview, result.workspaceId, expectedPacket)
+      );
+      setSyntheticInvitePreviewFeedback(
+        "Internal synthetic invite preview prepared for owner review. Nothing was created, provisioned, or sent."
+      );
+      setFocusInvitePreviewAfterPrepare(true);
+    } catch {
+      if (
+        isCurrentInvitePreviewOperation(
+          operationClient,
+          operationActorKey,
+          expectedWorkspaceId,
+          expectedPacket.packetLabel,
+          operationGeneration
+        )
+      ) {
+        setSyntheticInvitePreview(null);
+        setSyntheticInvitePreviewFeedback(
+          "Internal invite preview could not be verified against the active workspace. No session review was recorded."
+        );
+      }
+    } finally {
+      if (
+        isCurrentInvitePreviewOperation(
+          operationClient,
+          operationActorKey,
+          expectedWorkspaceId,
+          expectedPacket.packetLabel,
+          operationGeneration
+        )
+      ) {
+        setSyntheticInvitePreviewBusy(false);
+      }
+    }
+  };
+  const markInternalInvitePreviewReviewed = () => {
+    if (!currentSyntheticInvitePreview || !canManageTrialWorkspace || syntheticInvitePreviewBusy) {
+      return;
+    }
+    setSyntheticInvitePreview(
+      markSyntheticCaseProofTrialInvitePreviewReviewed(currentSyntheticInvitePreview)
+    );
+    setSyntheticInvitePreviewFeedback(
+      "Preview reviewed for this browser session. This is not approval, authorization, provisioning, or delivery."
+    );
+    setFocusInvitePreviewStatusAfterReview(true);
+  };
+  const resetInternalInvitePreview = () => {
+    if (!currentSyntheticInvitePreview || !canManageTrialWorkspace || syntheticInvitePreviewBusy) {
+      return;
+    }
+    setSyntheticInvitePreview(null);
+    setSyntheticInvitePreviewFeedback(
+      "Internal invite preview reset. No backend invite, recipient, token, link, or delivery state existed."
+    );
+    setFocusInvitePreviewPrepareAfterReset(true);
+  };
   const createSyntheticTrialWorkspace = async () => {
     if (!trialWorkspaceClient || !canManageTrialWorkspace || trialWorkspaceRuntimeBusy) {
       return;
@@ -4110,6 +4342,16 @@ export function CaseProofPage({
                 >
                   <Play size={17} />
                   Continue workspace
+                </button>
+              ) : null}
+              {trialWorkspaceRuntime.status === "ready" ? (
+                <button
+                  type="button"
+                  onClick={openInternalInvitePreview}
+                  disabled={trialWorkspaceRuntimeBusy}
+                >
+                  <ShieldCheck size={17} />
+                  Invite preview
                 </button>
               ) : null}
               {trialWorkspaceRuntime.status === "ready" && canManageTrialWorkspace ? (
@@ -5006,9 +5248,9 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Lab Invite Readiness</h2>
-            <span>Read-only synthetic preview of future trial invite expectations and closed actions.</span>
+            <span>Actor-workspace validated internal simulation with recipient and delivery paths closed.</span>
           </div>
-          <StatusPill tone="warn">Preview only</StatusPill>
+          <StatusPill tone={invitePreviewSummary.tone}>{invitePreviewSummary.status}</StatusPill>
         </div>
         <div className="caseproof-trial-path" role="region" aria-label="CaseProof lab invite readiness surface">
           <div className="caseproof-mini-group">
@@ -5039,6 +5281,113 @@ export function CaseProofPage({
               ))}
             </div>
           </div>
+          <section
+            className="caseproof-invite-simulation"
+            role="region"
+            aria-label="Internal synthetic invite simulation"
+          >
+            <div className="caseproof-invite-simulation-heading">
+              <div>
+                <span>Session-only owner review</span>
+                <h3 ref={invitePreviewHeadingRef} tabIndex={-1}>Internal Invite Simulation</h3>
+              </div>
+              <StatusPill tone={invitePreviewSummary.tone}>{invitePreviewSummary.status}</StatusPill>
+            </div>
+            {currentSyntheticInvitePreview ? (
+              <>
+                <div className="caseproof-invite-simulation-facts" aria-label="Internal invite preview facts">
+                  <div>
+                    <span>Trial lab</span>
+                    <strong>{currentSyntheticInvitePreview.labLabel}</strong>
+                  </div>
+                  <div>
+                    <span>Demo packet</span>
+                    <strong>{currentSyntheticInvitePreview.packetLabel}</strong>
+                  </div>
+                  <div>
+                    <span>Scope</span>
+                    <strong>{currentSyntheticInvitePreview.scopeLabel}</strong>
+                  </div>
+                  <div>
+                    <span>Data</span>
+                    <strong>{currentSyntheticInvitePreview.dataLabel}</strong>
+                  </div>
+                  <div>
+                    <span>Delivery</span>
+                    <strong>{currentSyntheticInvitePreview.deliveryLabel}</strong>
+                  </div>
+                  <div>
+                    <span>Recipient access</span>
+                    <strong>{currentSyntheticInvitePreview.recipientAccessLabel}</strong>
+                  </div>
+                  <div>
+                    <span>Landing</span>
+                    <strong>{currentSyntheticInvitePreview.landingLabel}</strong>
+                  </div>
+                  <div>
+                    <span>Provisioning</span>
+                    <strong>{currentSyntheticInvitePreview.provisioningLabel}</strong>
+                  </div>
+                </div>
+                <div className="caseproof-invite-simulation-next">
+                  <span>Next safe action</span>
+                  <strong>{currentSyntheticInvitePreview.nextAction}</strong>
+                </div>
+                {canManageTrialWorkspace ? (
+                  <div className="caseproof-invite-simulation-actions">
+                    {currentSyntheticInvitePreview.phase === "preview_open" ? (
+                      <button type="button" onClick={markInternalInvitePreviewReviewed}>
+                        <ShieldCheck size={17} />
+                        Mark preview reviewed
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="caseproof-workspace-remove-button"
+                      onClick={resetInternalInvitePreview}
+                    >
+                      <RotateCcw size={17} />
+                      Reset preview
+                    </button>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <div className="caseproof-invite-simulation-empty">
+                <div>
+                  <strong>{invitePreviewSummary.status}</strong>
+                  <span>{invitePreviewSummary.detail}</span>
+                </div>
+                {activeTrialWorkspaceId &&
+                canManageTrialWorkspace &&
+                trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview ? (
+                  <button
+                    ref={invitePreviewPrepareButtonRef}
+                    type="button"
+                    onClick={() => void prepareInternalInvitePreview()}
+                    disabled={syntheticInvitePreviewBusy}
+                  >
+                    <ClipboardCheck size={17} />
+                    {syntheticInvitePreviewBusy ? "Preparing preview" : "Prepare internal preview"}
+                  </button>
+                ) : null}
+              </div>
+            )}
+            <div
+              ref={invitePreviewStatusRef}
+              className="caseproof-invite-simulation-status"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              tabIndex={-1}
+            >
+              {syntheticInvitePreviewFeedback ?? invitePreviewSummary.detail}
+            </div>
+            <small>
+              No recipient identity, invite record, token, email, public link, acceptance route, account change, or delivery
+              path exists. Review state lives only in this browser session.
+            </small>
+          </section>
         </div>
       </section>
 

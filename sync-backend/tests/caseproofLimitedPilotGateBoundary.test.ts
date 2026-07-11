@@ -152,9 +152,28 @@ describe("CaseProof limited pilot gate boundary", () => {
     expect(
       matchingFiles(
         clientFiles,
-        /caseProofLimitedPilot|CASEPROOF_LIMITED_PILOT|pilotStart|startPilot|start pilot|enablePilot|enable pilot|publicLink|uploadAttachment|attachmentStorage|aiRuntime|sendCase|labExchange|localStorage\.setItem\(["'][^"']*pilot|sessionStorage\.setItem\(["'][^"']*pilot/iu
+        /caseProofLimitedPilot|CASEPROOF_LIMITED_PILOT|pilotStart|startPilot|start pilot|enablePilot|enable pilot|publicLink|uploadAttachment|attachmentStorage|sendCase|labExchange|localStorage\.setItem\(["'][^"']*pilot|sessionStorage\.setItem\(["'][^"']*pilot/iu
       )
     ).toEqual([]);
+
+    const allowedAiRuntimeLines = new Map<string, ReadonlySet<string>>([
+      [
+        "web/src/api/client.ts",
+        new Set(['"aiRuntime"', 'source.aiRuntime !== "excluded"', 'aiRuntime: "excluded"'])
+      ],
+      ["web/src/api/syntheticTrialWorkspace.test.ts", new Set(['aiRuntime: "excluded"'])],
+      ["web/src/domain/caseProofSyntheticTrialInvitePreview.ts", new Set(['aiRuntime: "excluded"'])],
+      ["web/src/types.ts", new Set(['aiRuntime: "excluded";'])]
+    ]);
+    const unexpectedAiRuntimeLines = clientFiles.flatMap((relativePath) =>
+      readRepoFile(relativePath)
+        .split(/\r?\n/u)
+        .map((line, index) => ({ line: line.trim(), lineNumber: index + 1 }))
+        .filter(({ line }) => line.includes("aiRuntime"))
+        .filter(({ line }) => !allowedAiRuntimeLines.get(relativePath)?.has(line))
+        .map(({ lineNumber }) => `${relativePath}:${lineNumber}`)
+    );
+    expect(unexpectedAiRuntimeLines).toEqual([]);
   });
 
   it("documents the gate as non-runtime and keeps real pilot start blocked", () => {

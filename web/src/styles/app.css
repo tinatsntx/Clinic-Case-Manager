@@ -880,7 +880,7 @@ label {
 }
 
 .caseproof-workspace-runtime-actions button {
-  min-height: 40px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1808,6 +1808,113 @@ label {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   margin-top: 14px;
+}
+
+.caseproof-invite-simulation {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-invite-simulation-heading,
+.caseproof-invite-simulation-empty,
+.caseproof-invite-simulation-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.caseproof-invite-simulation-heading > div,
+.caseproof-invite-simulation-empty > div,
+.caseproof-invite-simulation-next {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.caseproof-invite-simulation-heading span,
+.caseproof-invite-simulation-empty span,
+.caseproof-invite-simulation-facts span,
+.caseproof-invite-simulation-next span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+}
+
+.caseproof-invite-simulation-heading h3 {
+  margin: 0;
+  color: var(--ccm-text);
+  font-size: 1rem;
+}
+
+.caseproof-invite-simulation-heading h3:focus,
+.caseproof-invite-simulation-status:focus {
+  outline: 3px solid rgba(0, 94, 162, 0.22);
+  outline-offset: 3px;
+}
+
+.caseproof-invite-simulation-empty {
+  padding: 12px;
+  border-left: 3px solid var(--ccm-primary-blue);
+  background: var(--ccm-soft-surface);
+}
+
+.caseproof-invite-simulation-facts {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.caseproof-invite-simulation-facts > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ccm-divider);
+}
+
+.caseproof-invite-simulation-facts strong,
+.caseproof-invite-simulation-next strong,
+.caseproof-invite-simulation-empty strong,
+.caseproof-invite-simulation-status,
+.caseproof-invite-simulation > small {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-invite-simulation-next {
+  padding: 10px 12px;
+  border-left: 3px solid #1f784c;
+  background: rgba(231, 246, 238, 0.72);
+}
+
+.caseproof-invite-simulation-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.caseproof-invite-simulation-actions button,
+.caseproof-invite-simulation-empty button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.caseproof-invite-simulation-status {
+  color: var(--ccm-secondary-text);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.caseproof-invite-simulation > small {
+  color: var(--ccm-secondary-text);
+  line-height: 1.4;
 }
 
 .caseproof-review-target:focus {
@@ -3898,6 +4005,9 @@ textarea {
   .caseproof-workspace-draft-empty,
   .caseproof-workspace-runtime,
   .caseproof-workspace-preview-actions,
+  .caseproof-invite-simulation-heading,
+  .caseproof-invite-simulation-empty,
+  .caseproof-invite-simulation-actions,
   .caseproof-guided-review-card-heading {
     display: grid;
   }
@@ -3906,7 +4016,10 @@ textarea {
   .caseproof-workspace-draft-empty-actions button,
   .caseproof-workspace-runtime-actions,
   .caseproof-workspace-runtime-actions button,
-  .caseproof-workspace-preview-actions button {
+  .caseproof-workspace-preview-actions button,
+  .caseproof-invite-simulation-actions,
+  .caseproof-invite-simulation-actions button,
+  .caseproof-invite-simulation-empty button {
     width: 100%;
   }
 
@@ -3916,6 +4029,7 @@ textarea {
 
   .caseproof-guided-review-progress,
   .caseproof-onboarding-progress-summary,
+  .caseproof-invite-simulation-facts,
   .caseproof-guided-review-evidence {
     grid-template-columns: 1fr;
   }

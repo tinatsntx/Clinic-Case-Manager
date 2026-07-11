@@ -5,7 +5,7 @@ Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-M0 stable baseline is complete and M1 provides a visible synthetic journey. M2 is in progress: an authenticated actor-scoped synthetic trial workspace can be created, read, continued, and reset in non-production environments behind a production-fail-closed gate, and its four-step Getting Started progress now persists across reloads with actor/workspace isolation and revision conflict protection. It stores only a generic demo account, owner membership, and canonical checklist booleans, fails closed on ambiguous or replaced workspace state, and remains visible inside the existing workbench. The next graduation requirement is an internal synthetic invite simulation and owner-reviewed preview only; recipient PII, invite tokens, public links, email or external delivery, production behavior, PHI, sending, uploads, real exchange, and AI runtime remain closed.
+M0 stable baseline is complete and M1 provides a visible synthetic journey. M2 is complete locally pending publish proof: the actor-scoped synthetic trial workspace lifecycle and persisted four-step Getting Started progress are complete, and the final M2 capability is an internal synthetic invite simulation with a backend GET-only actor-workspace-validated preview contract and React-session-only browser prepare/review/reset state. There is no recipient identity/input, invitation token or public link, email/delivery, acceptance/redemption, workspace provisioning, storage/write, PHI, uploads, external exchange, AI runtime, or production enablement. The proven onboarding baseline is commit `967ae9ffb29ee86678250e79835faa5a66613528`; exact-SHA Web Sync CI run `29130524133` passed all five jobs. Full local backend (211 files / 1,773 tests), web (29 files / 442 tests), both builds, Compose config, and 1280px/390px/320px browser QA pass; guarded publish and exact-SHA CI remain. After merge, the next mission is M3 synthetic staging rehearsal with seed/reset, smoke, isolation, audit, backup/restore, rollback, support, and kill criteria, still without production enablement.
 
 ## Why this vision exists
 
@@ -32,7 +32,7 @@ A dental lab can receive a complete case packet, block production when required 
 
 A technician, assistant, doctor, scheduler, lab manager, and owner can see the same case truth through the module that matches their job.
 
-A trial lab can accept an invite, enter a synthetic/demo-safe CaseProof workspace, follow a Getting Started checklist, inspect the demo workflow, and know the next setup step without PHI, production exchange, sending, uploads, public links, or AI runtime on real cases.
+A trial lab should eventually be able to accept an invite and enter a synthetic/demo-safe CaseProof workspace through a future controlled, owner-approved flow. That acceptance/redemption and workspace entry behavior is not current; today the invite surface is only an internal preview. The future flow would include a Getting Started checklist and demo workflow without PHI, production exchange, sending, uploads, public links, or AI runtime on real cases.
 
 ## Product Promise
 

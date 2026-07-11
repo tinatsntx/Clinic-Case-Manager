@@ -3,6 +3,7 @@ import { ApiError, createApiClient } from "./client";
 
 const path = "http://test.local/v1/caseproof/synthetic-trial-workspace";
 const onboardingProgressPath = `${path}/onboarding-progress`;
+const invitePreviewPath = `${path}/invite-preview`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -15,6 +16,23 @@ const onboardingProgress = {
   workspaceId: workspace.workspaceId,
   completedStepIds: ["review-demo-workflow", "identify-next-safe-action"],
   revision: 3
+} as const;
+
+const invitePreview = {
+  contractVersion: 1,
+  mode: "internal_synthetic_invite_simulation",
+  scope: "current_actor_workspace",
+  ownerReview: "required",
+  landing: "caseproof_trial_start",
+  recipientAccess: "none",
+  delivery: "disabled",
+  workspaceProvisioning: "not_provisioned",
+  externalSharing: "disabled",
+  production: "closed",
+  phi: "excluded",
+  uploads: "excluded",
+  exchange: "excluded",
+  aiRuntime: "excluded"
 } as const;
 
 function response(status: number, body: unknown) {
@@ -68,6 +86,39 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       available: true,
       workspace: null
     });
+  });
+
+  it("gets the exact synthetic invite preview contract and returns unavailable for a 404", async () => {
+    fetchMock.mockResolvedValueOnce(response(200, { workspaceId: workspace.workspaceId, preview: invitePreview }));
+    await expect(makeClient().getCaseProofSyntheticTrialInvitePreview!()).resolves.toEqual({
+      available: true,
+      workspaceId: workspace.workspaceId,
+      preview: invitePreview
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(invitePreviewPath, expect.objectContaining({ credentials: "omit" }));
+
+    fetchMock.mockResolvedValueOnce(response(404, { error: "not_found" }));
+    await expect(makeClient().getCaseProofSyntheticTrialInvitePreview!()).resolves.toEqual({
+      available: false,
+      workspaceId: null,
+      preview: null
+    });
+  });
+
+  it("fails closed for missing, null, malformed, or extra invite preview fields", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { workspaceId: workspace.workspaceId, preview: null }))
+      .mockResolvedValueOnce(response(200, { preview: invitePreview }))
+      .mockResolvedValueOnce(response(200, { workspaceId: "unsafe", preview: invitePreview }))
+      .mockResolvedValueOnce(response(200, { workspaceId: workspace.workspaceId, preview: { ...invitePreview, delivery: "enabled" } }))
+      .mockResolvedValueOnce(response(200, { workspaceId: workspace.workspaceId, preview: { ...invitePreview, extra: true } }))
+      .mockResolvedValueOnce(response(200, { workspaceId: workspace.workspaceId, preview: invitePreview, extra: true }));
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await expect(makeClient().getCaseProofSyntheticTrialInvitePreview!()).rejects.toThrow(
+        "Malformed synthetic trial invite preview response"
+      );
+    }
   });
 
   it("creates a valid workspace and rejects malformed responses", async () => {

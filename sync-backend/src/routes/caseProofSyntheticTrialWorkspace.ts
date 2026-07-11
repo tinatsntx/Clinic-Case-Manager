@@ -7,7 +7,25 @@ import {
 } from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
 
 const ROUTE = "/v1/caseproof/synthetic-trial-workspace";
+const INVITE_PREVIEW_ROUTE = `${ROUTE}/invite-preview`;
 const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
+
+const INVITE_PREVIEW = {
+  contractVersion: 1,
+  mode: "internal_synthetic_invite_simulation",
+  scope: "current_actor_workspace",
+  ownerReview: "required",
+  landing: "caseproof_trial_start",
+  recipientAccess: "none",
+  delivery: "disabled",
+  workspaceProvisioning: "not_provisioned",
+  externalSharing: "disabled",
+  production: "closed",
+  phi: "excluded",
+  uploads: "excluded",
+  exchange: "excluded",
+  aiRuntime: "excluded"
+} as const;
 
 type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
@@ -144,6 +162,25 @@ function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CasePr
   const workspace = minimizeWorkspace(result.workspace);
   return workspace
     ? reply.send({ workspace })
+    : reply.code(409).send({ error: "conflict" });
+}
+
+function sendInvitePreviewResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(409).send({ error: "workspace_required" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_workspace_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const workspace = minimizeWorkspace(result.workspace);
+  return workspace
+    ? reply.send({ workspaceId: workspace.workspaceId, preview: INVITE_PREVIEW })
     : reply.code(409).send({ error: "conflict" });
 }
 
@@ -284,6 +321,28 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
   config: SyntheticTrialWorkspaceConfig,
   store?: CaseProofSyntheticTrialWorkspaceStore
 ): void {
+  app.get(
+    INVITE_PREVIEW_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply.code(503).send({ error: "synthetic_trial_workspace_store_unavailable" });
+      }
+      return sendInvitePreviewResult(reply, await store.getForActor(request.actor!.id));
+    }
+  );
+
   app.get(
     ROUTE,
     {

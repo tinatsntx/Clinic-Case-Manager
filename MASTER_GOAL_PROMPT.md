@@ -6,7 +6,7 @@ It supersedes the previous parity-only goal after owner approval. The old parity
 
 ## Current Mission State
 
-M0 is complete, M1 is visible, and M2 is active. The actor-scoped synthetic trial-workspace lifecycle is published at `132f6288c9030a524d3bfe9f7915a541467b0875`, with Web Sync CI run `29128410167` green. A persisted four-step Getting Started checklist is now implemented inside that workspace with actor isolation, canonical steps, revision/ETag conflict protection, reload persistence, and reset clearing; its local full-suite, build, Compose, and responsive-browser gates pass, while guarded publish and exact-SHA CI remain. After closeout, continue with an internal synthetic invite simulation and owner-reviewed preview that creates no token, public link, email, external delivery, recipient PII, or production behavior. Do not return to passive panel or focus-only ladders.
+M0 is complete, M1 is visible, and M2 is complete locally pending publish proof. The proven onboarding baseline is commit `967ae9ffb29ee86678250e79835faa5a66613528`; exact-SHA Web Sync CI run `29130524133` passed all five jobs. M2 now includes the actor-scoped synthetic workspace lifecycle, persisted four-step onboarding, and the final internal synthetic invite simulation: a backend GET-only actor-workspace-validated preview contract with React-session-only browser prepare/review/reset state. There is no recipient identity/input, invitation token or public link, email/delivery, acceptance/redemption, workspace provisioning, storage/write, PHI, uploads, external exchange, AI runtime, or production enablement. Full local backend (211 files / 1,773 tests), web (29 files / 442 tests), both builds, Compose config, and 1280px/390px/320px browser QA pass; guarded publish and exact-SHA CI remain. After merge, the next mission is M3 synthetic staging rehearsal for seed/reset, smoke, isolation, audit, backup/restore, rollback, support, and kill criteria, still with no production enablement. Do not return to passive panel or focus-only ladders.
 
 ## Active Goal V2 (paste this to start or replace the loop)
 
@@ -125,7 +125,7 @@ EXECUTION LOOP
 IMMEDIATE FIRST MISSION
 - Bootstrap reconciliation and local M0 proof are complete: the CaseProof status-closeout is commit `93a0d3d2`; upstream patient/dashboard commits `653b4f1f` and `68fcabb3` are merged at `d8a0218b`; full web/backend tests, both builds, Compose config, and desktop/390px synthetic patient drill-in pass.
 - Publish the exact locally verified merged state and close exact-SHA CI before graduating the baseline.
-- Then perform a trial-capability audit and implement the first missing M2 synthetic trial-workspace capability, beginning with the safest useful persisted create/reset or onboarding-progress path behind a production-fail-closed gate.
+- Then perform the M2 closeout proof for the locally implemented internal synthetic invite simulation, followed after merge by M3 synthetic staging rehearsal. Do not restart the completed create/reset or persisted onboarding work.
 
 MISSION REPORT
 At each mission boundary report only: outcome, commit SHA(s), user-visible proof, tests/build/browser/CI evidence, protected boundaries preserved, helper findings, current milestone, and the next capability. Explicitly say whether the app became more usable/demoable, not merely whether more code or docs exist.

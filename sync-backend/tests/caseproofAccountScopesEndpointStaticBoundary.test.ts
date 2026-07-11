@@ -100,6 +100,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/components/Shell.tsx",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
+      "web/src/domain/caseProofSyntheticTrialInvitePreview.ts",
       "web/src/domain/caseProofSyntheticTrialWorkspaceDraftStore.ts",
       "web/src/pages/CaseProofPage.tsx",
       "web/src/pages/SettingsPage.tsx",
@@ -617,7 +618,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production boundary");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Read-only synthetic preview of future trial invite expectations and closed actions."
+      "Actor-workspace validated internal simulation with recipient and delivery paths closed."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Invite Readiness");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed Invite Actions");
@@ -651,8 +652,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet review AI");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Future gated");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Read-only synthetic preview of future trial invite expectations and closed actions."
+      "Actor-workspace validated internal simulation with recipient and delivery paths closed."
     );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Internal Invite Simulation");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Prepare internal preview");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Mark preview reviewed");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Synthetic trial workspace");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Lab invite path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Guided onboarding");

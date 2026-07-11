@@ -1608,10 +1608,10 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labInviteReadiness).getByRole("heading", { name: "Lab Invite Readiness" })).toBeInTheDocument();
     expect(
       within(labInviteReadiness).getByText(
-        "Read-only synthetic preview of future trial invite expectations and closed actions."
+        "Actor-workspace validated internal simulation with recipient and delivery paths closed."
       )
     ).toBeInTheDocument();
-    expect(within(labInviteReadiness).getByText("Preview only")).toBeInTheDocument();
+    expect(within(labInviteReadiness).getAllByText("Workspace required")).toHaveLength(3);
     const labInviteReadinessSurface = within(labInviteReadiness).getByRole("region", {
       name: "CaseProof lab invite readiness surface"
     });
@@ -1633,6 +1633,18 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labInviteReadinessSurface).getByText("Not saved")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Runtime path")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Closed")).toBeInTheDocument();
+    const inviteSimulation = within(labInviteReadinessSurface).getByRole("region", {
+      name: "Internal synthetic invite simulation"
+    });
+    expect(
+      within(inviteSimulation).getByRole("heading", { name: "Internal Invite Simulation" })
+    ).toBeInTheDocument();
+    expect(within(inviteSimulation).getByText("Session-only owner review")).toBeInTheDocument();
+    expect(
+      within(inviteSimulation).getByText(
+        "No recipient identity, invite record, token, email, public link, acceptance route, account change, or delivery path exists. Review state lives only in this browser session."
+      )
+    ).toBeInTheDocument();
     expect(within(labInviteReadiness).queryByRole("button")).not.toBeInTheDocument();
     expect(within(labInviteReadiness).queryByRole("link")).not.toBeInTheDocument();
     expect(within(labInviteReadiness).queryByRole("textbox")).not.toBeInTheDocument();

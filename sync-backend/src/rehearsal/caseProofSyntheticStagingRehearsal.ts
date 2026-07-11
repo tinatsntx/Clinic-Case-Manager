@@ -1,0 +1,558 @@
+import { buildApp } from "../app";
+import { testConfig } from "../config";
+import { MemoryCaseStore } from "../db/memoryStore";
+import { syntheticSeedCases } from "../db/seedData";
+import {
+  CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  type CaseProofSyntheticTrialOnboardingProgress,
+  type CaseProofSyntheticTrialOnboardingStepId,
+  type CaseProofSyntheticTrialWorkspaceRecord,
+  type CaseProofSyntheticTrialWorkspaceStore
+} from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
+import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+
+const WORKSPACE_ROUTE = "/v1/caseproof/synthetic-trial-workspace";
+const INVITE_PREVIEW_ROUTE = `${WORKSPACE_ROUTE}/invite-preview`;
+const ONBOARDING_ROUTE = `${WORKSPACE_ROUTE}/onboarding-progress`;
+const ACTOR_A = "caseproof-rehearsal-operator-a";
+const ACTOR_B = "caseproof-rehearsal-operator-b";
+const ACTOR_VIEWER = "caseproof-rehearsal-viewer";
+const WORKSPACE_A = "00000000-0000-4000-8000-0000000000a1";
+const WORKSPACE_B = "00000000-0000-4000-8000-0000000000b2";
+const CLONED_CASE_ID = "00000000-0000-4000-8000-0000000000c3";
+
+const INVITE_PREVIEW = Object.freeze({
+  contractVersion: 1,
+  mode: "internal_synthetic_invite_simulation",
+  scope: "current_actor_workspace",
+  ownerReview: "required",
+  landing: "caseproof_trial_start",
+  recipientAccess: "none",
+  delivery: "disabled",
+  workspaceProvisioning: "not_provisioned",
+  externalSharing: "disabled",
+  production: "closed",
+  phi: "excluded",
+  uploads: "excluded",
+  exchange: "excluded",
+  aiRuntime: "excluded"
+});
+
+const RECORD_FIELD_NAMES = Object.freeze([
+  "caseDate",
+  "direction",
+  "status",
+  "providerName",
+  "patientIdentifier",
+  "caseType",
+  "priority",
+  "labName",
+  "doctorCaseId",
+  "digitalCase",
+  "deliveryMode",
+  "product",
+  "tooth",
+  "shade",
+  "shipDate",
+  "estimatedArrivalAtCdl",
+  "requestedReturnDate",
+  "nextWalkoverDate",
+  "sentToCdlAt",
+  "receivedFromCdlAt",
+  "completedAt",
+  "cdlLastStatusRequestSentAt",
+  "cdlFollowUpResponseSummary",
+  "cdlPromisedReturnDate",
+  "cdlFollowUpAfterDate",
+  "cdlFollowUpRecordedAt",
+  "cdlPartialReturnRecords",
+  "needsReview"
+]);
+
+type CheckpointStatus = "passed";
+
+export interface CaseProofSyntheticStagingRehearsalEvidence {
+  readonly status: "passed";
+  readonly mode: "in_memory_synthetic_staging_rehearsal";
+  readonly evidenceScope: "local_in_memory_only_not_hosted_staging_readiness";
+  readonly environmentLabel: string;
+  readonly counts: Readonly<{
+    seededCases: 3;
+    createdWorkspaces: 2;
+    onboardingStepsCompleted: 4;
+    clonedCasesCreated: 1;
+    metadataOnlyAuditEvents: 1;
+  }>;
+  readonly checkpoints: Readonly<{
+    health: CheckpointStatus;
+    syntheticSeedCases: CheckpointStatus;
+    viewerWorkspaceCreateDenied: CheckpointStatus;
+    multiActorWorkspaceIsolation: CheckpointStatus;
+    actorScopedOnboarding: CheckpointStatus;
+    invitePreviewClosed: CheckpointStatus;
+    inviteWriteMethodsBlocked: CheckpointStatus;
+    syntheticCaseMetadataAudit: CheckpointStatus;
+    actorScopedReset: CheckpointStatus;
+  }>;
+  readonly roleMfaPosture: Readonly<{
+    roleEnforcement: "dev_header_role_denial_passed";
+    mfa: "required_not_exercised_for_future_oidc_staging";
+  }>;
+  readonly backupRestoreStatus: "delegated_to_separate_drill";
+  readonly monitoringPosture: "local_health_and_fail_closed_checkpoint_evidence_only";
+  readonly supportRole: "generic_support_placeholder_not_hosted_on_call";
+  readonly rollbackPosture: "close_app_and_discard_in_memory_state";
+  readonly killCriteria: readonly [
+    "unsafe_rehearsal_environment",
+    "health_check_failure",
+    "unexpected_http_response",
+    "non_synthetic_seed_data",
+    "actor_scope_isolation_failure",
+    "closed_invite_action_exposed",
+    "audit_value_exposure",
+    "backup_restore_mismatch",
+    "support_ownership_unavailable"
+  ];
+}
+
+class RehearsalFailure extends Error {
+  constructor(checkpoint: string) {
+    super(`CaseProof synthetic staging rehearsal failed at ${checkpoint}.`);
+    this.name = "RehearsalFailure";
+  }
+}
+
+type WorkspaceEntry = {
+  workspace: CaseProofSyntheticTrialWorkspaceRecord;
+  progress: CaseProofSyntheticTrialOnboardingProgress;
+};
+
+class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
+  private readonly entries = new Map<string, WorkspaceEntry>();
+  private readonly workspaceByActor = new Map([
+    [ACTOR_A, WORKSPACE_A],
+    [ACTOR_B, WORKSPACE_B]
+  ]);
+
+  async getForActor(actorId: string) {
+    const entry = this.entries.get(actorId);
+    return entry ? { status: "ready" as const, workspace: cloneWorkspace(entry.workspace) } : { status: "not_found" as const };
+  }
+
+  async createForActor(actorId: string) {
+    const workspaceId = this.workspaceByActor.get(actorId);
+    if (!workspaceId) return { status: "unavailable" as const };
+
+    const existing = this.entries.get(actorId);
+    if (existing) return { status: "existing" as const, workspace: cloneWorkspace(existing.workspace) };
+
+    const workspace: CaseProofSyntheticTrialWorkspaceRecord = {
+      workspaceId,
+      accountKind: "demo",
+      environment: "demo",
+      synthetic: true,
+      membershipRole: "owner"
+    };
+    this.entries.set(actorId, {
+      workspace,
+      progress: { workspaceId, completedStepIds: [], revision: 0 }
+    });
+    return { status: "created" as const, workspace: cloneWorkspace(workspace) };
+  }
+
+  async resetForActor(actorId: string, expectedWorkspaceId: string) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    if (entry.workspace.workspaceId !== expectedWorkspaceId) return { status: "stale" as const };
+    this.entries.delete(actorId);
+    return { status: "reset" as const };
+  }
+
+  async getOnboardingProgressForActor(actorId: string) {
+    const entry = this.entries.get(actorId);
+    return entry ? { status: "ready" as const, progress: cloneProgress(entry.progress) } : { status: "not_found" as const };
+  }
+
+  async saveOnboardingProgressForActor(
+    actorId: string,
+    completedStepIds: readonly string[],
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    if (
+      entry.workspace.workspaceId !== expectedWorkspaceId ||
+      entry.progress.revision !== expectedRevision ||
+      !isCanonicalStepSelection(completedStepIds)
+    ) {
+      return { status: "stale" as const };
+    }
+    entry.progress = {
+      workspaceId: entry.workspace.workspaceId,
+      completedStepIds: [...completedStepIds] as CaseProofSyntheticTrialOnboardingProgress["completedStepIds"],
+      revision: entry.progress.revision + 1
+    };
+    return { status: "saved" as const, progress: cloneProgress(entry.progress) };
+  }
+}
+
+function cloneWorkspace(workspace: CaseProofSyntheticTrialWorkspaceRecord): CaseProofSyntheticTrialWorkspaceRecord {
+  return { ...workspace };
+}
+
+function cloneProgress(progress: CaseProofSyntheticTrialOnboardingProgress): CaseProofSyntheticTrialOnboardingProgress {
+  return { ...progress, completedStepIds: [...progress.completedStepIds] };
+}
+
+function isCanonicalStepSelection(stepIds: readonly string[]): boolean {
+  return (
+    stepIds.length <= CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.length &&
+    new Set(stepIds).size === stepIds.length &&
+    stepIds.every((stepId) => CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.includes(stepId as never))
+  );
+}
+
+function environmentLabel(env: NodeJS.ProcessEnv): string {
+  if (String(env.NODE_ENV ?? "").trim().toLowerCase() === "production") {
+    throw new RehearsalFailure("production_environment_rejected");
+  }
+  if (env.ALLOW_CASEPROOF_SYNTHETIC_STAGING_REHEARSAL !== "true") {
+    throw new RehearsalFailure("explicit_rehearsal_allowance_required");
+  }
+
+  const label = String(env.CASEPROOF_REHEARSAL_ENVIRONMENT_LABEL ?? "").trim().toLowerCase();
+  const labelTokens = label.split(/[._-]+/u).filter(Boolean);
+  const allowedTokens = new Set(["local", "dev", "test", "staging", "synthetic", "rehearsal"]);
+  const unsafeTokens = new Set(["prod", "production", "live", "public"]);
+  if (
+    !label ||
+    label.length > 64 ||
+    !/^[a-z0-9][a-z0-9._-]*$/u.test(label) ||
+    labelTokens.some((token) => unsafeTokens.has(token)) ||
+    !labelTokens.some((token) => allowedTokens.has(token))
+  ) {
+    throw new RehearsalFailure("safe_rehearsal_environment_label_required");
+  }
+  return label;
+}
+
+function jsonEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null) return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => jsonEqual(item, right[index]));
+  }
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const leftKeys = Object.keys(leftRecord).sort();
+  const rightKeys = Object.keys(rightRecord).sort();
+  return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index] && jsonEqual(leftRecord[key], rightRecord[key]));
+}
+
+function expectResponse(
+  checkpoint: string,
+  response: { statusCode: number; body: string },
+  expectedStatus: number,
+  expectedBody: unknown
+): void {
+  if (response.statusCode !== expectedStatus) throw new RehearsalFailure(checkpoint);
+  if (expectedBody === undefined) {
+    if (response.body !== "") throw new RehearsalFailure(checkpoint);
+    return;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(response.body) as unknown;
+  } catch {
+    throw new RehearsalFailure(checkpoint);
+  }
+  if (!jsonEqual(body, expectedBody)) throw new RehearsalFailure(checkpoint);
+}
+
+function parsedResponse(checkpoint: string, response: { statusCode: number; body: string }, expectedStatus: number): unknown {
+  if (response.statusCode !== expectedStatus) throw new RehearsalFailure(checkpoint);
+  try {
+    return JSON.parse(response.body) as unknown;
+  } catch {
+    throw new RehearsalFailure(checkpoint);
+  }
+}
+
+function workspace(workspaceId: string): CaseProofSyntheticTrialWorkspaceRecord {
+  return { workspaceId, accountKind: "demo", environment: "demo", synthetic: true, membershipRole: "owner" };
+}
+
+function progress(
+  workspaceId: string,
+  completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[],
+  revision: number
+): CaseProofSyntheticTrialOnboardingProgress {
+  return { workspaceId, completedStepIds, revision };
+}
+
+function headers(actorId: string, role: "viewer" | "operator") {
+  return { "x-dev-user": actorId, "x-dev-role": role };
+}
+
+function clonedCase(): CDLCaseSyncEnvelope {
+  const cloned = JSON.parse(JSON.stringify(syntheticSeedCases[0])) as CDLCaseSyncEnvelope;
+  cloned.record.id = CLONED_CASE_ID;
+  cloned.record.patientIdentifier = "SYNTHETIC, S0303";
+  cloned.record.doctorCaseId = "SYN-CASE-303";
+  cloned.sync.stableId = CLONED_CASE_ID;
+  cloned.sync.createdAt = "2026-06-01T12:00:00.000Z";
+  cloned.sync.updatedAt = "2026-06-01T12:00:00.000Z";
+  cloned.sync.syncVersion = 1;
+  cloned.sync.baseSyncVersion = 0;
+  cloned.sync.updateSource = "web";
+  cloned.sync.sourceDeviceId = "caseproof-rehearsal";
+  cloned.sync.updatedByUserId = null;
+  cloned.sync.conflict = null;
+  return cloned;
+}
+
+function assertMetadataOnlyAudit(checkpoint: string, body: unknown, cloned: CDLCaseSyncEnvelope): void {
+  if (typeof body !== "object" || body === null || !jsonEqual(Object.keys(body), ["data"])) throw new RehearsalFailure(checkpoint);
+  const data = (body as { data?: unknown }).data;
+  if (!Array.isArray(data) || data.length !== 1) throw new RehearsalFailure(checkpoint);
+  const event = data[0] as AuditEvent;
+  const expectedKeys = ["id", "actorId", "role", "action", "recordId", "sourceClient", "timestamp", "changedFields"].sort();
+  if (
+    typeof event !== "object" ||
+    event === null ||
+    !jsonEqual(Object.keys(event as object).sort(), expectedKeys) ||
+    typeof event.id !== "string" ||
+    typeof event.actorId !== "string" ||
+    event.actorId !== ACTOR_A ||
+    event.role !== "operator" ||
+    event.action !== "create" ||
+    event.recordId !== CLONED_CASE_ID ||
+    event.sourceClient !== "caseproof-rehearsal" ||
+    typeof event.timestamp !== "string" ||
+    Number.isNaN(Date.parse(event.timestamp)) ||
+    !jsonEqual(event.changedFields, RECORD_FIELD_NAMES) ||
+    JSON.stringify(event).includes(cloned.record.patientIdentifier)
+  ) {
+    throw new RehearsalFailure(checkpoint);
+  }
+}
+
+function freezeEvidence<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value as Record<string, unknown>)) freezeEvidence(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+export async function runCaseProofSyntheticStagingRehearsal(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<CaseProofSyntheticStagingRehearsalEvidence> {
+  const label = environmentLabel(env);
+  const app = buildApp({
+    config: testConfig({
+      caseProofAccountsEnabled: true,
+      caseProofSyntheticTrialWorkspaceEnabled: true
+    }),
+    store: new MemoryCaseStore(syntheticSeedCases),
+    caseProofSyntheticTrialWorkspaceStore: new RehearsalWorkspaceStore()
+  });
+
+  try {
+    const health = parsedResponse("health", await app.inject({ method: "GET", url: "/health" }), 200);
+    if (
+      typeof health !== "object" ||
+      health === null ||
+      !jsonEqual(Object.keys(health).sort(), ["ok", "service", "time"]) ||
+      (health as { ok?: unknown }).ok !== true ||
+      (health as { service?: unknown }).service !== "clinic-case-manager-sync-backend" ||
+      typeof (health as { time?: unknown }).time !== "string" ||
+      Number.isNaN(Date.parse((health as { time: string }).time))
+    ) {
+      throw new RehearsalFailure("health");
+    }
+
+    expectResponse(
+      "synthetic_seed_cases",
+      await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: headers(ACTOR_A, "operator") }),
+      200,
+      {
+        data: [...syntheticSeedCases].sort((left, right) => right.sync.updatedAt.localeCompare(left.sync.updatedAt))
+      }
+    );
+
+    expectResponse(
+      "viewer_workspace_create_denied",
+      await app.inject({ method: "POST", url: WORKSPACE_ROUTE, headers: headers(ACTOR_VIEWER, "viewer") }),
+      403,
+      { error: "insufficient_role" }
+    );
+
+    expectResponse(
+      "actor_a_workspace_create",
+      await app.inject({ method: "POST", url: WORKSPACE_ROUTE, headers: headers(ACTOR_A, "operator") }),
+      201,
+      { workspace: workspace(WORKSPACE_A), created: true }
+    );
+    expectResponse(
+      "actor_b_workspace_create",
+      await app.inject({ method: "POST", url: WORKSPACE_ROUTE, headers: headers(ACTOR_B, "operator") }),
+      201,
+      { workspace: workspace(WORKSPACE_B), created: true }
+    );
+    expectResponse(
+      "actor_a_workspace_lookup",
+      await app.inject({ method: "GET", url: WORKSPACE_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      { workspace: workspace(WORKSPACE_A) }
+    );
+    expectResponse(
+      "actor_b_workspace_lookup",
+      await app.inject({ method: "GET", url: WORKSPACE_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      200,
+      { workspace: workspace(WORKSPACE_B) }
+    );
+
+    expectResponse(
+      "actor_a_onboarding_initial",
+      await app.inject({ method: "GET", url: ONBOARDING_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      { progress: progress(WORKSPACE_A, [], 0) }
+    );
+    expectResponse(
+      "actor_a_onboarding_complete",
+      await app.inject({
+        method: "PUT",
+        url: ONBOARDING_ROUTE,
+        headers: { ...headers(ACTOR_A, "operator"), "if-match": `"${WORKSPACE_A}:0"`, "content-type": "application/json" },
+        payload: JSON.stringify({ completedStepIds: CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS })
+      }),
+      200,
+      { progress: progress(WORKSPACE_A, CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS, 1) }
+    );
+    expectResponse(
+      "actor_b_onboarding_untouched",
+      await app.inject({ method: "GET", url: ONBOARDING_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      200,
+      { progress: progress(WORKSPACE_B, [], 0) }
+    );
+
+    expectResponse(
+      "invite_preview_closed",
+      await app.inject({ method: "GET", url: INVITE_PREVIEW_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      { workspaceId: WORKSPACE_A, preview: INVITE_PREVIEW }
+    );
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      expectResponse(
+        "invite_write_methods_blocked",
+        await app.inject({ method, url: INVITE_PREVIEW_ROUTE, headers: headers(ACTOR_A, "operator") }),
+        404,
+        { error: "not_found" }
+      );
+    }
+
+    const cloned = clonedCase();
+    const created = {
+      ...cloned,
+      record: { ...cloned.record, cdlPartialReturnRecords: null },
+      sync: { ...cloned.sync, updatedByUserId: ACTOR_A }
+    };
+    expectResponse(
+      "synthetic_case_create",
+      await app.inject({
+        method: "POST",
+        url: "/v1/cdl-cases",
+        headers: { ...headers(ACTOR_A, "operator"), "content-type": "application/json" },
+        payload: JSON.stringify(cloned)
+      }),
+      201,
+      created
+    );
+    assertMetadataOnlyAudit(
+      "synthetic_case_metadata_audit",
+      parsedResponse(
+        "synthetic_case_metadata_audit",
+        await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${CLONED_CASE_ID}`, headers: headers(ACTOR_A, "viewer") }),
+        200
+      ),
+      cloned
+    );
+
+    expectResponse(
+      "actor_a_reset",
+      await app.inject({
+        method: "DELETE",
+        url: WORKSPACE_ROUTE,
+        headers: { ...headers(ACTOR_A, "operator"), "if-match": `"${WORKSPACE_A}"` }
+      }),
+      204,
+      undefined
+    );
+    expectResponse(
+      "actor_a_reset_workspace_empty",
+      await app.inject({ method: "GET", url: WORKSPACE_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      { workspace: null }
+    );
+    expectResponse(
+      "actor_a_reset_onboarding_empty",
+      await app.inject({ method: "GET", url: ONBOARDING_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      { progress: null }
+    );
+    expectResponse(
+      "actor_b_survives_actor_a_reset",
+      await app.inject({ method: "GET", url: ONBOARDING_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      200,
+      { progress: progress(WORKSPACE_B, [], 0) }
+    );
+
+    return freezeEvidence({
+      status: "passed",
+      mode: "in_memory_synthetic_staging_rehearsal",
+      evidenceScope: "local_in_memory_only_not_hosted_staging_readiness",
+      environmentLabel: label,
+      counts: {
+        seededCases: 3,
+        createdWorkspaces: 2,
+        onboardingStepsCompleted: 4,
+        clonedCasesCreated: 1,
+        metadataOnlyAuditEvents: 1
+      },
+      checkpoints: {
+        health: "passed",
+        syntheticSeedCases: "passed",
+        viewerWorkspaceCreateDenied: "passed",
+        multiActorWorkspaceIsolation: "passed",
+        actorScopedOnboarding: "passed",
+        invitePreviewClosed: "passed",
+        inviteWriteMethodsBlocked: "passed",
+        syntheticCaseMetadataAudit: "passed",
+        actorScopedReset: "passed"
+      },
+      roleMfaPosture: {
+        roleEnforcement: "dev_header_role_denial_passed",
+        mfa: "required_not_exercised_for_future_oidc_staging"
+      },
+      backupRestoreStatus: "delegated_to_separate_drill",
+      monitoringPosture: "local_health_and_fail_closed_checkpoint_evidence_only",
+      supportRole: "generic_support_placeholder_not_hosted_on_call",
+      rollbackPosture: "close_app_and_discard_in_memory_state",
+      killCriteria: [
+        "unsafe_rehearsal_environment",
+        "health_check_failure",
+        "unexpected_http_response",
+        "non_synthetic_seed_data",
+        "actor_scope_isolation_failure",
+        "closed_invite_action_exposed",
+        "audit_value_exposure",
+        "backup_restore_mismatch",
+        "support_ownership_unavailable"
+      ]
+    });
+  } finally {
+    await app.close();
+  }
+}

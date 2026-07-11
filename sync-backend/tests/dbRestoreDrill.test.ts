@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 type DrillModule = typeof import("../../scripts/web-sync-db-restore-drill.mjs");
+const associationFingerprint = "a".repeat(32);
 
 async function loadDrill(): Promise<DrillModule> {
   return import("../../scripts/web-sync-db-restore-drill.mjs") as Promise<DrillModule>;
@@ -31,12 +32,22 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredCaseProofAccountCount: "0",
     sourceCaseProofMembershipCount: "0",
     restoredCaseProofMembershipCount: "0",
+    sourceCaseProofMembershipAssociationFingerprint: associationFingerprint,
+    restoredCaseProofMembershipAssociationFingerprint: associationFingerprint,
     sourceCaseProofLabDirectoryCount: "0",
     restoredCaseProofLabDirectoryCount: "0",
     sourceCaseProofExternalExchangeDraftCount: "0",
     restoredCaseProofExternalExchangeDraftCount: "0",
     sourceCaseProofSyntheticTrialOnboardingProgressCount: "0",
     restoredCaseProofSyntheticTrialOnboardingProgressCount: "0",
+    sourceCaseProofOnboardingAssociationFingerprint: associationFingerprint,
+    restoredCaseProofOnboardingAssociationFingerprint: associationFingerprint,
+    sourceAuditEventCount: "3",
+    restoredAuditEventCount: "3",
+    sourceAuditActionSummary: "create:1,update:2",
+    restoredAuditActionSummary: "create:1,update:2",
+    sourceAuditAssociationFingerprint: associationFingerprint,
+    restoredAuditAssociationFingerprint: associationFingerprint,
     sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
     restoredSampleStableId: "11111111-1111-4111-8111-111111111111",
     ...overrides
@@ -81,15 +92,33 @@ describe("web sync database restore drill", () => {
     expect(failureNames(result)).toContain("DATABASE_URL");
   });
 
-  it("refuses NODE_ENV=production unless explicitly marked non-PHI", async () => {
+  it("always refuses NODE_ENV=production", async () => {
     const { validateDrillEnv } = await loadDrill();
 
     const blocked = validateDrillEnv(validEnv({ NODE_ENV: "production" }));
-    const allowed = validateDrillEnv(validEnv({ NODE_ENV: "production", NON_PHI_DATABASE_CONFIRMED: "true" }));
+    const stillBlocked = validateDrillEnv(validEnv({ NODE_ENV: "production", NON_PHI_DATABASE_CONFIRMED: "true" }));
 
     expect(blocked.ok).toBe(false);
     expect(failureNames(blocked)).toContain("NODE_ENV");
-    expect(allowed.ok).toBe(true);
+    expect(stillBlocked.ok).toBe(false);
+    expect(failureNames(stillBlocked)).toContain("NODE_ENV");
+  });
+
+  it("refuses a restore target that resolves to the source database", async () => {
+    const { buildDrillPlan, validateDrillEnv } = await loadDrill();
+    const env = validEnv({
+      DATABASE_URL: "postgres://source_user@LOCALHOST/ccm_sync_dev",
+      RESTORE_DATABASE_URL: "postgresql://restore_user@localhost:5432/ccm_sync_dev"
+    });
+
+    const validation = validateDrillEnv(env);
+    const plan = buildDrillPlan(env);
+
+    expect(validation.ok).toBe(false);
+    expect(failureNames(validation)).toContain("RESTORE_DATABASE_URL");
+    expect(validation.failures.map((failure) => failure.action).join(" ")).toContain("different database target");
+    expect(plan.ok).toBe(false);
+    expect(plan.commands).toEqual([]);
   });
 
   it("redacts database passwords in output", async () => {
@@ -197,17 +226,27 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceLabWorkLogCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofAccountCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofMembershipCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofMembershipAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "sourceCaseProofLabDirectoryCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofExternalExchangeDraftCount" }),
+      expect.objectContaining({ captureKey: "sourceAuditEventCount" }),
+      expect.objectContaining({ captureKey: "sourceAuditActionSummary" }),
+      expect.objectContaining({ captureKey: "sourceAuditAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "sourceSampleStableId" }),
       expect.objectContaining({ captureKey: "restoredCaseCount" }),
       expect.objectContaining({ captureKey: "restoredLabWorkLogCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofAccountCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofMembershipCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofMembershipAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofLabDirectoryCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofExternalExchangeDraftCount" }),
+      expect.objectContaining({ captureKey: "restoredAuditEventCount" }),
+      expect.objectContaining({ captureKey: "restoredAuditActionSummary" }),
+      expect.objectContaining({ captureKey: "restoredAuditAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "sourceCaseProofSyntheticTrialOnboardingProgressCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofOnboardingAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialOnboardingProgressCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofOnboardingAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredSampleStableId" })
     ]));
   });
@@ -227,6 +266,10 @@ describe("web sync database restore drill", () => {
       restoredCaseProofExternalExchangeDraftCount: "4",
       sourceCaseProofSyntheticTrialOnboardingProgressCount: "4",
       restoredCaseProofSyntheticTrialOnboardingProgressCount: "4",
+      sourceAuditEventCount: "3",
+      restoredAuditEventCount: "3",
+      sourceAuditActionSummary: "create:1,update:2",
+      restoredAuditActionSummary: "create:1,update:2",
       sourceSampleStableId: stableId,
       restoredSampleStableId: stableId
     }));
@@ -235,6 +278,10 @@ describe("web sync database restore drill", () => {
     expect(formatRestoreVerificationResult(result)).toContain(
       "CaseProof synthetic trial onboarding progress count 4"
     );
+    expect(formatRestoreVerificationResult(result)).toContain(
+      "metadata-only audit action summary create:1,update:2"
+    );
+    expect(formatRestoreVerificationResult(result)).toContain("privacy-safe membership/onboarding/audit association fingerprints");
   });
 
   it("fails restore verification when case counts differ", async () => {
@@ -349,6 +396,83 @@ describe("web sync database restore drill", () => {
     expect(result.failures.join(" ")).toContain("CaseProof synthetic trial onboarding progress counts differ");
   });
 
+  it("fails restore verification when audit event counts are empty", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceAuditEventCount: ""
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("Source audit event count was empty");
+  });
+
+  it("fails restore verification when audit event counts are not numeric", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      restoredAuditEventCount: "not-a-count"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("Restored audit event count was not numeric");
+  });
+
+  it("fails restore verification when audit event counts differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceAuditEventCount: "3",
+      restoredAuditEventCount: "2"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("audit event counts differ");
+  });
+
+  it("fails restore verification when metadata-only audit action summaries differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceAuditActionSummary: "create:1,update:2",
+      restoredAuditActionSummary: "create:2,update:1"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("audit action summaries differ");
+  });
+
+  it("fails restore verification when privacy-safe association fingerprints differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+    const differentFingerprint = "b".repeat(32);
+
+    const membership = validateRestoreVerification(validVerificationCaptures({
+      restoredCaseProofMembershipAssociationFingerprint: differentFingerprint
+    }));
+    const onboarding = validateRestoreVerification(validVerificationCaptures({
+      restoredCaseProofOnboardingAssociationFingerprint: differentFingerprint
+    }));
+    const audit = validateRestoreVerification(validVerificationCaptures({
+      restoredAuditAssociationFingerprint: differentFingerprint
+    }));
+
+    expect(membership.failures.join(" ")).toContain("membership associations differ");
+    expect(onboarding.failures.join(" ")).toContain("onboarding associations differ");
+    expect(audit.failures.join(" ")).toContain("audit associations differ");
+  });
+
+  it("fails closed on malformed association fingerprints without printing them", async () => {
+    const { formatRestoreVerificationResult, validateRestoreVerification } = await loadDrill();
+    const unsafeFingerprint = "actor-and-patient-values-must-not-print";
+
+    const report = formatRestoreVerificationResult(validateRestoreVerification(validVerificationCaptures({
+      sourceAuditAssociationFingerprint: unsafeFingerprint
+    })));
+
+    expect(report).toContain("Source audit association fingerprint was invalid");
+    expect(report).not.toContain(unsafeFingerprint);
+  });
+
   it("fails restore verification when sample stable IDs differ", async () => {
     const { validateRestoreVerification } = await loadDrill();
 
@@ -390,6 +514,20 @@ describe("web sync database restore drill", () => {
     expect(report).toContain("FAIL");
   });
 
+  it("does not print raw audit capture values in restore verification failures", async () => {
+    const { formatRestoreVerificationResult, validateRestoreVerification } = await loadDrill();
+    const rawAuditPayload = "actor-123 patient-I456 https://example.invalid/audit?token=secret-value";
+
+    const report = formatRestoreVerificationResult(validateRestoreVerification(validVerificationCaptures({
+      sourceAuditActionSummary: rawAuditPayload
+    })));
+
+    expect(report).not.toContain(rawAuditPayload);
+    expect(report).not.toContain("patient-I456");
+    expect(report).not.toContain("secret-value");
+    expect(report).toContain("metadata-only aggregate evidence");
+  });
+
   it("documents RPO, RTO, and owner signoff fields", () => {
     const doc = readFileSync(resolve(process.cwd(), "../docs/web-sync/database-backup-restore-drill.md"), "utf8");
 
@@ -402,5 +540,7 @@ describe("web sync database restore drill", () => {
     expect(doc).toContain("SELECT count(*) FROM caseproof_account_memberships;");
     expect(doc).toContain("SELECT count(*) FROM caseproof_lab_directory_entries;");
     expect(doc).toContain("SELECT count(*) FROM caseproof_external_exchange_drafts;");
+    expect(doc).toContain("SELECT count(*) FROM audit_events;");
+    expect(doc).toContain("metadata-only audit action summary");
   });
 });

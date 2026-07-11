@@ -1810,6 +1810,108 @@ label {
   margin-top: 14px;
 }
 
+.caseproof-staging-rehearsal {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.caseproof-staging-rehearsal-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.caseproof-staging-rehearsal-summary > div {
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--ccm-divider);
+}
+
+.caseproof-staging-rehearsal-summary span,
+.caseproof-staging-rehearsal > small,
+.caseproof-staging-rehearsal-status {
+  color: var(--ccm-secondary-text);
+  font-size: 0.84rem;
+}
+
+.caseproof-staging-rehearsal-summary span {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.caseproof-staging-rehearsal-summary strong,
+.caseproof-staging-rehearsal-status {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-staging-rehearsal-status {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.caseproof-staging-rehearsal fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.caseproof-staging-rehearsal legend {
+  margin-bottom: 8px;
+  color: var(--ccm-text);
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.caseproof-staging-rehearsal-checkpoints {
+  display: grid;
+  gap: 8px;
+}
+
+.caseproof-staging-rehearsal-checkpoint {
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ccm-divider);
+  color: var(--ccm-text);
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+.caseproof-staging-rehearsal-checkpoint:last-child {
+  border-bottom: 0;
+}
+
+.caseproof-staging-rehearsal-checkpoint input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ccm-status-completed);
+}
+
+.caseproof-staging-rehearsal-checkpoint span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.caseproof-staging-rehearsal-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.caseproof-staging-rehearsal-actions button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
 .caseproof-invite-simulation {
   grid-column: 1 / -1;
   min-width: 0;
@@ -4010,6 +4112,15 @@ textarea {
   .caseproof-invite-simulation-actions,
   .caseproof-guided-review-card-heading {
     display: grid;
+  }
+
+  .caseproof-staging-rehearsal-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-staging-rehearsal-actions,
+  .caseproof-staging-rehearsal-actions button {
+    width: 100%;
   }
 
   .caseproof-workspace-draft-empty-actions,

@@ -827,14 +827,153 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(workbench).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("combobox")).not.toBeInTheDocument();
     expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
     expect(
       within(workbench).queryByRole("button", {
-        name: /save|send|upload|download|approve|provision|deliver invite|create account|route case|start staging|start pilot|enable production|run ai/i
+        name: /save|send|upload|download|approve|provision|deliver invite|create account|route case|start pilot|enable production|run ai/i
       })
     ).not.toBeInTheDocument();
+  });
+
+  it("runs the operator staging rehearsal in the existing section and resets it without browser storage", async () => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const networkRequest = vi.spyOn(globalThis, "fetch");
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    await within(runtime).findByText("Workspace active");
+    const networkCallCountBeforeRehearsal = networkRequest.mock.calls.length;
+    const rehearsal = screen.getByRole("region", {
+      name: "CaseProof controlled staging demo readiness surface"
+    });
+    expect(within(rehearsal).getByText("Ready")).toBeInTheDocument();
+    expect(
+      within(rehearsal).queryByRole("button", {
+        name: /send|upload|exchange|ai|production|pilot/i
+      })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(within(runtime).getByRole("button", { name: "Start staging rehearsal" }));
+    expect(screen.getByRole("region", { name: "CaseProof controlled staging demo readiness section" })).toHaveFocus();
+    expect(within(rehearsal).getByText("In progress")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("11111111...1111")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("SYN-TRIAL-001")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("0 of 4 complete")).toBeInTheDocument();
+
+    const rehearsalCheckboxes = within(rehearsal).getAllByRole("checkbox");
+    for (const checkbox of rehearsalCheckboxes) {
+      fireEvent.click(checkbox);
+    }
+    expect(within(rehearsal).getByText("Rehearsal complete")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("4 of 4 complete")).toBeInTheDocument();
+    fireEvent.click(rehearsalCheckboxes[0]!);
+    expect(within(rehearsal).getByText("In progress")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("3 of 4 complete")).toBeInTheDocument();
+    fireEvent.click(rehearsalCheckboxes[0]!);
+    expect(within(rehearsal).getByText("Rehearsal complete")).toBeInTheDocument();
+    expect(
+      within(rehearsal).getByText(
+        "This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization."
+      )
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(rehearsal).getByRole("button", { name: "Reset rehearsal" }));
+    expect(within(rehearsal).getByText("Ready")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("0 of 4 complete")).toBeInTheDocument();
+    expect(storageSet).not.toHaveBeenCalled();
+    expect(networkRequest).toHaveBeenCalledTimes(networkCallCountBeforeRehearsal);
+    expect(trialWorkspaceClient.getCaseProofSyntheticTrialWorkspace).toHaveBeenCalledTimes(1);
+    expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+    expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("keeps rehearsal closed for viewers and without an active workspace", async () => {
+    const viewerClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const viewer = renderCaseProofPage({ trialWorkspaceClient: viewerClient, canManageTrialWorkspace: false });
+    const viewerRehearsal = screen.getByRole("region", {
+      name: "CaseProof controlled staging demo readiness surface"
+    });
+    expect(await within(viewerRehearsal).findByText("View only")).toBeInTheDocument();
+    for (const checkbox of within(viewerRehearsal).getAllByRole("checkbox")) {
+      expect(checkbox).toBeDisabled();
+    }
+    expect(screen.queryByRole("button", { name: "Start staging rehearsal" })).not.toBeInTheDocument();
+
+    viewer.rerender(
+      caseProofPage({
+        trialWorkspaceClient: {
+          getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null }),
+          createCaseProofSyntheticTrialWorkspace: vi.fn(),
+          resetCaseProofSyntheticTrialWorkspace: vi.fn()
+        },
+        canManageTrialWorkspace: true
+      })
+    );
+    await waitFor(() =>
+      expect(within(viewerRehearsal).getAllByText("Workspace required")).toHaveLength(2)
+    );
+    for (const checkbox of within(viewerRehearsal).getAllByRole("checkbox")) {
+      expect(checkbox).toBeDisabled();
+    }
+  });
+
+  it("clears the rehearsal immediately when its actor or workspace scope changes", async () => {
+    const actorAClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const actorBWorkspace: CaseProofSyntheticTrialWorkspace = {
+      ...activeWorkspace,
+      workspaceId: "22222222-2222-4222-8222-222222222222"
+    };
+    const actorBClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: actorBWorkspace }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const view = renderCaseProofPage({
+      trialWorkspaceClient: actorAClient,
+      trialWorkspaceActorKey: "actor-a",
+      canManageTrialWorkspace: true
+    });
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    await within(runtime).findByText("Workspace active");
+    fireEvent.click(within(runtime).getByRole("button", { name: "Start staging rehearsal" }));
+    const rehearsal = screen.getByRole("region", {
+      name: "CaseProof controlled staging demo readiness surface"
+    });
+    fireEvent.click(within(rehearsal).getAllByRole("checkbox")[0]!);
+    expect(within(rehearsal).getByText("1 of 4 complete")).toBeInTheDocument();
+
+    view.rerender(
+      caseProofPage({
+        trialWorkspaceClient: actorBClient,
+        trialWorkspaceActorKey: "actor-b",
+        canManageTrialWorkspace: true
+      })
+    );
+    expect(screen.queryByRole("button", { name: "Start staging rehearsal" })).not.toBeInTheDocument();
+    await within(screen.getByLabelText("Synthetic workspace runtime")).findByText("Workspace active");
+    expect(within(rehearsal).getByText("Ready")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("0 of 4 complete")).toBeInTheDocument();
+    expect(within(rehearsal).getAllByRole("checkbox")[0]).not.toBeChecked();
   });
 
   it("prepares a workspace entry preview and runs a focus-safe demo without side effects", () => {

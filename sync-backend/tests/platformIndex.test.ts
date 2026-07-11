@@ -193,6 +193,7 @@ describe("CaseProof platform index", () => {
 
     expect(runtimePlatformSubmoduleImports.map(({ relativePath }) => relativePath).sort()).toEqual([
       "app.ts",
+      "rehearsal/caseProofSyntheticStagingRehearsal.ts",
       "routes/caseProofAccountScopes.ts",
       "routes/caseProofExternalExchange.ts",
       "routes/caseProofLabDirectory.ts",

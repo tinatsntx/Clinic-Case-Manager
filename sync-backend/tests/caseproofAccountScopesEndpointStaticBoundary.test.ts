@@ -388,14 +388,15 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof controlled staging demo readiness surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Controlled Staging Demo Readiness");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Readiness");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Boundaries");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo rehearsal");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evidence bundle");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness question");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Follow-up packet");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging execution");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot boundary");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Synthetic Staging Rehearsal");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Start staging rehearsal");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Reset rehearsal");
+    expect(readRepoFile("web/src/domain/caseProofSyntheticStagingRehearsal.ts")).toContain(
+      "Confirm protected actions are closed"
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization."
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof controlled staging demo review section"'
     );

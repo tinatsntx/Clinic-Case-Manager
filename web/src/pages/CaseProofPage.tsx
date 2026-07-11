@@ -65,6 +65,14 @@ import {
   saveSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraftPersistenceState
 } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
+import {
+  CASEPROOF_SYNTHETIC_STAGING_REHEARSAL_CHECKPOINTS,
+  createCaseProofSyntheticStagingRehearsal,
+  isCaseProofSyntheticStagingRehearsalInScope,
+  setCaseProofSyntheticStagingRehearsalCheckpointCompletion,
+  type CaseProofSyntheticStagingRehearsalPacketId,
+  type CaseProofSyntheticStagingRehearsalState
+} from "../domain/caseProofSyntheticStagingRehearsal";
 import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "../types";
 import type {
   CaseProofAccountScope,
@@ -526,6 +534,10 @@ export function CaseProofPage({
     );
   const [trialWorkspaceRuntimeBusy, setTrialWorkspaceRuntimeBusy] = useState(false);
   const [trialWorkspaceRuntimeFeedback, setTrialWorkspaceRuntimeFeedback] = useState<string | null>(null);
+  const [trialWorkspaceRuntimeScope, setTrialWorkspaceRuntimeScope] = useState(() => ({
+    client: trialWorkspaceClient,
+    actorKey: trialWorkspaceActorKey
+  }));
   const [onboardingProgressRuntime, setOnboardingProgressRuntime] =
     useState<CaseProofOnboardingProgressRuntimeState>(() =>
       trialWorkspaceClient ? { status: "loading", progress: null } : { status: "unavailable", progress: null }
@@ -565,6 +577,8 @@ export function CaseProofPage({
       : onboardingProgressRuntime;
   const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
+  const [syntheticStagingRehearsal, setSyntheticStagingRehearsal] =
+    useState<CaseProofSyntheticStagingRehearsalState | null>(null);
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
   const prepareTrialWorkspaceButtonRef = useRef<HTMLButtonElement>(null);
   const invitePreviewHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -580,8 +594,47 @@ export function CaseProofPage({
     visibleSyntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
     visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
+  const trialWorkspaceRuntimeMatchesCurrentScope =
+    trialWorkspaceRuntimeScope.client === trialWorkspaceClient &&
+    trialWorkspaceRuntimeScope.actorKey === trialWorkspaceActorKey;
   const activeTrialWorkspaceId =
-    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null;
+    trialWorkspaceRuntimeMatchesCurrentScope && trialWorkspaceRuntime.status === "ready"
+      ? trialWorkspaceRuntime.workspace.workspaceId
+      : null;
+  const syntheticStagingRehearsalScope =
+    activeTrialWorkspaceId && trialWorkspaceActorKey
+      ? {
+          actorKey: trialWorkspaceActorKey,
+          workspaceId: activeTrialWorkspaceId,
+          packetId: selectedSyntheticPacket.packetLabel as CaseProofSyntheticStagingRehearsalPacketId
+        }
+      : null;
+  const currentSyntheticStagingRehearsal =
+    syntheticStagingRehearsal && syntheticStagingRehearsalScope
+      ? isCaseProofSyntheticStagingRehearsalInScope(
+          syntheticStagingRehearsal,
+          syntheticStagingRehearsalScope
+        )
+        ? syntheticStagingRehearsal
+        : null
+      : null;
+  const syntheticStagingRehearsalEnabled =
+    canManageTrialWorkspace && syntheticStagingRehearsalScope !== null;
+  const syntheticStagingRehearsalStatus = !canManageTrialWorkspace
+    ? "View only"
+    : !syntheticStagingRehearsalScope
+      ? "Workspace required"
+      : currentSyntheticStagingRehearsal?.status === "complete"
+        ? "Rehearsal complete"
+        : currentSyntheticStagingRehearsal
+          ? "In progress"
+          : "Ready";
+  const syntheticStagingRehearsalTone: CaseProofTone =
+    !canManageTrialWorkspace || !syntheticStagingRehearsalScope
+      ? "warn"
+      : currentSyntheticStagingRehearsal?.status === "complete"
+        ? "good"
+        : "neutral";
   const selectedSyntheticPacketLabelRef = useRef(selectedSyntheticPacket.packetLabel);
   selectedSyntheticPacketLabelRef.current = selectedSyntheticPacket.packetLabel;
   const currentSyntheticInvitePreview =
@@ -636,6 +689,7 @@ export function CaseProofPage({
     setTrialWorkspaceRuntimeBusy(false);
     setOnboardingProgressBusy(false);
     setOnboardingProgressFeedback(null);
+    setTrialWorkspaceRuntimeScope({ client: trialWorkspaceClient, actorKey: trialWorkspaceActorKey });
     setOnboardingProgressScope({ client: trialWorkspaceClient, actorKey: trialWorkspaceActorKey });
     if (!trialWorkspaceClient) {
       setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
@@ -740,6 +794,15 @@ export function CaseProofPage({
     setFocusInvitePreviewAfterPrepare(false);
     setFocusInvitePreviewStatusAfterReview(false);
     setFocusInvitePreviewPrepareAfterReset(false);
+  }, [
+    activeTrialWorkspaceId,
+    canManageTrialWorkspace,
+    selectedSyntheticPacket.packetLabel,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
+  useEffect(() => {
+    setSyntheticStagingRehearsal(null);
   }, [
     activeTrialWorkspaceId,
     canManageTrialWorkspace,
@@ -2592,65 +2655,6 @@ export function CaseProofPage({
       detail: "Production pilot remains separate from staging readiness and requires PHI, safety, governance, and owner approval."
     }
   ];
-  const controlledStagingDemoReadiness: CaseProofSignal[] = [
-    {
-      label: "Demo rehearsal",
-      status: "Review only",
-      tone: "good",
-      detail:
-        "Use the synthetic packet, missing-info cue, route blockers, and owner follow-up to rehearse what a controlled staging review would inspect."
-    },
-    {
-      label: "Evidence bundle",
-      status: "Synthetic proof",
-      tone: "good",
-      detail: `${packetRequirementsSummary.ready} packet items, ${routeChoicesSummary.clear} route preview, and ${exchangeBlockersSummary.blocked} blocker remain generated demo evidence only.`
-    },
-    {
-      label: "Readiness question",
-      status: "Owner-scoped",
-      tone: "warn",
-      detail:
-        "Tina or an owner decides outside the app whether the synthetic evidence is enough to plan a controlled staging demo."
-    },
-    {
-      label: "Follow-up packet",
-      status: "Outside app",
-      tone: "neutral",
-      detail:
-        "Scope notes, lab feedback, support owner, rollback expectations, and go/no-go discussion stay owner-held and are not saved here."
-    }
-  ];
-  const controlledStagingDemoBoundaries: CaseProofSignal[] = [
-    {
-      label: "Staging execution",
-      status: "Not started",
-      tone: "warn",
-      detail:
-        "This section does not request, schedule, approve, reserve, open, or start a controlled staging demo."
-    },
-    {
-      label: "Runtime path",
-      status: "Unavailable",
-      tone: "neutral",
-      detail:
-        "No backend staging route, staging write path, form, invite delivery, lab provisioning, sending, upload, public link, or exchange action exists."
-    },
-    {
-      label: "Data boundary",
-      status: "Synthetic only",
-      tone: "good",
-      detail:
-        "No real cases, patient identifiers, files, photos, clinical guidance, AI runtime, or PHI behavior is part of this rehearsal."
-    },
-    {
-      label: "Pilot boundary",
-      status: "Still separate",
-      tone: "warn",
-      detail:
-        "Production Pilot Path and Pilot Evidence Checklist remain separate closed gates after any owner-reviewed staging proof."
-    }
-  ];
   const controlledStagingDemoReview: CaseProofSignal[] = [
     {
       label: "Review packet",
@@ -3502,6 +3506,34 @@ export function CaseProofPage({
     setActiveModulePhase("staging");
     openModuleSection("caseproof-demo-readiness");
   };
+  const startSyntheticStagingRehearsal = () => {
+    if (!syntheticStagingRehearsalEnabled || !syntheticStagingRehearsalScope) {
+      return;
+    }
+
+    setSyntheticStagingRehearsal(createCaseProofSyntheticStagingRehearsal(syntheticStagingRehearsalScope));
+    setActiveModulePhase("staging");
+    openModuleSection("caseproof-demo-readiness");
+  };
+  const setSyntheticStagingRehearsalCheckpointCompletion = (
+    checkpointId: (typeof CASEPROOF_SYNTHETIC_STAGING_REHEARSAL_CHECKPOINTS)[number]["id"],
+    completed: boolean
+  ) => {
+    if (!currentSyntheticStagingRehearsal || !syntheticStagingRehearsalEnabled) {
+      return;
+    }
+
+    setSyntheticStagingRehearsal(
+      setCaseProofSyntheticStagingRehearsalCheckpointCompletion(
+        currentSyntheticStagingRehearsal,
+        checkpointId,
+        completed
+      )
+    );
+  };
+  const resetSyntheticStagingRehearsal = () => {
+    setSyntheticStagingRehearsal(null);
+  };
   const openStagingDemoReviewFromDemoReadiness = () => {
     setActiveModulePhase("staging");
     openModuleSection("caseproof-demo-review");
@@ -4342,6 +4374,12 @@ export function CaseProofPage({
                 >
                   <Play size={17} />
                   Continue workspace
+                </button>
+              ) : null}
+              {syntheticStagingRehearsalEnabled ? (
+                <button type="button" onClick={startSyntheticStagingRehearsal} disabled={trialWorkspaceRuntimeBusy}>
+                  <Play size={17} />
+                  Start staging rehearsal
                 </button>
               ) : null}
               {trialWorkspaceRuntime.status === "ready" ? (
@@ -6212,39 +6250,84 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Controlled Staging Demo Readiness</h2>
-            <span>Passive rehearsal view for what a controlled staging demo would need.</span>
+            <span>Synthetic Staging Rehearsal for the current actor-owned workspace and fixed packet.</span>
           </div>
-          <StatusPill tone="warn">Rehearsal only</StatusPill>
+          <StatusPill tone={syntheticStagingRehearsalTone}>{syntheticStagingRehearsalStatus}</StatusPill>
         </div>
-        <div className="caseproof-trial-path" role="region" aria-label="CaseProof controlled staging demo readiness surface">
-          <div className="caseproof-mini-group">
-            <h3>Demo Readiness</h3>
-            <div className="caseproof-mini-list">
-              {controlledStagingDemoReadiness.map((item) => (
-                <MiniRow
-                  key={item.label}
-                  label={item.label}
-                  status={item.status}
-                  detail={item.detail}
-                  tone={item.tone}
-                />
-              ))}
+        <div
+          className="caseproof-staging-rehearsal"
+          role="region"
+          aria-label="CaseProof controlled staging demo readiness surface"
+        >
+          <div className="caseproof-staging-rehearsal-summary">
+            <div>
+              <span>Workspace</span>
+              <strong>
+                {activeTrialWorkspaceId
+                  ? `${activeTrialWorkspaceId.slice(0, 8)}...${activeTrialWorkspaceId.slice(-4)}`
+                  : "Workspace required"}
+              </strong>
+            </div>
+            <div>
+              <span>Packet</span>
+              <strong>
+                {syntheticStagingRehearsalScope ? selectedSyntheticPacket.packetLabel : "Packet unavailable"}
+              </strong>
+            </div>
+            <div>
+              <span>Progress</span>
+              <strong>
+                {currentSyntheticStagingRehearsal?.completedCheckpointIds.length ?? 0} of{" "}
+                {CASEPROOF_SYNTHETIC_STAGING_REHEARSAL_CHECKPOINTS.length} complete
+              </strong>
+            </div>
+            <div>
+              <span>Status</span>
+              <strong>{syntheticStagingRehearsalStatus}</strong>
             </div>
           </div>
-          <div className="caseproof-mini-group">
-            <h3>Demo Boundaries</h3>
-            <div className="caseproof-mini-list">
-              {controlledStagingDemoBoundaries.map((item) => (
-                <MiniRow
-                  key={item.label}
-                  label={item.label}
-                  status={item.status}
-                  detail={item.detail}
-                  tone={item.tone}
-                />
+          <p className="caseproof-staging-rehearsal-status" role="status" aria-live="polite">
+            {!canManageTrialWorkspace
+              ? "View only. Operators or admins can start a session-only rehearsal."
+              : !syntheticStagingRehearsalScope
+                ? "Workspace required. Start from an active actor-owned synthetic workspace."
+                : currentSyntheticStagingRehearsal?.status === "complete"
+                  ? "Rehearsal complete for this workspace and packet."
+                  : currentSyntheticStagingRehearsal
+                    ? "In progress for this workspace and packet."
+                    : "Ready to start from the workspace runtime actions."}
+          </p>
+          <fieldset disabled={!syntheticStagingRehearsalEnabled || !currentSyntheticStagingRehearsal}>
+            <legend>Session checkpoints</legend>
+            <div className="caseproof-staging-rehearsal-checkpoints">
+              {CASEPROOF_SYNTHETIC_STAGING_REHEARSAL_CHECKPOINTS.map((checkpoint) => (
+                <label key={checkpoint.id} className="caseproof-staging-rehearsal-checkpoint">
+                  <input
+                    type="checkbox"
+                    checked={currentSyntheticStagingRehearsal?.completedCheckpointIds.includes(checkpoint.id) ?? false}
+                    onChange={(event) =>
+                      setSyntheticStagingRehearsalCheckpointCompletion(checkpoint.id, event.currentTarget.checked)
+                    }
+                  />
+                  <span>{checkpoint.label}</span>
+                </label>
               ))}
             </div>
+          </fieldset>
+          <div className="caseproof-staging-rehearsal-actions">
+            <button
+              type="button"
+              className="caseproof-workspace-remove-button"
+              onClick={resetSyntheticStagingRehearsal}
+              disabled={!currentSyntheticStagingRehearsal}
+            >
+              <RotateCcw size={17} />
+              Reset rehearsal
+            </button>
           </div>
+          <small>
+            This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization.
+          </small>
         </div>
         <div
           className="caseproof-review-continuation"

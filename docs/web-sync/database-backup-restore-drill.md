@@ -14,6 +14,8 @@ Do not connect the iPhone app or enable iPhone sync during this drill. Before an
 
 - Use synthetic data only until the owner explicitly approves a PHI production pilot.
 - Do not restore into an existing production database.
+- The executable drill refuses `NODE_ENV=production` even when a non-PHI confirmation is present.
+- `RESTORE_DATABASE_URL` must resolve to a different host/port/database target from `DATABASE_URL`.
 - Restore only into an isolated database that is clearly marked drill, dev, test, staging, or synthetic.
 - Run the dry run first and review the printed command plan before executing any backup or restore command.
 - Use a clearly named maintenance/admin database for create/drop commands, for example `postgres`, `template1`, or a separate drill-marked admin database supplied through `RESTORE_ADMIN_DATABASE_URL`.
@@ -87,7 +89,7 @@ psql $env:RESTORE_ADMIN_DATABASE_URL -v ON_ERROR_STOP=1 -c "CREATE DATABASE ccm_
 
 ## Verification Checks After Restore
 
-Run these checks against the restored database:
+Record the source values before backup, then run the same checks against the restored database:
 
 ```sql
 SELECT count(*) FROM cdl_cases;
@@ -96,7 +98,35 @@ SELECT count(*) FROM caseproof_accounts;
 SELECT count(*) FROM caseproof_account_memberships;
 SELECT count(*) FROM caseproof_lab_directory_entries;
 SELECT count(*) FROM caseproof_external_exchange_drafts;
+SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress;
 SELECT count(*) FROM audit_events;
+SELECT COALESCE(
+  string_agg(action || ':' || action_count, ',' ORDER BY action),
+  'none:0'
+)
+FROM (
+  SELECT action, count(*)::text AS action_count
+  FROM audit_events
+  GROUP BY action
+) AS audit_action_counts;
+SELECT md5(COALESCE(
+  string_agg(account_id::text || ':' || user_id || ':' || role || ':' || status, ','
+    ORDER BY account_id::text, user_id, role, status),
+  ''
+)) FROM caseproof_account_memberships;
+SELECT md5(COALESCE(
+  string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' ||
+    review_demo_workflow::text || ':' || inspect_packet_readiness::text || ':' ||
+    review_closed_actions::text || ':' || identify_next_safe_action::text, ','
+    ORDER BY workspace_id::text, user_id),
+  ''
+)) FROM caseproof_synthetic_trial_onboarding_progress;
+SELECT md5(COALESCE(
+  string_agg(record_id::text || ':' || actor_id || ':' || role || ':' || action || ':' ||
+    source_client || ':' || array_to_string(changed_fields, '|'), ','
+    ORDER BY record_id::text, timestamp, id::text),
+  ''
+)) FROM audit_events;
 SELECT stable_id, status, updated_at
 FROM cdl_cases
 ORDER BY updated_at DESC
@@ -111,8 +141,12 @@ Verification must confirm:
 - Restored CaseProof account membership count matches the source count recorded before backup, including zero-row Phase 1 rehearsals.
 - Restored CaseProof lab directory count matches the source count recorded before backup, including zero-row Phase 2 rehearsals.
 - Restored CaseProof external exchange draft count matches the source count recorded before backup, including zero-row schema-only rehearsals.
+- Restored CaseProof synthetic trial onboarding progress count matches the source count recorded before backup.
+- Restored `audit_events` count matches the source count recorded before backup. Empty, nonnumeric, or mismatched audit count evidence fails the drill.
+- The source/restored stable metadata-only audit action summary matches exactly. It contains only aggregate `action:count` values (or `none:0`), never audit payloads, actor IDs, record IDs, patient identifiers, URLs, or secrets.
+- Privacy-safe comparison fingerprints for membership/account, onboarding/workspace, and audit/record associations match exactly. The fingerprints are integrity comparisons, not security hashes, and raw association values are never printed in the result.
 - A known synthetic case ID exists after restore.
-- Audit rows restore successfully.
+- Audit rows restore successfully without exporting or displaying raw audit rows.
 - Soft-deleted rows remain soft-deleted through `deleted_at`, not hard deleted.
 - The backend can start against the restored database with synthetic-only configuration.
 - No PHI, real patient identifiers, screenshots, backups, or dumps are committed.

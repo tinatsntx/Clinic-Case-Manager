@@ -2288,41 +2288,39 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(
       within(controlledStagingDemoReadiness).getByText(
-        "Passive rehearsal view for what a controlled staging demo would need."
+        "Synthetic Staging Rehearsal for the current actor-owned workspace and fixed packet."
       )
     ).toBeInTheDocument();
-    expect(within(controlledStagingDemoReadiness).getByText("Rehearsal only")).toBeInTheDocument();
     const controlledStagingDemoSurface = within(controlledStagingDemoReadiness).getByRole("region", {
       name: "CaseProof controlled staging demo readiness surface"
     });
-    expect(within(controlledStagingDemoSurface).getByRole("heading", { name: "Demo Readiness" })).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Demo rehearsal")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Review only")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Evidence bundle")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Synthetic proof")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Readiness question")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Owner-scoped")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Follow-up packet")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Outside app")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByRole("heading", { name: "Demo Boundaries" })).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Staging execution")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Not started")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Runtime path")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Unavailable")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Data boundary")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Synthetic only")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Pilot boundary")).toBeInTheDocument();
-    expect(within(controlledStagingDemoSurface).getByText("Still separate")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("Packet unavailable")).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByText("0 of 4 complete")).toBeInTheDocument();
+    expect(
+      within(controlledStagingDemoSurface).getByText(
+        "Workspace required. Start from an active actor-owned synthetic workspace."
+      )
+    ).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByRole("group", { name: "Session checkpoints" })).toBeDisabled();
+    expect(within(controlledStagingDemoSurface).getAllByRole("checkbox")).toHaveLength(4);
+    for (const checkbox of within(controlledStagingDemoSurface).getAllByRole("checkbox")) {
+      expect(checkbox).toBeDisabled();
+    }
+    expect(
+      within(controlledStagingDemoSurface).getByText(
+        "This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization."
+      )
+    ).toBeInTheDocument();
+    expect(within(controlledStagingDemoSurface).getByRole("button", { name: "Reset rehearsal" })).toBeDisabled();
     const stagingDemoReviewHandoff = within(controlledStagingDemoReadiness).getByRole("region", {
       name: "Controlled Staging Demo Readiness to demo review"
     });
     expect(within(stagingDemoReviewHandoff).getByRole("button", {
       name: "Continue to Controlled Staging Demo Review"
     })).toBeInTheDocument();
-    expect(within(controlledStagingDemoReadiness).getAllByRole("button")).toHaveLength(1);
+    expect(within(controlledStagingDemoReadiness).getAllByRole("button")).toHaveLength(2);
     expect(within(controlledStagingDemoReadiness).queryByRole("link")).not.toBeInTheDocument();
     expect(within(controlledStagingDemoReadiness).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(controlledStagingDemoReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(controlledStagingDemoReadiness).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(controlledStagingDemoReadiness).queryByRole("combobox")).not.toBeInTheDocument();
     expect(controlledStagingDemoReadiness.querySelector("form")).not.toBeInTheDocument();
@@ -3084,9 +3082,9 @@ describe("Clinic Case Manager web app", () => {
     expect(api.aiExtractAvailable).not.toHaveBeenCalled();
     expect(api.commitIphoneBackup).not.toHaveBeenCalled();
     expect(within(mainSurface).queryByRole("textbox")).not.toBeInTheDocument();
-    const onboardingCheckboxes = within(mainSurface).getAllByRole("checkbox");
-    expect(onboardingCheckboxes).toHaveLength(4);
-    for (const checkbox of onboardingCheckboxes) {
+    const readOnlyCheckboxes = within(mainSurface).getAllByRole("checkbox");
+    expect(readOnlyCheckboxes).toHaveLength(8);
+    for (const checkbox of readOnlyCheckboxes) {
       expect(checkbox).toBeDisabled();
     }
     expect(within(mainSurface).queryByRole("radio")).not.toBeInTheDocument();

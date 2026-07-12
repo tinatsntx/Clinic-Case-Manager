@@ -121,7 +121,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue saved demo");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review final step");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialReadoutFromGuidedReview");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readout");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof view"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      'aria-label="Synthetic trial terminal readout"'
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open reference readout");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialReportBackFromReadout");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Report-Back Checklist");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(

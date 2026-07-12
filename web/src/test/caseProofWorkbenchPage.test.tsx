@@ -82,6 +82,7 @@ const labDirectoryEntries = [
 ] as CaseProofLabDirectoryEntry[];
 
 type RenderCaseProofPageOptions = {
+  referenceView?: boolean;
   persistenceEnabled?: boolean;
   storage?: Storage | null;
   trialWorkspaceClient?: TrialWorkspaceClient;
@@ -116,7 +117,11 @@ function caseProofPage({
 }
 
 function renderCaseProofPage(options: RenderCaseProofPageOptions = {}) {
-  return render(caseProofPage(options));
+  const view = render(caseProofPage(options));
+  if (options.referenceView !== false) {
+    fireEvent.click(screen.getByRole("button", { name: "Reference" }));
+  }
+  return view;
 }
 
 afterEach(() => {
@@ -976,6 +981,75 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(rehearsal).getAllByRole("checkbox")[0]).not.toBeChecked();
   });
 
+  it("defaults to one focused trial run, starts in one action, and keeps the catalogue secondary", () => {
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+    const historyWrite = vi.spyOn(window.history, "pushState");
+    const networkRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const openWindow = vi.spyOn(window, "open");
+    renderCaseProofPage({ referenceView: false });
+
+    const view = screen.getByRole("group", { name: "CaseProof view" });
+    expect(within(view).getByRole("button", { name: "Trial" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("region", { name: "CaseProof module sections" })).not.toBeInTheDocument();
+
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Start demo" }));
+
+    const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(guidedReview).getByRole("progressbar")).toHaveValue(1);
+    expect(
+      within(guidedReview).getByRole("heading", {
+        name: "Confirm the synthetic clinic, lab, case type, and intake stage."
+      })
+    ).toHaveFocus();
+    expect(within(demoEntry).queryByRole("button", { name: "Begin demo" })).not.toBeInTheDocument();
+
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(within(guidedReview).getByRole("button", { name: "Next step" }));
+    }
+
+    const readout = within(guidedReview).getByRole("region", { name: "Synthetic trial terminal readout" });
+    expect(within(readout).getByRole("heading", { name: "Synthetic Trial Readout" })).toBeInTheDocument();
+    expect(within(readout).getAllByText("Ready for review")).toHaveLength(2);
+    expect(within(readout).getByText("No missing items")).toBeInTheDocument();
+    expect(within(readout).getByText("Draft preview only")).toBeInTheDocument();
+    expect(within(readout).getByText("Pending human review")).toBeInTheDocument();
+    expect(within(readout).getByText("Review packet evidence")).toBeInTheDocument();
+    expect(within(guidedReview).getByRole("button", { name: "Open reference readout" })).toBeInTheDocument();
+
+    expect(storageWrite).not.toHaveBeenCalled();
+    expect(historyWrite).not.toHaveBeenCalled();
+    expect(networkRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+
+    fireEvent.click(within(view).getByRole("button", { name: "Reference" }));
+    expect(screen.getByRole("region", { name: "CaseProof module sections" })).toBeInTheDocument();
+  });
+
+  it("carries a route-blocked synthetic packet through the same terminal readout", () => {
+    renderCaseProofPage({ referenceView: false });
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-003" }));
+    fireEvent.click(within(demoEntry).getByRole("button", { name: "Start demo" }));
+
+    const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(within(guidedReview).getByRole("button", { name: "Next step" }));
+    }
+
+    const readout = within(guidedReview).getByRole("region", { name: "Synthetic trial terminal readout" });
+    expect(within(readout).getAllByText("Route blocked")).toHaveLength(2);
+    expect(within(readout).getByText("No missing items")).toBeInTheDocument();
+    expect(within(readout).getByText("Blocked by route gate")).toBeInTheDocument();
+    expect(within(readout).getByText("Owner route review")).toBeInTheDocument();
+    expect(within(readout).getByText("Review lab-directory and route gates")).toBeInTheDocument();
+  });
+
   it("prepares a workspace entry preview and runs a focus-safe demo without side effects", () => {
     const storageWrite = vi.spyOn(Storage.prototype, "setItem");
     const historyWrite = vi.spyOn(window.history, "pushState");
@@ -1010,9 +1084,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     const preparedPreview = within(workspacePreview).getByRole("region", {
       name: "Prepared synthetic workspace entry preview"
     });
-    expect(preparedPreview).toHaveFocus();
-    expect(within(demoEntry).getByRole("heading", { name: "Demo setup ready" })).toBeInTheDocument();
-    expect(within(demoEntry).getByRole("button", { name: "Begin demo" })).toBeInTheDocument();
+    const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(demoEntry).getByRole("heading", { name: "Guided demo in progress" })).toBeInTheDocument();
+    expect(within(demoEntry).getByRole("button", { name: "Return to step 1" })).toBeInTheDocument();
+    expect(within(demoEntry).queryByRole("button", { name: "Begin demo" })).not.toBeInTheDocument();
     expect(within(preparedPreview).getByText("Synthetic Lab Alpha trial preview")).toBeInTheDocument();
     expect(within(preparedPreview).getByText("Not created or delivered")).toBeInTheDocument();
     expect(within(preparedPreview).getByText("Not provisioned")).toBeInTheDocument();
@@ -1020,9 +1095,6 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       within(preparedPreview).getByRole("list", { name: "Workspace entry preview checklist" })
     ).toBeInTheDocument();
-
-    fireEvent.click(within(demoEntry).getByRole("button", { name: "Begin demo" }));
-    const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     const intakeHeading = within(guidedReview).getByRole("heading", {
       name: "Confirm the synthetic clinic, lab, case type, and intake stage."
     });
@@ -1073,37 +1145,43 @@ describe("CaseProof synthetic trial workbench page", () => {
       name: "Prepared synthetic workspace entry preview"
     });
     expect(within(betaPreview).getByText("Synthetic Lab Beta trial preview")).toBeInTheDocument();
+    const view = screen.getByRole("group", { name: "CaseProof view" });
+    fireEvent.click(within(view).getByRole("button", { name: "Reference" }));
+    expect(within(view).getByRole("button", { name: "Reference" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(betaPreview).getByRole("button", { name: "Begin guided demo" }));
+    expect(within(view).getByRole("button", { name: "Trial" })).toHaveAttribute("aria-pressed", "true");
     const restartedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     for (let index = 0; index < 4; index += 1) {
       fireEvent.click(within(restartedReview).getByRole("button", { name: "Next step" }));
     }
 
-    expect(
-      within(restartedReview).getByRole("heading", { name: "Confirm who owns the next decision." })
-    ).toHaveFocus();
     expect(within(restartedReview).getByText("Final guided checkpoint reached")).toBeInTheDocument();
-    expect(
-      within(restartedReview).getByText(
-        "Packet next safe action remains Review missing-information draft. Open the read-only Trial Readout next; nothing is completed or approved."
-      )
-    ).toBeInTheDocument();
+    const terminalReadout = within(restartedReview).getByRole("region", {
+      name: "Synthetic trial terminal readout"
+    });
+    expect(terminalReadout).toHaveFocus();
+    expect(within(terminalReadout).getByRole("heading", { name: "Synthetic Trial Readout" })).toBeInTheDocument();
+    expect(within(terminalReadout).getAllByText("Needs information")).toHaveLength(2);
+    expect(within(terminalReadout).getByText("Finish note needs detail")).toBeInTheDocument();
+    expect(within(terminalReadout).getByText("Blocked by missing information")).toBeInTheDocument();
+    expect(within(terminalReadout).getByText("Clinic follow-up needed")).toBeInTheDocument();
+    expect(within(terminalReadout).getByText("Review missing-information draft")).toBeInTheDocument();
     expect(
       within(restartedReview).getByText(
         "Demo progress is session-only; no invite, packet, route, approval, or review decision is created."
       )
     ).toBeInTheDocument();
 
+    fireEvent.click(within(restartedReview).getByRole("button", { name: "Open reference readout" }));
     const trialReadout = screen.getByRole("region", { name: "CaseProof trial readout section" });
     const readoutHandoff = within(trialReadout).getByRole("region", {
       name: "Guided demo to Trial Readout handoff"
     });
+    expect(trialReadout).toHaveFocus();
     expect(
       within(readoutHandoff).getByRole("heading", { name: "Final checkpoint ready for readout" })
     ).toBeInTheDocument();
     expect(within(readoutHandoff).getByText("Step 5 of 5 open")).toBeInTheDocument();
-    fireEvent.click(within(restartedReview).getByRole("button", { name: "Open Trial Readout" }));
-    expect(trialReadout).toHaveFocus();
     expect(
       within(screen.getByRole("group", { name: "CaseProof journey stages" })).getByRole("button", {
         name: "Review"
@@ -1256,7 +1334,6 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
     fireEvent.click(within(demoEntry).getByRole("button", { name: "Start demo" }));
-    fireEvent.click(within(demoEntry).getByRole("button", { name: "Begin demo" }));
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
     const guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
@@ -1265,7 +1342,6 @@ describe("CaseProof synthetic trial workbench page", () => {
     }
 
     const progress = within(guidedReview).getByRole("progressbar");
-    const journeyStages = screen.getByRole("group", { name: "CaseProof journey stages" });
     const packet = within(workbench).getByRole("button", { name: "Open SYN-TRIAL-001" });
     const workspacePreview = within(workbench).getByRole("region", {
       name: "Synthetic trial workspace draft"
@@ -1273,7 +1349,8 @@ describe("CaseProof synthetic trial workbench page", () => {
     const locationBeforePath = window.location.href;
     const historyStateBeforePath = window.history.state;
 
-    fireEvent.click(within(guidedReview).getByRole("button", { name: "Open Trial Readout" }));
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Open reference readout" }));
+    const journeyStages = screen.getByRole("group", { name: "CaseProof journey stages" });
     expect(screen.getByRole("region", { name: "CaseProof trial readout section" })).toHaveFocus();
     expect(within(journeyStages).getByRole("button", { name: "Review" })).toHaveAttribute("aria-pressed", "true");
 
@@ -1617,22 +1694,22 @@ describe("CaseProof synthetic trial workbench page", () => {
     guidedReview = within(workbench).getByRole("region", { name: "Guided synthetic packet review" });
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(5);
     expect(
-      within(guidedReview).getByRole("heading", { name: "Confirm who owns the next decision." })
+      within(guidedReview).getByRole("region", { name: "Synthetic trial terminal readout" })
     ).toHaveFocus();
 
     const finalRecordBeforeHandoff =
       window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY) ?? "";
     const storageWritesBeforeHandoff = storageWrite.mock.calls.length;
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Open reference readout" }));
     const trialReadout = screen.getByRole("region", { name: "CaseProof trial readout section" });
     const readoutHandoff = within(trialReadout).getByRole("region", {
       name: "Guided demo to Trial Readout handoff"
     });
+    expect(trialReadout).toHaveFocus();
     expect(
       within(readoutHandoff).getByRole("heading", { name: "Final checkpoint ready for readout" })
     ).toBeInTheDocument();
     expect(within(readoutHandoff).getByText("SYN-TRIAL-001")).toBeInTheDocument();
-    fireEvent.click(within(guidedReview).getByRole("button", { name: "Open Trial Readout" }));
-    expect(trialReadout).toHaveFocus();
     expect(storageWrite).toHaveBeenCalledTimes(storageWritesBeforeHandoff);
     expect(
       window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)
@@ -1765,7 +1842,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       name: "Prepared synthetic workspace entry preview"
     });
     expect(within(preparedPreview).queryByRole("button", { name: "Save draft locally" })).not.toBeInTheDocument();
-    expect(within(preparedPreview).getByRole("button", { name: "Begin guided demo" })).toBeInTheDocument();
+    expect(within(preparedPreview).getByRole("button", { name: "Restart guided demo" })).toBeInTheDocument();
     expect(unavailableStorage.setItem).not.toHaveBeenCalled();
   });
 

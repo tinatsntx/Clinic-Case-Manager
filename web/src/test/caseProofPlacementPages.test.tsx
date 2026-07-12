@@ -30,7 +30,7 @@ const labDirectoryEntries = [
 ] as CaseProofLabDirectoryEntry[];
 
 function renderCaseProofPage() {
-  return render(
+  const view = render(
     <CaseProofPage
       backendConnected
       backendService="sync-backend"
@@ -44,6 +44,8 @@ function renderCaseProofPage() {
       syntheticDraftStorage={window.localStorage}
     />
   );
+  fireEvent.click(screen.getByRole("button", { name: "Reference" }));
+  return view;
 }
 
 function expectReviewToReadoutBridgeAbsent() {

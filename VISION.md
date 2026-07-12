@@ -9,6 +9,8 @@ M0 stable baseline is complete and M1 provides a visible synthetic journey. M2 i
 
 The M3 metadata-only runtime monitor is proven/published at commit `1ed34820d6903e93bde220e6f2bf9e36b92e4d25`; exact-SHA Web Sync CI run `29211782666` passed all six jobs. It turns the minimized synthetic runtime posture into an executable `CONTINUE`/`KILL` decision using viewer-only OIDC, GET-only application checks, strict synthetic target validation, an exact reviewed hosted-origin allowlist that currently has no targets, fixed kill reasons, and no target/identity/body output. This closes the safe local/ephemeral implementation and CI proof only; hosted deployment, recurring monitoring, alerts, and named support/on-call ownership remain required.
 
+The visible product is now consolidated around one self-guided path: CaseProof opens in a focused `Trial` view, a fresh `Start demo` enters guided step 1 in one action, and step 5 presents a derived `Synthetic Trial Readout` for packet readiness, missing information, route posture, human ownership, and the next safe action. The full readiness, onboarding, staging, help, and evidence catalogue remains available under the secondary `Reference` view. This product-shape change adds no backend contract, new persistence, case write, send, upload, AI runtime, production action, or PHI behavior.
+
 ## Why this vision exists
 
 Clinic Case Manager started as the doctor-office / clinic-side command center for dental-lab case work. The next product direction is larger:

@@ -70,6 +70,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile viewer write denial",
+      "mobile viewer guided terminal readout",
       "loopback-only browser network"
     ]
   };
@@ -100,12 +101,20 @@ async function signIn(page, role) {
   await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
 }
 
-async function openCaseProof(page) {
+async function openCaseProof(page, stage) {
+  if (stage) stage.value = "CaseProof navigation";
   await page.getByRole("button", { name: "CaseProof", exact: true }).click();
+  if (stage) stage.value = "CaseProof page heading";
   await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
+}
+
+async function assertCaseProofReferenceReadiness(page, stage) {
   const readiness = page.getByRole("region", { name: "CaseProof readiness status" });
+  if (stage) stage.value = "CaseProof synthetic staging posture";
   await waitForVisible(readiness.getByText("Synthetic staging", { exact: true }));
+  if (stage) stage.value = "CaseProof identity posture";
   await waitForVisible(readiness.getByText(/Synthetic-only; OIDC\/MFA verified\./u));
+  if (stage) stage.value = "CaseProof closed-boundary posture";
   await waitForVisible(readiness.getByText(/Sending closed; uploads closed; AI closed; production closed\./u));
 }
 
@@ -133,8 +142,23 @@ async function runOperatorJourney(page, stage) {
     stage.value = "operator sign-in";
     await signIn(page, "operator");
     stage.value = "operator CaseProof readiness";
-    await openCaseProof(page);
+    await openCaseProof(page, stage);
     await assertNoHorizontalOverflow(page);
+    const caseProofView = page.getByRole("group", { name: "CaseProof view" });
+    stage.value = "focused Trial view";
+    assert.equal(
+      await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
+      "true",
+      "CaseProof did not open in the focused Trial view."
+    );
+    stage.value = "hidden Reference catalogue";
+    assert.equal(
+      await page.getByRole("region", { name: "CaseProof module sections" }).isVisible(),
+      false,
+      "The reference catalogue was visible in the default Trial view."
+    );
+    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    await assertCaseProofReferenceReadiness(page, stage);
 
     stage.value = "operator workspace creation";
     const workspace = page.getByLabel("Synthetic workspace runtime");
@@ -146,12 +170,18 @@ async function runOperatorJourney(page, stage) {
 
     stage.value = "session-only guided demo launch";
     await page.getByRole("button", { name: "Begin guided demo", exact: true }).click();
+    assert.equal(
+      await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
+      "true",
+      "Starting a guided demo did not restore the focused Trial view."
+    );
     await waitForVisible(page.getByRole("region", { name: "Guided synthetic packet review" }));
     stage.value = "session-only guided demo step two";
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await waitForVisible(page.getByText(/Step 2 of 5 \| Session only/u));
 
     stage.value = "first onboarding control";
+    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
     const onboarding = page.getByLabel("Synthetic workspace onboarding progress");
     const firstOnboardingStep = onboarding.getByRole("checkbox", { name: ONBOARDING_LABELS[0], exact: true });
     await waitForVisible(firstOnboardingStep);
@@ -163,7 +193,12 @@ async function runOperatorJourney(page, stage) {
     stage.value = "onboarding and guided demo reload";
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
-    await openCaseProof(page);
+    await openCaseProof(page, stage);
+    await page
+      .getByRole("group", { name: "CaseProof view" })
+      .getByRole("button", { name: "Reference", exact: true })
+      .click();
+    await assertCaseProofReferenceReadiness(page, stage);
     const reloadedOnboarding = page.getByLabel("Synthetic workspace onboarding progress");
     await waitForVisible(reloadedOnboarding.getByText("1 of 4 complete", { exact: true }));
     assert.equal(
@@ -181,8 +216,7 @@ async function runOperatorJourney(page, stage) {
     await restoredFirstStep.click();
     await waitForVisible(reloadedOnboarding.getByText("1 of 4 complete", { exact: true }));
     assert.equal(await page.getByRole("button", { name: "Continue saved demo", exact: true }).count(), 0);
-    await (await waitForVisible(page.getByRole("button", { name: "Prepare entry preview", exact: true }))).click();
-    await page.getByRole("button", { name: "Begin guided demo", exact: true }).click();
+    await (await waitForVisible(page.getByRole("button", { name: "Start demo", exact: true }))).click();
     await waitForVisible(page.getByText(/Step 1 of 5 \| Session only/u));
 
     for (let step = 2; step <= 5; step += 1) {
@@ -190,8 +224,11 @@ async function runOperatorJourney(page, stage) {
       if (step < 5) await waitForVisible(page.getByText(new RegExp(`Step ${step} of 5 \\| Session only`, "u")));
     }
     await waitForVisible(page.getByText("Final guided checkpoint reached", { exact: true }));
+    const terminalReadout = page.getByRole("region", { name: "Synthetic trial terminal readout" });
+    await waitForVisible(terminalReadout.getByRole("heading", { name: "Synthetic Trial Readout", exact: true }));
+    await waitForVisible(terminalReadout.getByText("Ready for review", { exact: true }).first());
     stage.value = "trial readout navigation";
-    await page.getByRole("button", { name: "Open Trial Readout", exact: true }).click();
+    await page.getByRole("button", { name: "Open reference readout", exact: true }).click();
     await waitForVisible(page.getByRole("heading", { name: "Trial Readout", exact: true }));
 
     for (const label of ONBOARDING_LABELS.slice(1)) {
@@ -238,7 +275,11 @@ async function runViewerJourney(page, stage) {
   stage.value = "mobile viewer sign-in";
   await signIn(page, "viewer");
   stage.value = "mobile viewer CaseProof boundary";
-  await openCaseProof(page);
+  await openCaseProof(page, stage);
+  await assertNoHorizontalOverflow(page);
+  const caseProofView = page.getByRole("group", { name: "CaseProof view" });
+  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+  await assertCaseProofReferenceReadiness(page, stage);
   await assertNoHorizontalOverflow(page);
   const workspace = page.getByLabel("Synthetic workspace runtime");
   await waitForVisible(workspace.getByText("Operator access required", { exact: true }));
@@ -252,6 +293,19 @@ async function runViewerJourney(page, stage) {
     true,
     "Viewer onboarding controls were not disabled."
   );
+
+  stage.value = "mobile viewer guided trial";
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await page.getByRole("button", { name: "Start demo", exact: true }).click();
+  const guidedReview = page.getByRole("region", { name: "Guided synthetic packet review" });
+  await waitForVisible(guidedReview);
+  for (let step = 2; step <= 5; step += 1) {
+    await guidedReview.getByRole("button", { name: "Next step", exact: true }).click();
+  }
+  const terminalReadout = guidedReview.getByRole("region", { name: "Synthetic trial terminal readout" });
+  await waitForVisible(terminalReadout.getByRole("heading", { name: "Synthetic Trial Readout", exact: true }));
+  assert.equal(await terminalReadout.evaluate((element) => element === document.activeElement), true);
+  await assertNoHorizontalOverflow(page);
 }
 
 async function runGuardedJourney(browser, viewport, journey, stage) {

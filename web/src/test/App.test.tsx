@@ -1006,6 +1006,7 @@ describe("Clinic Case Manager web app", () => {
 
     const mainSurface = screen.getByRole("main");
     expect(await within(mainSurface).findByRole("heading", { name: "CaseProof" })).toBeInTheDocument();
+    await userEvent.click(within(mainSurface).getByRole("button", { name: "Reference" }));
     expect(within(mainSurface).getByRole("region", { name: "CaseProof module sections" })).toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
@@ -1063,6 +1064,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={api} initialSession={operatorSession} />);
     await screen.findByRole("heading", { name: "Dashboard" });
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reference" }));
 
     const readiness = await screen.findByRole("region", { name: "CaseProof readiness status" });
     await waitFor(() => expect(within(readiness).getAllByText(status).length).toBeGreaterThan(0));
@@ -1092,6 +1094,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={api} initialSession={operatorSession} />);
     await screen.findByRole("heading", { name: "Dashboard" });
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reference" }));
 
     const readiness = await screen.findByRole("region", { name: "CaseProof readiness status" });
     await waitFor(() => expect(within(readiness).getAllByText("Synthetic staging").length).toBeGreaterThan(0));
@@ -1353,6 +1356,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(
       within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" })
     );
+    await userEvent.click(screen.getByRole("button", { name: "Reference" }));
 
     const workbench = await screen.findByRole("region", { name: "CaseProof synthetic trial workbench" });
     const readiness = screen.getByRole("region", { name: "CaseProof readiness status" });
@@ -1418,6 +1422,21 @@ describe("Clinic Case Manager web app", () => {
     expect(within(mainSurface).getByText("Doctor-office module")).toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+
+    const caseProofView = within(mainSurface).getByRole("group", { name: "CaseProof view" });
+    expect(within(caseProofView).getByRole("button", { name: "Trial" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(within(mainSurface).queryByRole("region", { name: "CaseProof module sections" })).not.toBeInTheDocument();
+    expect(
+      within(mainSurface).getByRole("region", { name: "CaseProof synthetic trial workbench" })
+    ).toBeInTheDocument();
+    await userEvent.click(within(caseProofView).getByRole("button", { name: "Reference" }));
+    expect(within(caseProofView).getByRole("button", { name: "Reference" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
     const summary = within(mainSurface).getByRole("region", { name: "CaseProof module summary" });
     expect(within(summary).getByText("Visible surface")).toBeInTheDocument();

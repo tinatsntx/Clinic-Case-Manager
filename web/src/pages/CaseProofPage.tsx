@@ -162,6 +162,7 @@ const caseProofModulePhases = [
 ] as const;
 
 type CaseProofModulePhaseId = (typeof caseProofModulePhases)[number]["id"];
+type CaseProofModuleView = "guided" | "reference";
 
 const caseProofModuleSections: ReadonlyArray<{
   label: string;
@@ -620,7 +621,22 @@ export function CaseProofPage({
   const invitePreviewStatusRef = useRef<HTMLDivElement>(null);
   const invitePreviewPrepareButtonRef = useRef<HTMLButtonElement>(null);
   const guidedReviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const trialTerminalReadoutRef = useRef<HTMLDivElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
+  const [moduleView, setModuleView] = useState<CaseProofModuleView>("guided");
+  const [pendingModuleSectionTarget, setPendingModuleSectionTarget] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pendingModuleSectionTarget) {
+      return;
+    }
+    const section = document.getElementById(pendingModuleSectionTarget);
+    if (!section) {
+      return;
+    }
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    setPendingModuleSectionTarget(null);
+  }, [activeModulePhase, moduleView, pendingModuleSectionTarget]);
   const visibleSyntheticTrialPackets = filterSyntheticCaseProofTrialPackets(
     syntheticTrialPackets,
     syntheticWorkbenchFilter
@@ -866,9 +882,13 @@ export function CaseProofPage({
   }, [currentSyntheticInvitePreview, focusInvitePreviewPrepareAfterReset]);
   useEffect(() => {
     if (guidedReviewActive) {
+      if (guidedReviewAtFinalStep) {
+        trialTerminalReadoutRef.current?.focus();
+        return;
+      }
       guidedReviewHeadingRef.current?.focus();
     }
-  }, [guidedReviewActive, guidedReviewStepIndex]);
+  }, [guidedReviewActive, guidedReviewAtFinalStep, guidedReviewStepIndex]);
   useEffect(() => {
     if (!trialWorkspaceDraft && focusWorkspacePrepareAfterReset) {
       prepareTrialWorkspaceButtonRef.current?.focus();
@@ -3287,9 +3307,8 @@ export function CaseProofPage({
 
   const ActivePhaseIcon = activePhase.icon;
   const openModuleSection = (target: string) => {
-    const section = document.getElementById(target);
-    section?.focus({ preventScroll: true });
-    section?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    setModuleView("reference");
+    setPendingModuleSectionTarget(target);
   };
   const resetGuidedReview = () => {
     setGuidedReviewPacketLabel(null);
@@ -3376,6 +3395,7 @@ export function CaseProofPage({
     setSelectedSyntheticPacketLabel(savedTrialWorkspacePacket.packetLabel);
     setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(savedTrialWorkspacePacket));
     if (startGuidedReview) {
+      setModuleView("guided");
       const stepIndex = savedTrialWorkspaceDraft.guidedStepIndex ?? 0;
       setGuidedReviewPacketLabel(savedTrialWorkspacePacket.packetLabel);
       setGuidedReviewStepIndex(stepIndex);
@@ -3470,6 +3490,7 @@ export function CaseProofPage({
       return;
     }
 
+    setModuleView("guided");
     const stepIndex = guidedReviewActive ? 0 : (savedGuidedReviewStepIndex ?? 0);
     setGuidedReviewPacketLabel(selectedSyntheticPacket.packetLabel);
     setGuidedReviewStepIndex(stepIndex);
@@ -3477,10 +3498,19 @@ export function CaseProofPage({
       persistGuidedReviewStep(stepIndex);
     }
   };
+  const startSelectedGuidedReview = () => {
+    setModuleView("guided");
+    setTrialWorkspacePersistenceFeedback(null);
+    setFocusWorkspaceDraftAfterPersistence(false);
+    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
+    setGuidedReviewPacketLabel(selectedSyntheticPacket.packetLabel);
+    setGuidedReviewStepIndex(0);
+  };
   const openGuidedReviewStep = (stepIndex: number) => {
     if (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= guidedReviewSteps.length) {
       return;
     }
+    setModuleView("guided");
     setGuidedReviewStepIndex(stepIndex);
     persistGuidedReviewStep(stepIndex);
   };
@@ -3621,6 +3651,7 @@ export function CaseProofPage({
     openModuleSection("caseproof-workflow-boundaries");
   };
   const openDemoFromEntryCue = () => {
+    setModuleView("guided");
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
       guidedReviewHeadingRef.current?.scrollIntoView?.({
@@ -3637,7 +3668,7 @@ export function CaseProofPage({
       beginGuidedReview();
       return;
     }
-    prepareTrialWorkspacePreview();
+    startSelectedGuidedReview();
   };
   const isCurrentTrialWorkspaceOperation = (
     client: CaseProofTrialWorkspaceClient,
@@ -4224,7 +4255,7 @@ export function CaseProofPage({
   })();
 
   return (
-    <div className="page-stack caseproof-module">
+    <div className={`page-stack caseproof-module caseproof-module--${moduleView}`}>
       <header className="page-header">
         <div>
           <h1>CaseProof</h1>
@@ -4236,6 +4267,27 @@ export function CaseProofPage({
           <StatusPill tone={signals[0].tone}>{signals[0].status}</StatusPill>
         </div>
       </header>
+
+      <div className="caseproof-view-switcher" role="group" aria-label="CaseProof view">
+        <button
+          type="button"
+          className={moduleView === "guided" ? "is-active" : ""}
+          aria-pressed={moduleView === "guided"}
+          onClick={() => setModuleView("guided")}
+        >
+          <Play size={17} />
+          Trial
+        </button>
+        <button
+          type="button"
+          className={moduleView === "reference" ? "is-active" : ""}
+          aria-pressed={moduleView === "reference"}
+          onClick={() => setModuleView("reference")}
+        >
+          <FolderOpen size={17} />
+          Reference
+        </button>
+      </div>
 
       <section className="caseproof-demo-entry" aria-label="CaseProof demo start">
         <div className="caseproof-demo-entry-copy">
@@ -4271,7 +4323,11 @@ export function CaseProofPage({
         </small>
       </section>
 
-      <section className="content-band caseproof-summary-card" aria-label="CaseProof module summary">
+      <section
+        className="content-band caseproof-summary-card"
+        aria-label="CaseProof module summary"
+        hidden={moduleView === "guided"}
+      >
         <div className="section-heading">
           <div>
             <h2>Module overview</h2>
@@ -4310,7 +4366,7 @@ export function CaseProofPage({
 
       <section
         id="caseproof-synthetic-workbench"
-        className="content-band caseproof-workbench"
+        className="content-band caseproof-workbench caseproof-guided-core"
         aria-label="CaseProof synthetic trial workbench"
         tabIndex={-1}
       >
@@ -4742,14 +4798,49 @@ export function CaseProofPage({
                     </div>
                   </div>
                   {guidedReviewAtFinalStep ? (
-                    <div className="caseproof-guided-review-final">
-                      <ClipboardCheck size={19} />
-                      <div>
-                        <strong>Final guided checkpoint reached</strong>
-                        <span>
-                          {`Packet next safe action remains ${selectedSyntheticPacket.nextAction}. Open the read-only Trial Readout next; nothing is completed or approved.`}
-                        </span>
+                    <div
+                      ref={trialTerminalReadoutRef}
+                      className="caseproof-trial-terminal-readout"
+                      role="region"
+                      aria-label="Synthetic trial terminal readout"
+                      aria-live="polite"
+                      tabIndex={-1}
+                    >
+                      <div className="caseproof-trial-terminal-readout-heading">
+                        <ClipboardCheck size={20} />
+                        <div>
+                          <span>Final guided checkpoint reached</span>
+                          <h4>Synthetic Trial Readout</h4>
+                        </div>
+                        <StatusPill tone={selectedSyntheticPacket.tone}>
+                          {selectedSyntheticPacket.readinessLabel}
+                        </StatusPill>
                       </div>
+                      <div className="caseproof-trial-terminal-readout-facts">
+                        <div>
+                          <span>Packet readiness</span>
+                          <strong>{selectedSyntheticPacket.readinessLabel}</strong>
+                        </div>
+                        <div>
+                          <span>Missing information</span>
+                          <strong>{selectedSyntheticPacket.missingInfoLabel}</strong>
+                        </div>
+                        <div>
+                          <span>Route posture</span>
+                          <strong>{selectedSyntheticPacket.exchangeDraftLabel}</strong>
+                        </div>
+                        <div>
+                          <span>Human owner</span>
+                          <strong>{selectedSyntheticPacket.humanReviewLabel}</strong>
+                        </div>
+                        <div>
+                          <span>Next safe action</span>
+                          <strong>{selectedSyntheticPacket.nextAction}</strong>
+                        </div>
+                      </div>
+                      <small>
+                        Trial review is complete for this browser session. No packet, answer, approval, route, or send decision was created.
+                      </small>
                     </div>
                   ) : null}
                 </div>
@@ -4773,11 +4864,10 @@ export function CaseProofPage({
                       </button>
                       <button
                         type="button"
-                        className="primary-button"
                         onClick={openTrialReadoutFromGuidedReview}
                       >
-                        Open Trial Readout
-                        <ChevronRight size={17} />
+                        <FolderOpen size={17} />
+                        Open reference readout
                       </button>
                     </>
                   ) : (
@@ -4839,6 +4929,7 @@ export function CaseProofPage({
         </div>
       </section>
 
+      <div className="caseproof-reference-library" hidden={moduleView === "guided"}>
       <section className="content-band" aria-label="CaseProof module sections">
         <div className="section-heading">
           <div>
@@ -7597,6 +7688,7 @@ export function CaseProofPage({
           ))}
         </div>
       </section>
+      </div>
     </div>
   );
 }

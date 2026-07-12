@@ -2,7 +2,7 @@
 
 Updated: 2026-07-12
 
-The current repeatable path is the isolated local/GitHub Actions stack in `docs/web-sync/caseproof-synthetic-staging-runbook.md`. It uses synthetic data only and includes exact-stack API smoke, a direct production-built browser rehearsal, destructive backup/rollback, post-restore smoke, reset, and privacy-safe log review. Feature commit `aaaa621ac72b4c914319bca159299068eeba20a8` and exact-SHA Web Sync CI run `29208999361` prove the earlier API/rollback sequence; the browser addition is currently a local candidate pending its own publish and exact-SHA CI proof. It is not a production PHI deployment.
+The current repeatable path is the isolated local/GitHub Actions stack in `docs/web-sync/caseproof-synthetic-staging-runbook.md`. It uses synthetic data only and includes exact-stack API smoke, a direct production-built browser rehearsal, destructive backup/rollback, post-restore smoke, reset, and privacy-safe log review. Feature commit `aaaa621ac72b4c914319bca159299068eeba20a8` and exact-SHA Web Sync CI run `29208999361` prove the original API/rollback sequence. Browser feature commit `91a1126f5519ee9198e2c8c13a7e4fa19564b625` and exact-SHA Web Sync CI run `29210436553` prove the expanded six-job sequence. It is not a production PHI deployment.
 
 The Render sections below are retained as historical evidence. The old synthetic staging and production-rehearsal Render resources were deleted on 2026-06-02; their URLs and deployment IDs are not current runtime proof. Do not redeploy or create vendor resources from this checklist without a separate authorized hosted-staging action.
 

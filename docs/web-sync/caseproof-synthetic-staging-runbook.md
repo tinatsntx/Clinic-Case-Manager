@@ -153,7 +153,7 @@ The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, 
 
 Published proof: feature commit `aaaa621ac72b4c914319bca159299068eeba20a8`, exact-SHA Web Sync CI run `29208999361`. All six jobs passed, including the complete `synthetic-staging` sequence above.
 
-The browser-rehearsal addition is currently a local candidate and is not part of that earlier published proof until its own exact-SHA CI run passes.
+Browser proof: feature commit `91a1126f5519ee9198e2c8c13a7e4fa19564b625`, exact-SHA Web Sync CI run `29210436553`. All six jobs passed, including browser rehearsal, destructive rollback, restored-runtime smoke, reset smoke, privacy-safe log review, and teardown.
 
 ## Still Open For M3
 

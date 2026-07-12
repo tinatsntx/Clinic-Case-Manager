@@ -87,6 +87,9 @@ describe("CaseProof external exchange/send contract boundary", () => {
         /caseProofExternalExchangeSendContract|CaseProofExternalExchangeSendContract|CASEPROOF_EXTERNAL_EXCHANGE_ENABLED|caseproof_exchange_deliveries|caseproof_send_deliveries|sendDispatchAllowed|labAcceptanceWriteAllowed/u
       )
     ).toEqual([
+      "deploy/render/web-sync-phi-production.yaml",
+      "deploy/render/web-sync-prod-rehearsal.yaml",
+      "deploy/render/web-sync-render.yaml",
       "scripts/web-sync-phi-production-gate.mjs",
       "scripts/web-sync-production-preflight.mjs",
       "sync-backend/.env.example",
@@ -118,11 +121,23 @@ describe("CaseProof external exchange/send contract boundary", () => {
         /CASEPROOF_EXTERNAL_EXCHANGE_ENABLED|CASEPROOF_.*EXCHANGE|caseproof_exchange|caseproof_send|caseproof_delivery|caseproof_status_event|caseproof_lab_acceptance/u
       )
     ).toEqual([
+      "deploy/render/web-sync-phi-production.yaml",
+      "deploy/render/web-sync-prod-rehearsal.yaml",
+      "deploy/render/web-sync-render.yaml",
       "scripts/web-sync-phi-production-gate.mjs",
       "scripts/web-sync-production-preflight.mjs",
       "sync-backend/.env.example",
       "sync-backend/src/config.ts"
     ]);
+    for (const relativePath of [
+      "deploy/render/web-sync-phi-production.yaml",
+      "deploy/render/web-sync-prod-rehearsal.yaml",
+      "deploy/render/web-sync-render.yaml"
+    ]) {
+      const source = readRepoFile(relativePath);
+      expect(source).toMatch(/key:\s*CASEPROOF_EXTERNAL_EXCHANGE_ENABLED[\s\S]{0,80}value:\s*["']false["']/u);
+      expect(source).toMatch(/key:\s*CASEPROOF_SYNTHETIC_STAGING_ENABLED[\s\S]{0,80}value:\s*["']false["']/u);
+    }
     expect(contract).not.toMatch(/fetch\(|app\.|fastify|randomUUID|crypto|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|localStorage|sessionStorage/u);
     expect(contract).not.toMatch(/mailto|twilio|sendgrid|smtp|webhook|EDI|portal|publicUrl|signedUrl|upload|download|fileBytes|base64|OpenAI|AI_PROXY|AIProxy|model|prompt|ocr|patient|caseNote|credentialedUrl|rawPrompt|rawResponse|providerPayload/u);
   });

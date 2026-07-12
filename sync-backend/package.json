@@ -20,7 +20,9 @@
     "preflight:phi-production": "node ../scripts/web-sync-phi-production-gate.mjs",
     "drill:db-restore": "node ../scripts/web-sync-db-restore-drill.mjs",
     "smoke:production": "node ../scripts/web-sync-production-smoke.mjs",
-    "smoke:iphone-import": "node ../scripts/web-sync-iphone-import-smoke.mjs"
+    "smoke:iphone-import": "node ../scripts/web-sync-iphone-import-smoke.mjs",
+    "caseproof:synthetic-staging": "node ../scripts/web-sync-caseproof-synthetic-staging.mjs",
+    "caseproof:synthetic-staging:smoke": "node ../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.1",

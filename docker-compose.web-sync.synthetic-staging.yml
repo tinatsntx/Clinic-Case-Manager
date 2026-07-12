@@ -1,0 +1,91 @@
+name: ccm-caseproof-synthetic-staging
+
+services:
+  caseproof-synthetic-staging-postgres:
+    container_name: ccm-caseproof-synthetic-staging-postgres
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: caseproof_synthetic_staging
+      POSTGRES_USER: caseproof_synthetic_staging
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - ccm-caseproof-synthetic-staging-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caseproof_synthetic_staging -d caseproof_synthetic_staging"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  caseproof-synthetic-staging-backend:
+    container_name: ccm-caseproof-synthetic-staging-backend
+    build:
+      context: ./sync-backend
+    environment:
+      NODE_ENV: staging
+      PORT: "8789"
+      DATABASE_URL: postgresql://caseproof_synthetic_staging@caseproof-synthetic-staging-postgres:5432/caseproof_synthetic_staging
+      DEV_AUTH_ENABLED: "false"
+      AUTH_MODE: oidc
+      CORS_ORIGIN: http://localhost:5174
+      OIDC_ISSUER: http://localhost:8789/synthetic-oidc
+      OIDC_AUDIENCE: ccm-caseproof-synthetic-staging-api
+      OIDC_JWKS_URL: http://caseproof-synthetic-staging-backend:8789/synthetic-oidc/jwks
+      OIDC_USER_ID_CLAIM: sub
+      OIDC_EMAIL_CLAIM: email
+      OIDC_ROLE_CLAIM: ccm_role
+      OIDC_MFA_CLAIM: amr
+      OIDC_REQUIRED_MFA_VALUE: mfa
+      OIDC_AUTH_DIAGNOSTICS_ENABLED: "false"
+      SYNTHETIC_OIDC_IDP_ENABLED: "true"
+      SYNTHETIC_OIDC_CLIENT_ID: ccm-caseproof-synthetic-staging-web
+      SYNTHETIC_OIDC_REDIRECT_URI: http://localhost:5174/auth/callback
+      CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true"
+      CASEPROOF_ACCOUNTS_ENABLED: "true"
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true"
+      RUN_MIGRATIONS_ON_START: "true"
+      SEED_SYNTHETIC_DATA: "true"
+      IPHONE_BACKUP_IMPORT_ENABLED: "false"
+      IPHONE_IMPORT_SESSION_ENABLED: "false"
+      IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false"
+      LAB_WORKLOG_SYNC_ENABLED: "false"
+      LAB_WORKLOG_IMPORT_ENABLED: "false"
+      LAB_WORKLOG_IMPORT_SESSION_ENABLED: "false"
+      EXECUTIVE_REPORT_API_ENABLED: "false"
+      BACKEND_EXPORT_ENABLED: "false"
+      DOCTOR_CONTACT_SYNC_ENABLED: "false"
+      PENDING_REVIEW_SYNC_ENABLED: "false"
+      PATIENT_SYNC_ENABLED: "false"
+      TASK_ITEM_SYNC_ENABLED: "false"
+      OPERATIONAL_ASSET_SYNC_ENABLED: "false"
+      CASEPROOF_LAB_DIRECTORY_ENABLED: "false"
+      CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false"
+      AI_EXTRACT_ENABLED: "false"
+      LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:8789:8789"
+    depends_on:
+      caseproof-synthetic-staging-postgres:
+        condition: service_healthy
+
+  caseproof-synthetic-staging-web:
+    container_name: ccm-caseproof-synthetic-staging-web
+    build:
+      context: ./web
+      args:
+        VITE_API_BASE_URL: http://localhost:8789
+        VITE_DEV_AUTH_ENABLED: "false"
+        VITE_AUTH_MODE: oidc
+        VITE_OIDC_AUTHORITY: http://localhost:8789/synthetic-oidc
+        VITE_OIDC_CLIENT_ID: ccm-caseproof-synthetic-staging-web
+        VITE_OIDC_REDIRECT_URI: http://localhost:5174/auth/callback
+        VITE_OIDC_SCOPE: openid profile email
+        VITE_OIDC_AUDIENCE: ccm-caseproof-synthetic-staging-api
+        VITE_BUILD_COMMIT: ccm-caseproof-synthetic-staging
+        CSP_CONNECT_SRC: http://localhost:8789
+    ports:
+      - "127.0.0.1:5174:80"
+    depends_on:
+      - caseproof-synthetic-staging-backend
+
+volumes:
+  ccm-caseproof-synthetic-staging-postgres-data:

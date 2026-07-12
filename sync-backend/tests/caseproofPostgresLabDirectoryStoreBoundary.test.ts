@@ -232,6 +232,7 @@ describe("CaseProof Postgres lab directory store boundary", () => {
         (relativePath) =>
           relativePath !== "sync-backend/src/app.ts" &&
           relativePath !== "sync-backend/src/routes/caseProofLabDirectory.ts" &&
+          relativePath !== "sync-backend/src/routes/caseProofRuntimePosture.ts" &&
           relativePath !== "web/src/api/client.ts"
       )
       .map(readRepoFile)

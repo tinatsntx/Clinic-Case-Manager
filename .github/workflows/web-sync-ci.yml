@@ -13,6 +13,7 @@ on:
       - ".playwright-mcp/**"
       - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
+      - "docker-compose.web-sync.synthetic-staging.yml"
       - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
@@ -29,6 +30,7 @@ on:
       - ".playwright-mcp/**"
       - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
+      - "docker-compose.web-sync.synthetic-staging.yml"
       - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
@@ -85,6 +87,72 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose -f docker-compose.web-sync.yml config
+      - run: docker compose -f docker-compose.web-sync.synthetic-staging.yml config
+
+  synthetic-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CASEPROOF_SYNTHETIC_STAGING_LABEL: ccm-caseproof-synthetic-staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate isolated CaseProof synthetic staging
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs config
+
+      - name: Start isolated CaseProof synthetic staging
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs up
+
+      - name: Smoke persisted CaseProof trial with OIDC and MFA
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
+
+      - name: Capture initial synthetic staging logs
+        shell: bash
+        run: docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml logs --no-color > "$RUNNER_TEMP/caseproof-synthetic-staging-initial.log"
+
+      - name: Reset isolated CaseProof synthetic staging
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs reset
+
+      - name: Smoke reset CaseProof synthetic staging
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
+
+      - name: Review synthetic staging logs
+        if: always()
+        shell: bash
+        run: |
+          docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml logs --no-color > "$RUNNER_TEMP/caseproof-synthetic-staging-reset.log" || true
+          python - <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          log_dir = pathlib.Path(os.environ["RUNNER_TEMP"])
+          log_paths = sorted(log_dir.glob("caseproof-synthetic-staging-*.log"))
+          text = "\n".join(path.read_text(encoding="utf-8", errors="ignore") for path in log_paths)
+          patterns = {
+              "authorization header": re.compile(r"\bauthorization\b", re.IGNORECASE),
+              "bearer token": re.compile(r"\bbearer\s+\S+", re.IGNORECASE),
+              "OIDC token field": re.compile(r"\b(?:access_token|id_token|refresh_token)\b", re.IGNORECASE),
+              "JWT-looking value": re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+              "database URL": re.compile(r"\bpostgres(?:ql)?://", re.IGNORECASE),
+              "patient identifier field": re.compile(r"\bpatient_?identifier\b", re.IGNORECASE),
+              "raw record payload": re.compile(r'"record"\s*:', re.IGNORECASE),
+          }
+          findings = [label for label, pattern in patterns.items() if pattern.search(text)]
+          if findings:
+              print("Sensitive log patterns found: " + ", ".join(findings))
+              sys.exit(1)
+          print("Synthetic staging logs contain no token, database URL, identifier, or raw-record patterns.")
+          PY
+
+      - name: Tear down isolated CaseProof synthetic staging
+        if: always()
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs down
 
   security-scan:
     runs-on: ubuntu-latest
@@ -105,6 +173,7 @@ jobs:
               "docs/web-sync/**",
               "deploy/render/**",
               "docker-compose.web-sync.yml",
+              "docker-compose.web-sync.synthetic-staging.yml",
               "scripts/**",
               ".github/workflows/web-sync-ci.yml",
           ]

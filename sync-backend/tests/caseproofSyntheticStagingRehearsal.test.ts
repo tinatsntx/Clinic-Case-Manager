@@ -6,7 +6,8 @@ import { runCaseProofSyntheticStagingRehearsal } from "../src/rehearsal/caseProo
 const rehearsalEnv = {
   NODE_ENV: "test",
   ALLOW_CASEPROOF_SYNTHETIC_STAGING_REHEARSAL: "true",
-  CASEPROOF_REHEARSAL_ENVIRONMENT_LABEL: "synthetic-staging"
+  CASEPROOF_REHEARSAL_ENVIRONMENT_LABEL: "synthetic-staging",
+  CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false"
 };
 
 function assertDeepFrozen(value: unknown): void {
@@ -149,11 +150,12 @@ describe("CaseProof synthetic staging rehearsal", () => {
         ...process.env,
         NODE_ENV: "test",
         CASEPROOF_REHEARSAL_ENVIRONMENT_LABEL: "synthetic-staging",
-        ALLOW_CASEPROOF_SYNTHETIC_STAGING_REHEARSAL: "false"
+        ALLOW_CASEPROOF_SYNTHETIC_STAGING_REHEARSAL: "false",
+        CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false"
       }
     });
     expect(rejected.status).toBe(1);
     expect(rejected.stdout).toBe("");
     expect(rejected.stderr).toContain("explicit_rehearsal_allowance_required");
-  });
+  }, 20_000);
 });

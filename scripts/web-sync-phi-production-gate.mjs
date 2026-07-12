@@ -324,6 +324,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
   validateFalseFlag(
     env,
     failures,
+    "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false; synthetic staging mode is never a PHI production runtime."
+  );
+  validateFalseFlag(
+    env,
+    failures,
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."
   );

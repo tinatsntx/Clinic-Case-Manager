@@ -124,7 +124,14 @@ describe("CaseProof Postgres account store boundary", () => {
       /validateFalseFlag\(\s*env,\s*failures,\s*"CASEPROOF_ACCOUNTS_ENABLED"/u
     );
     expect(phiGateSource).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
-    expect(matchingFiles(runtimeSourceFiles(), /CASEPROOF_ACCOUNTS_ENABLED\s*=\s*true/iu)).toEqual([]);
+    const approvedSyntheticStagingDependency =
+      "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_ACCOUNTS_ENABLED=true.";
+    expect(
+      matchingFiles(runtimeSourceFiles().filter((file) => file !== "sync-backend/src/config.ts"), /CASEPROOF_ACCOUNTS_ENABLED\s*=\s*true/iu)
+    ).toEqual([]);
+    expect(configSource.replace(approvedSyntheticStagingDependency, "")).not.toMatch(
+      /CASEPROOF_ACCOUNTS_ENABLED\s*=\s*true/iu
+    );
   });
 
   it("keeps the Postgres adapter read-only and limited to Phase 1 account tables", () => {

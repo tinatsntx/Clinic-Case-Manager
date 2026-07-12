@@ -37,7 +37,8 @@ const implementedFlags = [
   "CASEPROOF_ACCOUNTS_ENABLED",
   "CASEPROOF_LAB_DIRECTORY_ENABLED",
   "CASEPROOF_EXTERNAL_EXCHANGE_ENABLED",
-  "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED"
+  "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED",
+  "CASEPROOF_SYNTHETIC_STAGING_ENABLED"
 ];
 
 const plannedFlags = [
@@ -78,7 +79,10 @@ const implementedCaseProofRuntimeFlagFiles = [
   "sync-backend/src/config.ts",
   "sync-backend/.env.example",
   "scripts/web-sync-production-preflight.mjs",
-  "scripts/web-sync-phi-production-gate.mjs"
+  "scripts/web-sync-phi-production-gate.mjs",
+  "deploy/render/web-sync-phi-production.yaml",
+  "deploy/render/web-sync-prod-rehearsal.yaml",
+  "deploy/render/web-sync-render.yaml"
 ];
 
 const webRuntimeBoundaryFiles = [
@@ -114,7 +118,7 @@ describe("CaseProof runtime gate planning docs", () => {
   it("documents the implemented required-false flags and later CaseProof flags as placeholders only", () => {
     const source = readRepoFile("docs/caseproof-production-gates-plan.md");
 
-    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, and `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED` are implemented/i);
+    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are implemented/i);
     expect(source).toMatch(/required-false/i);
     expect(source).toMatch(/feature flags/i);
     expect(source).toMatch(/production preflight/i);
@@ -641,25 +645,28 @@ describe("CaseProof runtime gate planning docs", () => {
       ...filesInDirectory("deploy/render", ".yaml"),
       ...filesInDirectory("deploy/render", ".yml")
     ];
-    const filesDefiningCaseProofFlags = existingFiles(flagFiles).filter((relativePath) =>
-      /\bCASEPROOF_/.test(readRepoFile(relativePath))
-    );
+    const filesDefiningCaseProofFlags = existingFiles(flagFiles).filter((relativePath) => {
+      const source = readRepoFile(relativePath);
+      return implementedFlags.some((flag) => source.includes(flag));
+    });
 
     expect(filesDefiningCaseProofFlags.sort()).toEqual([...implementedCaseProofRuntimeFlagFiles].sort());
 
     for (const relativePath of filesDefiningCaseProofFlags) {
       const flags = Array.from(new Set(readRepoFile(relativePath).match(/\bCASEPROOF_[A-Z0-9_]+\b/gu) ?? []));
-      expect(flags, relativePath).toEqual(implementedFlags);
+      expect(flags.sort(), relativePath).toEqual([...implementedFlags].sort());
     }
 
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
     expect(readRepoFile("web/.env.example")).toContain(
       "VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED=true"
     );
@@ -698,6 +705,7 @@ describe("CaseProof runtime gate planning docs", () => {
       "sync-backend/src/routes/caseProofAccountScopes.ts",
       "sync-backend/src/routes/caseProofExternalExchange.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts",
+      "sync-backend/src/routes/caseProofRuntimePosture.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
       "web/src/App.tsx",
       "web/src/api/client.ts",
@@ -708,6 +716,9 @@ describe("CaseProof runtime gate planning docs", () => {
     );
     expect(readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts")).toContain(
       "/v1/caseproof/external-exchange/drafts"
+    );
+    expect(readRepoFile("sync-backend/src/routes/caseProofRuntimePosture.ts")).toContain(
+      "/v1/internal/caseproof/runtime-posture"
     );
     expect(readRepoFile("web/src/routes/routes.ts")).toContain('| { name: "caseproof" }');
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);

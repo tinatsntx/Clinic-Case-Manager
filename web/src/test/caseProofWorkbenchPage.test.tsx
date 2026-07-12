@@ -882,7 +882,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(rehearsal).getByText("Rehearsal complete")).toBeInTheDocument();
     expect(
       within(rehearsal).getByText(
-        "This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization."
+        "This browser-session walkthrough is not independent smoke proof, saved staging evidence, approval, deployment, or production authorization."
       )
     ).toBeInTheDocument();
 

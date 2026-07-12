@@ -149,6 +149,10 @@ import {
   summarizeCaseProofHumanReviewPreview,
   type CaseProofHumanReviewDecision
 } from "../domain/caseProofHumanReviewPreview";
+import {
+  summarizeCaseProofRuntimePosture,
+  type CaseProofRuntimePostureState
+} from "../domain/caseProofRuntimePosture";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
@@ -226,6 +230,7 @@ export function SettingsPage({
   caseProofAccountScopes,
   caseProofLabDirectoryEntries,
   caseProofLabDirectoryError,
+  caseProofRuntimePosture,
   lastRefreshedAt,
   webBuildLabel
 }: {
@@ -241,6 +246,7 @@ export function SettingsPage({
   caseProofAccountScopes: CaseProofAccountScope[] | null;
   caseProofLabDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
   caseProofLabDirectoryError: boolean;
+  caseProofRuntimePosture?: CaseProofRuntimePostureState;
   lastRefreshedAt: string | null;
   webBuildLabel: string;
 }) {
@@ -751,6 +757,10 @@ export function SettingsPage({
   );
   const selectedPreviewScopeId =
     accountScopePreview.status === "selected" ? accountScopePreview.selectedScope?.accountId ?? null : null;
+  const runtimePostureSignal = useMemo(
+    () => summarizeCaseProofRuntimePosture(caseProofRuntimePosture),
+    [caseProofRuntimePosture]
+  );
   const readinessItems = useMemo<ReadinessItem[]>(() => {
     const accountRoute: ReadinessItem =
       caseProofAccountScopes === null
@@ -852,6 +862,7 @@ export function SettingsPage({
           ? `${backendService ?? "Sync backend"} health check has responded.`
           : "The sync backend health check has not completed successfully."
       },
+      runtimePostureSignal,
       accountRoute,
       labRoute,
       {
@@ -886,11 +897,21 @@ export function SettingsPage({
     backendService,
     caseProofAccountScopes,
     caseProofLabDirectoryEntries,
-    caseProofLabDirectoryError
+    caseProofLabDirectoryError,
+    runtimePostureSignal
   ]);
   const readinessNextAction = useMemo(() => {
     if (!backendConnected) {
       return "Start the sync backend and reload Settings.";
+    }
+    if (caseProofRuntimePosture === undefined) {
+      return "Wait for the runtime posture check to finish; protected capabilities remain closed.";
+    }
+    if (caseProofRuntimePosture === null) {
+      return "Check the authenticated runtime posture route; protected capabilities remain closed.";
+    }
+    if (caseProofRuntimePosture.environment === "production_closed") {
+      return "Keep production closed and review only the read-only readiness evidence shown here.";
     }
     if (caseProofAccountScopes === null) {
       return "Enable the local/dev account-scope route with synthetic memberships.";
@@ -911,7 +932,13 @@ export function SettingsPage({
       return "Load synthetic lab directory rows for a visible demo.";
     }
     return "Review the synthetic workflow below; exchange drafts, sending, and production flags remain disabled.";
-  }, [backendConnected, caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]);
+  }, [
+    backendConnected,
+    caseProofAccountScopes,
+    caseProofLabDirectoryEntries,
+    caseProofLabDirectoryError,
+    caseProofRuntimePosture
+  ]);
   const readinessOverviewItems = useMemo<ReadinessItem[]>(() => {
     const accountsVisible = caseProofAccountScopes !== null && caseProofAccountScopes.length > 0;
     const labEntriesVisible = Array.isArray(caseProofLabDirectoryEntries) && caseProofLabDirectoryEntries.length > 0;
@@ -924,26 +951,47 @@ export function SettingsPage({
           tone: "danger",
           detail: "Settings is waiting for the sync backend before checking CaseProof readiness."
         }
-      : accountsVisible && labEntriesVisible && syntheticDemoVisible
+      : caseProofRuntimePosture === undefined
         ? {
             label: "CaseProof status",
-            status: "Local/dev visible",
-            tone: "good",
-            detail: "Settings can show account scope, lab directory, external-exchange draft gates, and synthetic workflow status."
+            status: "Checking runtime",
+            tone: "neutral",
+            detail: "Settings remains available while the runtime posture check completes."
           }
-        : caseProofLabDirectoryError
+        : caseProofRuntimePosture === null
           ? {
               label: "CaseProof status",
-              status: "Needs backend check",
+              status: "Runtime unavailable",
               tone: "danger",
-              detail: "A read-only display check failed; raw backend details stay hidden."
+              detail: "Runtime posture could not be verified, so protected capabilities remain treated as closed."
             }
-          : {
-              label: "CaseProof status",
-              status: "Setup needed",
-              tone: "warn",
-              detail: "One or more read-only display inputs is still unavailable."
-            };
+          : caseProofRuntimePosture.environment === "production_closed"
+            ? {
+                label: "CaseProof status",
+                status: "Production closed",
+                tone: "warn",
+                detail: "The backend reports a closed production posture; Settings exposes no protected action."
+              }
+            : caseProofLabDirectoryError
+              ? {
+                  label: "CaseProof status",
+                  status: "Needs backend check",
+                  tone: "danger",
+                  detail: "A read-only display check failed; raw backend details stay hidden."
+                }
+              : accountsVisible && labEntriesVisible && syntheticDemoVisible
+                ? {
+                    label: "CaseProof status",
+                    status: runtimePostureSignal.status,
+                    tone: runtimePostureSignal.tone,
+                    detail: "Settings can show account scope, lab directory, external-exchange gates, and synthetic workflow status within the reported runtime posture."
+                  }
+                : {
+                    label: "CaseProof status",
+                    status: "Setup needed",
+                    tone: "warn",
+                    detail: "One or more read-only display inputs is still unavailable."
+                  };
 
     return [
       caseProofStatus,
@@ -1018,9 +1066,11 @@ export function SettingsPage({
     caseProofAccountScopes,
     caseProofLabDirectoryEntries,
     caseProofLabDirectoryError,
+    caseProofRuntimePosture,
     lastRefreshedAt,
     readinessItems,
     readinessNextAction,
+    runtimePostureSignal,
     webBuildLabel
   ]);
   const readinessOverviewSignalCount = countText(readinessOverviewItems.length, "readiness signal");

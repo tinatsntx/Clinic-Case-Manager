@@ -1,6 +1,10 @@
 # Synthetic Web Sync Staging Deployment Checklist
 
-This checklist is for a Render staging environment that uses synthetic data only. It is not a production PHI deployment and must not be used with real clinic data.
+Updated: 2026-07-12
+
+The current repeatable path is the isolated local/GitHub Actions stack in `docs/web-sync/caseproof-synthetic-staging-runbook.md`. It uses synthetic data only and is not a production PHI deployment.
+
+The Render sections below are retained as historical evidence. The old synthetic staging and production-rehearsal Render resources were deleted on 2026-06-02; their URLs and deployment IDs are not current runtime proof. Do not redeploy or create vendor resources from this checklist without a separate authorized hosted-staging action.
 
 ## Allowed Scope
 

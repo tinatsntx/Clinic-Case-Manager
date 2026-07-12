@@ -36,6 +36,7 @@ import type {
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofRuntimePosture,
   CDLCaseSyncEnvelope,
   ConflictResponse,
   DoctorContactEnvelope,
@@ -228,6 +229,9 @@ function AppContent({
     CaseProofLabDirectoryEntry[] | null | undefined
   >(undefined);
   const [caseProofLabDirectoryError, setCaseProofLabDirectoryError] = useState(false);
+  const [caseProofRuntimePosture, setCaseProofRuntimePosture] = useState<
+    CaseProofRuntimePosture | null | undefined
+  >(undefined);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -697,35 +701,39 @@ function AppContent({
     };
   }, [apiClient, loadPatientsForSyncView, route.name]);
 
+  const refreshCaseProofReadiness = useCallback(async () => {
+    const accountScopesRequest = apiClient.listCaseProofAccountScopes().then(
+      (value) => setCaseProofAccountScopes(value),
+      () => setCaseProofAccountScopes(null)
+    );
+    const labDirectoryRequest = apiClient.listCaseProofLabDirectoryEntries().then(
+      (value) => {
+        setCaseProofLabDirectoryEntries(value);
+        setCaseProofLabDirectoryError(false);
+      },
+      () => {
+        setCaseProofLabDirectoryEntries(null);
+        setCaseProofLabDirectoryError(true);
+      }
+    );
+    const runtimePostureRequest = apiClient.getCaseProofRuntimePosture().then(
+      (value) => setCaseProofRuntimePosture(value),
+      () => setCaseProofRuntimePosture(null)
+    );
+
+    await Promise.all([accountScopesRequest, labDirectoryRequest, runtimePostureRequest]);
+  }, [apiClient]);
+
   useEffect(() => {
     if (route.name !== "settings" && route.name !== "caseproof") {
       return;
     }
-    let cancelled = false;
     setCaseProofAccountScopes(null);
     setCaseProofLabDirectoryEntries(undefined);
     setCaseProofLabDirectoryError(false);
-    void Promise.allSettled([
-      apiClient.listCaseProofAccountScopes(),
-      apiClient.listCaseProofLabDirectoryEntries()
-    ]).then(([accountScopesResult, labDirectoryResult]) => {
-      if (cancelled) {
-        return;
-      }
-
-      setCaseProofAccountScopes(accountScopesResult.status === "fulfilled" ? accountScopesResult.value : null);
-      if (labDirectoryResult.status === "fulfilled") {
-        setCaseProofLabDirectoryEntries(labDirectoryResult.value);
-        setCaseProofLabDirectoryError(false);
-      } else {
-        setCaseProofLabDirectoryEntries(null);
-        setCaseProofLabDirectoryError(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiClient, route.name]);
+    setCaseProofRuntimePosture(undefined);
+    void refreshCaseProofReadiness();
+  }, [refreshCaseProofReadiness, route.name]);
 
   async function startOidcSignIn() {
     try {
@@ -1017,12 +1025,14 @@ function AppContent({
         accountScopes={caseProofAccountScopes}
         labDirectoryEntries={caseProofLabDirectoryEntries}
         labDirectoryError={caseProofLabDirectoryError}
+        runtimePosture={caseProofRuntimePosture}
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}
         onOpenSettings={() => setRoute({ name: "settings" })}
         trialWorkspaceClient={apiClient}
         trialWorkspaceActorKey={session?.userId ?? null}
         canManageTrialWorkspace={canEdit}
+        onRefreshReadiness={refreshCaseProofReadiness}
       />
     );
   } else if (route.name === "settings") {
@@ -1040,6 +1050,7 @@ function AppContent({
         caseProofAccountScopes={caseProofAccountScopes}
         caseProofLabDirectoryEntries={caseProofLabDirectoryEntries}
         caseProofLabDirectoryError={caseProofLabDirectoryError}
+        caseProofRuntimePosture={caseProofRuntimePosture}
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}
       />

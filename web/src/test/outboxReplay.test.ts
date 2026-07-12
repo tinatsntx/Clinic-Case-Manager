@@ -118,6 +118,7 @@ function makeFakeApiClient(createCase: (envelope: CDLCaseSyncEnvelope) => Promis
     exportBackendData: vi.fn(),
     listCaseProofAccountScopes: vi.fn(),
     listCaseProofLabDirectoryEntries: vi.fn(),
+    getCaseProofRuntimePosture: vi.fn(),
     getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
     createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
       created: true,

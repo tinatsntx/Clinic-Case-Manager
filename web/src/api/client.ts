@@ -4,6 +4,7 @@ import type {
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofRuntimePosture,
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
@@ -50,6 +51,7 @@ export interface ApiClient {
   listOperationalAssets(): Promise<OperationalAssetEnvelope[] | null>;
   listCaseProofAccountScopes(): Promise<CaseProofAccountScope[] | null>;
   listCaseProofLabDirectoryEntries(): Promise<CaseProofLabDirectoryEntry[] | null>;
+  getCaseProofRuntimePosture(): Promise<CaseProofRuntimePosture>;
   getCaseProofSyntheticTrialWorkspace(): Promise<{
     available: boolean;
     workspace: CaseProofSyntheticTrialWorkspace | null;
@@ -203,6 +205,74 @@ function parseCaseProofLabDirectoryEntry(value: unknown): CaseProofLabDirectoryE
     manualPacketAllowed,
     seamlessExchangeEligible,
     synthetic
+  };
+}
+
+function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed CaseProof runtime posture response");
+  }
+
+  const source = value as Record<string, unknown>;
+  const auth = source.auth;
+  const gates = source.gates;
+  const actions = source.actions;
+  if (
+    source.contractVersion !== 1 ||
+    !["local_development", "test", "synthetic_staging", "production_closed"].includes(
+      source.environment as string
+    ) ||
+    !["local_configuration", "synthetic_only", "production_closed"].includes(source.dataBoundary as string) ||
+    typeof auth !== "object" ||
+    auth === null ||
+    Array.isArray(auth) ||
+    !["dev", "token", "oidc"].includes((auth as Record<string, unknown>).mode as string) ||
+    !["verified", "not_configured", "not_applicable"].includes(
+      (auth as Record<string, unknown>).mfa as string
+    ) ||
+    typeof gates !== "object" ||
+    gates === null ||
+    Array.isArray(gates) ||
+    typeof (gates as Record<string, unknown>).accountsEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).labDirectoryEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).externalExchangeEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).syntheticTrialWorkspaceEnabled !== "boolean" ||
+    (gates as Record<string, unknown>).productionEnabled !== false ||
+    typeof actions !== "object" ||
+    actions === null ||
+    Array.isArray(actions) ||
+    typeof (actions as Record<string, unknown>).workspaceResetAvailable !== "boolean" ||
+    (actions as Record<string, unknown>).sendingAvailable !== false ||
+    (actions as Record<string, unknown>).uploadsAvailable !== false ||
+    (actions as Record<string, unknown>).aiAvailable !== false
+  ) {
+    throw new Error("Malformed CaseProof runtime posture response");
+  }
+
+  const typedAuth = auth as CaseProofRuntimePosture["auth"];
+  const typedGates = gates as CaseProofRuntimePosture["gates"];
+  const typedActions = actions as CaseProofRuntimePosture["actions"];
+  return {
+    contractVersion: 1,
+    environment: source.environment as CaseProofRuntimePosture["environment"],
+    dataBoundary: source.dataBoundary as CaseProofRuntimePosture["dataBoundary"],
+    auth: {
+      mode: typedAuth.mode,
+      mfa: typedAuth.mfa
+    },
+    gates: {
+      accountsEnabled: typedGates.accountsEnabled,
+      labDirectoryEnabled: typedGates.labDirectoryEnabled,
+      externalExchangeEnabled: typedGates.externalExchangeEnabled,
+      syntheticTrialWorkspaceEnabled: typedGates.syntheticTrialWorkspaceEnabled,
+      productionEnabled: false
+    },
+    actions: {
+      workspaceResetAvailable: typedActions.workspaceResetAvailable,
+      sendingAvailable: false,
+      uploadsAvailable: false,
+      aiAvailable: false
+    }
   };
 }
 
@@ -548,6 +618,8 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         throw error;
       }
     },
+    getCaseProofRuntimePosture: async () =>
+      parseCaseProofRuntimePosture(await request<unknown>("/v1/internal/caseproof/runtime-posture")),
     getCaseProofSyntheticTrialWorkspace: async () => {
       try {
         const response = await request<{ workspace: unknown | null }>("/v1/caseproof/synthetic-trial-workspace");

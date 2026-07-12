@@ -57,6 +57,25 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     listOperationalAssets: vi.fn().mockResolvedValue(null),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
+    getCaseProofRuntimePosture: vi.fn().mockResolvedValue({
+      contractVersion: 1,
+      environment: "local_development",
+      dataBoundary: "local_configuration",
+      auth: { mode: "dev", mfa: "not_applicable" },
+      gates: {
+        accountsEnabled: true,
+        labDirectoryEnabled: true,
+        externalExchangeEnabled: false,
+        syntheticTrialWorkspaceEnabled: true,
+        productionEnabled: false
+      },
+      actions: {
+        workspaceResetAvailable: false,
+        sendingAvailable: false,
+        uploadsAvailable: false,
+        aiAvailable: false
+      }
+    }),
     getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
     createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
       created: true,

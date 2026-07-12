@@ -73,6 +73,10 @@ import {
   type CaseProofSyntheticStagingRehearsalPacketId,
   type CaseProofSyntheticStagingRehearsalState
 } from "../domain/caseProofSyntheticStagingRehearsal";
+import {
+  summarizeCaseProofRuntimePosture,
+  type CaseProofRuntimePostureState
+} from "../domain/caseProofRuntimePosture";
 import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "../types";
 import type {
   CaseProofAccountScope,
@@ -242,16 +246,19 @@ function readinessStatus({
   backendConnected,
   accountScopes,
   labDirectoryEntries,
-  labDirectoryError
+  labDirectoryError,
+  runtimePosture
 }: {
   backendConnected: boolean;
   accountScopes: CaseProofAccountScope[] | null;
   labDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
   labDirectoryError: boolean;
+  runtimePosture: CaseProofRuntimePostureState;
 }): CaseProofSignal {
   const hasAccounts = accountScopes !== null && accountScopes.length > 0;
   const hasLabEntries = Array.isArray(labDirectoryEntries) && labDirectoryEntries.length > 0;
   const hasSyntheticLab = Array.isArray(labDirectoryEntries) && labDirectoryEntries.some((entry) => entry.synthetic);
+  const runtimeSignal = summarizeCaseProofRuntimePosture(runtimePosture);
 
   if (!backendConnected) {
     return {
@@ -269,12 +276,36 @@ function readinessStatus({
       detail: "The read-only lab directory check failed; raw backend details stay hidden."
     };
   }
+  if (runtimePosture === undefined) {
+    return {
+      label: "CaseProof readiness",
+      status: "Checking runtime",
+      tone: "neutral",
+      detail: "Read-only setup remains visible while the runtime posture check completes."
+    };
+  }
+  if (runtimePosture === null) {
+    return {
+      label: "CaseProof readiness",
+      status: "Runtime unavailable",
+      tone: "danger",
+      detail: "The runtime posture could not be verified, so protected capabilities remain treated as closed."
+    };
+  }
+  if (runtimePosture.environment === "production_closed") {
+    return {
+      label: "CaseProof readiness",
+      status: "Production closed",
+      tone: "warn",
+      detail: "The backend reports a closed production posture; this read-only page does not enable protected actions."
+    };
+  }
   if (hasAccounts && hasLabEntries && hasSyntheticLab) {
     return {
       label: "CaseProof readiness",
-      status: "Local/dev visible",
-      tone: "good",
-      detail: "Account scope, lab directory, synthetic packet proof, and human-review status can render safely."
+      status: runtimeSignal.status,
+      tone: runtimeSignal.tone,
+      detail: "Account scope, lab directory, synthetic packet proof, and human-review status can render within the reported runtime posture."
     };
   }
   return {
@@ -448,12 +479,14 @@ export function CaseProofPage({
   accountScopes,
   labDirectoryEntries,
   labDirectoryError,
+  runtimePosture,
   lastRefreshedAt,
   webBuildLabel,
   onOpenSettings,
   trialWorkspaceClient,
   trialWorkspaceActorKey = null,
   canManageTrialWorkspace = false,
+  onRefreshReadiness,
   syntheticDraftPersistenceEnabled = webConfig.caseProofSyntheticDraftPersistenceEnabled,
   syntheticDraftStorage
 }: {
@@ -462,12 +495,14 @@ export function CaseProofPage({
   accountScopes: CaseProofAccountScope[] | null;
   labDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
   labDirectoryError: boolean;
+  runtimePosture?: CaseProofRuntimePostureState;
   lastRefreshedAt: string | null;
   webBuildLabel: string;
   onOpenSettings: () => void;
   trialWorkspaceClient?: CaseProofTrialWorkspaceClient;
   trialWorkspaceActorKey?: string | null;
   canManageTrialWorkspace?: boolean;
+  onRefreshReadiness?: () => Promise<void>;
   syntheticDraftPersistenceEnabled?: boolean;
   syntheticDraftStorage?: Storage | null;
 }) {
@@ -846,8 +881,10 @@ export function CaseProofPage({
       setFocusWorkspaceDraftAfterPersistence(false);
     }
   }, [focusWorkspaceDraftAfterPersistence, trialWorkspaceDraft, trialWorkspacePersistence]);
+  const runtimePostureSignal = summarizeCaseProofRuntimePosture(runtimePosture);
   const signals = [
-    readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError }),
+    readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError, runtimePosture }),
+    runtimePostureSignal,
     {
       label: "Backend",
       status: backendConnected ? "Connected" : "Unavailable",
@@ -2600,6 +2637,7 @@ export function CaseProofPage({
     }
   ];
   const controlledStagingReadiness: CaseProofSignal[] = [
+    runtimePostureSignal,
     {
       label: "Demo review evidence",
       status: "Review first",
@@ -3756,6 +3794,7 @@ export function CaseProofPage({
           : "Existing synthetic workspace restored for this signed-in user. No duplicate workspace was created."
       );
       prepareTrialWorkspacePreview();
+      await onRefreshReadiness?.();
     } catch {
       if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         setTrialWorkspaceRuntimeFeedback("Synthetic workspace could not be created. No changes were made.");
@@ -3798,6 +3837,7 @@ export function CaseProofPage({
       setTrialWorkspaceRuntimeFeedback(
         "Backend synthetic workspace reset. Its demo account and owner membership are inactive; any browser-local demo draft was left unchanged."
       );
+      await onRefreshReadiness?.();
     } catch {
       if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         return;
@@ -6250,7 +6290,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Controlled Staging Demo Readiness</h2>
-            <span>Synthetic Staging Rehearsal for the current actor-owned workspace and fixed packet.</span>
+            <span>Browser-session walkthrough for the current actor-owned synthetic workspace and fixed packet.</span>
           </div>
           <StatusPill tone={syntheticStagingRehearsalTone}>{syntheticStagingRehearsalStatus}</StatusPill>
         </div>
@@ -6288,7 +6328,7 @@ export function CaseProofPage({
           </div>
           <p className="caseproof-staging-rehearsal-status" role="status" aria-live="polite">
             {!canManageTrialWorkspace
-              ? "View only. Operators or admins can start a session-only rehearsal."
+              ? "View only. Operators or admins can start a browser-session walkthrough."
               : !syntheticStagingRehearsalScope
                 ? "Workspace required. Start from an active actor-owned synthetic workspace."
                 : currentSyntheticStagingRehearsal?.status === "complete"
@@ -6326,7 +6366,8 @@ export function CaseProofPage({
             </button>
           </div>
           <small>
-            This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization.
+            This browser-session walkthrough is not independent smoke proof, saved staging evidence, approval,
+            deployment, or production authorization.
           </small>
         </div>
         <div

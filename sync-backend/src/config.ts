@@ -55,6 +55,7 @@ export interface AppConfig {
   caseProofLabDirectoryEnabled: boolean;
   caseProofExternalExchangeEnabled: boolean;
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
+  caseProofSyntheticStagingEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -112,6 +113,62 @@ function intEnv(value: string | undefined, defaultValue: number): number {
   return Number.isFinite(parsed) ? parsed : defaultValue;
 }
 
+const syntheticStagingIdentity = {
+  databaseHost: "caseproof-synthetic-staging-postgres",
+  databaseName: "caseproof_synthetic_staging",
+  databaseUser: "caseproof_synthetic_staging",
+  oidcIssuer: "http://localhost:8789/synthetic-oidc",
+  oidcJwksUrl: "http://caseproof-synthetic-staging-backend:8789/synthetic-oidc/jwks",
+  oidcAudience: "ccm-caseproof-synthetic-staging-api",
+  oidcClientId: "ccm-caseproof-synthetic-staging-web",
+  oidcRedirectUri: "http://localhost:5174/auth/callback",
+  corsOrigin: "http://localhost:5174"
+} as const;
+
+function requireIsolatedSyntheticStagingDatabase(databaseUrl: string | undefined): void {
+  try {
+    const url = new URL(databaseUrl ?? "");
+    const isolated =
+      url.protocol === "postgresql:" &&
+      url.hostname === syntheticStagingIdentity.databaseHost &&
+      url.port === "5432" &&
+      url.username === syntheticStagingIdentity.databaseUser &&
+      url.password === "" &&
+      url.pathname === `/${syntheticStagingIdentity.databaseName}` &&
+      url.search === "" &&
+      url.hash === "";
+    if (!isolated) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires the isolated caseproof_synthetic_staging database service."
+    );
+  }
+}
+
+function requireLocalSyntheticStagingIdentity(input: {
+  corsOrigin: string;
+  oidcIssuer?: string;
+  oidcAudience?: string;
+  oidcJwksUrl?: string;
+  syntheticOidcClientId: string;
+  syntheticOidcRedirectUri?: string;
+}): void {
+  const matches =
+    input.corsOrigin === syntheticStagingIdentity.corsOrigin &&
+    input.oidcIssuer === syntheticStagingIdentity.oidcIssuer &&
+    input.oidcAudience === syntheticStagingIdentity.oidcAudience &&
+    input.oidcJwksUrl === syntheticStagingIdentity.oidcJwksUrl &&
+    input.syntheticOidcClientId === syntheticStagingIdentity.oidcClientId &&
+    input.syntheticOidcRedirectUri === syntheticStagingIdentity.oidcRedirectUri;
+  if (!matches) {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires the isolated localhost synthetic OIDC and web identity."
+    );
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = (env.NODE_ENV || "development").trim().toLowerCase();
   const devAuthEnabled = boolEnv(env.DEV_AUTH_ENABLED, false);
@@ -130,6 +187,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
   const oidcAuthDiagnosticsEnabled = boolEnv(env.OIDC_AUTH_DIAGNOSTICS_ENABLED, false);
   const corsOrigin = env.CORS_ORIGIN || "http://localhost:5173";
+  const seedSyntheticData = boolEnv(env.SEED_SYNTHETIC_DATA, false);
   const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);
   const syntheticOidcClientId = (env.SYNTHETIC_OIDC_CLIENT_ID || "clinic-case-manager-synthetic-web").trim();
   const syntheticOidcRedirectUri = env.SYNTHETIC_OIDC_REDIRECT_URI?.trim() || undefined;
@@ -161,9 +219,79 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED,
     false
   );
+  const caseProofSyntheticStagingEnabled = boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED, false);
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
+
+  if (caseProofSyntheticStagingEnabled && nodeEnv === "production") {
+    throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED must be false in production.");
+  }
+
+  if (caseProofSyntheticStagingEnabled) {
+    if (env.NODE_ENV !== "staging") {
+      throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires NODE_ENV=staging.");
+    }
+    if (devAuthEnabled) {
+      throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires DEV_AUTH_ENABLED=false.");
+    }
+    if (authMode !== "oidc") {
+      throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires AUTH_MODE=oidc.");
+    }
+    if (!syntheticOidcIdpEnabled) {
+      throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires SYNTHETIC_OIDC_IDP_ENABLED=true.");
+    }
+    if (!oidcMfaClaim || !oidcRequiredMfaValue) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires OIDC_MFA_CLAIM and OIDC_REQUIRED_MFA_VALUE."
+      );
+    }
+    if (!caseProofAccountsEnabled) {
+      throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_ACCOUNTS_ENABLED=true.");
+    }
+    if (!caseProofSyntheticTrialWorkspaceEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=true."
+      );
+    }
+    if (!seedSyntheticData) {
+      throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires SEED_SYNTHETIC_DATA=true.");
+    }
+    requireIsolatedSyntheticStagingDatabase(databaseUrl);
+    requireLocalSyntheticStagingIdentity({
+      corsOrigin,
+      oidcIssuer,
+      oidcAudience,
+      oidcJwksUrl,
+      syntheticOidcClientId,
+      syntheticOidcRedirectUri
+    });
+
+    const enabledRiskyRuntimeFeatures = [
+      ["IPHONE_BACKUP_IMPORT_ENABLED", iphoneBackupImportEnabled],
+      ["IPHONE_IMPORT_SESSION_ENABLED", iphoneImportSessionEnabled],
+      ["IPHONE_BIDIRECTIONAL_SYNC_ENABLED", iphoneBidirectionalSyncEnabled],
+      ["LAB_WORKLOG_SYNC_ENABLED", labWorkLogSyncEnabled],
+      ["LAB_WORKLOG_IMPORT_ENABLED", labWorkLogImportEnabled],
+      ["LAB_WORKLOG_IMPORT_SESSION_ENABLED", labWorkLogImportSessionEnabled],
+      ["EXECUTIVE_REPORT_API_ENABLED", executiveReportApiEnabled],
+      ["BACKEND_EXPORT_ENABLED", backendExportEnabled],
+      ["DOCTOR_CONTACT_SYNC_ENABLED", doctorContactSyncEnabled],
+      ["PENDING_REVIEW_SYNC_ENABLED", pendingReviewSyncEnabled],
+      ["PATIENT_SYNC_ENABLED", patientSyncEnabled],
+      ["TASK_ITEM_SYNC_ENABLED", taskItemSyncEnabled],
+      ["OPERATIONAL_ASSET_SYNC_ENABLED", operationalAssetSyncEnabled],
+      ["CASEPROOF_EXTERNAL_EXCHANGE_ENABLED", caseProofExternalExchangeEnabled],
+      ["AI_EXTRACT_ENABLED", aiExtractEnabled]
+    ].flatMap(([name, enabled]) => (enabled ? [name] : []));
+    if (enabledRiskyRuntimeFeatures.length > 0) {
+      throw new Error(
+        `CASEPROOF_SYNTHETIC_STAGING_ENABLED requires risky runtime features to remain false: ${enabledRiskyRuntimeFeatures.join(
+          ", "
+        )}.`
+      );
+    }
+  }
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -247,7 +375,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimitMax: intEnv(env.RATE_LIMIT_MAX, 300),
     rateLimitWindow: env.RATE_LIMIT_WINDOW || "1 minute",
     runMigrationsOnStart: boolEnv(env.RUN_MIGRATIONS_ON_START, false),
-    seedSyntheticData: boolEnv(env.SEED_SYNTHETIC_DATA, false),
+    seedSyntheticData,
     syntheticOidcIdpEnabled,
     syntheticOidcClientId,
     syntheticOidcRedirectUri,
@@ -276,6 +404,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofLabDirectoryEnabled,
     caseProofExternalExchangeEnabled,
     caseProofSyntheticTrialWorkspaceEnabled,
+    caseProofSyntheticStagingEnabled,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken
@@ -328,6 +457,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofLabDirectoryEnabled: false,
     caseProofExternalExchangeEnabled: false,
     caseProofSyntheticTrialWorkspaceEnabled: false,
+    caseProofSyntheticStagingEnabled: false,
     aiExtractEnabled: false,
     ...overrides
   };

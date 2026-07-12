@@ -205,6 +205,7 @@ describe("CaseProof Postgres account store planning docs", () => {
       "sync-backend/src/routes/caseProofAccountScopes.ts",
       "sync-backend/src/routes/caseProofExternalExchange.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts",
+      "sync-backend/src/routes/caseProofRuntimePosture.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts"
     ];
     const targetedFiles = [...implementationBoundaryFiles, ...routeFiles()].filter(

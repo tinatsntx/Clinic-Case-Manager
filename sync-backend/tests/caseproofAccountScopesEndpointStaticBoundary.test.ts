@@ -97,6 +97,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(offenders.sort()).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
+      "web/src/api/runtimePosture.test.ts",
       "web/src/components/Shell.tsx",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
@@ -388,14 +389,14 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       'aria-label="CaseProof controlled staging demo readiness surface"'
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Controlled Staging Demo Readiness");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Synthetic Staging Rehearsal");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Browser-session walkthrough");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Start staging rehearsal");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Reset rehearsal");
     expect(readRepoFile("web/src/domain/caseProofSyntheticStagingRehearsal.ts")).toContain(
       "Confirm protected actions are closed"
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization."
+      "This browser-session walkthrough is not independent smoke proof, saved staging evidence, approval,"
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="CaseProof controlled staging demo review section"'

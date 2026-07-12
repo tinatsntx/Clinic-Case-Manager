@@ -2,14 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
-import { testConfig } from "../src/config";
+import { testConfig, type AppConfig } from "../src/config";
 
 const issuer = "https://clinic-case-manager-sync-backend.onrender.com/synthetic-oidc";
 const audience = "clinic-case-manager-sync-api";
 const clientId = "clinic-case-manager-synthetic-web";
 const redirectUri = "https://clinic-case-manager-web-synthetic-staging.onrender.com/auth/callback";
 
-function appConfig() {
+function appConfig(overrides: Partial<AppConfig> = {}) {
   return testConfig({
     devAuthEnabled: false,
     authMode: "oidc",
@@ -19,7 +19,10 @@ function appConfig() {
     corsOrigin: "https://clinic-case-manager-web-synthetic-staging.onrender.com",
     syntheticOidcIdpEnabled: true,
     syntheticOidcClientId: clientId,
-    syntheticOidcRedirectUri: redirectUri
+    syntheticOidcRedirectUri: redirectUri,
+    oidcMfaClaim: "amr",
+    oidcRequiredMfaValue: "mfa",
+    ...overrides
   });
 }
 
@@ -47,6 +50,35 @@ function authorizeUrl(role?: string) {
   return {
     verifier,
     path: `/synthetic-oidc/authorize/complete?${params.toString()}`
+  };
+}
+
+async function exchangeAuthorizationCode(app: ReturnType<typeof buildApp>, role: string) {
+  const { verifier, path } = authorizeUrl(role);
+  const authorize = await app.inject({ method: "GET", url: path });
+  expect(authorize.statusCode).toBe(302);
+  const location = new URL(authorize.headers.location as string);
+  const code = location.searchParams.get("code");
+  expect(code).toBeTruthy();
+  expect(location.searchParams.get("state")).toBe("synthetic-state");
+
+  const token = await app.inject({
+    method: "POST",
+    url: "/synthetic-oidc/token",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    payload: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      code: code!,
+      code_verifier: verifier
+    }).toString()
+  });
+  expect(token.statusCode).toBe(200);
+  return token.json() as {
+    access_token: string;
+    id_token: string;
+    token_type: string;
   };
 }
 
@@ -79,7 +111,8 @@ describe("synthetic OIDC IdP", () => {
       authorization_endpoint: `${issuer}/authorize`,
       token_endpoint: `${issuer}/token`,
       jwks_uri: `${issuer}/jwks`,
-      code_challenge_methods_supported: ["S256"]
+      code_challenge_methods_supported: ["S256"],
+      claims_supported: expect.arrayContaining(["sub", "email", "ccm_role", "amr"])
     });
     expect(jwks.statusCode).toBe(200);
     expect(jwks.json().keys[0]).toMatchObject({
@@ -106,33 +139,15 @@ describe("synthetic OIDC IdP", () => {
     await app.close();
   });
 
-  it("exchanges a PKCE authorization code for a verified access token", async () => {
-    const app = buildApp({ config: appConfig() });
-    const { verifier, path } = authorizeUrl("operator");
-    const authorize = await app.inject({
-      method: "GET",
-      url: path
-    });
-    expect(authorize.statusCode).toBe(302);
-    const location = new URL(authorize.headers.location as string);
-    const code = location.searchParams.get("code");
-    expect(code).toBeTruthy();
-    expect(location.searchParams.get("state")).toBe("synthetic-state");
+  it("exchanges a real PKCE code and accepts the MFA-verified access token at /v1/me", async () => {
+    const config = appConfig();
+    const app = buildApp({ config });
+    const origin = (await app.listen({ host: "127.0.0.1", port: 0 })).replace(/\/$/, "");
+    const liveIssuer = `${origin}/synthetic-oidc`;
+    config.oidcIssuer = liveIssuer;
+    config.oidcJwksUrl = `${liveIssuer}/jwks`;
 
-    const token = await app.inject({
-      method: "POST",
-      url: "/synthetic-oidc/token",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      payload: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        code: code!,
-        code_verifier: verifier
-      }).toString()
-    });
-    const body = token.json();
-    expect(token.statusCode).toBe(200);
+    const body = await exchangeAuthorizationCode(app, "operator");
     expect(body.token_type).toBe("Bearer");
     expect(body.access_token).toBeTruthy();
     expect(body.id_token).toBeTruthy();
@@ -141,13 +156,49 @@ describe("synthetic OIDC IdP", () => {
       method: "GET",
       url: "/synthetic-oidc/jwks"
     });
-    const { payload } = await jwtVerify(body.access_token, createLocalJWKSet(jwks.json()), {
-      issuer,
-      audience
+    const localJwks = createLocalJWKSet(jwks.json());
+    const [{ payload: accessPayload }, { payload: idPayload }] = await Promise.all([
+      jwtVerify(body.access_token, localJwks, { issuer: liveIssuer, audience }),
+      jwtVerify(body.id_token, localJwks, { issuer: liveIssuer, audience: clientId })
+    ]);
+    expect(accessPayload).toMatchObject({
+      sub: "synthetic-operator-staff",
+      email: "operator.synthetic@example.invalid",
+      ccm_role: "operator",
+      amr: ["pwd", "mfa"]
     });
-    expect(payload.sub).toBe("synthetic-operator-staff");
-    expect(payload.email).toBe("operator.synthetic@example.invalid");
-    expect(payload.ccm_role).toBe("operator");
+    expect(idPayload.amr).toEqual(["pwd", "mfa"]);
+
+    const me = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: { authorization: `Bearer ${body.access_token}` }
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toEqual({
+      id: "synthetic-operator-staff",
+      role: "operator",
+      email: "operator.synthetic@example.invalid",
+      authMode: "oidc"
+    });
+    await app.close();
+  });
+
+  it("uses the exact scalar MFA value for configured claims other than amr", async () => {
+    const mfaClaim = "synthetic_mfa_status";
+    const app = buildApp({
+      config: appConfig({ oidcMfaClaim: mfaClaim, oidcRequiredMfaValue: "verified-exactly" })
+    });
+    const body = await exchangeAuthorizationCode(app, "viewer");
+    const jwks = await app.inject({ method: "GET", url: "/synthetic-oidc/jwks" });
+    const localJwks = createLocalJWKSet(jwks.json());
+    const [{ payload: accessPayload }, { payload: idPayload }] = await Promise.all([
+      jwtVerify(body.access_token, localJwks, { issuer, audience }),
+      jwtVerify(body.id_token, localJwks, { issuer, audience: clientId })
+    ]);
+
+    expect(accessPayload[mfaClaim]).toBe("verified-exactly");
+    expect(idPayload[mfaClaim]).toBe("verified-exactly");
     await app.close();
   });
 

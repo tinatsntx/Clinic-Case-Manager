@@ -31,6 +31,7 @@ import {
   type CaseProofExternalExchangeDraftSourceRetriever
 } from "./routes/caseProofExternalExchange";
 import { registerCaseProofLabDirectoryRoutes } from "./routes/caseProofLabDirectory";
+import { registerCaseProofRuntimePostureRoute } from "./routes/caseProofRuntimePosture";
 import { registerCaseProofSyntheticTrialWorkspaceRoutes } from "./routes/caseProofSyntheticTrialWorkspace";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
@@ -309,6 +310,7 @@ export function buildApp({
   }));
 
   registerSyntheticOidcIdpRoutes(app, config);
+  registerCaseProofRuntimePostureRoute(app, config);
   registerCDLCaseRoutes(app, config, service);
   registerSyncRoutes(app, config, syncService);
   registerImportRoutes(app, config, importService, importSessionService);

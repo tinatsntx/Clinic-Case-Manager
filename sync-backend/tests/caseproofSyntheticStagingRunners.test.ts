@@ -1,0 +1,199 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+type SmokeModule = typeof import("../../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs");
+type LifecycleModule = typeof import("../../scripts/web-sync-caseproof-synthetic-staging.mjs");
+
+async function loadSmoke(): Promise<SmokeModule> {
+  return import("../../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs") as Promise<SmokeModule>;
+}
+
+async function loadLifecycle(): Promise<LifecycleModule> {
+  return import("../../scripts/web-sync-caseproof-synthetic-staging.mjs") as Promise<LifecycleModule>;
+}
+
+function safeEnv(overrides: Record<string, string | undefined> = {}) {
+  return {
+    CASEPROOF_SYNTHETIC_STAGING_LABEL: "ccm-caseproof-synthetic-staging",
+    SMOKE_WEB_URL: "http://localhost:5174",
+    SMOKE_BACKEND_URL: "http://localhost:8789",
+    SMOKE_OIDC_ISSUER: "http://localhost:8789/synthetic-oidc",
+    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
+    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    ...overrides
+  };
+}
+
+function json(body: unknown, init: ResponseInit = {}) {
+  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...init.headers }, ...init });
+}
+
+function authRole(init?: RequestInit) {
+  const value = new Headers(init?.headers).get("authorization") ?? "";
+  return value.match(/token-(viewer|operator|admin)/u)?.[1];
+}
+
+const smokeAuditEvents = [
+  { action: "create", actorRole: "operator", changedFields: ["status"] },
+  { action: "update", actorRole: "operator", changedFields: ["needsReview"] }
+];
+
+function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
+  const url = new URL(String(input));
+  const role = authRole(init);
+  if (url.pathname === "/health") return Promise.resolve(json({ ok: true }));
+  if (url.port === "5174") return Promise.resolve(new Response("<!doctype html><html></html>", { status: 200 }));
+  if (url.pathname.endsWith("/.well-known/openid-configuration")) {
+    return Promise.resolve(json({
+      issuer: "http://localhost:8789/synthetic-oidc",
+      authorization_endpoint: "http://localhost:8789/synthetic-oidc/authorize",
+      token_endpoint: "http://localhost:8789/synthetic-oidc/token"
+    }));
+  }
+  if (url.pathname.endsWith("/authorize/complete")) {
+    const requestedRole = url.searchParams.get("role") ?? "viewer";
+    return Promise.resolve(new Response(null, {
+      status: 302,
+      headers: { location: `http://localhost:5174/auth/callback?code=code-${requestedRole}&state=${url.searchParams.get("state")}` }
+    }));
+  }
+  if (url.pathname.endsWith("/token")) {
+    const body = new URLSearchParams(String(init.body));
+    const requestedRole = body.get("code")?.replace("code-", "") ?? "viewer";
+    return Promise.resolve(json({ access_token: `token-${requestedRole}-long-enough-not-to-print` }));
+  }
+  if (url.pathname === "/v1/me") return Promise.resolve(json({ authMode: "oidc", role }));
+  if (url.pathname === "/v1/internal/caseproof/runtime-posture") {
+    return Promise.resolve(json({
+      environment: "synthetic_staging",
+      dataBoundary: "synthetic_only",
+      auth: { mode: "oidc", mfa: "verified" },
+      gates: {
+        accountsEnabled: true,
+        syntheticTrialWorkspaceEnabled: true,
+        labDirectoryEnabled: false,
+        externalExchangeEnabled: false,
+        productionEnabled: false
+      },
+      actions: { workspaceResetAvailable: true, sendingAvailable: false, uploadsAvailable: false, aiAvailable: false }
+    }));
+  }
+  if (url.pathname === "/v1/cdl-cases" && init.method === "POST") {
+    if (role === "viewer") return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    return Promise.resolve(json(JSON.parse(String(init.body)), { status: 201 }));
+  }
+  if (url.pathname === "/v1/cdl-cases") {
+    return Promise.resolve(json({ data: [{ record: { patientIdentifier: "SYNTHETIC, S0001" } }] }));
+  }
+  if (url.pathname.startsWith("/v1/cdl-cases/")) {
+    if (init.method === "DELETE") {
+      return Promise.resolve(role === "operator"
+        ? json({ error: "insufficient_role" }, { status: 403 })
+        : json({ archived: true }));
+    }
+    if (init.method === "PUT") {
+      const payload = JSON.parse(String(init.body));
+      return Promise.resolve(payload.record.priority === "urgent"
+        ? json({ code: "sync_conflict" }, { status: 409 })
+        : json(payload));
+    }
+  }
+  if (url.pathname.startsWith("/v1/audit/cdl-cases/")) {
+    return Promise.resolve(json({ data: smokeAuditEvents }));
+  }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace") {
+    if (init.method === "POST") {
+      return Promise.resolve(role === "viewer"
+        ? json({ error: "insufficient_role" }, { status: 403 })
+        : json({ workspace: { workspaceId: "11111111-1111-4111-8111-111111111111" } }, { status: 201 }));
+    }
+    if (init.method === "DELETE") {
+      if (role === "viewer") return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+      if (role === "admin") return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    return Promise.resolve(json({ workspace: role === "operator" ? { workspaceId: "11111111-1111-4111-8111-111111111111" } : null }));
+  }
+  if (url.pathname.endsWith("/onboarding-progress")) {
+    if (init.method === "PUT") return Promise.resolve(json({ progress: { completedStepIds: ["one", "two", "three", "four"] } }, { headers: { etag: "\"11111111-1111-4111-8111-111111111111:1\"" } }));
+    return Promise.resolve(json({ progress: { completedStepIds: [], revision: 0 } }, { headers: { etag: "\"11111111-1111-4111-8111-111111111111:0\"" } }));
+  }
+  if (url.pathname.endsWith("/invite-preview")) {
+    if (init.method && init.method !== "GET") return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    return Promise.resolve(json({ preview: {
+      delivery: "disabled", recipientAccess: "none", externalSharing: "disabled", production: "closed",
+      phi: "excluded", uploads: "excluded", exchange: "excluded", aiRuntime: "excluded"
+    } }));
+  }
+  return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+}
+
+describe("CaseProof synthetic staging runners", () => {
+  it("requires the exact isolated label and rejects production-looking targets", async () => {
+    const { validateSyntheticStagingEnv } = await loadSmoke();
+
+    expect(validateSyntheticStagingEnv(safeEnv()).ok).toBe(true);
+    expect(validateSyntheticStagingEnv(safeEnv({ CASEPROOF_SYNTHETIC_STAGING_LABEL: "production" })).ok).toBe(false);
+    expect(validateSyntheticStagingEnv(safeEnv({ SMOKE_BACKEND_URL: "https://clinic-case-manager-sync-backend.onrender.com" })).ok).toBe(false);
+  });
+
+  it("constructs PKCE authorization requests without exposing identity values", async () => {
+    const { buildSyntheticStagingSmokePlan, buildAuthorizationUrl, createPkcePair } = await loadSmoke();
+    const plan = buildSyntheticStagingSmokePlan(safeEnv());
+    const pair = createPkcePair(() => Buffer.alloc(32, 7));
+    const url = buildAuthorizationUrl(plan, {
+      authorization_endpoint: "http://localhost:8789/synthetic-oidc/authorize"
+    }, "operator", pair);
+
+    expect(url.searchParams.get("response_type")).toBe("code");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:5174/auth/callback");
+    expect(url.searchParams.get("client_id")).toBe("ccm-caseproof-synthetic-staging-web");
+  });
+
+  it("runs the mocked smoke workflow and keeps evidence minimized", async () => {
+    const { buildSyntheticStagingSmokePlan, formatSyntheticStagingSmokeResult, runSyntheticStagingSmoke } = await loadSmoke();
+    const result = await runSyntheticStagingSmoke(buildSyntheticStagingSmokePlan(safeEnv()), smokeFetch);
+    const report = formatSyntheticStagingSmokeResult(result);
+
+    expect(result.ok).toBe(true);
+    expect(report).toContain("OIDC PKCE viewer/operator/admin");
+    expect(report).toContain("synthetic-only OIDC MFA runtime posture");
+    expect(report).toContain("viewer/operator/admin role matrix and metadata-only audit");
+    expect(report).toContain("workspace reset");
+    expect(report).not.toContain("token-viewer");
+    expect(report).not.toContain("11111111-1111-4111-8111-111111111111");
+  });
+
+  it("uses the exact compose project and only removes its isolated volumes", async () => {
+    const { buildComposeArgs, buildLifecycleCommandPlan } = await loadLifecycle();
+    const down = buildComposeArgs("down");
+    const reset = buildLifecycleCommandPlan("reset");
+
+    expect(down).toEqual(expect.arrayContaining(["--project-name", "ccm-caseproof-synthetic-staging", "--volumes", "--remove-orphans"]));
+    expect(reset[0]).toMatchObject({ executable: "docker" });
+    expect(reset[1].args).toEqual(expect.arrayContaining(["up", "--wait"]));
+    expect(reset).toHaveLength(2);
+  });
+
+  it("binds the isolated web and API ports to host loopback only", () => {
+    const compose = readFileSync(resolve(process.cwd(), "..", "docker-compose.web-sync.synthetic-staging.yml"), "utf8");
+
+    expect(compose).toContain('"127.0.0.1:8789:8789"');
+    expect(compose).toContain('"127.0.0.1:5174:80"');
+    expect(compose).not.toMatch(/^\s*-\s*"(?:8789:8789|5174:80)"\s*$/mu);
+  });
+
+  it("refuses lifecycle commands when the ambient label is unsafe", async () => {
+    const { main } = await loadLifecycle();
+    let invoked = false;
+    const code = await main(["down"], safeEnv({ CASEPROOF_SYNTHETIC_STAGING_LABEL: "prod" }), async () => {
+      invoked = true;
+      return 0;
+    });
+
+    expect(code).toBe(2);
+    expect(invoked).toBe(false);
+  });
+});

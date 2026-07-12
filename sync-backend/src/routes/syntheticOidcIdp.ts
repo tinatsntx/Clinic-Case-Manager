@@ -87,6 +87,16 @@ function cleanExpiredCodes(): void {
   }
 }
 
+function configuredMfaClaims(config: AppConfig): Record<string, string | string[]> {
+  if (!config.oidcMfaClaim || !config.oidcRequiredMfaValue) {
+    return {};
+  }
+  return {
+    [config.oidcMfaClaim]:
+      config.oidcMfaClaim === "amr" ? ["pwd", config.oidcRequiredMfaValue] : config.oidcRequiredMfaValue
+  };
+}
+
 function reject(reply: FastifyReply, error: string, statusCode = 400) {
   return reply.code(statusCode).send({ error });
 }
@@ -181,11 +191,13 @@ function authorizePage(config: AppConfig, params: Record<string, string>): strin
 async function issueTokens(config: AppConfig, item: AuthCode): Promise<{ accessToken: string; idToken: string; expiresIn: number }> {
   const keys = await syntheticKeys();
   const now = Math.floor(Date.now() / 1000);
+  const mfaClaims = configuredMfaClaims(config);
   const accessToken = await new SignJWT({
     sub: item.subject,
     email: item.email,
     ccm_role: item.role,
-    scope: "openid profile email"
+    scope: "openid profile email",
+    ...mfaClaims
   })
     .setProtectedHeader({ alg: "RS256", kid: keys.kid })
     .setIssuer(issuer(config))
@@ -198,7 +210,8 @@ async function issueTokens(config: AppConfig, item: AuthCode): Promise<{ accessT
     sub: item.subject,
     email: item.email,
     ccm_role: item.role,
-    ...(item.nonce ? { nonce: item.nonce } : {})
+    ...(item.nonce ? { nonce: item.nonce } : {}),
+    ...mfaClaims
   })
     .setProtectedHeader({ alg: "RS256", kid: keys.kid })
     .setIssuer(issuer(config))
@@ -228,7 +241,7 @@ export function registerSyntheticOidcIdpRoutes(app: FastifyInstance, config: App
       token_endpoint_auth_methods_supported: ["none"],
       code_challenge_methods_supported: ["S256"],
       scopes_supported: ["openid", "profile", "email"],
-      claims_supported: ["sub", "email", "ccm_role"]
+      claims_supported: [...new Set(["sub", "email", "ccm_role", config.oidcMfaClaim].filter(Boolean))]
     })
   );
 

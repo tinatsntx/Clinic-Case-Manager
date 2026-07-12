@@ -27,6 +27,29 @@ export interface CaseProofAccountScope {
   membershipRole: string;
 }
 
+export interface CaseProofRuntimePosture {
+  contractVersion: 1;
+  environment: "local_development" | "test" | "synthetic_staging" | "production_closed";
+  dataBoundary: "local_configuration" | "synthetic_only" | "production_closed";
+  auth: {
+    mode: BackendAuthMode;
+    mfa: "verified" | "not_configured" | "not_applicable";
+  };
+  gates: {
+    accountsEnabled: boolean;
+    labDirectoryEnabled: boolean;
+    externalExchangeEnabled: boolean;
+    syntheticTrialWorkspaceEnabled: boolean;
+    productionEnabled: false;
+  };
+  actions: {
+    workspaceResetAvailable: boolean;
+    sendingAvailable: false;
+    uploadsAvailable: false;
+    aiAvailable: false;
+  };
+}
+
 export interface CaseProofSyntheticTrialWorkspace {
   workspaceId: string;
   accountKind: "demo";

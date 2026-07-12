@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
-import type { CaseProofAccountScope, CaseProofLabDirectoryEntry, CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
+import type { CaseProofAccountScope, CaseProofLabDirectoryEntry, CaseProofRuntimePosture, CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -25,6 +25,54 @@ const viewerSession: Session = {
   role: "viewer",
   authMode: "dev",
   backendVerified: true
+};
+
+const localCaseProofRuntimePosture: CaseProofRuntimePosture = {
+  contractVersion: 1,
+  environment: "local_development",
+  dataBoundary: "local_configuration",
+  auth: { mode: "dev", mfa: "not_applicable" },
+  gates: {
+    accountsEnabled: true,
+    labDirectoryEnabled: true,
+    externalExchangeEnabled: false,
+    syntheticTrialWorkspaceEnabled: true,
+    productionEnabled: false
+  },
+  actions: {
+    workspaceResetAvailable: false,
+    sendingAvailable: false,
+    uploadsAvailable: false,
+    aiAvailable: false
+  }
+};
+
+const testCaseProofRuntimePosture: CaseProofRuntimePosture = {
+  ...localCaseProofRuntimePosture,
+  environment: "test",
+  dataBoundary: "local_configuration",
+  auth: { mode: "token", mfa: "not_configured" }
+};
+
+const syntheticStagingCaseProofRuntimePosture: CaseProofRuntimePosture = {
+  ...localCaseProofRuntimePosture,
+  environment: "synthetic_staging",
+  dataBoundary: "synthetic_only",
+  auth: { mode: "oidc", mfa: "verified" },
+  actions: { ...localCaseProofRuntimePosture.actions, workspaceResetAvailable: true }
+};
+
+const productionClosedCaseProofRuntimePosture: CaseProofRuntimePosture = {
+  ...localCaseProofRuntimePosture,
+  environment: "production_closed",
+  dataBoundary: "production_closed",
+  auth: { mode: "oidc", mfa: "not_configured" },
+  gates: {
+    ...localCaseProofRuntimePosture.gates,
+    accountsEnabled: false,
+    labDirectoryEnabled: false,
+    syntheticTrialWorkspaceEnabled: false
+  }
 };
 
 const caseProofPreviewBoundaryApiMethods = [
@@ -211,6 +259,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     listOperationalAssets: vi.fn().mockResolvedValue(null),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
+    getCaseProofRuntimePosture: vi.fn().mockResolvedValue(localCaseProofRuntimePosture),
     getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
     createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
       created: true,
@@ -962,6 +1011,128 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
   });
 
+  it("keeps Settings rendered while runtime posture loads and fails closed on error", async () => {
+    let rejectPosture!: (reason?: unknown) => void;
+    const postureRequest = new Promise<CaseProofRuntimePosture>((_resolve, reject) => {
+      rejectPosture = reject;
+    });
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue([]),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue([]),
+      getCaseProofRuntimePosture: vi.fn().mockReturnValue(postureRequest)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const readiness = await screen.findByRole("region", { name: "CaseProof readiness" });
+    expect(within(readiness).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
+    expect(within(readiness).getAllByText("Runtime posture").length).toBeGreaterThan(0);
+    expect(within(readiness).getAllByText("Loading").length).toBeGreaterThan(0);
+    await waitFor(() => expect(within(readiness).getAllByText("No scopes").length).toBeGreaterThan(0));
+    expect(within(readiness).getAllByText("No entries").length).toBeGreaterThan(0);
+    expect(
+      within(readiness).getAllByText(
+        "Runtime posture is loading. Sending, uploads, AI, production, and workspace reset remain treated as closed."
+      ).length
+    ).toBeGreaterThan(0);
+
+    await act(async () => {
+      rejectPosture(new Error("forbidden raw server failure"));
+      await postureRequest.catch(() => undefined);
+    });
+
+    await waitFor(() => {
+      expect(within(readiness).getAllByText("Unavailable").length).toBeGreaterThan(0);
+    });
+    expect(
+      within(readiness).getAllByText(
+        "Runtime posture is unavailable. Sending, uploads, AI, production, and workspace reset remain treated as closed."
+      ).length
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("forbidden raw server failure")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["local development", localCaseProofRuntimePosture, "Local development", "Local configuration; Dev auth; MFA not applicable."],
+    ["test", testCaseProofRuntimePosture, "Test", "Local configuration; Token auth; MFA not configured."]
+  ])("shows the fixed %s posture in the existing CaseProof readiness surfaces", async (_label, posture, status, prefix) => {
+    const api = makeApi({ getCaseProofRuntimePosture: vi.fn().mockResolvedValue(posture) });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" }));
+
+    const readiness = await screen.findByRole("region", { name: "CaseProof readiness status" });
+    await waitFor(() => expect(within(readiness).getAllByText(status).length).toBeGreaterThan(0));
+    expect(within(readiness).getByText("Runtime posture")).toBeInTheDocument();
+    expect(
+      within(readiness).getByText(
+        `${prefix} Sending closed; uploads closed; AI closed; production closed. Workspace reset closed.`
+      )
+    ).toBeInTheDocument();
+    expect(api.getCaseProofRuntimePosture).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows verified synthetic staging and the reset gate in CaseProof and Settings without leaking payload fields", async () => {
+    const api = makeApi({
+      getCaseProofRuntimePosture: vi.fn().mockResolvedValue({
+        ...syntheticStagingCaseProofRuntimePosture,
+        internalId: "forbidden-runtime-id",
+        endpointUrl: "https://forbidden.example/runtime",
+        token: "forbidden-runtime-token",
+        capturedAt: "2026-07-10T12:00:00.000Z",
+        serverMessage: "forbidden arbitrary server text"
+      } as CaseProofRuntimePosture)
+    });
+    const expectedDetail =
+      "Synthetic-only; OIDC/MFA verified. Sending closed; uploads closed; AI closed; production closed. Workspace reset available.";
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" }));
+
+    const readiness = await screen.findByRole("region", { name: "CaseProof readiness status" });
+    await waitFor(() => expect(within(readiness).getAllByText("Synthetic staging").length).toBeGreaterThan(0));
+    expect(within(readiness).getByText(expectedDetail)).toBeInTheDocument();
+    const controlledStaging = screen.getByRole("region", { name: "CaseProof controlled staging readiness surface" });
+    expect(within(controlledStaging).getByText(expectedDetail)).toBeInTheDocument();
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    const settingsReadiness = await screen.findByRole("region", { name: "CaseProof readiness" });
+    await waitFor(() => expect(within(settingsReadiness).getAllByText(expectedDetail).length).toBeGreaterThan(0));
+    expect(api.getCaseProofRuntimePosture).toHaveBeenCalledTimes(2);
+
+    for (const forbiddenText of [
+      "forbidden-runtime-id",
+      "https://forbidden.example/runtime",
+      "forbidden-runtime-token",
+      "2026-07-10T12:00:00.000Z",
+      "forbidden arbitrary server text"
+    ]) {
+      expect(screen.queryByText(forbiddenText), forbiddenText).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows production closed in the existing Settings readiness panel", async () => {
+    const api = makeApi({
+      getCaseProofRuntimePosture: vi.fn().mockResolvedValue(productionClosedCaseProofRuntimePosture)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const readiness = await screen.findByRole("region", { name: "CaseProof readiness" });
+    await waitFor(() => expect(within(readiness).getAllByText("Production closed").length).toBeGreaterThan(0));
+    expect(
+      within(readiness).getAllByText(
+        "Production closed; OIDC; MFA not configured. Sending closed; uploads closed; AI closed; production closed. Workspace reset closed."
+      ).length
+    ).toBeGreaterThan(0);
+  });
+
   it("opens the read-only CaseProof readiness panel from Settings navigation", async () => {
     const api = makeApi({
       listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
@@ -977,7 +1148,7 @@ describe("Clinic Case Manager web app", () => {
     const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
     expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("14 readiness signals")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("15 readiness signals")).toBeInTheDocument();
     expect(within(readinessRegion).getAllByText("Read-only").length).toBeGreaterThan(0);
     expect(
       within(readinessRegion).getByText(
@@ -1107,7 +1278,7 @@ describe("Clinic Case Manager web app", () => {
       )
     ).toBeInTheDocument();
     expect(within(sectionMap).getByText("Account scope, lab directory, and human-review proof.")).toBeInTheDocument();
-    expect(within(sectionMap).getByRole("button", { name: /Readiness\s+14 readiness signals/i })).toBeEnabled();
+    expect(within(sectionMap).getByRole("button", { name: /Readiness\s+15 readiness signals/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Module home\s+CaseProof tab/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Backend\s+Connected/i })).toBeEnabled();
     expect(within(sectionMap).getByRole("button", { name: /Surface\s+CaseProof tab/i })).toBeEnabled();
@@ -1158,6 +1329,44 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+  });
+
+  it("refreshes visible CaseProof account scope after workspace create and reset", async () => {
+    const scope: CaseProofAccountScope = {
+      accountId: "acct-synthetic-workspace",
+      accountKind: "demo",
+      userId: "synthetic-operator",
+      membershipRole: "owner"
+    };
+    const listAccountScopes = vi
+      .fn<() => Promise<CaseProofAccountScope[] | null>>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([scope])
+      .mockResolvedValueOnce([]);
+    const api = makeApi({
+      listCaseProofAccountScopes: listAccountScopes,
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null })
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" })
+    );
+
+    const workbench = await screen.findByRole("region", { name: "CaseProof synthetic trial workbench" });
+    const readiness = screen.getByRole("region", { name: "CaseProof readiness status" });
+    await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(1));
+    expect(within(readiness).getByText("No scopes")).toBeInTheDocument();
+
+    await userEvent.click(within(workbench).getByRole("button", { name: "Create synthetic workspace" }));
+    await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(2));
+    expect(within(readiness).getByText("1 active")).toBeInTheDocument();
+    expect(within(workbench).getByRole("button", { name: "Reset workspace" })).toBeInTheDocument();
+
+    await userEvent.click(within(workbench).getByRole("button", { name: "Reset workspace" }));
+    await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(3));
+    expect(within(readiness).getByText("No scopes")).toBeInTheDocument();
   });
 
   it("opens the CaseProof module tab as a read-only visible surface", async () => {
@@ -2288,7 +2497,7 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(
       within(controlledStagingDemoReadiness).getByText(
-        "Synthetic Staging Rehearsal for the current actor-owned workspace and fixed packet."
+        "Browser-session walkthrough for the current actor-owned synthetic workspace and fixed packet."
       )
     ).toBeInTheDocument();
     const controlledStagingDemoSurface = within(controlledStagingDemoReadiness).getByRole("region", {
@@ -2308,7 +2517,7 @@ describe("Clinic Case Manager web app", () => {
     }
     expect(
       within(controlledStagingDemoSurface).getByText(
-        "This browser walkthrough is not saved staging evidence, approval, deployment, or production authorization."
+        "This browser-session walkthrough is not independent smoke proof, saved staging evidence, approval, deployment, or production authorization."
       )
     ).toBeInTheDocument();
     expect(within(controlledStagingDemoSurface).getByRole("button", { name: "Reset rehearsal" })).toBeDisabled();
@@ -2623,7 +2832,7 @@ describe("Clinic Case Manager web app", () => {
 
     const readiness = within(mainSurface).getByRole("region", { name: "CaseProof readiness status" });
     expect(within(readiness).getByText("CaseProof readiness")).toBeInTheDocument();
-    expect(within(readiness).getByText("Local/dev visible")).toBeInTheDocument();
+    expect(within(readiness).getAllByText("Local development").length).toBeGreaterThan(0);
     expect(within(readiness).getByText("Backend")).toBeInTheDocument();
     expect(within(readiness).getByText("Connected")).toBeInTheDocument();
     expect(within(readiness).getByText("Account scope")).toBeInTheDocument();
@@ -5301,10 +5510,10 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     const readinessOverview = within(readinessRegion).getByRole("group", { name: "CaseProof readiness overview" });
     expect(within(readinessOverview).getByText("CaseProof status")).toBeInTheDocument();
-    expect(within(readinessOverview).getByText("Local/dev visible")).toBeInTheDocument();
+    expect(within(readinessOverview).getAllByText("Local development").length).toBeGreaterThan(0);
     expect(
       within(readinessOverview).getByText(
-        "Settings can show account scope, lab directory, external-exchange draft gates, and synthetic workflow status."
+        "Settings can show account scope, lab directory, external-exchange gates, and synthetic workflow status within the reported runtime posture."
       )
     ).toBeInTheDocument();
     expect(within(readinessOverview).getByText("Backend availability")).toBeInTheDocument();

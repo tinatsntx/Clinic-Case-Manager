@@ -36,6 +36,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_LAB_DIRECTORY_ENABLED: "false",
     CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "false",
+    CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
@@ -284,6 +285,16 @@ describe("PHI production resource gate", () => {
     const missing = await run({ CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED");
+  });
+
+  it("requires the CaseProof synthetic-staging flag to be explicitly disabled", async () => {
+    const enabled = await run({ CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("CASEPROOF_SYNTHETIC_STAGING_ENABLED");
+
+    const missing = await run({ CASEPROOF_SYNTHETIC_STAGING_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("CASEPROOF_SYNTHETIC_STAGING_ENABLED");
   });
 
   it("allows AI extract flag during the owner-approved AI extract window", async () => {

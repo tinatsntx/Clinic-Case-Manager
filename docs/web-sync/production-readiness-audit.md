@@ -8,6 +8,8 @@ This audit covers the Chrome web app, sync backend, Render templates, Docker Com
 
 ## Current Staging Status
 
+Current CaseProof synthetic-staging mission boundary (2026-07-12): the isolated synthetic-staging stack is implemented and locally verified for local/ephemeral-CI use, including OIDC/MFA, reset, smoke, minimized runtime posture, and visible web proof. It is not hosted Render staging. Exact-SHA CI must pass before this candidate is treated as published. Remaining gaps are separately authorized hosted synthetic staging/browser smoke, hosted monitoring/named support ownership, and actual isolated backup/restore plus rollback. The Render entries below are historical evidence only.
+
 Render synthetic staging was live and intentionally non-PHI during the earlier rehearsal sequence:
 
 - Backend: `https://clinic-case-manager-sync-backend.onrender.com`

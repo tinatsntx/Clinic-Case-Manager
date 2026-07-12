@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig, testConfig } from "../src/config";
 
+function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    NODE_ENV: "staging",
+    DATABASE_URL:
+      "postgresql://caseproof_synthetic_staging@caseproof-synthetic-staging-postgres:5432/caseproof_synthetic_staging",
+    DEV_AUTH_ENABLED: "false",
+    AUTH_MODE: "oidc",
+    CORS_ORIGIN: "http://localhost:5174",
+    OIDC_ISSUER: "http://localhost:8789/synthetic-oidc",
+    OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    OIDC_JWKS_URL: "http://caseproof-synthetic-staging-backend:8789/synthetic-oidc/jwks",
+    OIDC_MFA_CLAIM: "amr",
+    OIDC_REQUIRED_MFA_VALUE: "mfa",
+    SYNTHETIC_OIDC_IDP_ENABLED: "true",
+    SYNTHETIC_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
+    SYNTHETIC_OIDC_REDIRECT_URI: "http://localhost:5174/auth/callback",
+    CASEPROOF_ACCOUNTS_ENABLED: "true",
+    CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+    CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true",
+    SEED_SYNTHETIC_DATA: "true",
+    ...overrides
+  };
+}
+
 describe("app config", () => {
   it("defaults the CaseProof accounts runtime flag to disabled", () => {
     expect(loadConfig({}).caseProofAccountsEnabled).toBe(false);
@@ -11,6 +35,8 @@ describe("app config", () => {
     expect(testConfig().caseProofExternalExchangeEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticTrialWorkspaceEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticTrialWorkspaceEnabled).toBe(false);
+    expect(loadConfig({}).caseProofSyntheticStagingEnabled).toBe(false);
+    expect(testConfig().caseProofSyntheticStagingEnabled).toBe(false);
   });
 
   it("parses the CaseProof accounts runtime flag without enabling runtime behavior", () => {
@@ -62,5 +88,113 @@ describe("app config", () => {
         })
       ).toThrow(/must be false in production/i);
     }
+  });
+
+  it("accepts the complete fail-closed synthetic-staging posture", () => {
+    const config = loadConfig(syntheticStagingEnv());
+
+    expect(config).toMatchObject({
+      nodeEnv: "staging",
+      devAuthEnabled: false,
+      authMode: "oidc",
+      syntheticOidcIdpEnabled: true,
+      caseProofAccountsEnabled: true,
+      caseProofSyntheticTrialWorkspaceEnabled: true,
+      caseProofSyntheticStagingEnabled: true,
+      seedSyntheticData: true,
+      iphoneBackupImportEnabled: false,
+      iphoneImportSessionEnabled: false,
+      iphoneBidirectionalSyncEnabled: false,
+      labWorkLogSyncEnabled: false,
+      labWorkLogImportEnabled: false,
+      labWorkLogImportSessionEnabled: false,
+      executiveReportApiEnabled: false,
+      backendExportEnabled: false,
+      doctorContactSyncEnabled: false,
+      pendingReviewSyncEnabled: false,
+      patientSyncEnabled: false,
+      taskItemSyncEnabled: false,
+      operationalAssetSyncEnabled: false,
+      caseProofExternalExchangeEnabled: false,
+      aiExtractEnabled: false
+    });
+  });
+
+  it("always rejects the synthetic-staging master flag in production", () => {
+    expect(() => loadConfig(syntheticStagingEnv({ NODE_ENV: "production" }))).toThrow(
+      /CASEPROOF_SYNTHETIC_STAGING_ENABLED must be false in production/i
+    );
+  });
+
+  it.each([
+    ["a differently named database", "postgresql://caseproof_synthetic_staging@caseproof-synthetic-staging-postgres:5432/ccm_sync"],
+    ["a shared database host", "postgresql://caseproof_synthetic_staging@shared-postgres:5432/caseproof_synthetic_staging"],
+    ["a different database user", "postgresql://ccm_sync@caseproof-synthetic-staging-postgres:5432/caseproof_synthetic_staging"],
+    ["a URL with connection overrides", "postgresql://caseproof_synthetic_staging@caseproof-synthetic-staging-postgres:5432/caseproof_synthetic_staging?host=shared-postgres"]
+  ])("rejects synthetic staging with %s", (_label, databaseUrl) => {
+    expect(() => loadConfig(syntheticStagingEnv({ DATABASE_URL: databaseUrl }))).toThrow(
+      /isolated caseproof_synthetic_staging database service/i
+    );
+  });
+
+  it("rejects a credential-bearing synthetic-staging database URL", () => {
+    const databaseUrl = new URL(syntheticStagingEnv().DATABASE_URL!);
+    databaseUrl.password = "synthetic-test-only";
+
+    expect(() => loadConfig(syntheticStagingEnv({ DATABASE_URL: databaseUrl.toString() }))).toThrow(
+      /isolated caseproof_synthetic_staging database service/i
+    );
+  });
+
+  it.each([
+    ["CORS_ORIGIN", { CORS_ORIGIN: "http://0.0.0.0:5174" }],
+    ["OIDC_ISSUER", { OIDC_ISSUER: "https://synthetic-staging.example.invalid/synthetic-oidc" }],
+    ["OIDC_AUDIENCE", { OIDC_AUDIENCE: "clinic-case-manager-sync-api" }],
+    ["OIDC_JWKS_URL", { OIDC_JWKS_URL: "https://synthetic-staging.example.invalid/jwks" }],
+    ["SYNTHETIC_OIDC_CLIENT_ID", { SYNTHETIC_OIDC_CLIENT_ID: "other-client" }],
+    ["SYNTHETIC_OIDC_REDIRECT_URI", { SYNTHETIC_OIDC_REDIRECT_URI: "http://127.0.0.1:5174/auth/callback" }]
+  ])("rejects synthetic staging with a non-isolated %s", (_name, overrides) => {
+    expect(() => loadConfig(syntheticStagingEnv(overrides))).toThrow(
+      /isolated localhost synthetic OIDC and web identity/i
+    );
+  });
+
+  it.each([
+    ["NODE_ENV=staging", { NODE_ENV: "test" }],
+    ["NODE_ENV=staging", { NODE_ENV: "STAGING" }],
+    ["NODE_ENV=staging", { NODE_ENV: " staging " }],
+    ["DEV_AUTH_ENABLED=false", { DEV_AUTH_ENABLED: "true" }],
+    ["AUTH_MODE=oidc", { AUTH_MODE: "token" }],
+    ["SYNTHETIC_OIDC_IDP_ENABLED=true", { SYNTHETIC_OIDC_IDP_ENABLED: "false" }],
+    ["OIDC_MFA_CLAIM", { OIDC_MFA_CLAIM: "" }],
+    ["OIDC_REQUIRED_MFA_VALUE", { OIDC_REQUIRED_MFA_VALUE: "" }],
+    ["CASEPROOF_ACCOUNTS_ENABLED=true", { CASEPROOF_ACCOUNTS_ENABLED: "false" }],
+    [
+      "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=true",
+      { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "false" }
+    ],
+    ["SEED_SYNTHETIC_DATA=true", { SEED_SYNTHETIC_DATA: "false" }]
+  ])("rejects synthetic staging unless %s", (expectedRequirement, overrides) => {
+    expect(() => loadConfig(syntheticStagingEnv(overrides))).toThrow(expectedRequirement);
+  });
+
+  it.each([
+    "IPHONE_BACKUP_IMPORT_ENABLED",
+    "IPHONE_IMPORT_SESSION_ENABLED",
+    "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
+    "LAB_WORKLOG_SYNC_ENABLED",
+    "LAB_WORKLOG_IMPORT_ENABLED",
+    "LAB_WORKLOG_IMPORT_SESSION_ENABLED",
+    "EXECUTIVE_REPORT_API_ENABLED",
+    "BACKEND_EXPORT_ENABLED",
+    "DOCTOR_CONTACT_SYNC_ENABLED",
+    "PENDING_REVIEW_SYNC_ENABLED",
+    "PATIENT_SYNC_ENABLED",
+    "TASK_ITEM_SYNC_ENABLED",
+    "OPERATIONAL_ASSET_SYNC_ENABLED",
+    "CASEPROOF_EXTERNAL_EXCHANGE_ENABLED",
+    "AI_EXTRACT_ENABLED"
+  ])("rejects synthetic staging when risky runtime feature %s is enabled", (featureName) => {
+    expect(() => loadConfig(syntheticStagingEnv({ [featureName]: "true" }))).toThrow(featureName);
   });
 });

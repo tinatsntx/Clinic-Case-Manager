@@ -273,6 +273,10 @@ describe("Postgres CaseProof account store", () => {
     expect(storeSource).not.toMatch(/\b(INSERT|UPDATE|DELETE|UPSERT|ON CONFLICT|CREATE TABLE|ALTER TABLE)\b/iu);
     expect(boundarySources).toContain("/v1/caseproof/account-scopes");
     expect(boundarySources).not.toMatch(/caseproof\/accounts|case-proof\/accounts/iu);
-    expect(boundarySources).not.toMatch(/CASEPROOF_ACCOUNTS_ENABLED\s*=\s*true/iu);
+    const approvedSyntheticStagingDependency =
+      "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_ACCOUNTS_ENABLED=true.";
+    expect(boundarySources.replace(approvedSyntheticStagingDependency, "")).not.toMatch(
+      /CASEPROOF_ACCOUNTS_ENABLED\s*=\s*true/iu
+    );
   });
 });

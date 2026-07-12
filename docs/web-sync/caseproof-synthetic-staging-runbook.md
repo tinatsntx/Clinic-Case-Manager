@@ -131,6 +131,8 @@ Remove-Item Env:CASEPROOF_SYNTHETIC_STAGING_LABEL
 
 The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, smoke, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
 
+Published proof: feature commit `aaaa621ac72b4c914319bca159299068eeba20a8`, exact-SHA Web Sync CI run `29208999361`. All six jobs passed, including the complete `synthetic-staging` sequence above.
+
 ## Still Open For M3
 
 - a separately authorized hosted synthetic staging deployment and hosted browser smoke;

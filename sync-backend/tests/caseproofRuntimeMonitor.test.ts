@@ -75,7 +75,7 @@ function healthyFetch(posture = safeRuntimePosture()) {
     }
     if (url.pathname === "/health") return jsonResponse({ ok: true, timestamp: "discarded" });
     const authorization = new Headers(init.headers).get("Authorization");
-    if (url.pathname === "/v1/me" && authorization === "Bearer invalid-caseproof-monitor-token") {
+    if (url.pathname === "/v1/me" && authorization === "Bearer synthetic-oidc-access-token") {
       return jsonResponse({ error: "unauthorized" }, 401);
     }
     if (url.pathname === "/v1/me") {
@@ -252,7 +252,7 @@ describe("CaseProof runtime monitor", () => {
       }
       if (url.pathname === "/health") return jsonResponse({ ok: true });
       const authorization = new Headers(init.headers).get("Authorization");
-      if (url.pathname === "/v1/me" && authorization === "Bearer invalid-caseproof-monitor-token") {
+      if (url.pathname === "/v1/me" && authorization === "Bearer synthetic-oidc-access-token") {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
       if (url.pathname === "/v1/me") return jsonResponse({ authMode: "oidc", role: "viewer" });
@@ -354,7 +354,7 @@ describe("CaseProof runtime monitor", () => {
         );
       }
       const authorization = new Headers(init.headers).get("Authorization");
-      if (url.pathname === "/v1/me" && authorization === "Bearer invalid-caseproof-monitor-token") {
+      if (url.pathname === "/v1/me" && authorization === "Bearer synthetic-oidc-access-token") {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
       if (url.pathname === "/v1/me") return jsonResponse({ authMode: "oidc", role: "viewer" });

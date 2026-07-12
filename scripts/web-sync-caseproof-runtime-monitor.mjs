@@ -548,7 +548,7 @@ export async function runCaseProofMonitorPlan(plan, fetchImpl = globalThis.fetch
   await check("invalid_token_rejection", "invalid_token_accepted", async () => {
     const response = await fetchImpl(
       endpoint(plan.backendUrl, "/v1/me"),
-      requestInit("invalid-caseproof-monitor-token")
+      requestInit("synthetic-oidc-access-token")
     );
     await inspectResponse(response, async () => requireStatus(response, 401));
   });

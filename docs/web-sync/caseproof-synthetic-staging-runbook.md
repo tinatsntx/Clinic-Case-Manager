@@ -43,6 +43,16 @@ Inside CaseProof or Settings, the runtime posture must report:
 - trial workspace reset available;
 - sending, uploads, AI, and production closed.
 
+## Runtime Monitor
+
+Before any mutating synthetic smoke, run the metadata-only monitor:
+
+```powershell
+node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local
+```
+
+The monitor obtains a synthetic viewer OIDC token, makes GET-only application checks, and requires exact synthetic-only runtime posture. `CONTINUE` means the five monitor checks passed for this isolated run. `KILL` means stop new trial activity and follow the support/rollback boundary in `docs/web-sync/caseproof-runtime-monitoring-and-kill-criteria.md`; the monitor itself does not change flags, stop services, reset data, roll back, alert, notify, or approve resume.
+
 ## Smoke
 
 ```powershell
@@ -149,15 +159,16 @@ Remove-Item Env:CASEPROOF_SYNTHETIC_STAGING_LABEL
 
 ## CI Evidence
 
-The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, API smoke, the direct browser rehearsal, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
+The current `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` is configured to run config, start, startup log capture, the metadata-only runtime monitor, API smoke, the direct browser rehearsal, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. The monitor is a new unpublished candidate until a new exact-SHA run passes. Its eventual evidence will remain ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
 
-Published proof: feature commit `aaaa621ac72b4c914319bca159299068eeba20a8`, exact-SHA Web Sync CI run `29208999361`. All six jobs passed, including the complete `synthetic-staging` sequence above.
+Published rollback proof: feature commit `aaaa621ac72b4c914319bca159299068eeba20a8`, exact-SHA Web Sync CI run `29208999361`. All six jobs passed, but this run predates the runtime-monitor step and does not prove it.
 
-Browser proof: feature commit `91a1126f5519ee9198e2c8c13a7e4fa19564b625`, exact-SHA Web Sync CI run `29210436553`. All six jobs passed, including browser rehearsal, destructive rollback, restored-runtime smoke, reset smoke, privacy-safe log review, and teardown.
+Published browser proof: feature commit `91a1126f5519ee9198e2c8c13a7e4fa19564b625`, exact-SHA Web Sync CI run `29210436553`. All six jobs passed, including browser rehearsal, destructive rollback, restored-runtime smoke, reset smoke, privacy-safe log review, and teardown. This run also predates the runtime-monitor step.
 
 ## Still Open For M3
 
 - a separately authorized hosted synthetic staging deployment and hosted browser smoke (the local/ephemeral rehearsal does not replace it);
-- monitoring and named support ownership for that hosted environment;
+- authorized execution and recurring scheduling of the read-only monitor against that hosted environment;
+- approved alert/log routing and named support/on-call, rollback, communications, evidence, and resume ownership;
 
 Production and PHI flags remain off. A green local or CI smoke does not authorize production deployment, PHI entry, external sending, uploads, public links, real exchange, or real-case AI.

@@ -1,0 +1,55 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+function readRepoFile(path: string): string {
+  return readFileSync(resolve(repoRoot, path), "utf8");
+}
+
+describe("CaseProof runtime monitor docs and wiring", () => {
+  it("documents a read-only kill evaluator without claiming hosted ownership", () => {
+    const doc = readRepoFile("docs/web-sync/caseproof-runtime-monitoring-and-kill-criteria.md");
+
+    expect(doc).toContain("All application checks are `GET` with redirects disabled");
+    expect(doc).toContain("one explicit authentication-bootstrap exception");
+    expect(doc).toContain("CASEPROOF_MONITOR_HOSTED_APPROVED=true");
+    expect(doc).toContain("deploy/caseproof-runtime-monitor-approved-targets.json");
+    expect(doc).toContain("allowlist intentionally ships empty");
+    expect(doc).toContain("Production custom domains are rejected");
+    expect(doc).toContain("preventing DNS rebinding between validation and use");
+    expect(doc).toContain("`target_validation_failed`");
+    expect(doc).toContain("`runtime_posture_drift`");
+    expect(doc).toContain("The monitor does not flip a feature flag");
+    expect(doc).toContain("hosted execution and scheduling of this monitor");
+    expect(doc).toContain("owner-held named support/on-call roster");
+    expect(doc).not.toContain("hosted monitoring is complete");
+    expect(JSON.parse(readRepoFile("deploy/caseproof-runtime-monitor-approved-targets.json"))).toEqual({
+      contractVersion: 1,
+      targets: []
+    });
+  });
+
+  it("wires the exact-local monitor before mutating smoke and keeps M3 open", () => {
+    const workflow = readRepoFile(".github/workflows/web-sync-ci.yml");
+    const runbook = readRepoFile("docs/web-sync/caseproof-synthetic-staging-runbook.md");
+    const packageJson = JSON.parse(readRepoFile("sync-backend/package.json")) as {
+      scripts?: Record<string, string>;
+    };
+    const monitor = workflow.indexOf("Monitor CaseProof runtime posture and kill criteria");
+    const smoke = workflow.indexOf("Smoke persisted CaseProof trial with OIDC and MFA");
+
+    expect(packageJson.scripts?.["caseproof:runtime-monitor"]).toBe(
+      "node ../scripts/web-sync-caseproof-runtime-monitor.mjs"
+    );
+    expect(monitor).toBeGreaterThanOrEqual(0);
+    expect(smoke).toBeGreaterThan(monitor);
+    expect(runbook).toContain("node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local");
+    expect(runbook).toContain("authorized execution and recurring scheduling");
+    expect(runbook).toContain("predates the runtime-monitor step");
+    expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("Current unpublished M3 candidate");
+    expect(readRepoFile("VISION.md")).toContain("current unpublished M3 monitor candidate");
+  });
+});

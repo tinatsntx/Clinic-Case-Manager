@@ -107,13 +107,16 @@ jobs:
       - name: Start isolated CaseProof synthetic staging
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs up
 
-      - name: Smoke persisted CaseProof trial with OIDC and MFA
-        run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
-
       - name: Capture initial synthetic staging logs
         if: always()
         shell: bash
         run: docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml logs --no-color > "$RUNNER_TEMP/caseproof-synthetic-staging-initial.log"
+
+      - name: Monitor CaseProof runtime posture and kill criteria
+        run: node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local
+
+      - name: Smoke persisted CaseProof trial with OIDC and MFA
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
 
       - name: Install locked web dependencies
         working-directory: web
@@ -201,7 +204,7 @@ jobs:
               "sync-backend/**",
               "web/**",
               "docs/web-sync/**",
-              "deploy/render/**",
+              "deploy/**",
               "docker-compose.web-sync.yml",
               "docker-compose.web-sync.synthetic-staging.yml",
               "scripts/**",

@@ -7,24 +7,41 @@ const workflowPath = resolve(process.cwd(), "..", ".github", "workflows", "web-s
 describe("web sync CI synthetic staging log privacy gate", () => {
   it("installs and runs the synthetic browser rehearsal before destructive rollback", () => {
     const workflow = readFileSync(workflowPath, "utf8");
+    const start = workflow.indexOf("Start isolated CaseProof synthetic staging");
     const initialApiSmoke = workflow.indexOf("Smoke persisted CaseProof trial with OIDC and MFA");
     const initialLogs = workflow.indexOf("Capture initial synthetic staging logs");
+    const monitor = workflow.indexOf("Monitor CaseProof runtime posture and kill criteria");
     const webInstall = workflow.indexOf("Install locked web dependencies");
     const browserInstall = workflow.indexOf("Install managed Chromium with OS dependencies");
     const browserRun = workflow.indexOf("Rehearse CaseProof synthetic staging in a browser");
     const rollback = workflow.indexOf("Prove isolated CaseProof backup and destructive rollback");
+    const reviewLogs = workflow.indexOf("Review synthetic staging logs");
 
-    expect(initialApiSmoke).toBeGreaterThanOrEqual(0);
-    expect(initialLogs).toBeGreaterThan(initialApiSmoke);
-    expect(webInstall).toBeGreaterThan(initialLogs);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(initialLogs).toBeGreaterThan(start);
+    expect(monitor).toBeGreaterThan(initialLogs);
+    expect(initialApiSmoke).toBeGreaterThan(monitor);
+    expect(webInstall).toBeGreaterThan(initialApiSmoke);
     expect(browserInstall).toBeGreaterThan(webInstall);
     expect(browserRun).toBeGreaterThan(browserInstall);
     expect(rollback).toBeGreaterThan(browserRun);
+    expect(reviewLogs).toBeGreaterThan(rollback);
     expect(workflow).toContain("working-directory: web\n        run: npm ci");
     expect(workflow).toContain("working-directory: web\n        run: npx playwright install --with-deps chromium");
     expect(workflow).toContain("working-directory: web\n        run: npm run smoke:caseproof-synthetic-staging");
+    expect(workflow).toContain("run: node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local");
     expect(workflow).toContain("CASEPROOF_SYNTHETIC_STAGING_LABEL: ccm-caseproof-synthetic-staging");
+    expect(workflow).toContain('"deploy/**"');
     expect(workflow).toContain("- name: Capture initial synthetic staging logs\n        if: always()");
+
+    const monitorBlock = workflow.slice(monitor, initialApiSmoke);
+    const initialSmokeBlock = workflow.slice(initialApiSmoke, webInstall);
+    const killGuardedBlock = workflow.slice(monitor, reviewLogs);
+    expect(monitorBlock).not.toContain("continue-on-error");
+    expect(monitorBlock).not.toContain("if: always()");
+    expect(initialSmokeBlock).not.toContain("if: always()");
+    expect(killGuardedBlock).not.toContain("continue-on-error");
+    expect(killGuardedBlock).not.toContain("if: always()");
   });
 
   it("fails closed on Docker collection errors and incomplete stage logs", () => {

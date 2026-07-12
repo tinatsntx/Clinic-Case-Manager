@@ -12,6 +12,8 @@ Current CaseProof synthetic-staging mission boundary (2026-07-12): the exact-sta
 
 Current browser proof (2026-07-12): feature commit `91a1126f5519ee9198e2c8c13a7e4fa19564b625` and exact-SHA Web Sync CI run `29210436553` passed all six jobs. The direct Playwright runner rehearses the production-built CaseProof trial on the exact isolated stack with real synthetic OIDC/MFA, desktop operator and 390px viewer roles, persisted onboarding reload and uncheck/recheck, the session-only guided demo, staging/status navigation, closed invite preview, write denial, overflow checks, exact expected 404s only, loopback-only requests, and browser/page/server error guards. It creates no screenshots, traces, videos, or reports. This is local/ephemeral proof only; hosted deployment/browser smoke and hosted monitoring/ownership remain open.
 
+Current monitor candidate (2026-07-12): `scripts/web-sync-caseproof-runtime-monitor.mjs` passed exact-local viewer OIDC and all five metadata-only checks. Hosted mode is fail-closed, unexecuted, and requires an exact reviewed allowlist match plus public DNS pinning; the allowlist has no targets. The command emits only fixed decisions/reasons and makes no application write, but it does not establish a hosted target, recurring schedule, alerts, vendor configuration, or named support ownership. Full gates and exact-SHA CI are pending.
+
 Render synthetic staging was live and intentionally non-PHI during the earlier rehearsal sequence:
 
 - Backend: `https://clinic-case-manager-sync-backend.onrender.com`

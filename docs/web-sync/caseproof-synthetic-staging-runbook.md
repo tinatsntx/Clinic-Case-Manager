@@ -159,7 +159,9 @@ Remove-Item Env:CASEPROOF_SYNTHETIC_STAGING_LABEL
 
 ## CI Evidence
 
-The current `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` is configured to run config, start, startup log capture, the metadata-only runtime monitor, API smoke, the direct browser rehearsal, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. The monitor is a new unpublished candidate until a new exact-SHA run passes. Its eventual evidence will remain ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
+The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, startup log capture, the metadata-only runtime monitor, API smoke, the direct browser rehearsal, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
+
+Published monitor proof: commit `1ed34820d6903e93bde220e6f2bf9e36b92e4d25`, exact-SHA Web Sync CI run `29211782666`. All six jobs passed, including monitor `CONTINUE`, browser rehearsal, destructive rollback, restored/reset smoke, privacy-safe log review, security scan, and teardown.
 
 Published rollback proof: feature commit `aaaa621ac72b4c914319bca159299068eeba20a8`, exact-SHA Web Sync CI run `29208999361`. All six jobs passed, but this run predates the runtime-monitor step and does not prove it.
 

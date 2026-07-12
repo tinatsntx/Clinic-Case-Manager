@@ -4,6 +4,8 @@ Updated: 2026-07-12
 
 Status: executable local/ephemeral synthetic monitor and future authorized hosted-synthetic monitor contract. Hosted execution, recurring scheduling, alert routing, vendor configuration, and named support ownership are not established by this document.
 
+Published proof: commit `1ed34820d6903e93bde220e6f2bf9e36b92e4d25`; exact-SHA Web Sync CI run `29211782666` passed `web`, `backend`, `compose-config`, `security-scan`, `artifact-guard`, and the full `synthetic-staging` sequence with monitor `CONTINUE`, browser rehearsal, rollback, restored/reset smoke, privacy log review, and teardown.
+
 ## Purpose
 
 `scripts/web-sync-caseproof-runtime-monitor.mjs` turns the existing minimized runtime posture into a deterministic operations decision without reading case rows or changing application state. It checks only:

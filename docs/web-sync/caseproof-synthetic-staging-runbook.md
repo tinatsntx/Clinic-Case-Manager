@@ -65,6 +65,48 @@ The smoke runner produces minimized pass/fail labels only. It does not print acc
 - cross-actor workspace read and reset isolation;
 - actor-scoped workspace reset.
 
+## Backup And Rollback
+
+Run the smoke first so the isolated database contains synthetic CaseProof account, membership, onboarding, case, and metadata-only audit evidence. Then execute the destructive rollback drill and smoke the restored runtime:
+
+```powershell
+node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
+node scripts/web-sync-caseproof-synthetic-staging.mjs rollback
+node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
+```
+
+The rollback runner refuses any stack whose Compose project, service labels, Postgres volume, database, user, URLs, or environment label differs from the exact isolated contract. It then:
+
+- quiesces the web and backend writers;
+- captures counts plus one-way schema/account/membership/onboarding/audit fingerprints;
+- creates a custom-format candidate dump inside the synthetic Postgres container;
+- verifies every current CaseProof table is present, then promotes the validated candidate over any older retained recovery dump;
+- drops and recreates only `caseproof_synthetic_staging`;
+- restores the dump and compares the minimized snapshot before restarting runtime services;
+- attempts a second restore and repeats the metadata comparison if the first restore or comparison fails;
+- restarts web/backend in every handled path and waits for backend health plus web readiness;
+- removes the temporary in-container dump only after restored metadata and runtime recovery are both verified;
+- preserves the dump inside the isolated Postgres container when restore equality or runtime recovery cannot be verified.
+
+The runner never copies or uploads the dump, prints database URLs, identifiers, fingerprints, or raw rows, or touches another Compose project or volume. A full OIDC smoke after rollback proves the restored runtime is usable.
+
+If the runner reports `rollback backup preserved for recovery`, do not run `rollback`, `reset`, or `down`; those commands can replace or remove the retained archive. A handled failure already attempts to restart the runtime. If the process was forcibly terminated before its finalizer ran, keep the exact isolated stack and use only the following recovery sequence:
+
+```powershell
+docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml stop caseproof-synthetic-staging-web caseproof-synthetic-staging-backend
+docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml exec -T caseproof-synthetic-staging-postgres pg_restore --list /tmp/ccm-caseproof-synthetic-staging-rollback.dump
+docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml exec -T caseproof-synthetic-staging-postgres psql -U caseproof_synthetic_staging -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'caseproof_synthetic_staging' AND pid <> pg_backend_pid();"
+docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml exec -T caseproof-synthetic-staging-postgres psql -U caseproof_synthetic_staging -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS caseproof_synthetic_staging;"
+docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml exec -T caseproof-synthetic-staging-postgres psql -U caseproof_synthetic_staging -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE caseproof_synthetic_staging OWNER caseproof_synthetic_staging;"
+docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml exec -T caseproof-synthetic-staging-postgres pg_restore -U caseproof_synthetic_staging -d caseproof_synthetic_staging --no-owner --no-privileges --exit-on-error /tmp/ccm-caseproof-synthetic-staging-rollback.dump
+docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml up --detach --no-build --wait caseproof-synthetic-staging-backend caseproof-synthetic-staging-web
+node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
+```
+
+Stop immediately if the archive listing fails. Because this stack is synthetic-only, the safe fallback is the scoped `reset` command after accepting loss of the retained synthetic state. Never adapt these recovery commands to another project, volume, database, user, or environment.
+
+The retained-archive recovery sequence is for a local operator run only. GitHub Actions uses an ephemeral runner and always executes scoped teardown with volume removal, even after failure; CI intentionally destroys the in-container dump and never uploads it as an artifact. Diagnose CI from the sanitized rollback result and required nonempty log scans, then rerun the isolated job from a fresh stack.
+
 ## Reset
 
 Reset destroys and recreates only the named synthetic staging project and its isolated volume:
@@ -87,12 +129,11 @@ Remove-Item Env:CASEPROOF_SYNTHETIC_STAGING_LABEL
 
 ## CI Evidence
 
-The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, smoke, reset, smoke, privacy-safe log review, and teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment.
+The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, smoke, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
 
 ## Still Open For M3
 
 - a separately authorized hosted synthetic staging deployment and hosted browser smoke;
 - monitoring and named support ownership for that hosted environment;
-- an actual isolated backup/restore and rollback drill for current CaseProof tables.
 
 Production and PHI flags remain off. A green local or CI smoke does not authorize production deployment, PHI entry, external sending, uploads, public links, real exchange, or real-case AI.

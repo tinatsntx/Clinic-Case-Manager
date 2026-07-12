@@ -191,7 +191,9 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"]),
       ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
       ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]).filter(
-        (file) => file !== "scripts/web-sync-db-restore-drill.mjs"
+        (file) =>
+          file !== "scripts/web-sync-db-restore-drill.mjs" &&
+          file !== "scripts/web-sync-caseproof-synthetic-staging-rollback.mjs"
       )
     ];
 
@@ -220,7 +222,9 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
       ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/")),
       ...sourceFilesUnder("ai-proxy"),
       ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]).filter(
-        (file) => file !== "scripts/web-sync-db-restore-drill.mjs"
+        (file) =>
+          file !== "scripts/web-sync-db-restore-drill.mjs" &&
+          file !== "scripts/web-sync-caseproof-synthetic-staging-rollback.mjs"
       ),
       ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"])

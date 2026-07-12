@@ -190,7 +190,9 @@ describe("CaseProof external exchange and send gate planning docs", () => {
       ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/")),
       ...sourceFilesUnder("ai-proxy"),
       ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]).filter(
-        (file) => file !== "scripts/web-sync-db-restore-drill.mjs"
+        (file) =>
+          file !== "scripts/web-sync-db-restore-drill.mjs" &&
+          file !== "scripts/web-sync-caseproof-synthetic-staging-rollback.mjs"
       ),
       ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"])

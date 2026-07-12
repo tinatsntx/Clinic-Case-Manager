@@ -170,11 +170,17 @@ describe("CaseProof synthetic staging runners", () => {
     const { buildComposeArgs, buildLifecycleCommandPlan } = await loadLifecycle();
     const down = buildComposeArgs("down");
     const reset = buildLifecycleCommandPlan("reset");
+    const rollback = buildLifecycleCommandPlan("rollback");
 
     expect(down).toEqual(expect.arrayContaining(["--project-name", "ccm-caseproof-synthetic-staging", "--volumes", "--remove-orphans"]));
     expect(reset[0]).toMatchObject({ executable: "docker" });
     expect(reset[1].args).toEqual(expect.arrayContaining(["up", "--wait"]));
     expect(reset).toHaveLength(2);
+    expect(rollback).toHaveLength(1);
+    expect(rollback[0].executable).toBe(process.execPath);
+    expect(rollback[0].args).toEqual([
+      expect.stringContaining("web-sync-caseproof-synthetic-staging-rollback.mjs")
+    ]);
   });
 
   it("binds the isolated web and API ports to host loopback only", () => {
@@ -187,13 +193,14 @@ describe("CaseProof synthetic staging runners", () => {
 
   it("refuses lifecycle commands when the ambient label is unsafe", async () => {
     const { main } = await loadLifecycle();
-    let invoked = false;
-    const code = await main(["down"], safeEnv({ CASEPROOF_SYNTHETIC_STAGING_LABEL: "prod" }), async () => {
-      invoked = true;
+    const invokedCommands: string[] = [];
+    const run = async (executable: string) => {
+      invokedCommands.push(executable);
       return 0;
-    });
+    };
 
-    expect(code).toBe(2);
-    expect(invoked).toBe(false);
+    expect(await main(["down"], safeEnv({ CASEPROOF_SYNTHETIC_STAGING_LABEL: "prod" }), run)).toBe(2);
+    expect(await main(["rollback"], safeEnv({ CASEPROOF_SYNTHETIC_STAGING_LABEL: "production" }), run)).toBe(2);
+    expect(invokedCommands).toEqual([]);
   });
 });

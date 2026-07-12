@@ -228,6 +228,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     const allowedTableReferences = new Set([
       migrationPath,
       "scripts/web-sync-db-restore-drill.mjs",
+      "scripts/web-sync-caseproof-synthetic-staging-rollback.mjs",
       "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts"
     ]);
     const runtimeFiles = runtimeFilesForLabDirectory();

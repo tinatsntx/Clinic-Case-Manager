@@ -23,5 +23,6 @@ web/dist/
 web/.env
 .playwright-mcp/
 *.tsbuildinfo
+*.dump
 web/vite.config.js
 web/vite.config.d.ts

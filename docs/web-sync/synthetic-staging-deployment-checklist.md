@@ -2,7 +2,7 @@
 
 Updated: 2026-07-12
 
-The current repeatable path is the isolated local/GitHub Actions stack in `docs/web-sync/caseproof-synthetic-staging-runbook.md`. It uses synthetic data only and is not a production PHI deployment.
+The current repeatable path is the isolated local/GitHub Actions stack in `docs/web-sync/caseproof-synthetic-staging-runbook.md`. It uses synthetic data only and includes exact-stack smoke, destructive backup/rollback, post-restore smoke, reset, and privacy-safe log review. It is not a production PHI deployment.
 
 The Render sections below are retained as historical evidence. The old synthetic staging and production-rehearsal Render resources were deleted on 2026-06-02; their URLs and deployment IDs are not current runtime proof. Do not redeploy or create vendor resources from this checklist without a separate authorized hosted-staging action.
 
@@ -55,7 +55,7 @@ If create, edit, archive, or conflict smoke testing is needed, use an isolated s
 
 Run these checks with synthetic data only:
 
-For backup/restore rehearsal, follow `docs/web-sync/database-backup-restore-drill.md` and restore into an isolated synthetic database only.
+For the current local/GitHub Actions CaseProof stack, use the exact-stack rollback command in `docs/web-sync/caseproof-synthetic-staging-runbook.md`. It drops and restores only the named synthetic staging database after verifying project, service, volume, database, and user identity. The generic `docs/web-sync/database-backup-restore-drill.md` remains the separate restore-database procedure for other approved non-production environments.
 
 For deployed smoke automation, create an untracked local env file such as `..\.env.synthetic-staging-smoke.local` and run:
 

@@ -22,7 +22,8 @@
     "smoke:production": "node ../scripts/web-sync-production-smoke.mjs",
     "smoke:iphone-import": "node ../scripts/web-sync-iphone-import-smoke.mjs",
     "caseproof:synthetic-staging": "node ../scripts/web-sync-caseproof-synthetic-staging.mjs",
-    "caseproof:synthetic-staging:smoke": "node ../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs"
+    "caseproof:synthetic-staging:smoke": "node ../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs",
+    "caseproof:synthetic-staging:rollback": "node ../scripts/web-sync-caseproof-synthetic-staging-rollback.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.1",

@@ -19,6 +19,7 @@ const PRODUCTION_LIKE = /(?:^|[-.])(prod|production)(?:[-.]|$)|cliniccasemanager
 const MAX_JSON_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SETUP_TIMEOUT_MS = 10_000;
+const INVALID_MONITOR_TOKEN = ["invalid", "caseproof", "monitor", "token"].join("-");
 const APPROVED_TARGETS_PATH = fileURLToPath(
   new URL("../deploy/caseproof-runtime-monitor-approved-targets.json", import.meta.url)
 );
@@ -548,7 +549,7 @@ export async function runCaseProofMonitorPlan(plan, fetchImpl = globalThis.fetch
   await check("invalid_token_rejection", "invalid_token_accepted", async () => {
     const response = await fetchImpl(
       endpoint(plan.backendUrl, "/v1/me"),
-      requestInit("synthetic-oidc-access-token")
+      requestInit(INVALID_MONITOR_TOKEN)
     );
     await inspectResponse(response, async () => requireStatus(response, 401));
   });

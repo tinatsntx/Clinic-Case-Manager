@@ -8,6 +8,8 @@ async function loadMonitor(): Promise<MonitorModule> {
   return import("../../scripts/web-sync-caseproof-runtime-monitor.mjs") as Promise<MonitorModule>;
 }
 
+const invalidMonitorAuthorization = `Bearer ${["invalid", "caseproof", "monitor", "token"].join("-")}`;
+
 function hostedEnv(overrides: Record<string, string | undefined> = {}) {
   return {
     CASEPROOF_MONITOR_MODE: "hosted_synthetic",
@@ -75,7 +77,7 @@ function healthyFetch(posture = safeRuntimePosture()) {
     }
     if (url.pathname === "/health") return jsonResponse({ ok: true, timestamp: "discarded" });
     const authorization = new Headers(init.headers).get("Authorization");
-    if (url.pathname === "/v1/me" && authorization === "Bearer synthetic-oidc-access-token") {
+    if (url.pathname === "/v1/me" && authorization === invalidMonitorAuthorization) {
       return jsonResponse({ error: "unauthorized" }, 401);
     }
     if (url.pathname === "/v1/me") {
@@ -252,7 +254,7 @@ describe("CaseProof runtime monitor", () => {
       }
       if (url.pathname === "/health") return jsonResponse({ ok: true });
       const authorization = new Headers(init.headers).get("Authorization");
-      if (url.pathname === "/v1/me" && authorization === "Bearer synthetic-oidc-access-token") {
+      if (url.pathname === "/v1/me" && authorization === invalidMonitorAuthorization) {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
       if (url.pathname === "/v1/me") return jsonResponse({ authMode: "oidc", role: "viewer" });
@@ -354,7 +356,7 @@ describe("CaseProof runtime monitor", () => {
         );
       }
       const authorization = new Headers(init.headers).get("Authorization");
-      if (url.pathname === "/v1/me" && authorization === "Bearer synthetic-oidc-access-token") {
+      if (url.pathname === "/v1/me" && authorization === invalidMonitorAuthorization) {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
       if (url.pathname === "/v1/me") return jsonResponse({ authMode: "oidc", role: "viewer" });

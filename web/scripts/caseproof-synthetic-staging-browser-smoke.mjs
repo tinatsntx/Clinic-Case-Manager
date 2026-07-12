@@ -20,7 +20,9 @@ const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /favicon.ico",
   "404 /v1/caseproof/lab-directory",
   "404 /v1/sync/doctor-contacts",
-  "404 /v1/sync/iphone-dashboard"
+  "404 /v1/sync/iphone-dashboard",
+  "404 /v1/sync/patients",
+  "404 /v1/sync/task-items"
 ]);
 
 function isAllowedBrowserUrl(value) {
@@ -63,6 +65,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
     allowedOrigins: [SYNTHETIC_STAGING_WEB_URL, SYNTHETIC_STAGING_BACKEND_URL],
     checks: [
       "operator synthetic OIDC browser sign-in",
+      "dashboard patient drilldown and linked case",
       "synthetic runtime posture",
       "actor-scoped workspace create and reset",
       "persisted onboarding reload",
@@ -70,6 +73,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile viewer write denial",
+      "mobile patient drilldown and linked case",
       "mobile viewer guided terminal readout",
       "loopback-only browser network"
     ]
@@ -129,6 +133,42 @@ async function resetWorkspaceIfPresent(page) {
   }
 }
 
+async function runPatientJourney(page, stage, audience) {
+  stage.value = `${audience} dashboard patient count`;
+  await waitForVisible(page.getByRole("heading", { name: "Dashboard", exact: true }));
+  const patientWorkspace = page.getByRole("button", { name: "Open synced patients", exact: true });
+  await waitForVisible(patientWorkspace.getByText("3", { exact: true }));
+  await waitForVisible(patientWorkspace.getByText("From synced CDL cases", { exact: true }));
+  await patientWorkspace.click();
+
+  stage.value = `${audience} case-derived patient list`;
+  await waitForVisible(page.getByRole("heading", { name: "Patients", exact: true }));
+  await waitForVisible(page.getByText("Showing patient rows derived from synced CDL cases because the patient record endpoint is unavailable in this environment.", { exact: true }));
+  const patientRow = page.getByRole("row", { name: "Patient row SYNTHETIC, S0000", exact: true });
+  await waitForVisible(patientRow);
+  await assertNoHorizontalOverflow(page);
+  await patientRow.getByRole("button", { name: "Open patient SYNTHETIC, S0000", exact: true }).click();
+
+  stage.value = `${audience} patient detail and linked case`;
+  const patientDetail = page.getByRole("region", { name: "Patient detail: SYNTHETIC, S0000", exact: true });
+  await waitForVisible(patientDetail);
+  await waitForVisible(patientDetail.getByRole("heading", { name: "Linked CDL Cases (1)", exact: true }));
+  await waitForVisible(patientDetail.getByText("Synthetic Provider Alpha", { exact: true }));
+  await assertNoHorizontalOverflow(page);
+  await patientDetail.getByRole("button", { name: "Open case SYN-CASE-101", exact: true }).click();
+
+  stage.value = `${audience} linked patient case detail`;
+  await waitForVisible(page.getByRole("heading", { name: "SYNTHETIC, S0000", exact: true }));
+  const caseHeader = page.getByText("Crown - Synthetic Provider Alpha - CDL - SYN-CASE-101", { exact: true });
+  await waitForVisible(caseHeader);
+  await assertNoHorizontalOverflow(page);
+  await page.getByRole("button", { name: "Patients", exact: true }).click();
+  await waitForVisible(page.getByRole("heading", { name: "Patients", exact: true }));
+  await waitForVisible(page.getByRole("row", { name: "Patient row SYNTHETIC, S0000", exact: true }));
+  assert.equal(await caseHeader.count(), 0, "Linked case detail remained visible after returning to Patients.");
+  await assertNoHorizontalOverflow(page);
+}
+
 async function assertNoHorizontalOverflow(page) {
   const fits = await page.evaluate(
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1
@@ -141,6 +181,7 @@ async function runOperatorJourney(page, stage) {
   try {
     stage.value = "operator sign-in";
     await signIn(page, "operator");
+    await runPatientJourney(page, stage, "operator");
     stage.value = "operator CaseProof readiness";
     await openCaseProof(page, stage);
     await assertNoHorizontalOverflow(page);
@@ -274,6 +315,7 @@ async function runOperatorJourney(page, stage) {
 async function runViewerJourney(page, stage) {
   stage.value = "mobile viewer sign-in";
   await signIn(page, "viewer");
+  await runPatientJourney(page, stage, "mobile viewer");
   stage.value = "mobile viewer CaseProof boundary";
   await openCaseProof(page, stage);
   await assertNoHorizontalOverflow(page);

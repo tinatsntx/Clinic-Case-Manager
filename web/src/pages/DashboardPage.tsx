@@ -287,6 +287,7 @@ export function DashboardPage({
   turnaroundSettings,
   health,
   iphoneDashboardSnapshot,
+  patientDirectory,
   lastRefreshedAt,
   stale,
   onOpenCase,
@@ -301,6 +302,7 @@ export function DashboardPage({
   turnaroundSettings: CdlTurnaroundRuleSettings;
   health: HealthResponse | null;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
+  patientDirectory: { count: number; source: "patient_endpoint" | "case_derived" } | null;
   lastRefreshedAt: string | null;
   stale: boolean;
   onOpenCase: (id: string) => void;
@@ -544,8 +546,16 @@ export function DashboardPage({
           <div className="dashboard-workspace-list">
             <WorkspaceLink
               title="Patients"
-              value={iphoneCounts ? iphoneCounts.patients : "--"}
-              detail={iphoneCounts ? "iPhone snapshot records" : "Patient records and linked cases"}
+              value={iphoneCounts ? iphoneCounts.patients : patientDirectory?.count ?? "--"}
+              detail={
+                iphoneCounts
+                  ? "iPhone snapshot records"
+                  : patientDirectory?.source === "patient_endpoint"
+                    ? "Patient endpoint rows"
+                    : patientDirectory?.source === "case_derived"
+                      ? "From synced CDL cases"
+                      : "Patient records and linked cases"
+              }
               icon={<Users size={19} />}
               ariaLabel="Open synced patients"
               onClick={onOpenPatients}

@@ -199,6 +199,7 @@ describe("CaseProof page placement boundaries", () => {
         turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
         health={{ ok: true, service: "sync-backend", time: "2026-07-04T12:00:00.000Z" }}
         iphoneDashboardSnapshot={null}
+        patientDirectory={null}
         lastRefreshedAt={null}
         stale={false}
         onOpenCase={vi.fn()}

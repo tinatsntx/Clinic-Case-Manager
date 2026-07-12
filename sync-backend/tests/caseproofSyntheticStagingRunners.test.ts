@@ -211,6 +211,9 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain('browserType.launch({ headless: true })');
     expect(runner).toContain('signIn(page, "operator")');
     expect(runner).toContain('signIn(page, "viewer")');
+    expect(runner).toContain("Open synced patients");
+    expect(runner).toContain("Patient detail: SYNTHETIC, S0000");
+    expect(runner).toContain("Open case SYN-CASE-101");
     expect(runner).toContain("Create synthetic workspace");
     expect(runner).toContain("Final guided checkpoint reached");
     expect(runner).toContain("Internal synthetic invite simulation");
@@ -221,6 +224,8 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("isExpectedBrowserClientResponse");
     expect(runner).toContain('"404 /v1/sync/doctor-contacts"');
     expect(runner).toContain('"404 /v1/sync/iphone-dashboard"');
+    expect(runner).toContain('"404 /v1/sync/patients"');
+    expect(runner).toContain('"404 /v1/sync/task-items"');
     expect(runner).not.toMatch(/screenshot|tracing|video|authorization|bearer|access_token|id_token|refresh_token/iu);
   });
 

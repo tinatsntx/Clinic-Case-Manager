@@ -222,6 +222,7 @@ function AppContent({
   const [syncPatientsLoading, setSyncPatientsLoading] = useState(false);
   const [syncPatientsLoadAttempted, setSyncPatientsLoadAttempted] = useState(false);
   const [syncPatientsLoadStatus, setSyncPatientsLoadStatus] = useState<PatientListLoadStatus>("idle");
+  const patientLoadGenerationRef = useRef(0);
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
   const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
   const [caseProofAccountScopes, setCaseProofAccountScopes] = useState<CaseProofAccountScope[] | null>(null);
@@ -310,6 +311,11 @@ function AppContent({
   const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
   const caseDerivedPatientRows = syncPatientsDerivedFromCases ?? derivedPatientsFromCases;
   const activeSyncPatientRows = syncPatients?.filter((item) => !item.sync.deletedAt) ?? null;
+  const dashboardPatientDirectory = activeSyncPatientRows?.length
+    ? { count: activeSyncPatientRows.length, source: "patient_endpoint" as const }
+    : derivedPatientsFromCases.length
+      ? { count: derivedPatientsFromCases.length, source: "case_derived" as const }
+      : null;
   const patientEndpointHasNoActiveRows = activeSyncPatientRows === null || activeSyncPatientRows.length === 0;
   const patientEndpointPendingWithoutActiveRows = syncPatientsLoading && patientEndpointHasNoActiveRows;
   const patientEndpointLoadedWithoutActiveRows = syncPatientsLoadAttempted && patientEndpointHasNoActiveRows;
@@ -428,40 +434,53 @@ function AppContent({
   }, [route]);
 
   const loadPatientsForSyncView = useCallback(async (fallbackCases?: CDLCaseSyncEnvelope[]) => {
+    const loadGeneration = patientLoadGenerationRef.current + 1;
+    patientLoadGenerationRef.current = loadGeneration;
     setSyncPatientsLoading(true);
     try {
       let patientsResult: PatientEnvelope[] | null = null;
+      let loadStatus: PatientListLoadStatus = "disabled";
       try {
         patientsResult = await apiClient.listPatients();
         const hasActivePatientRows = patientsResult?.some((item) => !item.sync.deletedAt) ?? false;
-        setSyncPatientsLoadStatus(patientsResult === null ? "disabled" : hasActivePatientRows ? "ready" : "empty");
+        loadStatus = patientsResult === null ? "disabled" : hasActivePatientRows ? "ready" : "empty";
       } catch {
-        setSyncPatientsLoadStatus("error");
+        loadStatus = "error";
       }
 
       const hasActivePatientRows = patientsResult?.some((item) => !item.sync.deletedAt) ?? false;
+      let derivedRows: PatientEnvelope[] | null = null;
+      let latestCases: CDLCaseSyncEnvelope[] | null = null;
       if (!hasActivePatientRows) {
         if (fallbackCases) {
-          setSyncPatientsDerivedFromCases(derivePatientsFromCases(fallbackCases));
+          derivedRows = derivePatientsFromCases(fallbackCases);
         } else if (casesRef.current.length > 0) {
-          setSyncPatientsDerivedFromCases(derivePatientsFromCases(casesRef.current));
+          derivedRows = derivePatientsFromCases(casesRef.current);
         } else {
           try {
-            const latestCases = await apiClient.listCases();
-            setCases(latestCases);
-            setSyncPatientsDerivedFromCases(derivePatientsFromCases(latestCases));
+            latestCases = await apiClient.listCases();
+            derivedRows = derivePatientsFromCases(latestCases);
           } catch {
-            setSyncPatientsDerivedFromCases(null);
+            derivedRows = null;
             // Keep the patient endpoint result; the page will show the empty-state hint.
           }
         }
-      } else {
-        setSyncPatientsDerivedFromCases(null);
       }
-      return patientsResult;
+
+      if (patientLoadGenerationRef.current !== loadGeneration) {
+        return;
+      }
+      if (latestCases) {
+        setCases(latestCases);
+      }
+      setSyncPatientsLoadStatus(loadStatus);
+      setSyncPatientsDerivedFromCases(derivedRows);
+      setSyncPatients(patientsResult);
     } finally {
-      setSyncPatientsLoadAttempted(true);
-      setSyncPatientsLoading(false);
+      if (patientLoadGenerationRef.current === loadGeneration) {
+        setSyncPatientsLoadAttempted(true);
+        setSyncPatientsLoading(false);
+      }
     }
   }, [apiClient]);
 
@@ -530,22 +549,19 @@ function AppContent({
       }
 
       if (currentRoute.name === "patients") {
-        const patientsResult = await loadPatientsForSyncView(caseResult);
-        setSyncPatients(patientsResult);
+        await loadPatientsForSyncView(caseResult);
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
         setSyncTaskItems(taskItemsResult);
       } else if (currentRoute.name === "tasks") {
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
         setSyncTaskItems(taskItemsResult);
-        const patientsResult = await loadPatientsForSyncView(caseResult);
-        setSyncPatients(patientsResult);
+        await loadPatientsForSyncView(caseResult);
       } else if (currentRoute.name === "device-records") {
-        const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
+        const [, taskItemsResult, operationalAssetsResult] = await Promise.all([
           loadPatientsForSyncView(caseResult),
           loadOptionalSyncList(apiClient.listTaskItems()),
           loadOptionalSyncList(apiClient.listOperationalAssets())
         ]);
-        setSyncPatients(patientsResult);
         setSyncTaskItems(taskItemsResult);
         setSyncOperationalAssets(operationalAssetsResult);
       }
@@ -662,22 +678,20 @@ function AppContent({
     let cancelled = false;
     (async () => {
       if (syncViewRouteName === "device-records") {
-        const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
+        const [, taskItemsResult, operationalAssetsResult] = await Promise.all([
           loadPatientsForSyncView(),
           loadOptionalSyncList(apiClient.listTaskItems()),
           loadOptionalSyncList(apiClient.listOperationalAssets())
         ]);
         if (!cancelled) {
-          setSyncPatients(patientsResult);
           setSyncTaskItems(taskItemsResult);
           setSyncOperationalAssets(operationalAssetsResult);
         }
       } else if (syncViewRouteName === "patients") {
-        const patientsResult = await loadPatientsForSyncView();
+        await loadPatientsForSyncView();
         if (cancelled) {
           return;
         }
-        setSyncPatients(patientsResult);
 
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
         if (!cancelled) {
@@ -690,14 +704,12 @@ function AppContent({
         }
         setSyncTaskItems(taskItemsResult);
 
-        const patientsResult = await loadPatientsForSyncView();
-        if (!cancelled) {
-          setSyncPatients(patientsResult);
-        }
+        await loadPatientsForSyncView();
       }
     })();
     return () => {
       cancelled = true;
+      patientLoadGenerationRef.current += 1;
     };
   }, [apiClient, loadPatientsForSyncView, route.name]);
 
@@ -863,6 +875,7 @@ function AppContent({
         turnaroundSettings={turnaroundSettings}
         health={health}
         iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+        patientDirectory={dashboardPatientDirectory}
         lastRefreshedAt={lastRefreshedAt}
         stale={stale}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
@@ -991,8 +1004,7 @@ function AppContent({
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}
         onRefreshPatients={async () => {
-          const patientsResult = await loadPatientsForSyncView();
-          setSyncPatients(patientsResult);
+          await loadPatientsForSyncView();
 
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
           setSyncTaskItems(taskItemsResult);
@@ -1012,8 +1024,7 @@ function AppContent({
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
           setSyncTaskItems(taskItemsResult);
 
-          const patientsResult = await loadPatientsForSyncView();
-          setSyncPatients(patientsResult);
+          await loadPatientsForSyncView();
         }}
       />
     );

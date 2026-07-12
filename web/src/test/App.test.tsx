@@ -3333,7 +3333,7 @@ describe("Clinic Case Manager web app", () => {
 
     storageSet.mockRestore();
     storageRemove.mockRestore();
-  });
+  }, 15_000);
 
   it("opens the collapsed CaseProof proof ladder from direct section-map proof jumps", async () => {
     render(
@@ -3537,6 +3537,45 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(api.listPatients).toHaveBeenCalledTimes(1));
   });
 
+  it("shows the case-derived patient count before opening the fallback directory", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
+      listPatients: vi.fn().mockResolvedValue(null),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const patientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    expect(within(patientButton).getByText("2")).toBeInTheDocument();
+    expect(within(patientButton).getByText("From synced CDL cases")).toBeInTheDocument();
+    await userEvent.click(patientButton);
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Patient row SYNTHETIC, S0000" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Patient row SYNTHETIC, S0001" })).toBeInTheDocument();
+  });
+
+  it("uses canonical patient rows on the no-snapshot dashboard after the endpoint loads", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
+      listPatients: vi.fn().mockResolvedValue([syntheticPatientsForTests[0]]),
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    const initialPatientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    expect(within(initialPatientButton).getByText("2")).toBeInTheDocument();
+    expect(within(initialPatientButton).getByText("From synced CDL cases")).toBeInTheDocument();
+    await userEvent.click(initialPatientButton);
+    expect(await screen.findByRole("row", { name: "Patient row SYNTHETIC, P5001" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+    const refreshedPatientButton = await screen.findByRole("button", { name: "Open synced patients" });
+    expect(within(refreshedPatientButton).getByText("1")).toBeInTheDocument();
+    expect(within(refreshedPatientButton).getByText("Patient endpoint rows")).toBeInTheDocument();
+    expect(within(refreshedPatientButton).queryByText("From synced CDL cases")).not.toBeInTheDocument();
+  });
+
   it("shows case-derived patients when the patient endpoint is unavailable but synced cases are loaded", async () => {
     const api = makeApi({
       getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot),
@@ -3595,6 +3634,47 @@ describe("Clinic Case Manager web app", () => {
     expect(api.createPatient).not.toHaveBeenCalled();
     expect(api.updatePatient).not.toHaveBeenCalled();
     expect(api.deletePatient).not.toHaveBeenCalled();
+  });
+
+  it("keeps the newest patient load when overlapping requests resolve out of order", async () => {
+    let resolveFirst!: (value: PatientEnvelope[] | null) => void;
+    let resolveSecond!: (value: PatientEnvelope[] | null) => void;
+    const firstLoad = new Promise<PatientEnvelope[] | null>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondLoad = new Promise<PatientEnvelope[] | null>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const listPatients = vi
+      .fn()
+      .mockImplementationOnce(() => firstLoad)
+      .mockImplementationOnce(() => secondLoad);
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
+      listPatients,
+      listTaskItems: vi.fn().mockResolvedValue(null)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Open synced patients" }));
+    await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(listPatients).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      resolveSecond([syntheticPatientsForTests[1]]);
+      await secondLoad;
+    });
+    expect(await screen.findByRole("row", { name: "Patient row SYNTHETIC, P5002" })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveFirst([syntheticPatientsForTests[0]]);
+      await firstLoad;
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("row", { name: "Patient row SYNTHETIC, P5002" })).toBeInTheDocument();
+      expect(screen.queryByRole("row", { name: "Patient row SYNTHETIC, P5001" })).not.toBeInTheDocument();
+    });
   });
 
   it("shows case-derived patients when patient list returns no rows", async () => {

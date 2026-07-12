@@ -11,6 +11,8 @@ The M3 metadata-only runtime monitor is proven/published at commit `1ed34820d690
 
 The visible product is now consolidated around one self-guided path: CaseProof opens in a focused `Trial` view, a fresh `Start demo` enters guided step 1 in one action, and step 5 presents a derived `Synthetic Trial Readout` for packet readiness, missing information, route posture, human ownership, and the next safe action. The full readiness, onboarding, staging, help, and evidence catalogue remains available under the secondary `Reference` view. This product-shape change adds no backend contract, new persistence, case write, send, upload, AI runtime, production action, or PHI behavior.
 
+CCM Patients must remain visibly usable while canonical iPhone patient sync is unavailable. The Dashboard may show a clearly labeled, deduplicated count derived from active synced CDL identifiers, and that count must open the existing read-only case-derived directory, patient detail, and linked case path. Overlapping patient loads must be ordered so stale responses cannot replace newer results. This fallback must not invent an iPhone snapshot, add patient seed rows, enable patient writes, or change PHI/production posture.
+
 ## Why this vision exists
 
 Clinic Case Manager started as the doctor-office / clinic-side command center for dental-lab case work. The next product direction is larger:

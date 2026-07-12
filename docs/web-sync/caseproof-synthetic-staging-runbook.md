@@ -65,6 +65,26 @@ The smoke runner produces minimized pass/fail labels only. It does not print acc
 - cross-actor workspace read and reset isolation;
 - actor-scoped workspace reset.
 
+## Browser Rehearsal
+
+With the exact stack still running, install the locked web dependencies and managed Chromium, then exercise the real production-built UI:
+
+```powershell
+cd web
+npm ci
+npx playwright install chromium
+npm run smoke:caseproof-synthetic-staging
+cd ..
+```
+
+The standalone direct Playwright runner reuses the exact staging identity validation and allows browser requests only to `http://localhost:5174` and `http://localhost:8789`. It uses real synthetic OIDC/MFA and proves:
+
+- a 1440px operator journey through CaseProof readiness, actor-scoped workspace create/reset, persisted onboarding reload, the session-only five-step guided demo, Trial Readout, Staging And Pilot Review, Gates/Setup, Next Safe Action, and the closed internal invite preview;
+- a 390px viewer journey with workspace writes absent, onboarding controls disabled, and no horizontal overflow;
+- no unexpected app console error, page error, HTTP 5xx response, or request outside the isolated loopback stack.
+
+Chromium's own fixed resource-console line for expected local 4xx capability probes is ignored; relevant API behavior remains covered by the journey assertions and API smoke. The runner is headless, has no retry, emits fixed sanitized PASS/FAIL labels, and creates no screenshots, traces, videos, reports, or token-bearing artifacts. The production build deliberately keeps guided-demo progress session-only; only the separately gated canonical onboarding progress is expected to survive reload.
+
 ## Backup And Rollback
 
 Run the smoke first so the isolated database contains synthetic CaseProof account, membership, onboarding, case, and metadata-only audit evidence. Then execute the destructive rollback drill and smoke the restored runtime:
@@ -129,13 +149,15 @@ Remove-Item Env:CASEPROOF_SYNTHETIC_STAGING_LABEL
 
 ## CI Evidence
 
-The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, smoke, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
+The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, API smoke, the direct browser rehearsal, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
 
 Published proof: feature commit `aaaa621ac72b4c914319bca159299068eeba20a8`, exact-SHA Web Sync CI run `29208999361`. All six jobs passed, including the complete `synthetic-staging` sequence above.
 
+The browser-rehearsal addition is currently a local candidate and is not part of that earlier published proof until its own exact-SHA CI run passes.
+
 ## Still Open For M3
 
-- a separately authorized hosted synthetic staging deployment and hosted browser smoke;
+- a separately authorized hosted synthetic staging deployment and hosted browser smoke (the local/ephemeral rehearsal does not replace it);
 - monitoring and named support ownership for that hosted environment;
 
 Production and PHI flags remain off. A green local or CI smoke does not authorize production deployment, PHI entry, external sending, uploads, public links, real exchange, or real-case AI.

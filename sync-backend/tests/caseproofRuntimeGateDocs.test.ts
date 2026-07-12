@@ -370,11 +370,14 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(accountPlan).toContain("must not store");
   });
 
-  it("keeps the root handoff aligned with the current no-browser CaseProof loop", () => {
+  it("keeps the root handoff aligned with the current browser rehearsal and historical loop", () => {
     const handoff = readRepoFile("CHATGPT_CODEX_HANDOFF.md");
 
-    const currentNoteHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Current Continuation Note$/mu)?.[0];
-    expect(currentNoteHeader).toBeDefined();
+    const currentHandoffHeader = handoff.match(/^## \d{4}-\d{2}-\d{2} Active Goal V2 Handoff$/mu)?.[0];
+    const historicalNoteHeader = "## Historical 2026-07-10 Continuation Note";
+    expect(currentHandoffHeader).toBeDefined();
+    expect(handoff).toContain("direct Playwright browser rehearsal");
+    expect(handoff).toContain(historicalNoteHeader);
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
     expect(handoff).toContain("Current pushed and hosted-CI Web update refresh-status signal slice:");
     expect(handoff).toContain("pendingUpdate={Boolean(availableUpdate) || pendingFormUpdate}");
@@ -539,7 +542,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("session-status.md")).toContain("Latest pushed coordination/status marker before this Web build freshness header CI evidence refresh: `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
     expect(readRepoFile("session-status.md")).toContain("Current handoff/status pointer cleanup:");
     expect(readRepoFile("session-status.md")).toContain("latest Settings CaseProof freshness evidence CI record run `28601771517` passed for `6a3cc448b22c8b52327ee3ffc132c2c79d869330`");
-    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Coordination Currency Marker");
+    expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Historical Coordination Currency Marker");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Current Patients Dashboard/List Mismatch Notice");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest CI-verified Patients implementation slice: Patients dashboard/list mismatch notice at `75d8200b44ed98f4db19e4cd734bfd78f5a8b360`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Hosted verification passed: Web Sync CI run `28691900169` passed for `75d8200b44ed98f4db19e4cd734bfd78f5a8b360`");
@@ -574,8 +577,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest current coordination cleanup: `837738c25fd207f4741a3844a863984557a9d91a`");
     expect(readRepoFile(".codex/mastermind-packet.md")).toContain("Latest CaseProof pilot-readiness feature marker remains Slice 454");
     expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("CaseProof handoff/status pointer cleanup current local status");
-    const currentNoteStart = handoff.indexOf(currentNoteHeader ?? "");
-    const nextNoteStart = handoff.indexOf("\n## ", currentNoteStart + (currentNoteHeader?.length ?? 0));
+    const currentNoteStart = handoff.indexOf(historicalNoteHeader);
+    const nextNoteStart = handoff.indexOf("\n## ", currentNoteStart + historicalNoteHeader.length);
     const currentNote = handoff.slice(currentNoteStart, nextNoteStart === -1 ? undefined : nextNoteStart);
     const latestCiMatch = currentNote.match(
       /Latest CI-verified CaseProof (?:feature )?slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u

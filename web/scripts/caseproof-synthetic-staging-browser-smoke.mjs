@@ -1,0 +1,354 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import {
+  SYNTHETIC_STAGING_BACKEND_URL,
+  SYNTHETIC_STAGING_WEB_URL,
+  validateSyntheticStagingEnv
+} from "../../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs";
+
+const currentFile = fileURLToPath(import.meta.url);
+const ACTION_TIMEOUT_MS = 20_000;
+const ONBOARDING_LABELS = [
+  "Review synthetic demo workflow",
+  "Inspect packet readiness",
+  "Review closed actions",
+  "Identify next safe action"
+];
+const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
+  "404 /favicon.ico",
+  "404 /v1/caseproof/lab-directory",
+  "404 /v1/sync/doctor-contacts",
+  "404 /v1/sync/iphone-dashboard"
+]);
+
+function isAllowedBrowserUrl(value) {
+  const url = new URL(value);
+  if (["about:", "blob:", "data:"].includes(url.protocol)) return true;
+  return url.origin === SYNTHETIC_STAGING_WEB_URL || url.origin === SYNTHETIC_STAGING_BACKEND_URL;
+}
+
+function browserResult(ok, checks, failures = []) {
+  return { ok, checks: [...checks], failures: [...failures] };
+}
+
+function isExpectedBrowserResourceConsoleError(message) {
+  return (
+    message.type() === "error" &&
+    /^Failed to load resource: the server responded with a status of 4\d\d\b/u.test(message.text())
+  );
+}
+
+function isExpectedBrowserClientResponse(response) {
+  const { pathname } = new URL(response.url());
+  return EXPECTED_BROWSER_CLIENT_RESPONSES.has(`${response.status()} ${pathname}`);
+}
+
+function classifyBrowserFailure(error) {
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  if (message.includes("strict mode violation")) return "browser locator was ambiguous";
+  if (message.includes("not enabled") || message.includes("did not become enabled")) {
+    return "browser control remained disabled";
+  }
+  if (message.includes("timeout")) return "browser checkpoint timed out";
+  if (message.includes("assertion") || error?.code === "ERR_ASSERTION") return "browser assertion failed";
+  return "browser checkpoint failed";
+}
+
+export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
+  const validation = validateSyntheticStagingEnv(inputEnv);
+  return {
+    ...validation,
+    allowedOrigins: [SYNTHETIC_STAGING_WEB_URL, SYNTHETIC_STAGING_BACKEND_URL],
+    checks: [
+      "operator synthetic OIDC browser sign-in",
+      "synthetic runtime posture",
+      "actor-scoped workspace create and reset",
+      "persisted onboarding reload",
+      "session-only guided demo completion",
+      "review staging and status navigation",
+      "closed internal invite preview",
+      "mobile viewer write denial",
+      "loopback-only browser network"
+    ]
+  };
+}
+
+async function waitForVisible(locator) {
+  await locator.waitFor({ state: "visible", timeout: ACTION_TIMEOUT_MS });
+  return locator;
+}
+
+async function waitForEnabled(locator) {
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await locator.isEnabled()) return locator;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  throw new Error("Browser control did not become enabled.");
+}
+
+async function signIn(page, role) {
+  await page.goto(SYNTHETIC_STAGING_WEB_URL, { waitUntil: "domcontentloaded" });
+  await (await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }))).click();
+  await (await waitForVisible(page.getByRole("link", { name: `Sign in as ${role}`, exact: true }))).click();
+  await page.waitForURL(
+    (url) => url.origin === SYNTHETIC_STAGING_WEB_URL && url.pathname === "/",
+    { timeout: ACTION_TIMEOUT_MS }
+  );
+  await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+}
+
+async function openCaseProof(page) {
+  await page.getByRole("button", { name: "CaseProof", exact: true }).click();
+  await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
+  const readiness = page.getByRole("region", { name: "CaseProof readiness status" });
+  await waitForVisible(readiness.getByText("Synthetic staging", { exact: true }));
+  await waitForVisible(readiness.getByText(/Synthetic-only; OIDC\/MFA verified\./u));
+  await waitForVisible(readiness.getByText(/Sending closed; uploads closed; AI closed; production closed\./u));
+}
+
+async function resetWorkspaceIfPresent(page) {
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  await waitForVisible(workspace);
+  await waitForVisible(workspace.getByText(/^(?:Ready to create|Workspace active)$/u));
+  const reset = workspace.getByRole("button", { name: "Reset workspace", exact: true });
+  if (await reset.isVisible()) {
+    await reset.click();
+    await waitForVisible(workspace.getByText("Ready to create", { exact: true }));
+  }
+}
+
+async function assertNoHorizontalOverflow(page) {
+  const fits = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1
+  );
+  assert.equal(fits, true, "CaseProof browser surface overflowed horizontally.");
+}
+
+async function runOperatorJourney(page, stage) {
+  let workspaceActive = false;
+  try {
+    stage.value = "operator sign-in";
+    await signIn(page, "operator");
+    stage.value = "operator CaseProof readiness";
+    await openCaseProof(page);
+    await assertNoHorizontalOverflow(page);
+
+    stage.value = "operator workspace creation";
+    const workspace = page.getByLabel("Synthetic workspace runtime");
+    await resetWorkspaceIfPresent(page);
+    const create = workspace.getByRole("button", { name: "Create synthetic workspace", exact: true });
+    await (await waitForVisible(create)).click();
+    workspaceActive = true;
+    await waitForVisible(workspace.getByText("Workspace active", { exact: true }));
+
+    stage.value = "session-only guided demo launch";
+    await page.getByRole("button", { name: "Begin guided demo", exact: true }).click();
+    await waitForVisible(page.getByRole("region", { name: "Guided synthetic packet review" }));
+    stage.value = "session-only guided demo step two";
+    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await waitForVisible(page.getByText(/Step 2 of 5 \| Session only/u));
+
+    stage.value = "first onboarding control";
+    const onboarding = page.getByLabel("Synthetic workspace onboarding progress");
+    const firstOnboardingStep = onboarding.getByRole("checkbox", { name: ONBOARDING_LABELS[0], exact: true });
+    await waitForVisible(firstOnboardingStep);
+    await waitForEnabled(firstOnboardingStep);
+    if (!(await firstOnboardingStep.isChecked())) await firstOnboardingStep.click();
+    stage.value = "first onboarding persisted state";
+    await waitForVisible(onboarding.getByText("1 of 4 complete", { exact: true }));
+
+    stage.value = "onboarding and guided demo reload";
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    await openCaseProof(page);
+    const reloadedOnboarding = page.getByLabel("Synthetic workspace onboarding progress");
+    await waitForVisible(reloadedOnboarding.getByText("1 of 4 complete", { exact: true }));
+    assert.equal(
+      await reloadedOnboarding.getByRole("checkbox", { name: ONBOARDING_LABELS[0], exact: true }).isChecked(),
+      true,
+      "Saved onboarding progress was not restored after reload."
+    );
+    const restoredFirstStep = reloadedOnboarding.getByRole("checkbox", {
+      name: ONBOARDING_LABELS[0],
+      exact: true
+    });
+    await restoredFirstStep.click();
+    await waitForVisible(reloadedOnboarding.getByText("0 of 4 complete", { exact: true }));
+    await waitForEnabled(restoredFirstStep);
+    await restoredFirstStep.click();
+    await waitForVisible(reloadedOnboarding.getByText("1 of 4 complete", { exact: true }));
+    assert.equal(await page.getByRole("button", { name: "Continue saved demo", exact: true }).count(), 0);
+    await (await waitForVisible(page.getByRole("button", { name: "Prepare entry preview", exact: true }))).click();
+    await page.getByRole("button", { name: "Begin guided demo", exact: true }).click();
+    await waitForVisible(page.getByText(/Step 1 of 5 \| Session only/u));
+
+    for (let step = 2; step <= 5; step += 1) {
+      await page.getByRole("button", { name: "Next step", exact: true }).click();
+      if (step < 5) await waitForVisible(page.getByText(new RegExp(`Step ${step} of 5 \\| Session only`, "u")));
+    }
+    await waitForVisible(page.getByText("Final guided checkpoint reached", { exact: true }));
+    stage.value = "trial readout navigation";
+    await page.getByRole("button", { name: "Open Trial Readout", exact: true }).click();
+    await waitForVisible(page.getByRole("heading", { name: "Trial Readout", exact: true }));
+
+    for (const label of ONBOARDING_LABELS.slice(1)) {
+      const checkbox = reloadedOnboarding.getByRole("checkbox", { name: label, exact: true });
+      await waitForVisible(checkbox);
+      await waitForEnabled(checkbox);
+      if (!(await checkbox.isChecked())) await checkbox.click();
+      await waitForVisible(page.getByText(/Onboarding completion was saved\./u));
+    }
+    await waitForVisible(reloadedOnboarding.getByText("4 of 4 complete", { exact: true }));
+
+    stage.value = "staging and status navigation";
+    const navigator = page.getByRole("region", { name: "CaseProof module sections" });
+    await navigator.getByRole("button", { name: "Staging", exact: true }).click();
+    await navigator.getByRole("button", { name: "Staging And Pilot Review", exact: true }).click();
+    await waitForVisible(page.getByRole("region", { name: "CaseProof staging and pilot review surface" }));
+    await navigator.getByRole("button", { name: "Status", exact: true }).click();
+    await navigator.getByRole("button", { name: "Gates/Setup", exact: true }).click();
+    await waitForVisible(page.getByRole("heading", { name: "Gates/Setup", exact: true }));
+    await navigator.getByRole("button", { name: "Next Safe Action", exact: true }).click();
+    await waitForVisible(page.getByRole("heading", { name: "Next Safe Action", exact: true }));
+
+    stage.value = "internal invite preview";
+    await workspace.getByRole("button", { name: "Invite preview", exact: true }).click();
+    const invite = page.getByRole("region", { name: "Internal synthetic invite simulation" });
+    await (await waitForVisible(invite.getByRole("button", { name: "Prepare internal preview", exact: true }))).click();
+    await waitForVisible(invite.getByLabel("Internal invite preview facts"));
+    await invite.getByRole("button", { name: "Mark preview reviewed", exact: true }).click();
+    await waitForVisible(invite.getByText("Reviewed in session", { exact: true }));
+    await waitForVisible(invite.getByText(/No recipient identity, invite record, token, email, public link/u));
+
+    stage.value = "operator workspace cleanup";
+    await resetWorkspaceIfPresent(page);
+    workspaceActive = false;
+    await waitForVisible(workspace.getByText("Ready to create", { exact: true }));
+  } finally {
+    if (workspaceActive) {
+      await resetWorkspaceIfPresent(page).catch(() => undefined);
+    }
+  }
+}
+
+async function runViewerJourney(page, stage) {
+  stage.value = "mobile viewer sign-in";
+  await signIn(page, "viewer");
+  stage.value = "mobile viewer CaseProof boundary";
+  await openCaseProof(page);
+  await assertNoHorizontalOverflow(page);
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  await waitForVisible(workspace.getByText("Operator access required", { exact: true }));
+  assert.equal(await workspace.getByRole("button", { name: "Create synthetic workspace", exact: true }).count(), 0);
+  assert.equal(await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(), 0);
+  assert.equal(
+    await page
+      .getByLabel("Synthetic workspace onboarding progress")
+      .getByRole("checkbox", { name: ONBOARDING_LABELS[0], exact: true })
+      .isDisabled(),
+    true,
+    "Viewer onboarding controls were not disabled."
+  );
+}
+
+async function runGuardedJourney(browser, viewport, journey, stage) {
+  const context = await browser.newContext({
+    viewport,
+    colorScheme: "light",
+    reducedMotion: "reduce"
+  });
+  let blockedRequests = 0;
+  let clientErrors = 0;
+  let consoleErrors = 0;
+  let pageErrors = 0;
+  let serverErrors = 0;
+  try {
+    await context.route("**/*", async (route) => {
+      if (!isAllowedBrowserUrl(route.request().url())) {
+        blockedRequests += 1;
+        await route.abort("blockedbyclient");
+        return;
+      }
+      await route.continue();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
+    page.on("pageerror", () => {
+      pageErrors += 1;
+    });
+    page.on("console", (message) => {
+      if (message.type() === "error" && !isExpectedBrowserResourceConsoleError(message)) {
+        consoleErrors += 1;
+      }
+    });
+    page.on("response", (response) => {
+      if (
+        response.status() >= 400 &&
+        response.status() < 500 &&
+        !isExpectedBrowserClientResponse(response)
+      ) {
+        clientErrors += 1;
+      }
+      if (response.status() >= 500) serverErrors += 1;
+    });
+    await journey(page, stage);
+    stage.value = "browser safety assertions";
+    assert.equal(blockedRequests, 0, "Browser attempted a request outside the isolated loopback stack.");
+    assert.equal(clientErrors, 0, "Browser received an unexpected client error response.");
+    assert.equal(consoleErrors, 0, "Browser console emitted an error.");
+    assert.equal(pageErrors, 0, "Browser page emitted an unhandled runtime error.");
+    assert.equal(serverErrors, 0, "Browser received an unexpected server error response.");
+  } finally {
+    await context.close();
+  }
+}
+
+export async function runCaseProofBrowserSmoke(inputEnv = process.env, browserType = chromium) {
+  const plan = buildCaseProofBrowserSmokePlan(inputEnv);
+  if (!plan.ok) {
+    return browserResult(false, [], plan.failures.map((failure) => failure.name));
+  }
+
+  let browser;
+  const stage = { value: "browser launch" };
+  try {
+    browser = await browserType.launch({ headless: true });
+    await runGuardedJourney(browser, { width: 1440, height: 900 }, runOperatorJourney, stage);
+    await runGuardedJourney(browser, { width: 390, height: 844 }, runViewerJourney, stage);
+    return browserResult(true, plan.checks);
+  } catch (error) {
+    return browserResult(false, [], [
+      `browser rehearsal did not complete at ${stage.value}`,
+      classifyBrowserFailure(error)
+    ]);
+  } finally {
+    await browser?.close().catch(() => undefined);
+  }
+}
+
+export function formatCaseProofBrowserSmokeResult(result) {
+  const lines = [
+    result.ok
+      ? "PASS: CaseProof synthetic staging browser rehearsal passed."
+      : "FAIL: CaseProof synthetic staging browser rehearsal failed.",
+    ...result.checks.map((check) => `- ${check}`),
+    ...result.failures.map((failure) => `- ${failure}`)
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+export async function main(inputEnv = process.env) {
+  const result = await runCaseProofBrowserSmoke(inputEnv);
+  process.stdout.write(formatCaseProofBrowserSmokeResult(result));
+  return result.ok ? 0 : 1;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === currentFile) {
+  main().then((code) => {
+    process.exitCode = code;
+  });
+}

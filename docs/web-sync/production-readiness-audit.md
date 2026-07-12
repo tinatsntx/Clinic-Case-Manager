@@ -10,6 +10,8 @@ This audit covers the Chrome web app, sync backend, Render templates, Docker Com
 
 Current CaseProof synthetic-staging mission boundary (2026-07-12): the exact-stack local/ephemeral-CI rollback capability is proven/published at commit `aaaa621ac72b4c914319bca159299068eeba20a8`; exact-SHA Web Sync CI run `29208999361` passed all six jobs, including `synthetic-staging`. That job passed exact-stack validation/start, OIDC/MFA smoke, validate-then-promote backup, destructive drop/recreate/restore, exact metadata equality, restored-runtime smoke, scoped reset/reseed smoke, fail-closed nonempty log review, and teardown. Final local gates passed: backend 216 files/1,850 tests; web 31 files/458 tests; backend/web builds and both Compose configs; four destructive rollback executions with post-restore smoke, dump-absence checks, and privacy log scans. It is not hosted Render staging, production approval, PHI readiness, or real exchange. M3 remains active; the remaining gaps are separately authorized hosted synthetic staging/browser smoke and hosted monitoring/named support ownership. The Render entries below are historical evidence only.
 
+Current unpublished browser candidate (2026-07-12): a direct Playwright runner now rehearses the production-built CaseProof trial on the exact isolated stack with real synthetic OIDC/MFA, desktop operator and 390px viewer roles, persisted onboarding reload, the session-only guided demo, staging/status navigation, closed invite preview, write denial, overflow checks, loopback-only requests, and browser/page/server error guards. It creates no screenshots, traces, videos, or reports. This is local/ephemeral proof only; publication, exact-SHA CI, hosted deployment/browser smoke, and hosted monitoring/ownership remain open.
+
 Render synthetic staging was live and intentionally non-PHI during the earlier rehearsal sequence:
 
 - Backend: `https://clinic-case-manager-sync-backend.onrender.com`
@@ -25,7 +27,7 @@ Render synthetic staging was live and intentionally non-PHI during the earlier r
 
 ## Production-Like Non-PHI Rehearsal Status
 
-As of PR #46, hosted synthetic staging has passed viewer, operator, admin, conflict, audit, archive/soft-delete, token rotation, old-token rejection, and log-pattern review. The next gate is a separate production-like non-PHI Render rehearsal, not more synthetic staging.
+Historical PR #46 status: hosted synthetic staging had passed viewer, operator, admin, conflict, audit, archive/soft-delete, token rotation, old-token rejection, and log-pattern review. Its then-current next gate was a separate production-like non-PHI Render rehearsal. This is historical evidence, not the current priority queue.
 
 The rehearsal path now uses:
 
@@ -271,7 +273,7 @@ iPhone sync remains a separate project. Before any iPhone-to-backend connection:
 - Preserve offline/local-first clinic operation if backend auth, network, or Render is unavailable.
 - Keep web/iPhone feature parity as a multi-PR roadmap, not a hidden side effect of enabling sync.
 
-## Suggested Next 5 PRs
+## Historical Suggested Next 5 PRs
 
 1. `ops: provision and validate clean PHI production stack`
    - Create separate clean PHI backend, web/static, and database resources, configure production Entra/CORS/CSP, run production preflight/smoke/restore/log review, and do not enter PHI until the owner signs the final gate.

@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-07-10
+Updated: 2026-07-12
 
 ## Active Mission Capsule - Goal V2
 
@@ -10,8 +10,9 @@ Updated: 2026-07-10
 - M2 is proven/published at commit `156f78ca706685e55e94171a42dc322261c59141`; exact-SHA Web Sync CI run `29138183325` passed `web`, `backend`, `compose-config`, `security-scan`, and `artifact-guard`. The lifecycle plus persisted four-step onboarding are complete, and the internal synthetic invite simulation uses a GET-only, actor-workspace-validated preview contract.
 - This preview has no recipient identity/input, invitation token or public link, email/delivery, acceptance/redemption, workspace provisioning, storage/write, PHI, uploads, external exchange, AI runtime, or production enablement.
 - Production posture: `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED` defaults false, requires the accounts gate plus a database, is rejected by backend config in production, and is required false by production preflight and the PHI gate.
-- M3 is active, not complete. The current local mission is an explicit-gated, non-production, in-memory synthetic staging rehearsal runner with minimized aggregate evidence: actor isolation, dev-header role denial, onboarding, closed invite simulation, metadata-only audit, actor-scoped reset, a visible browser-session-only checklist, and a restore drill that compares counts, aggregate audit actions, and privacy-safe membership/onboarding/audit association fingerprints.
+- M3 is active, not complete. The current candidate adds a direct Playwright browser rehearsal to the exact isolated stack: production-built web, real synthetic OIDC/MFA, operator workspace create/reset, persisted onboarding reload, the session-only five-step guided demo, Trial Readout, Staging And Pilot Review, Gates/Setup, Next Safe Action, the closed internal invite preview, 390px viewer write denial, overflow checks, loopback-only requests, and browser/page/server error guards. It creates no screenshots, traces, videos, reports, or token-bearing artifacts.
 - The exact-stack local/ephemeral-CI rollback capability is proven/published at commit `aaaa621ac72b4c914319bca159299068eeba20a8`; exact-SHA Web Sync CI run `29208999361` passed `web`, `backend`, `compose-config`, `security-scan`, `artifact-guard`, and `synthetic-staging`. The synthetic-staging job passed exact-stack validation/start, OIDC/MFA smoke, validate-then-promote backup, destructive drop/recreate/restore, exact metadata equality, restored-runtime smoke, scoped reset/reseed smoke, fail-closed nonempty log review, and teardown. Final local gates passed: backend 216 files/1,850 tests; web 31 files/458 tests; backend/web builds and both Compose configs; four destructive rollback executions with post-restore smoke, dump-absence checks, and privacy log scans. M3 remains active, not complete. This is not hosted Render staging, production approval, PHI readiness, or real exchange. Remaining M3 gaps are separately authorized hosted synthetic staging/browser smoke and hosted monitoring/named support ownership.
+- The browser candidate is locally exercised but not yet published or exact-SHA CI-verified. It closes a local/ephemeral browser-proof gap only; authorized hosted synthetic deployment/browser smoke and hosted monitoring/named support ownership remain open.
 - Coordination rule: read this capsule only for current state. Update it at mission boundaries, not after every micro-change. Keep history below for provenance and static-test compatibility.
 
 ## Coordination Mode
@@ -24,7 +25,7 @@ Updated: 2026-07-10
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
 - Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
-#### Current Coordination Currency Marker
+#### Historical Coordination Currency Marker
 
 - Current CaseProof setup-to-gate review path slice: Trial Setup Handoff now presents a primary path through the exact existing Controlled Staging Prerequisites and Staging And Pilot Review regions. Two exact-focus actions activate Staging; the module navigator uses the same exact targets, URL remains unchanged, and no CaseProof storage is created. Local verification passed focused web (3 files / 143 tests), focused backend static guard (1 file / 6 tests), full web (27 files / 409 tests), full backend (207 files / 1723 tests), both builds, Compose config, and desktop/390px browser QA with exact focus/phase, exact navigator focus, no CaseProof storage key, and no overflow. Boundaries: no setup, provisioning, request, schedule, approval, checklist state, decision, staging run, pilot execution, case selection, production setting, backend route/API call, invite delivery, workspace/account/membership provisioning, send, upload/storage expansion, public link, lab exchange, AI/model call, real-case identity, PHI entry, or PHI behavior. Hosted CI remains the publish gate; next visible milestone is Staging And Pilot Review through the existing Gates/Setup, Next Safe Action, and workflow-boundary surfaces without saved gate/setup/staging/pilot state.
 

@@ -3,7 +3,7 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## 2026-07-10 Active Goal V2 Handoff
+## 2026-07-12 Active Goal V2 Handoff
 
 - Active execution contract: `MASTER_GOAL_PROMPT.md` Active Goal V2. `VISION.md` remains the product compass.
 - Historical slice entries below are provenance and static-test compatibility, not a priority queue. Do not follow a stale `next slice` marker without checking the current capsule, git, tests, and CI.
@@ -11,13 +11,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - M2 is proven/published at commit `156f78ca706685e55e94171a42dc322261c59141`; exact-SHA Web Sync CI run `29138183325` passed `web`, `backend`, `compose-config`, `security-scan`, and `artifact-guard`. The lifecycle plus persisted four-step onboarding are complete, and the internal synthetic invite simulation uses a GET-only, actor-workspace-validated preview contract with React-session-only browser state.
 - Explicitly absent: recipient identity/input, invitation token or public link, email/delivery, acceptance/redemption, workspace provisioning, storage/write, PHI, uploads, external exchange, AI runtime, and production enablement.
 - Gate posture: `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false` by default; it requires `CASEPROOF_ACCOUNTS_ENABLED=true` and `DATABASE_URL`, cannot load enabled in production, and must be false in production preflight and the PHI gate.
-- M3 is active, not complete. The current local mission is an explicit-gated, non-production, in-memory synthetic staging rehearsal runner with minimized aggregate evidence: actor isolation, dev-header role denial, onboarding, closed invite simulation, metadata-only audit, actor-scoped reset, a visible browser-session-only checklist, and a restore drill that compares counts, aggregate audit actions, and privacy-safe membership/onboarding/audit association fingerprints.
+- M3 is active, not complete. The current candidate adds a direct Playwright browser rehearsal to the exact isolated stack: production-built web, real synthetic OIDC/MFA, operator workspace create/reset, persisted onboarding reload, the session-only five-step guided demo, Trial Readout, staging/status navigation, the closed internal invite preview, 390px viewer write denial, overflow checks, loopback-only requests, and browser/page/server error guards. It emits fixed sanitized results and creates no screenshots, traces, videos, reports, or token-bearing artifacts.
 - The exact-stack local/ephemeral-CI rollback capability is proven/published at commit `aaaa621ac72b4c914319bca159299068eeba20a8`; exact-SHA Web Sync CI run `29208999361` passed `web`, `backend`, `compose-config`, `security-scan`, `artifact-guard`, and `synthetic-staging`. The synthetic-staging job passed exact-stack validation/start, OIDC/MFA smoke, validate-then-promote backup, destructive drop/recreate/restore, exact metadata equality, restored-runtime smoke, scoped reset/reseed smoke, fail-closed nonempty log review, and teardown. Final local gates passed: backend 216 files/1,850 tests; web 31 files/458 tests; backend/web builds and both Compose configs; four destructive rollback executions with post-restore smoke, dump-absence checks, and privacy log scans. M3 remains active, not complete. This is not hosted Render staging, production approval, PHI readiness, or real exchange. Remaining M3 gaps are separately authorized hosted synthetic staging/browser smoke and hosted monitoring/named support ownership.
+- The browser candidate is locally exercised but not yet published or exact-SHA CI-verified. It is not hosted proof; authorized hosted synthetic deployment/browser smoke and hosted monitoring/named support ownership remain open.
 - Product graduation rule: another passive panel, badge, label, static guard, docs-only refresh, or CI-evidence-only commit is not progress unless it fixes a named defect or closes a milestone blocker. Consolidation and safe synthetic runtime are now first-class work.
 - Standing safety remains: no real PHI, production enablement/deploy/migration, external sending, public links, upload/storage expansion, real lab exchange, real-case AI, VA external sharing, or paid/destructive/vendor action without explicit specific approval.
 - Update this short section only at mission boundaries. Do not append another long current-state essay after every slice.
 
-## 2026-07-10 Current Continuation Note
+## Historical 2026-07-10 Continuation Note
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.

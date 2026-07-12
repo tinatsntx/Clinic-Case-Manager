@@ -110,15 +110,28 @@ jobs:
       - name: Smoke persisted CaseProof trial with OIDC and MFA
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
 
+      - name: Capture initial synthetic staging logs
+        if: always()
+        shell: bash
+        run: docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml logs --no-color > "$RUNNER_TEMP/caseproof-synthetic-staging-initial.log"
+
+      - name: Install locked web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Install managed Chromium with OS dependencies
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      - name: Rehearse CaseProof synthetic staging in a browser
+        working-directory: web
+        run: npm run smoke:caseproof-synthetic-staging
+
       - name: Prove isolated CaseProof backup and destructive rollback
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs rollback
 
       - name: Smoke restored CaseProof trial
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
-
-      - name: Capture initial synthetic staging logs
-        shell: bash
-        run: docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml logs --no-color > "$RUNNER_TEMP/caseproof-synthetic-staging-initial.log"
 
       - name: Reset isolated CaseProof synthetic staging
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs reset

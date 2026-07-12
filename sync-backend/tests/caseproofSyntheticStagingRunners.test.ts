@@ -191,6 +191,39 @@ describe("CaseProof synthetic staging runners", () => {
     expect(compose).not.toMatch(/^\s*-\s*"(?:8789:8789|5174:80)"\s*$/mu);
   });
 
+  it("keeps the real-browser rehearsal exact-stack, minimized, and synthetic-only", () => {
+    const runner = readFileSync(
+      resolve(process.cwd(), "..", "web", "scripts", "caseproof-synthetic-staging-browser-smoke.mjs"),
+      "utf8"
+    );
+    const webPackage = JSON.parse(
+      readFileSync(resolve(process.cwd(), "..", "web", "package.json"), "utf8")
+    ) as { scripts?: Record<string, string>; devDependencies?: Record<string, string> };
+
+    expect(webPackage.scripts?.["smoke:caseproof-synthetic-staging"]).toBe(
+      "node scripts/caseproof-synthetic-staging-browser-smoke.mjs"
+    );
+    expect(webPackage.devDependencies?.playwright).toMatch(/^\^1\./u);
+    expect(webPackage.devDependencies?.["@playwright/test"]).toBeUndefined();
+    expect(runner).toContain("validateSyntheticStagingEnv");
+    expect(runner).toContain("SYNTHETIC_STAGING_WEB_URL");
+    expect(runner).toContain("SYNTHETIC_STAGING_BACKEND_URL");
+    expect(runner).toContain('browserType.launch({ headless: true })');
+    expect(runner).toContain('signIn(page, "operator")');
+    expect(runner).toContain('signIn(page, "viewer")');
+    expect(runner).toContain("Create synthetic workspace");
+    expect(runner).toContain("Final guided checkpoint reached");
+    expect(runner).toContain("Internal synthetic invite simulation");
+    expect(runner).toContain("Browser attempted a request outside the isolated loopback stack.");
+    expect(runner).toContain("Browser received an unexpected client error response.");
+    expect(runner).toContain("Browser console emitted an error.");
+    expect(runner).toContain("isExpectedBrowserResourceConsoleError");
+    expect(runner).toContain("isExpectedBrowserClientResponse");
+    expect(runner).toContain('"404 /v1/sync/doctor-contacts"');
+    expect(runner).toContain('"404 /v1/sync/iphone-dashboard"');
+    expect(runner).not.toMatch(/screenshot|tracing|video|authorization|bearer|access_token|id_token|refresh_token/iu);
+  });
+
   it("refuses lifecycle commands when the ambient label is unsafe", async () => {
     const { main } = await loadLifecycle();
     const invokedCommands: string[] = [];

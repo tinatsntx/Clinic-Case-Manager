@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
+    "smoke:caseproof-synthetic-staging": "node scripts/caseproof-synthetic-staging-browser-smoke.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },
@@ -28,6 +29,7 @@
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "jsdom": "^25.0.1",
+    "playwright": "^1.61.1",
     "typescript": "^5.7.3",
     "vitest": "^4.1.7"
   }

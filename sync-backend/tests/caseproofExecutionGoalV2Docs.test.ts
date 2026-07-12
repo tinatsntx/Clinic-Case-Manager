@@ -52,9 +52,10 @@ describe("CaseProof execution goal V2 docs", () => {
     expect(packetHead).toContain("persisted four-step onboarding are complete");
     expect(packetHead).toContain("internal synthetic invite simulation");
     expect(packetHead).toContain("GET-only, actor-workspace-validated preview contract");
-    expect(handoffHead).toContain("## 2026-07-10 Active Goal V2 Handoff");
+    expect(handoffHead).toContain("## 2026-07-12 Active Goal V2 Handoff");
     expect(handoffHead).toContain("Historical slice entries below are provenance");
     expect(handoffHead).toContain("persisted four-step onboarding are complete");
     expect(handoffHead).toContain("React-session-only");
+    expect(handoffHead).toContain("direct Playwright browser rehearsal");
   });
 });

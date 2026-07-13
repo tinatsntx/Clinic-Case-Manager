@@ -208,6 +208,13 @@ async function runOperatorJourney(page, stage) {
     await (await waitForVisible(create)).click();
     workspaceActive = true;
     await waitForVisible(workspace.getByText("Workspace active", { exact: true }));
+    stage.value = "operator account-scoped case summaries";
+    const caseSummaries = page.getByRole("region", { name: "Workspace case summaries", exact: true });
+    await waitForVisible(caseSummaries.getByText("3 isolated summaries", { exact: true }));
+    await waitForVisible(caseSummaries.getByText("1. Demo crown readiness review", { exact: true }));
+    await waitForVisible(caseSummaries.getByText("2. Demo bridge route review", { exact: true }));
+    await waitForVisible(caseSummaries.getByText("3. Completed demo reference", { exact: true }));
+    await assertNoHorizontalOverflow(page);
 
     stage.value = "session-only guided demo launch";
     await page.getByRole("button", { name: "Begin guided demo", exact: true }).click();
@@ -240,6 +247,10 @@ async function runOperatorJourney(page, stage) {
       .getByRole("button", { name: "Reference", exact: true })
       .click();
     await assertCaseProofReferenceReadiness(page, stage);
+    await waitForVisible(page.getByRole("region", { name: "Workspace case summaries", exact: true }).getByText(
+      "3 isolated summaries",
+      { exact: true }
+    ));
     const reloadedOnboarding = page.getByLabel("Synthetic workspace onboarding progress");
     await waitForVisible(reloadedOnboarding.getByText("1 of 4 complete", { exact: true }));
     assert.equal(
@@ -305,6 +316,10 @@ async function runOperatorJourney(page, stage) {
     await resetWorkspaceIfPresent(page);
     workspaceActive = false;
     await waitForVisible(workspace.getByText("Ready to create", { exact: true }));
+    await waitForVisible(page.getByRole("region", { name: "Workspace case summaries", exact: true }).getByText(
+      "Workspace required",
+      { exact: true }
+    ));
   } finally {
     if (workspaceActive) {
       await resetWorkspaceIfPresent(page).catch(() => undefined);
@@ -325,6 +340,10 @@ async function runViewerJourney(page, stage) {
   await assertNoHorizontalOverflow(page);
   const workspace = page.getByLabel("Synthetic workspace runtime");
   await waitForVisible(workspace.getByText("Operator access required", { exact: true }));
+  await waitForVisible(page.getByRole("region", { name: "Workspace case summaries", exact: true }).getByText(
+    "Workspace required",
+    { exact: true }
+  ));
   assert.equal(await workspace.getByRole("button", { name: "Create synthetic workspace", exact: true }).count(), 0);
   assert.equal(await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(), 0);
   assert.equal(

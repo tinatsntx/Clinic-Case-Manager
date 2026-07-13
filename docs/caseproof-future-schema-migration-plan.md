@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: docs and static guards only. Phase 1 accounts SQL exists as `018_caseproof_accounts.sql`; the Phase 2 lab directory schema-only SQL exists as `019_caseproof_lab_directory.sql` with restore-drill count coverage; the schema-only external exchange draft SQL exists as `020_caseproof_external_exchange_drafts.sql` with restore-drill count coverage; and `022_caseproof_synthetic_trial_onboarding_progress.sql` exists as an authorized local/test/dev synthetic capability under an existing production-forbidden runtime gate with metadata-only restore-drill count coverage. This plan does not create additional SQL migrations beyond those bounded files, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
+Status: implemented for local, test, development, and isolated synthetic staging behind production-forbidden gates; production execution remains unapproved. Phase 1 accounts SQL exists as `018_caseproof_accounts.sql`; the lab directory SQL exists as `019_caseproof_lab_directory.sql`; the external exchange draft SQL exists as `020_caseproof_external_exchange_drafts.sql`; `022_caseproof_synthetic_trial_onboarding_progress.sql` stores synthetic onboarding progress; and `023_caseproof_synthetic_trial_case_summaries.sql` stores minimized, per-workspace synthetic case summaries. Migration 023 is not approved for production execution or PHI.
 
 ## Purpose
 
@@ -18,6 +18,7 @@ The CaseProof SQL migrations currently approved are:
 - `019_caseproof_lab_directory.sql`
 - `020_caseproof_external_exchange_drafts.sql`
 - `022_caseproof_synthetic_trial_onboarding_progress.sql`
+- `023_caseproof_synthetic_trial_case_summaries.sql`
 
 The CaseProof tables currently approved are:
 
@@ -26,8 +27,11 @@ The CaseProof tables currently approved are:
 - `caseproof_lab_directory_entries`
 - `caseproof_external_exchange_drafts`
 - `caseproof_synthetic_trial_onboarding_progress`
+- `caseproof_synthetic_trial_case_summaries`
 
-The `022_caseproof_synthetic_trial_onboarding_progress.sql` table is an authorized local/test/dev synthetic capability under the existing production-forbidden runtime gate. Its repository presence and restore-drill coverage do not record or authorize a production migration run.
+The `022_caseproof_synthetic_trial_onboarding_progress.sql` and `023_caseproof_synthetic_trial_case_summaries.sql` tables are authorized local/test/dev/synthetic-staging capabilities under production-forbidden runtime gates. Their repository presence and restore-drill coverage do not record or authorize a production migration run.
+
+Each remains an authorized local/test/dev/synthetic-staging capability; none records or authorizes a production migration run.
 
 No additional CaseProof migration beyond these bounded files is approved by this plan.
 
@@ -57,6 +61,10 @@ That package names the migration as `020_caseproof_external_exchange_drafts.sql`
 ## Synthetic Trial Onboarding Progress Boundary
 
 The repository also contains `022_caseproof_synthetic_trial_onboarding_progress.sql` for `caseproof_synthetic_trial_onboarding_progress`. It is an authorized local/test/dev synthetic capability under the existing production-forbidden runtime gate and adds only bounded synthetic progress metadata plus metadata-only restore-drill count coverage. Its presence does not record or authorize a production migration run, runtime feature enablement, sending, uploads, links, exchange, AI behavior, or PHI behavior.
+
+## Synthetic Trial Case Summary Boundary
+
+`023_caseproof_synthetic_trial_case_summaries.sql` creates `caseproof_synthetic_trial_case_summaries` as a synthetic-only child of a `demo` workspace account. It stores exactly three minimized readiness summaries per workspace and excludes patient, provider, doctor-case, note, attachment, OCR, AI, and raw payload fields. The route is separately default-closed, and production preflight plus the PHI gate require its flag to remain false.
 
 ## Future Schema Phase Gates
 

@@ -29,10 +29,14 @@ const sourceSnapshot = {
   caseProofLabDirectoryEntries: 0,
   caseProofExternalExchangeDrafts: 0,
   caseProofOnboardingRows: 2,
+  caseProofSyntheticCaseSummaries: 6,
+  caseProofActiveSyntheticCaseSummaries: 0,
+  caseProofRevokedSyntheticCaseSummaries: 6,
   schemaFingerprint: "11111111111111111111111111111111",
   accountFingerprint: "22222222222222222222222222222222",
   membershipFingerprint: "33333333333333333333333333333333",
   onboardingFingerprint: "44444444444444444444444444444444",
+  caseSummaryFingerprint: "66666666666666666666666666666666",
   auditFingerprint: "55555555555555555555555555555555"
 };
 
@@ -43,7 +47,8 @@ const requiredArchiveTables = [
   "caseproof_account_memberships",
   "caseproof_lab_directory_entries",
   "caseproof_external_exchange_drafts",
-  "caseproof_synthetic_trial_onboarding_progress"
+  "caseproof_synthetic_trial_onboarding_progress",
+  "caseproof_synthetic_trial_case_summaries"
 ];
 
 type SpawnCall = {

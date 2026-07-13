@@ -214,6 +214,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED),
+    "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false; synthetic case summaries are not permitted in production."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED),
     "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
     "Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false; synthetic staging mode is never a production runtime."

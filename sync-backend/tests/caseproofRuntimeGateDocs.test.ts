@@ -38,6 +38,7 @@ const implementedFlags = [
   "CASEPROOF_LAB_DIRECTORY_ENABLED",
   "CASEPROOF_EXTERNAL_EXCHANGE_ENABLED",
   "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED",
+  "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED",
   "CASEPROOF_SYNTHETIC_STAGING_ENABLED"
 ];
 
@@ -118,7 +119,7 @@ describe("CaseProof runtime gate planning docs", () => {
   it("documents the implemented required-false flags and later CaseProof flags as placeholders only", () => {
     const source = readRepoFile("docs/caseproof-production-gates-plan.md");
 
-    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are implemented/i);
+    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are implemented/i);
     expect(source).toMatch(/required-false/i);
     expect(source).toMatch(/feature flags/i);
     expect(source).toMatch(/production preflight/i);
@@ -664,11 +665,13 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
     expect(readRepoFile("web/.env.example")).toContain(
       "VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED=true"

@@ -19,6 +19,7 @@ const PRODUCTION_LIKE = /(?:\bprod(?:uction)?\b|render\.com|onrender\.com|clinic
 const WORKSPACE_PATH = "/v1/caseproof/synthetic-trial-workspace";
 const INVITE_PREVIEW_PATH = `${WORKSPACE_PATH}/invite-preview`;
 const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
+const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -93,6 +94,7 @@ export function buildSyntheticStagingSmokePlan(inputEnv = process.env) {
       "synthetic-only seeded cases",
       "viewer/operator/admin role matrix and metadata-only audit",
       "operator workspace and onboarding",
+      "actor-scoped synthetic case summaries",
       "closed invite methods",
       "cross-actor isolation and reset"
     ]
@@ -249,6 +251,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   const failures = [];
   let operatorToken;
   let workspaceId;
+  let operatorSummaryIds = [];
   let smokeCaseId;
   let smokePatientIdentifier;
 
@@ -294,6 +297,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         posture?.auth?.mfa === "verified" &&
         posture?.gates?.accountsEnabled === true &&
         posture?.gates?.syntheticTrialWorkspaceEnabled === true &&
+        posture?.gates?.syntheticCaseSummariesEnabled === true &&
         posture?.gates?.labDirectoryEnabled === false &&
         posture?.gates?.externalExchangeEnabled === false &&
         posture?.gates?.productionEnabled === false &&
@@ -408,6 +412,25 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     assertClosedInvitePreview(invite);
   });
 
+  await check("actor-scoped synthetic case summaries", async () => {
+    requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for case summaries.");
+    const result = await authenticatedRequest(fetchImpl, plan, operatorToken, CASE_SUMMARIES_PATH);
+    expectStatus(result, 200, "Synthetic case summaries");
+    requireCondition(result.json?.workspaceId === workspaceId, "Case summaries were not scoped to the operator workspace.");
+    requireCondition(Array.isArray(result.json?.summaries) && result.json.summaries.length === 3, "Case summary fixture cardinality was not exact.");
+    const forbiddenKeys = new Set(["patientidentifier", "providername", "doctorcaseid", "notes", "attachments", "ocr", "aioutput", "rawpayload"]);
+    requireCondition(!hasForbiddenAuditKey(result.json, forbiddenKeys), "Case summaries exposed a forbidden field.");
+    requireCondition(
+      result.json.summaries.every((summary, index) => summary?.displayOrder === index + 1),
+      "Case summaries were not in the expected deterministic order."
+    );
+    operatorSummaryIds = result.json.summaries.map((summary) => summary.summaryId);
+    requireCondition(
+      operatorSummaryIds.length === 3 && new Set(operatorSummaryIds).size === 3,
+      "Operator case summary identifiers were not unique."
+    );
+  });
+
   await check("closed invite methods", async () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const result = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITE_PREVIEW_PATH, { method });
@@ -423,6 +446,54 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     const admin = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH);
     expectStatus(admin, 200, "Admin workspace isolation");
     requireCondition(admin.json?.workspace === null, "Admin could read another actor workspace.");
+    const viewerSummaries = await authenticatedRequest(fetchImpl, plan, tokens.viewer, CASE_SUMMARIES_PATH);
+    expectStatus(viewerSummaries, 404, "Viewer cross-actor case summary isolation");
+    const adminSummaries = await authenticatedRequest(fetchImpl, plan, tokens.admin, CASE_SUMMARIES_PATH);
+    expectStatus(adminSummaries, 404, "Admin cross-actor case summary isolation");
+
+    const adminCreate = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH, {
+      method: "POST"
+    });
+    expectOneOfStatuses(adminCreate, [200, 201], "Admin independent workspace create");
+    const adminWorkspaceId = adminCreate.json?.workspace?.workspaceId;
+    requireCondition(
+      typeof adminWorkspaceId === "string" && adminWorkspaceId !== workspaceId,
+      "Admin workspace was not independent from the operator workspace."
+    );
+    const adminOwnedSummaries = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      CASE_SUMMARIES_PATH
+    );
+    expectStatus(adminOwnedSummaries, 200, "Admin independent case summaries");
+    requireCondition(
+      adminOwnedSummaries.json?.workspaceId === adminWorkspaceId &&
+        Array.isArray(adminOwnedSummaries.json?.summaries) &&
+        adminOwnedSummaries.json.summaries.length === 3,
+      "Admin case summaries were not scoped to the independent workspace."
+    );
+    const adminSummaryIds = adminOwnedSummaries.json.summaries.map((summary) => summary.summaryId);
+    requireCondition(
+      adminSummaryIds.length === 3 &&
+        new Set(adminSummaryIds).size === 3 &&
+        adminSummaryIds.every((summaryId) => !operatorSummaryIds.includes(summaryId)),
+      "Independent actor case summary identifiers crossed workspace scope."
+    );
+    const operatorOwnedSummaries = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      CASE_SUMMARIES_PATH
+    );
+    expectStatus(operatorOwnedSummaries, 200, "Operator case summaries after admin create");
+    requireCondition(
+      operatorOwnedSummaries.json?.workspaceId === workspaceId &&
+        operatorOwnedSummaries.json.summaries.every(
+          (summary, index) => summary.summaryId === operatorSummaryIds[index]
+        ),
+      "Creating a second actor workspace changed the operator summary scope."
+    );
 
     const resetHeaders = { "If-Match": `"${workspaceId}"` };
     const viewerReset = await authenticatedRequest(fetchImpl, plan, tokens.viewer, WORKSPACE_PATH, {
@@ -434,7 +505,30 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       method: "DELETE",
       headers: resetHeaders
     });
-    expectStatus(adminReset, 404, "Admin cross-actor workspace reset isolation");
+    expectStatus(adminReset, 412, "Admin cross-actor workspace reset isolation");
+    const adminOwnReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH, {
+      method: "DELETE",
+      headers: { "If-Match": `"${adminWorkspaceId}"` }
+    });
+    expectStatus(adminOwnReset, 204, "Admin independent workspace reset");
+    const adminSummariesAfterReset = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      CASE_SUMMARIES_PATH
+    );
+    expectStatus(adminSummariesAfterReset, 404, "Admin case summaries after own reset");
+    const adminWorkspaceAfterReset = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      WORKSPACE_PATH
+    );
+    expectStatus(adminWorkspaceAfterReset, 200, "Admin workspace after own reset");
+    requireCondition(
+      adminWorkspaceAfterReset.json?.workspace === null,
+      "Admin workspace remained visible after its reset."
+    );
 
     const operatorWorkspace = await authenticatedRequest(fetchImpl, plan, operatorToken, WORKSPACE_PATH);
     expectStatus(operatorWorkspace, 200, "Operator workspace retained after cross-actor reset attempts");
@@ -451,6 +545,14 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         headers: { "If-Match": `\"${workspaceId}\"` }
       });
       expectStatus(reset, 204, "Operator workspace reset");
+      const summariesAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, CASE_SUMMARIES_PATH);
+      expectStatus(summariesAfterReset, 404, "Operator case summaries after reset");
+      const workspaceAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, WORKSPACE_PATH);
+      expectStatus(workspaceAfterReset, 200, "Operator workspace after reset");
+      requireCondition(
+        workspaceAfterReset.json?.workspace === null,
+        "Operator workspace remained visible after reset."
+      );
       checks.push("workspace reset");
     } catch (error) {
       failures.push(error instanceof Error ? `workspace reset: ${error.message}` : "workspace reset: failed");

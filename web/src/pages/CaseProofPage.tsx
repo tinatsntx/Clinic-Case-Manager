@@ -81,6 +81,7 @@ import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "../types";
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId
@@ -106,6 +107,7 @@ type CaseProofTrialWorkspaceClient = Pick<
       ApiClient,
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "getCaseProofSyntheticTrialInvitePreview"
+      | "getCaseProofSyntheticTrialCaseSummaries"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
     >
   >;
@@ -117,6 +119,19 @@ type CaseProofTrialWorkspaceRuntimeState =
 type CaseProofOnboardingProgressRuntimeState =
   | { status: "unavailable" | "loading" | "no_workspace" | "error"; progress: null }
   | { status: "ready"; progress: CaseProofSyntheticTrialOnboardingProgress };
+
+type CaseProofTrialCaseSummaryRuntimeState =
+  | {
+      status: "unavailable" | "loading" | "no_workspace" | "error";
+      workspaceId: null;
+      summaries: readonly [];
+    }
+  | {
+      status: "ready";
+      actorKey: string | null;
+      workspaceId: string;
+      summaries: readonly CaseProofSyntheticTrialCaseSummary[];
+    };
 
 const caseProofOnboardingSteps: ReadonlyArray<{
   id: CaseProofSyntheticTrialOnboardingStepId;
@@ -580,6 +595,12 @@ export function CaseProofPage({
     );
   const [onboardingProgressBusy, setOnboardingProgressBusy] = useState(false);
   const [onboardingProgressFeedback, setOnboardingProgressFeedback] = useState<string | null>(null);
+  const [trialCaseSummariesRuntime, setTrialCaseSummariesRuntime] =
+    useState<CaseProofTrialCaseSummaryRuntimeState>(() =>
+      trialWorkspaceClient
+        ? { status: "loading", workspaceId: null, summaries: [] }
+        : { status: "unavailable", workspaceId: null, summaries: [] }
+    );
   const [syntheticInvitePreview, setSyntheticInvitePreview] =
     useState<CaseProofSyntheticTrialInvitePreview | null>(null);
   const [syntheticInvitePreviewBusy, setSyntheticInvitePreviewBusy] = useState(false);
@@ -825,6 +846,61 @@ export function CaseProofPage({
           setOnboardingProgressFeedback(
             "Onboarding progress could not be loaded. Completion is unavailable until backend state can be verified."
           );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    trialWorkspaceActorKey,
+    trialWorkspaceClient,
+    trialWorkspaceRuntime.status,
+    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
+  ]);
+  useEffect(() => {
+    const activeWorkspace =
+      trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace : null;
+    const loadSummaries = trialWorkspaceClient?.getCaseProofSyntheticTrialCaseSummaries;
+    if (!activeWorkspace) {
+      setTrialCaseSummariesRuntime(
+        trialWorkspaceRuntime.status === "unavailable"
+          ? { status: "unavailable", workspaceId: null, summaries: [] }
+          : { status: "no_workspace", workspaceId: null, summaries: [] }
+      );
+      return;
+    }
+    if (!loadSummaries) {
+      setTrialCaseSummariesRuntime({ status: "unavailable", workspaceId: null, summaries: [] });
+      return;
+    }
+
+    const actorKey = trialWorkspaceActorKey;
+    let cancelled = false;
+    setTrialCaseSummariesRuntime({ status: "loading", workspaceId: null, summaries: [] });
+    void loadSummaries()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (
+          !result.available ||
+          result.workspaceId !== activeWorkspace.workspaceId ||
+          result.summaries.length !== 3
+        ) {
+          setTrialCaseSummariesRuntime({ status: "error", workspaceId: null, summaries: [] });
+          return;
+        }
+        setTrialCaseSummariesRuntime({
+          status: "ready",
+          actorKey,
+          workspaceId: result.workspaceId,
+          summaries: result.summaries
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrialCaseSummariesRuntime({ status: "error", workspaceId: null, summaries: [] });
         }
       });
 
@@ -3821,7 +3897,7 @@ export function CaseProofPage({
       setTrialWorkspaceRuntime({ status: "ready", workspace: result.workspace });
       setTrialWorkspaceRuntimeFeedback(
         result.created
-          ? "Synthetic workspace created for this signed-in user. No invite, case, upload, route, or send was created."
+          ? "Synthetic workspace and three read-only case summaries created for this signed-in user. No clinic case, invite, upload, route, or send was created."
           : "Existing synthetic workspace restored for this signed-in user. No duplicate workspace was created."
       );
       prepareTrialWorkspacePreview();
@@ -4097,6 +4173,47 @@ export function CaseProofPage({
         };
     }
   })();
+  const actorScopedTrialCaseSummariesRuntime: CaseProofTrialCaseSummaryRuntimeState =
+    trialCaseSummariesRuntime.status === "ready" &&
+    (trialCaseSummariesRuntime.actorKey !== trialWorkspaceActorKey ||
+      trialWorkspaceRuntime.status !== "ready" ||
+      trialCaseSummariesRuntime.workspaceId !== trialWorkspaceRuntime.workspace.workspaceId)
+      ? { status: "loading", workspaceId: null, summaries: [] }
+      : trialCaseSummariesRuntime;
+  const trialCaseSummaryStatus: { label: string; detail: string; tone: CaseProofTone } = (() => {
+    switch (actorScopedTrialCaseSummariesRuntime.status) {
+      case "ready":
+        return {
+          label: `${actorScopedTrialCaseSummariesRuntime.summaries.length} isolated summaries`,
+          detail: "Read-only synthetic case summaries are scoped to this active demo workspace.",
+          tone: "good"
+        };
+      case "loading":
+        return {
+          label: "Loading summaries",
+          detail: "Checking the active workspace through the account-scoped read route.",
+          tone: "neutral"
+        };
+      case "error":
+        return {
+          label: "Summaries unavailable",
+          detail: "Ownership or summary integrity could not be verified, so no case summary is shown.",
+          tone: "danger"
+        };
+      case "no_workspace":
+        return {
+          label: "Workspace required",
+          detail: "Create an isolated synthetic workspace before its case summaries can be read.",
+          tone: "warn"
+        };
+      default:
+        return {
+          label: "Summary route disabled",
+          detail: "The default-closed synthetic case-summary route is unavailable in this environment.",
+          tone: "neutral"
+        };
+    }
+  })();
   const canSavePreparedTrialWorkspaceDraft =
     syntheticDraftPersistenceAllowed && trialWorkspacePersistence.status !== "unavailable";
   const guidedReviewLaunchLabel = guidedReviewActive
@@ -4318,8 +4435,8 @@ export function CaseProofPage({
         </div>
         <small>
           {demoEntryStorageLabel}. {trialWorkspaceRuntime.status === "ready"
-            ? "The synthetic demo account and owner membership are active; no invite, case, route, approval, or send state is created."
-            : "No invite, case, route, approval, or send state is created."}
+            ? "The synthetic demo account, owner membership, and isolated read-only case summaries are active; no clinic case, invite, route, approval, or send state is created."
+            : "No clinic case, invite, route, approval, or send state is created."}
         </small>
       </section>
 
@@ -4501,6 +4618,34 @@ export function CaseProofPage({
               ) : null}
             </div>
           </div>
+
+          <section className="caseproof-workspace-case-summaries" aria-label="Workspace case summaries">
+            <div className="caseproof-workspace-case-summaries-heading">
+              <div>
+                <span>Workspace case summaries</span>
+                <strong>{trialCaseSummaryStatus.label}</strong>
+              </div>
+              <StatusPill tone={trialCaseSummaryStatus.tone}>Read only</StatusPill>
+            </div>
+            <p>{trialCaseSummaryStatus.detail}</p>
+            {actorScopedTrialCaseSummariesRuntime.status === "ready" ? (
+              <div className="caseproof-workspace-draft-checklist" role="list" aria-label="Isolated synthetic case summaries">
+                {actorScopedTrialCaseSummariesRuntime.summaries.map((summary) => (
+                  <div
+                    key={summary.summaryId}
+                    className={`caseproof-workspace-draft-checklist-item--${
+                      summary.readinessStatus === "missing_information" ? "warn" : "good"
+                    }`}
+                    role="listitem"
+                  >
+                    <span>{`${summary.displayOrder}. ${summary.summaryLabel}`}</span>
+                    <strong>{`${summary.caseType} | ${summary.workflowStatus.replaceAll("_", " ")} | ${summary.priority}`}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <small>No patient, provider, lab-routing, attachment, OCR, AI, or raw case payload is stored or returned here.</small>
+          </section>
 
           {trialWorkspaceDraftMatchesSelection && trialWorkspaceDraft ? (
             <section

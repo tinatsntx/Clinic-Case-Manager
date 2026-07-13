@@ -4,8 +4,13 @@ import {
   mapCaseProofAccountRow,
   mapCaseProofMembershipRow
 } from "./caseProofAccountStoreContract";
-import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "./caseProofSyntheticTrialWorkspaceStore";
+import {
+  CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT,
+  CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS
+} from "./caseProofSyntheticTrialWorkspaceStore";
 import type {
+  CaseProofSyntheticTrialCaseSummary,
+  CaseProofSyntheticTrialCaseSummaryLookupResult,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingProgressLookupResult,
   CaseProofSyntheticTrialOnboardingProgressSaveResult,
@@ -39,6 +44,48 @@ type CaseProofSyntheticTrialWorkspaceStoreClient =
 
 const DEMO_ACCOUNT_DISPLAY_NAME = "CaseProof Trial Workspace";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const CASE_SUMMARY_COLUMNS = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "summary_id",
+  "display_order",
+  "summary_label",
+  "case_type",
+  "workflow_status",
+  "priority",
+  "readiness_status",
+  "summary_status",
+  "created_at",
+  "updated_at",
+  "deleted_at"
+].join(", ");
+const CASE_SUMMARY_FIXTURES = Object.freeze([
+  Object.freeze({
+    displayOrder: 1,
+    summaryLabel: "Demo crown readiness review",
+    caseType: "Crown",
+    workflowStatus: "needs_review" as const,
+    priority: "urgent" as const,
+    readinessStatus: "missing_information" as const
+  }),
+  Object.freeze({
+    displayOrder: 2,
+    summaryLabel: "Demo bridge route review",
+    caseType: "Bridge",
+    workflowStatus: "ready" as const,
+    priority: "routine" as const,
+    readinessStatus: "ready_for_review" as const
+  }),
+  Object.freeze({
+    displayOrder: 3,
+    summaryLabel: "Completed demo reference",
+    caseType: "Night guard",
+    workflowStatus: "completed" as const,
+    priority: "routine" as const,
+    readinessStatus: "reference_complete" as const
+  })
+]);
 const ONBOARDING_PROGRESS_COLUMNS = [
   "workspace_id",
   "account_kind",
@@ -79,7 +126,12 @@ const ACTIVE_DEMO_MEMBERSHIP_ACCOUNT_COLUMNS = [
 export class PostgresCaseProofSyntheticTrialWorkspaceStore
   implements CaseProofSyntheticTrialWorkspaceStore
 {
-  constructor(private readonly client: CaseProofSyntheticTrialWorkspaceStoreClient) {}
+  constructor(
+    private readonly client: CaseProofSyntheticTrialWorkspaceStoreClient,
+    private readonly options: Readonly<{ caseSummariesEnabled: boolean }> = {
+      caseSummariesEnabled: false
+    }
+  ) {}
 
   async getForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceLookupResult> {
     if (!isSafeActorId(actorId)) {
@@ -111,7 +163,12 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return rollbackTransaction(createResult("unavailable"));
       }
       if (lookup.status === "ready") {
-        return commitTransaction(createResult("existing", lookup.workspace));
+        const summariesReady =
+          !this.options.caseSummariesEnabled ||
+          (await ensureCaseSummaries(transactionClient, lookup.workspace.workspaceId));
+        return summariesReady
+          ? commitTransaction(createResult("existing", lookup.workspace))
+          : rollbackTransaction(createResult("ambiguous"));
       }
 
       const workspaceId = randomUUID();
@@ -159,6 +216,13 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return rollbackTransaction(createResult("ambiguous"));
       }
 
+      if (
+        this.options.caseSummariesEnabled &&
+        !(await insertCaseSummaries(transactionClient, workspaceId))
+      ) {
+        return rollbackTransaction(createResult("ambiguous"));
+      }
+
       return commitTransaction(createResult("created", workspace(workspaceId)));
     }, createResult("unavailable"));
   }
@@ -187,6 +251,25 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
       if (lookup.workspace.workspaceId !== expectedWorkspaceId) {
         return rollbackTransaction(resetResult("stale"));
+      }
+
+      if (this.options.caseSummariesEnabled) {
+        const revokedSummaries = await transactionClient.query(
+          `UPDATE caseproof_synthetic_trial_case_summaries
+           SET summary_status = 'revoked',
+               updated_at = CURRENT_TIMESTAMP,
+               deleted_at = CURRENT_TIMESTAMP
+           WHERE workspace_id = $1
+             AND account_kind = 'demo'
+             AND synthetic = TRUE
+             AND summary_status = 'active'
+             AND deleted_at IS NULL
+           RETURNING summary_id`,
+          [lookup.workspace.workspaceId]
+        );
+        if (![0, CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT].includes(revokedSummaries.rows.length)) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       const revokedMembership = await transactionClient.query(
@@ -331,6 +414,140 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         : commitTransaction(onboardingSaveResult("saved", savedProgress));
     }, onboardingSaveResult("unavailable"));
   }
+
+  async listCaseSummariesForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialCaseSummaryLookupResult> {
+    if (!this.options.caseSummariesEnabled) {
+      return caseSummaryLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return caseSummaryLookupResult("ambiguous");
+    }
+
+    try {
+      const result = await this.client.query(caseSummaryActorScopeSql(), [actorId]);
+      return mapCaseSummaryLookupRows(result.rows);
+    } catch {
+      return caseSummaryLookupResult("unavailable");
+    }
+  }
+}
+
+async function ensureCaseSummaries(
+  client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
+  workspaceId: string
+): Promise<boolean> {
+  const existing = await client.query(caseSummarySelectSql(), [workspaceId]);
+  if (existing.rows.length === 0) {
+    return insertCaseSummaries(client, workspaceId);
+  }
+  return mapCaseSummaryRows(existing.rows, workspaceId) !== null;
+}
+
+async function insertCaseSummaries(
+  client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
+  workspaceId: string
+): Promise<boolean> {
+  const inserted: QueryRow[] = [];
+  for (const fixture of CASE_SUMMARY_FIXTURES) {
+    const result = await client.query(caseSummaryInsertSql(), [
+      workspaceId,
+      randomUUID(),
+      fixture.displayOrder,
+      fixture.summaryLabel,
+      fixture.caseType,
+      fixture.workflowStatus,
+      fixture.priority,
+      fixture.readinessStatus
+    ]);
+    inserted.push(...result.rows);
+  }
+  return mapCaseSummaryRows(inserted, workspaceId) !== null;
+}
+
+function caseSummarySelectSql(): string {
+  return `SELECT ${CASE_SUMMARY_COLUMNS}
+          FROM caseproof_synthetic_trial_case_summaries
+          WHERE workspace_id = $1
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY display_order ASC, summary_id ASC`;
+}
+
+function caseSummaryInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_case_summaries (
+            workspace_id,
+            account_kind,
+            synthetic,
+            summary_id,
+            display_order,
+            summary_label,
+            case_type,
+            workflow_status,
+            priority,
+            readiness_status,
+            summary_status,
+            created_at,
+            updated_at,
+            deleted_at
+          ) VALUES (
+            $1, 'demo', TRUE, $2, $3, $4, $5, $6, $7, $8, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
+          )
+          RETURNING ${CASE_SUMMARY_COLUMNS}`;
+}
+
+function caseSummaryActorScopeSql(): string {
+  return `WITH candidate_memberships AS (
+            SELECT membership.id AS membership_id,
+                   account.id AS workspace_id
+            FROM caseproof_account_memberships membership
+            INNER JOIN caseproof_accounts account
+              ON membership.account_id = account.id
+             AND membership.account_kind = account.kind
+             AND membership.synthetic = account.synthetic
+            WHERE membership.user_id = $1
+              AND membership.account_kind = 'demo'
+              AND membership.synthetic = TRUE
+              AND membership.role = 'owner'
+              AND membership.status = 'active'
+              AND membership.deleted_at IS NULL
+              AND account.kind = 'demo'
+              AND account.environment = 'demo'
+              AND account.synthetic = TRUE
+              AND account.status = 'active'
+              AND account.deleted_at IS NULL
+          ), actor_scope AS (
+            SELECT COUNT(DISTINCT workspace_id)::integer AS workspace_count,
+                   COUNT(*)::integer AS membership_count,
+                   MIN(workspace_id::text)::uuid AS workspace_id
+            FROM candidate_memberships
+          )
+          SELECT actor_scope.workspace_count,
+                 actor_scope.membership_count,
+                 actor_scope.workspace_id AS scoped_workspace_id,
+                 summary.workspace_id,
+                 summary.account_kind,
+                 summary.synthetic,
+                 summary.summary_id,
+                 summary.display_order,
+                 summary.summary_label,
+                 summary.case_type,
+                 summary.workflow_status,
+                 summary.priority,
+                 summary.readiness_status,
+                 summary.summary_status,
+                 summary.created_at,
+                 summary.updated_at,
+                 summary.deleted_at
+          FROM actor_scope
+          LEFT JOIN caseproof_synthetic_trial_case_summaries summary
+            ON summary.workspace_id = actor_scope.workspace_id
+           AND summary.account_kind = 'demo'
+           AND summary.synthetic = TRUE
+           AND summary.summary_status = 'active'
+           AND summary.deleted_at IS NULL
+          ORDER BY summary.display_order ASC NULLS LAST, summary.summary_id ASC NULLS LAST`;
 }
 
 function activeDemoWorkspaceCandidatesSql(): string {
@@ -627,6 +844,114 @@ function isInsertedOwnerMembership(
     row.status === "active" &&
     row.deleted_at === null
   );
+}
+
+function mapCaseSummaryLookupRows(
+  rows: readonly QueryRow[]
+): CaseProofSyntheticTrialCaseSummaryLookupResult {
+  const first = rows[0];
+  if (!first) {
+    return caseSummaryLookupResult("ambiguous");
+  }
+  const workspaceCount = Number(first.workspace_count);
+  const membershipCount = Number(first.membership_count);
+  if (workspaceCount === 0 && membershipCount === 0 && first.scoped_workspace_id == null) {
+    return caseSummaryLookupResult("not_found");
+  }
+  if (
+    workspaceCount !== 1 ||
+    membershipCount !== 1 ||
+    typeof first.scoped_workspace_id !== "string" ||
+    !UUID_PATTERN.test(first.scoped_workspace_id)
+  ) {
+    return caseSummaryLookupResult("ambiguous");
+  }
+
+  const summaries = mapCaseSummaryRows(rows, first.scoped_workspace_id);
+  return summaries === null
+    ? caseSummaryLookupResult("ambiguous")
+    : caseSummaryLookupResult("ready", first.scoped_workspace_id, summaries);
+}
+
+function mapCaseSummaryRows(
+  rows: readonly QueryRow[],
+  workspaceId: string
+): readonly CaseProofSyntheticTrialCaseSummary[] | null {
+  if (rows.length !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT) {
+    return null;
+  }
+
+  const summaries = rows.map((row) => mapCaseSummaryRow(row, workspaceId));
+  if (summaries.some((summary) => summary === null)) {
+    return null;
+  }
+  const mapped = summaries as CaseProofSyntheticTrialCaseSummary[];
+  const expectedOrders = CASE_SUMMARY_FIXTURES.map((fixture) => fixture.displayOrder);
+  if (
+    new Set(mapped.map((summary) => summary.summaryId)).size !== mapped.length ||
+    mapped.some((summary, index) => summary.displayOrder !== expectedOrders[index])
+  ) {
+    return null;
+  }
+  return Object.freeze(mapped.map((summary) => Object.freeze({ ...summary })));
+}
+
+function mapCaseSummaryRow(
+  row: QueryRow,
+  workspaceId: string
+): CaseProofSyntheticTrialCaseSummary | null {
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    typeof row.summary_id !== "string" ||
+    !UUID_PATTERN.test(row.summary_id) ||
+    typeof row.display_order !== "number" ||
+    !Number.isSafeInteger(row.display_order) ||
+    typeof row.summary_label !== "string" ||
+    row.summary_label.trim() !== row.summary_label ||
+    row.summary_label.length < 1 ||
+    row.summary_label.length > 120 ||
+    typeof row.case_type !== "string" ||
+    row.case_type.trim() !== row.case_type ||
+    row.case_type.length < 1 ||
+    row.case_type.length > 80 ||
+    !["needs_review", "ready", "completed"].includes(String(row.workflow_status)) ||
+    !["routine", "urgent", "rush"].includes(String(row.priority)) ||
+    !["missing_information", "ready_for_review", "reference_complete"].includes(
+      String(row.readiness_status)
+    ) ||
+    row.summary_status !== "active" ||
+    row.deleted_at !== null ||
+    !isTimestamp(row.created_at) ||
+    !isTimestamp(row.updated_at)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    summaryId: row.summary_id,
+    displayOrder: row.display_order,
+    summaryLabel: row.summary_label,
+    caseType: row.case_type,
+    workflowStatus: row.workflow_status as CaseProofSyntheticTrialCaseSummary["workflowStatus"],
+    priority: row.priority as CaseProofSyntheticTrialCaseSummary["priority"],
+    readinessStatus: row.readiness_status as CaseProofSyntheticTrialCaseSummary["readinessStatus"]
+  });
+}
+
+function caseSummaryLookupResult(
+  status: CaseProofSyntheticTrialCaseSummaryLookupResult["status"],
+  workspaceId?: string,
+  summaries?: readonly CaseProofSyntheticTrialCaseSummary[]
+): CaseProofSyntheticTrialCaseSummaryLookupResult {
+  if (status === "ready" && workspaceId && summaries) {
+    return Object.freeze({
+      status,
+      workspaceId,
+      summaries: Object.freeze(summaries.map((summary) => Object.freeze({ ...summary })))
+    });
+  }
+  return Object.freeze({ status: status === "ready" ? "ambiguous" : status });
 }
 
 function isSafeActorId(actorId: string): boolean {

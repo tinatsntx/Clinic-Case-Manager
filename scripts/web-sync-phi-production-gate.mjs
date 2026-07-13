@@ -324,6 +324,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
   validateFalseFlag(
     env,
     failures,
+    "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false; synthetic case summaries are not permitted in PHI production."
+  );
+  validateFalseFlag(
+    env,
+    failures,
     "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
     "Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false; synthetic staging mode is never a PHI production runtime."
   );

@@ -37,6 +37,7 @@ const localCaseProofRuntimePosture: CaseProofRuntimePosture = {
     labDirectoryEnabled: true,
     externalExchangeEnabled: false,
     syntheticTrialWorkspaceEnabled: true,
+    syntheticCaseSummariesEnabled: true,
     productionEnabled: false
   },
   actions: {
@@ -71,7 +72,8 @@ const productionClosedCaseProofRuntimePosture: CaseProofRuntimePosture = {
     ...localCaseProofRuntimePosture.gates,
     accountsEnabled: false,
     labDirectoryEnabled: false,
-    syntheticTrialWorkspaceEnabled: false
+    syntheticTrialWorkspaceEnabled: false,
+    syntheticCaseSummariesEnabled: false
   }
 };
 
@@ -272,6 +274,11 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
       }
     } as const),
     resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
+    getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
+      available: false,
+      workspaceId: null,
+      summaries: []
+    }),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
       sourceType: "metadata_json",
@@ -1348,7 +1355,40 @@ describe("Clinic Case Manager web app", () => {
       .mockResolvedValueOnce([]);
     const api = makeApi({
       listCaseProofAccountScopes: listAccountScopes,
-      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null })
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: "00000000-0000-4000-8000-00000000de00",
+        summaries: [
+          {
+            summaryId: "00000000-0000-4000-8000-000000000001",
+            displayOrder: 1,
+            summaryLabel: "Demo crown readiness review",
+            caseType: "Crown",
+            workflowStatus: "needs_review",
+            priority: "urgent",
+            readinessStatus: "missing_information"
+          },
+          {
+            summaryId: "00000000-0000-4000-8000-000000000002",
+            displayOrder: 2,
+            summaryLabel: "Demo bridge route review",
+            caseType: "Bridge",
+            workflowStatus: "ready",
+            priority: "routine",
+            readinessStatus: "ready_for_review"
+          },
+          {
+            summaryId: "00000000-0000-4000-8000-000000000003",
+            displayOrder: 3,
+            summaryLabel: "Completed demo reference",
+            caseType: "Night guard",
+            workflowStatus: "completed",
+            priority: "routine",
+            readinessStatus: "reference_complete"
+          }
+        ]
+      })
     });
 
     render(<App apiClient={api} initialSession={operatorSession} />);
@@ -1367,10 +1407,18 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(2));
     expect(within(readiness).getByText("1 active")).toBeInTheDocument();
     expect(within(workbench).getByRole("button", { name: "Reset workspace" })).toBeInTheDocument();
+    const caseSummaries = within(workbench).getByRole("region", { name: "Workspace case summaries" });
+    expect(await within(caseSummaries).findByText("3 isolated summaries")).toBeInTheDocument();
+    expect(within(caseSummaries).getByText("1. Demo crown readiness review")).toBeInTheDocument();
+    expect(within(caseSummaries).getByText("2. Demo bridge route review")).toBeInTheDocument();
+    expect(within(caseSummaries).getByText("3. Completed demo reference")).toBeInTheDocument();
+    expect(caseSummaries.textContent).not.toMatch(/SYNTHETIC,|doctor case|raw-row|do-not-return/i);
+    expect(api.getCaseProofSyntheticTrialCaseSummaries).toHaveBeenCalledTimes(1);
 
     await userEvent.click(within(workbench).getByRole("button", { name: "Reset workspace" }));
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(3));
     expect(within(readiness).getByText("No scopes")).toBeInTheDocument();
+    expect(within(caseSummaries).getByText("Workspace required")).toBeInTheDocument();
   });
 
   it("opens the CaseProof module tab as a read-only visible surface", async () => {

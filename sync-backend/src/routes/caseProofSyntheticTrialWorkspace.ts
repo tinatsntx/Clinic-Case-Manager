@@ -9,6 +9,7 @@ import {
 const ROUTE = "/v1/caseproof/synthetic-trial-workspace";
 const INVITE_PREVIEW_ROUTE = `${ROUTE}/invite-preview`;
 const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
+const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
 
 const INVITE_PREVIEW = {
   contractVersion: 1,
@@ -29,6 +30,7 @@ const INVITE_PREVIEW = {
 
 type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
+  caseProofSyntheticCaseSummariesEnabled: boolean;
 };
 
 export type MinimizedSyntheticTrialWorkspace = {
@@ -43,6 +45,16 @@ export type MinimizedSyntheticTrialWorkspaceOnboardingProgress = {
   workspaceId: string;
   completedStepIds: string[];
   revision: number;
+};
+
+export type MinimizedSyntheticTrialCaseSummary = {
+  summaryId: string;
+  displayOrder: number;
+  summaryLabel: string;
+  caseType: string;
+  workflowStatus: "needs_review" | "ready" | "completed";
+  priority: "routine" | "urgent" | "rush";
+  readinessStatus: "missing_information" | "ready_for_review" | "reference_complete";
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -147,6 +159,69 @@ function minimizeOnboardingProgress(
 
 function onboardingProgressEtag(progress: MinimizedSyntheticTrialWorkspaceOnboardingProgress): string {
   return `"${progress.workspaceId}:${progress.revision}"`;
+}
+
+function minimizeCaseSummary(summary: unknown): MinimizedSyntheticTrialCaseSummary | null {
+  if (typeof summary !== "object" || summary === null || Array.isArray(summary)) {
+    return null;
+  }
+  const candidate = summary as Record<string, unknown>;
+  if (
+    typeof candidate.summaryId !== "string" ||
+    !UUID_PATTERN.test(candidate.summaryId) ||
+    typeof candidate.displayOrder !== "number" ||
+    !Number.isSafeInteger(candidate.displayOrder) ||
+    candidate.displayOrder < 1 ||
+    candidate.displayOrder > 3 ||
+    typeof candidate.summaryLabel !== "string" ||
+    candidate.summaryLabel.trim() !== candidate.summaryLabel ||
+    candidate.summaryLabel.length < 1 ||
+    candidate.summaryLabel.length > 120 ||
+    typeof candidate.caseType !== "string" ||
+    candidate.caseType.trim() !== candidate.caseType ||
+    candidate.caseType.length < 1 ||
+    candidate.caseType.length > 80 ||
+    !["needs_review", "ready", "completed"].includes(String(candidate.workflowStatus)) ||
+    !["routine", "urgent", "rush"].includes(String(candidate.priority)) ||
+    !["missing_information", "ready_for_review", "reference_complete"].includes(
+      String(candidate.readinessStatus)
+    )
+  ) {
+    return null;
+  }
+  return {
+    summaryId: candidate.summaryId,
+    displayOrder: candidate.displayOrder,
+    summaryLabel: candidate.summaryLabel,
+    caseType: candidate.caseType,
+    workflowStatus: candidate.workflowStatus as MinimizedSyntheticTrialCaseSummary["workflowStatus"],
+    priority: candidate.priority as MinimizedSyntheticTrialCaseSummary["priority"],
+    readinessStatus: candidate.readinessStatus as MinimizedSyntheticTrialCaseSummary["readinessStatus"]
+  };
+}
+
+function sendCaseSummaryLookupResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["listCaseSummariesForActor"]>>
+) {
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_case_summary_store_unavailable" });
+  }
+  if (result.status !== "ready") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  const summaries = result.summaries.map(minimizeCaseSummary);
+  if (
+    summaries.some((summary) => summary === null) ||
+    summaries.length !== 3 ||
+    !UUID_PATTERN.test(result.workspaceId)
+  ) {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  return reply.send({
+    workspaceId: result.workspaceId,
+    summaries: summaries as MinimizedSyntheticTrialCaseSummary[]
+  });
 }
 
 function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>) {
@@ -321,6 +396,31 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
   config: SyntheticTrialWorkspaceConfig,
   store?: CaseProofSyntheticTrialWorkspaceStore
 ): void {
+  app.get(
+    CASE_SUMMARIES_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply.code(503).send({ error: "synthetic_trial_case_summary_store_unavailable" });
+      }
+      return sendCaseSummaryLookupResult(reply, await store.listCaseSummariesForActor(request.actor!.id));
+    }
+  );
+
   app.get(
     INVITE_PREVIEW_ROUTE,
     {

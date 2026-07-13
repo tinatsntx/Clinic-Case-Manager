@@ -175,14 +175,16 @@ function postgresCaseProofExternalExchangeDraftStore(
 }
 
 function postgresCaseProofSyntheticTrialWorkspaceStore(
-  databaseUrl: string
+  databaseUrl: string,
+  caseSummariesEnabled: boolean
 ): ClosableCaseProofSyntheticTrialWorkspaceStore {
   const pool = new Pool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
   const workspaceStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
-    pool
+    pool,
+    { caseSummariesEnabled }
   ) as ClosableCaseProofSyntheticTrialWorkspaceStore;
   workspaceStore.close = () => pool.end();
   return workspaceStore;
@@ -205,7 +207,8 @@ export function buildApp({
     config.caseProofAccountsEnabled ||
     config.caseProofLabDirectoryEnabled ||
     config.caseProofExternalExchangeEnabled ||
-    config.caseProofSyntheticTrialWorkspaceEnabled;
+    config.caseProofSyntheticTrialWorkspaceEnabled ||
+    config.caseProofSyntheticCaseSummariesEnabled;
   const resolvedCaseProofAccountStore =
     caseProofAccountStore ??
     (shouldResolveCaseProofAccountStore && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
@@ -221,8 +224,11 @@ export function buildApp({
       : undefined);
   const resolvedCaseProofSyntheticTrialWorkspaceStore =
     caseProofSyntheticTrialWorkspaceStore ??
-    (config.caseProofSyntheticTrialWorkspaceEnabled && config.databaseUrl
-      ? postgresCaseProofSyntheticTrialWorkspaceStore(config.databaseUrl)
+    ((config.caseProofSyntheticTrialWorkspaceEnabled || config.caseProofSyntheticCaseSummariesEnabled) && config.databaseUrl
+      ? postgresCaseProofSyntheticTrialWorkspaceStore(
+          config.databaseUrl,
+          config.caseProofSyntheticCaseSummariesEnabled
+        )
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());

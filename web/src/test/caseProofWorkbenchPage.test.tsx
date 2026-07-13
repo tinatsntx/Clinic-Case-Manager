@@ -6,6 +6,7 @@ import { CaseProofPage } from "../pages/CaseProofPage";
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialWorkspace
@@ -21,6 +22,7 @@ type TrialWorkspaceClient = Pick<
     Pick<
       ApiClient,
       | "getCaseProofSyntheticTrialInvitePreview"
+      | "getCaseProofSyntheticTrialCaseSummaries"
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
     >
@@ -33,6 +35,36 @@ const activeWorkspace: CaseProofSyntheticTrialWorkspace = {
   synthetic: true,
   membershipRole: "owner"
 };
+
+const activeWorkspaceCaseSummaries: readonly CaseProofSyntheticTrialCaseSummary[] = [
+  {
+    summaryId: "00000000-0000-4000-8000-000000000001",
+    displayOrder: 1,
+    summaryLabel: "Demo crown readiness review",
+    caseType: "Crown",
+    workflowStatus: "needs_review",
+    priority: "urgent",
+    readinessStatus: "missing_information"
+  },
+  {
+    summaryId: "00000000-0000-4000-8000-000000000002",
+    displayOrder: 2,
+    summaryLabel: "Demo bridge route review",
+    caseType: "Bridge",
+    workflowStatus: "ready",
+    priority: "routine",
+    readinessStatus: "ready_for_review"
+  },
+  {
+    summaryId: "00000000-0000-4000-8000-000000000003",
+    displayOrder: 3,
+    summaryLabel: "Completed demo reference",
+    caseType: "Night guard",
+    workflowStatus: "completed",
+    priority: "routine",
+    readinessStatus: "reference_complete"
+  }
+];
 
 const invitePreviewContract: CaseProofSyntheticTrialInvitePreviewContract = {
   contractVersion: 1,
@@ -156,7 +188,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).toHaveBeenCalledTimes(1);
     expect(
       within(runtime).getByText(
-        "Synthetic workspace created for this signed-in user. No invite, case, upload, route, or send was created."
+        "Synthetic workspace and three read-only case summaries created for this signed-in user. No clinic case, invite, upload, route, or send was created."
       )
     ).toBeInTheDocument();
     expect(
@@ -938,9 +970,14 @@ describe("CaseProof synthetic trial workbench page", () => {
     }
   });
 
-  it("clears the rehearsal immediately when its actor or workspace scope changes", async () => {
+  it("clears the rehearsal and summaries immediately when the same actor's workspace scope changes", async () => {
     const actorAClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        summaries: activeWorkspaceCaseSummaries
+      }),
       createCaseProofSyntheticTrialWorkspace: vi.fn(),
       resetCaseProofSyntheticTrialWorkspace: vi.fn()
     };
@@ -950,6 +987,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     };
     const actorBClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: actorBWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
+        available: false,
+        workspaceId: null,
+        summaries: []
+      }),
       createCaseProofSyntheticTrialWorkspace: vi.fn(),
       resetCaseProofSyntheticTrialWorkspace: vi.fn()
     };
@@ -960,6 +1002,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     const runtime = screen.getByLabelText("Synthetic workspace runtime");
     await within(runtime).findByText("Workspace active");
+    const caseSummaries = screen.getByRole("region", { name: "Workspace case summaries" });
+    expect(await within(caseSummaries).findByText("3 isolated summaries")).toBeInTheDocument();
+    expect(within(caseSummaries).getByText("1. Demo crown readiness review")).toBeInTheDocument();
     fireEvent.click(within(runtime).getByRole("button", { name: "Start staging rehearsal" }));
     const rehearsal = screen.getByRole("region", {
       name: "CaseProof controlled staging demo readiness surface"
@@ -970,15 +1015,87 @@ describe("CaseProof synthetic trial workbench page", () => {
     view.rerender(
       caseProofPage({
         trialWorkspaceClient: actorBClient,
-        trialWorkspaceActorKey: "actor-b",
+        trialWorkspaceActorKey: "actor-a",
         canManageTrialWorkspace: true
       })
     );
+    expect(within(caseSummaries).queryByText("1. Demo crown readiness review")).not.toBeInTheDocument();
+    expect(within(caseSummaries).getByText("Workspace required")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start staging rehearsal" })).not.toBeInTheDocument();
     await within(screen.getByLabelText("Synthetic workspace runtime")).findByText("Workspace active");
     expect(within(rehearsal).getByText("Ready")).toBeInTheDocument();
     expect(within(rehearsal).getByText("0 of 4 complete")).toBeInTheDocument();
     expect(within(rehearsal).getAllByRole("checkbox")[0]).not.toBeChecked();
+  });
+
+  it("discards an in-flight case-summary response after the actor changes", async () => {
+    let resolveActorASummaries:
+      | ((value: {
+          available: boolean;
+          workspaceId: string | null;
+          summaries: readonly CaseProofSyntheticTrialCaseSummary[];
+        }) => void)
+      | null = null;
+    const actorBWorkspace: CaseProofSyntheticTrialWorkspace = {
+      ...activeWorkspace,
+      workspaceId: "22222222-2222-4222-8222-222222222222"
+    };
+    const actorAClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveActorASummaries = resolve;
+          })
+      ),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const actorBClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: actorBWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
+        available: false,
+        workspaceId: null,
+        summaries: []
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const view = renderCaseProofPage({
+      trialWorkspaceClient: actorAClient,
+      trialWorkspaceActorKey: "actor-a",
+      canManageTrialWorkspace: true
+    });
+    await waitFor(() =>
+      expect(actorAClient.getCaseProofSyntheticTrialCaseSummaries).toHaveBeenCalledTimes(1)
+    );
+
+    view.rerender(
+      caseProofPage({
+        trialWorkspaceClient: actorBClient,
+        trialWorkspaceActorKey: "actor-b",
+        canManageTrialWorkspace: true
+      })
+    );
+    await act(async () => {
+      resolveActorASummaries?.({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        summaries: activeWorkspaceCaseSummaries
+      });
+      await Promise.resolve();
+    });
+
+    const caseSummaries = screen.getByRole("region", { name: "Workspace case summaries" });
+    await within(screen.getByLabelText("Synthetic workspace runtime")).findByText("Workspace active");
+    expect(within(caseSummaries).queryByText("1. Demo crown readiness review")).not.toBeInTheDocument();
+    expect(actorBClient.getCaseProofSyntheticTrialCaseSummaries).toHaveBeenCalled();
   });
 
   it("defaults to one focused trial run, starts in one action, and keeps the catalogue secondary", () => {

@@ -18,6 +18,7 @@ The CaseProof SQL migrations currently present are:
 - `019_caseproof_lab_directory.sql`
 - `020_caseproof_external_exchange_drafts.sql`
 - `022_caseproof_synthetic_trial_onboarding_progress.sql`
+- `023_caseproof_synthetic_trial_case_summaries.sql`
 
 The CaseProof tables currently approved are:
 
@@ -26,8 +27,11 @@ The CaseProof tables currently approved are:
 - `caseproof_lab_directory_entries`
 - `caseproof_external_exchange_drafts`
 - `caseproof_synthetic_trial_onboarding_progress`
+- `caseproof_synthetic_trial_case_summaries`
 
-`022_caseproof_synthetic_trial_onboarding_progress.sql` is authorized only as a local/test/dev synthetic capability under the existing production-forbidden runtime gate. This plan does not assert that it has run in production and does not approve running it or any later CaseProof migration in production.
+`022_caseproof_synthetic_trial_onboarding_progress.sql` and `023_caseproof_synthetic_trial_case_summaries.sql` are authorized only as local/test/dev/synthetic-staging capabilities under production-forbidden runtime gates. This plan does not assert that either has run in production and does not approve running either or any later CaseProof migration in production.
+
+For the avoidance of doubt, this plan does not approve running it or any later CaseProof migration in production.
 
 ## One-Off Production Window Policy
 

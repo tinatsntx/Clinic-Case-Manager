@@ -53,6 +53,7 @@ function safeRuntimePosture() {
       labDirectoryEnabled: false,
       externalExchangeEnabled: false,
       syntheticTrialWorkspaceEnabled: true,
+      syntheticCaseSummariesEnabled: true,
       productionEnabled: false
     },
     actions: {
@@ -323,6 +324,24 @@ describe("CaseProof runtime monitor", () => {
     expect(result.killReasons).toEqual(["runtime_posture_drift"]);
     expect(output).toContain("KILL: CaseProof runtime monitor failed.");
     expect(output).not.toContain("sendingAvailable");
+  });
+
+  it("returns KILL when the synthetic case-summary gate is absent or disabled", async () => {
+    const { buildCaseProofMonitorPlan, runCaseProofMonitorPlan } = await loadMonitor();
+    for (const syntheticCaseSummariesEnabled of [undefined, false]) {
+      const plan = buildCaseProofMonitorPlan(hostedEnv(), undefined, approvedTargets());
+      const unsafePosture = safeRuntimePosture();
+      if (syntheticCaseSummariesEnabled === undefined) {
+        delete unsafePosture.gates.syntheticCaseSummariesEnabled;
+      } else {
+        unsafePosture.gates.syntheticCaseSummariesEnabled = syntheticCaseSummariesEnabled;
+      }
+      const { fetchImpl } = healthyFetch(unsafePosture);
+
+      const result = await runCaseProofMonitorPlan(plan, fetchImpl);
+      expect(result.decision).toBe("KILL");
+      expect(result.killReasons).toContain("runtime_posture_drift");
+    }
   });
 
   it("cancels response bodies on unexpected status and oversized JSON", async () => {

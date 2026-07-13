@@ -42,6 +42,10 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredCaseProofSyntheticTrialOnboardingProgressCount: "0",
     sourceCaseProofOnboardingAssociationFingerprint: associationFingerprint,
     restoredCaseProofOnboardingAssociationFingerprint: associationFingerprint,
+    sourceCaseProofSyntheticCaseSummaryCount: "0",
+    restoredCaseProofSyntheticCaseSummaryCount: "0",
+    sourceCaseProofCaseSummaryAssociationFingerprint: associationFingerprint,
+    restoredCaseProofCaseSummaryAssociationFingerprint: associationFingerprint,
     sourceAuditEventCount: "3",
     restoredAuditEventCount: "3",
     sourceAuditActionSummary: "create:1,update:2",
@@ -213,6 +217,7 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("SELECT count(*) FROM caseproof_lab_directory_entries;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_external_exchange_drafts;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress;");
+    expect(commandText).toContain("SELECT count(*) FROM caseproof_synthetic_trial_case_summaries;");
     expect(commandText).toContain("ORDER BY updated_at DESC, stable_id DESC LIMIT 1");
   });
 
@@ -247,6 +252,10 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceCaseProofOnboardingAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialOnboardingProgressCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofOnboardingAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofSyntheticCaseSummaryCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofSyntheticCaseSummaryCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofCaseSummaryAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofCaseSummaryAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredSampleStableId" })
     ]));
   });
@@ -266,6 +275,8 @@ describe("web sync database restore drill", () => {
       restoredCaseProofExternalExchangeDraftCount: "4",
       sourceCaseProofSyntheticTrialOnboardingProgressCount: "4",
       restoredCaseProofSyntheticTrialOnboardingProgressCount: "4",
+      sourceCaseProofSyntheticCaseSummaryCount: "6",
+      restoredCaseProofSyntheticCaseSummaryCount: "6",
       sourceAuditEventCount: "3",
       restoredAuditEventCount: "3",
       sourceAuditActionSummary: "create:1,update:2",
@@ -278,10 +289,11 @@ describe("web sync database restore drill", () => {
     expect(formatRestoreVerificationResult(result)).toContain(
       "CaseProof synthetic trial onboarding progress count 4"
     );
+    expect(formatRestoreVerificationResult(result)).toContain("CaseProof synthetic case summary count 6");
     expect(formatRestoreVerificationResult(result)).toContain(
       "metadata-only audit action summary create:1,update:2"
     );
-    expect(formatRestoreVerificationResult(result)).toContain("privacy-safe membership/onboarding/audit association fingerprints");
+    expect(formatRestoreVerificationResult(result)).toContain("privacy-safe membership/onboarding/case-summary/audit association fingerprints");
   });
 
   it("fails restore verification when case counts differ", async () => {

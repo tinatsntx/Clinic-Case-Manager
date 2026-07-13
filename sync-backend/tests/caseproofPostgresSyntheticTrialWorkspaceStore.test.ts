@@ -148,6 +148,45 @@ function onboardingProgressRow(overrides: Record<string, unknown> = {}): Record<
   };
 }
 
+function caseSummaryRow(displayOrder: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const values = [
+    {
+      summary_label: "Demo crown readiness review",
+      case_type: "Crown",
+      workflow_status: "needs_review",
+      priority: "urgent",
+      readiness_status: "missing_information"
+    },
+    {
+      summary_label: "Demo bridge route review",
+      case_type: "Bridge",
+      workflow_status: "ready",
+      priority: "routine",
+      readiness_status: "ready_for_review"
+    },
+    {
+      summary_label: "Completed demo reference",
+      case_type: "Night guard",
+      workflow_status: "completed",
+      priority: "routine",
+      readiness_status: "reference_complete"
+    }
+  ][displayOrder - 1]!;
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    summary_id: `00000000-0000-4000-8000-0000000009${displayOrder.toString().padStart(2, "0")}`,
+    display_order: displayOrder,
+    ...values,
+    summary_status: "active",
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+    ...overrides
+  };
+}
+
 function normalizedSql(sql: string): string {
   return sql.replace(/\s+/gu, " ").trim();
 }
@@ -159,6 +198,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "createForActor",
       "getForActor",
       "getOnboardingProgressForActor",
+      "listCaseSummariesForActor",
       "resetForActor",
       "saveOnboardingProgressForActor"
     ]);
@@ -237,9 +277,19 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       if (/INSERT\s+INTO\s+caseproof_account_memberships/iu.test(text)) {
         return [insertedMembershipRow(String(values?.[0]), String(values?.[1]))];
       }
+      if (/INSERT\s+INTO\s+caseproof_synthetic_trial_case_summaries/iu.test(text)) {
+        return [
+          caseSummaryRow(Number(values?.[2]), {
+            workspace_id: values?.[0],
+            summary_id: values?.[1]
+          })
+        ];
+      }
       return [];
     });
-    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true
+    });
 
     const result = await store.createForActor(actorId);
 
@@ -267,12 +317,50 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(pool.queries[4].text)).toContain("INSERT INTO caseproof_account_memberships");
     expect(normalizedSql(pool.queries[4].text)).toContain("$1, $2, 'demo', TRUE, $3, 'owner', 'active'");
     expect(pool.queries[4].values?.[2]).toBe(actorId);
-    expect(normalizedSql(pool.queries[5].text)).toBe("COMMIT");
+    expect(pool.queries.slice(5, 8).every((query) => normalizedSql(query.text).includes(
+      "INSERT INTO caseproof_synthetic_trial_case_summaries"
+    ))).toBe(true);
+    expect(normalizedSql(pool.queries[8].text)).toBe("COMMIT");
+  });
+
+  it("rolls back the workspace transaction when a summary insert fails", async () => {
+    let summaryInsertCount = 0;
+    const pool = new QueueingPool([], (text, values) => {
+      if (/INSERT\s+INTO\s+caseproof_accounts/iu.test(text)) {
+        return [insertedAccountRow(String(values?.[0]))];
+      }
+      if (/INSERT\s+INTO\s+caseproof_account_memberships/iu.test(text)) {
+        return [insertedMembershipRow(String(values?.[0]), String(values?.[1]))];
+      }
+      if (/INSERT\s+INTO\s+caseproof_synthetic_trial_case_summaries/iu.test(text)) {
+        summaryInsertCount += 1;
+        if (summaryInsertCount === 3) {
+          throw new Error("synthetic summary constraint failure");
+        }
+        return [
+          caseSummaryRow(Number(values?.[2]), {
+            workspace_id: values?.[0],
+            summary_id: values?.[1]
+          })
+        ];
+      }
+      return [];
+    });
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true
+    });
+
+    await expect(store.createForActor(actorId)).resolves.toEqual({ status: "unavailable" });
+    expect(summaryInsertCount).toBe(3);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+    expect(pool.queries.some((query) => normalizedSql(query.text) === "COMMIT")).toBe(false);
   });
 
   it("returns an existing valid workspace and rolls back rather than creating through ambiguity", async () => {
-    const existingPool = new QueueingPool([[], [], [candidateRow()], []]);
-    const existingStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(existingPool);
+    const existingPool = new QueueingPool([[], [], [candidateRow()], [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)], []]);
+    const existingStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(existingPool, {
+      caseSummariesEnabled: true
+    });
 
     await expect(existingStore.createForActor(actorId)).resolves.toEqual({
       status: "existing",
@@ -284,14 +372,127 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
         membershipRole: "owner"
       }
     });
-    expect(normalizedSql(existingPool.queries[3].text)).toBe("COMMIT");
+    expect(normalizedSql(existingPool.queries[4].text)).toBe("COMMIT");
 
     const ambiguousPool = new QueueingPool([[], [], [candidateRow({}, { membership_role: "viewer" })], []]);
-    const ambiguousStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(ambiguousPool);
+    const ambiguousStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(ambiguousPool, {
+      caseSummariesEnabled: true
+    });
 
     await expect(ambiguousStore.createForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
     expect(ambiguousPool.queries).toHaveLength(4);
     expect(normalizedSql(ambiguousPool.queries[3].text)).toBe("ROLLBACK");
+  });
+
+  it("does not query or provision case summaries while their gate is disabled", async () => {
+    const existingPool = new QueueingPool([[], [], [candidateRow()], []]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(existingPool);
+
+    await expect(store.createForActor(actorId)).resolves.toEqual({
+      status: "existing",
+      workspace: {
+        workspaceId,
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "owner"
+      }
+    });
+    expect(existingPool.queries.some((query) => query.text.includes("caseproof_synthetic_trial_case_summaries"))).toBe(false);
+
+    const readPool = new QueueingPool();
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(readPool).listCaseSummariesForActor(actorId)
+    ).resolves.toEqual({ status: "not_found" });
+    expect(readPool.queries).toHaveLength(0);
+  });
+
+  it("fails closed instead of reseeding over revoked case-summary tombstones", async () => {
+    const tombstones = [1, 2, 3].map((displayOrder) =>
+      caseSummaryRow(displayOrder, { summary_status: "revoked", deleted_at: now })
+    );
+    const pool = new QueueingPool([[], [], [candidateRow()], tombstones, []]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true
+    });
+
+    await expect(store.createForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    expect(pool.queries.some((query) => /INSERT\s+INTO\s+caseproof_synthetic_trial_case_summaries/iu.test(query.text))).toBe(false);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("lists only one actor-owned workspace's complete minimized summary set", async () => {
+    const rows = [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)].map((row) => ({
+      workspace_count: 1,
+      membership_count: 1,
+      scoped_workspace_id: workspaceId,
+      ...row
+    }));
+    const pool = new QueueingPool([rows]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true
+    });
+
+    const result = await store.listCaseSummariesForActor(actorId);
+
+    expect(result).toEqual({
+      status: "ready",
+      workspaceId,
+      summaries: [
+        expect.objectContaining({ displayOrder: 1, summaryLabel: "Demo crown readiness review" }),
+        expect.objectContaining({ displayOrder: 2, summaryLabel: "Demo bridge route review" }),
+        expect.objectContaining({ displayOrder: 3, summaryLabel: "Completed demo reference" })
+      ]
+    });
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(actorId);
+    const query = normalizedSql(pool.queries[0].text);
+    expect(query).toContain("membership.user_id = $1");
+    expect(query).toContain("membership.role = 'owner'");
+    expect(query).toContain("COUNT(DISTINCT workspace_id)");
+    expect(query).toContain("summary.workspace_id = actor_scope.workspace_id");
+    expect(query).not.toMatch(/SELECT\s+\*/iu);
+    expect(pool.queries[0].values).toEqual([actorId]);
+  });
+
+  it("fails closed when summary ownership or cardinality is missing, duplicate, or ambiguous", async () => {
+    const pool = new QueueingPool([
+      [{ workspace_count: 0, membership_count: 0, scoped_workspace_id: null }],
+      [
+        {
+          workspace_count: 2,
+          membership_count: 2,
+          scoped_workspace_id: workspaceId,
+          ...caseSummaryRow(1)
+        }
+      ],
+      [
+        {
+          workspace_count: 1,
+          membership_count: 2,
+          scoped_workspace_id: workspaceId,
+          ...caseSummaryRow(1)
+        }
+      ],
+      [
+        {
+          workspace_count: 1,
+          membership_count: 1,
+          scoped_workspace_id: workspaceId,
+          ...caseSummaryRow(1)
+        }
+      ]
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true
+    });
+
+    await expect(store.listCaseSummariesForActor(actorId)).resolves.toEqual({ status: "not_found" });
+    await expect(store.listCaseSummariesForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    await expect(store.listCaseSummariesForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    await expect(store.listCaseSummariesForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    await expect(store.listCaseSummariesForActor("unsafe actor")).resolves.toEqual({ status: "ambiguous" });
+    expect(pool.queries).toHaveLength(4);
   });
 
   it("resets only the exact current workspace by revoking its membership and disabling its account", async () => {
@@ -316,6 +517,32 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(accountUpdate).toContain("AND environment = 'demo'");
     expect(accountUpdate).toContain("AND synthetic = TRUE");
     expect(normalizedSql(pool.queries[5].text)).toBe("COMMIT");
+  });
+
+  it("retires exactly three active summaries during a summary-enabled reset", async () => {
+    const summaryRows = [1, 2, 3].map((displayOrder) => ({
+      summary_id: caseSummaryRow(displayOrder).summary_id
+    }));
+    const pool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      summaryRows,
+      [{ id: membershipId }],
+      [{ id: workspaceId }],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true
+    });
+
+    await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
+    const summaryUpdate = normalizedSql(pool.queries[3].text);
+    expect(summaryUpdate).toContain("UPDATE caseproof_synthetic_trial_case_summaries");
+    expect(summaryUpdate).toContain("SET summary_status = 'revoked'");
+    expect(summaryUpdate).toContain("deleted_at = CURRENT_TIMESTAMP");
+    expect(pool.queries[3].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[6].text)).toBe("COMMIT");
   });
 
   it("returns stale, not found, or ambiguous without mutating and rolls back failed connected transactions", async () => {

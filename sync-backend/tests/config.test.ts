@@ -19,6 +19,7 @@ function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
     SYNTHETIC_OIDC_REDIRECT_URI: "http://localhost:5174/auth/callback",
     CASEPROOF_ACCOUNTS_ENABLED: "true",
     CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+    CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true",
     SEED_SYNTHETIC_DATA: "true",
     ...overrides
@@ -35,6 +36,8 @@ describe("app config", () => {
     expect(testConfig().caseProofExternalExchangeEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticTrialWorkspaceEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticTrialWorkspaceEnabled).toBe(false);
+    expect(loadConfig({}).caseProofSyntheticCaseSummariesEnabled).toBe(false);
+    expect(testConfig().caseProofSyntheticCaseSummariesEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticStagingEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticStagingEnabled).toBe(false);
   });
@@ -90,6 +93,25 @@ describe("app config", () => {
     }
   });
 
+  it("permits synthetic case summaries only behind the non-production workspace gate", () => {
+    const enabled = loadConfig({
+      NODE_ENV: "development",
+      DATABASE_URL: "postgres://synthetic-only",
+      CASEPROOF_ACCOUNTS_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true"
+    });
+    expect(enabled.caseProofSyntheticCaseSummariesEnabled).toBe(true);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "development",
+        DATABASE_URL: "postgres://synthetic-only",
+        CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true"
+      })
+    ).toThrow(/requires the synthetic trial workspace runtime gate/i);
+  });
+
   it("accepts the complete fail-closed synthetic-staging posture", () => {
     const config = loadConfig(syntheticStagingEnv());
 
@@ -100,6 +122,7 @@ describe("app config", () => {
       syntheticOidcIdpEnabled: true,
       caseProofAccountsEnabled: true,
       caseProofSyntheticTrialWorkspaceEnabled: true,
+      caseProofSyntheticCaseSummariesEnabled: true,
       caseProofSyntheticStagingEnabled: true,
       seedSyntheticData: true,
       iphoneBackupImportEnabled: false,
@@ -172,6 +195,10 @@ describe("app config", () => {
     [
       "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=true",
       { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "false" }
+    ],
+    [
+      "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=true",
+      { CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "false" }
     ],
     ["SEED_SYNTHETIC_DATA=true", { SEED_SYNTHETIC_DATA: "false" }]
   ])("rejects synthetic staging unless %s", (expectedRequirement, overrides) => {

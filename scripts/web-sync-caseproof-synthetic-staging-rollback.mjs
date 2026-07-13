@@ -36,7 +36,8 @@ const REQUIRED_BACKUP_TABLES = [
   "caseproof_account_memberships",
   "caseproof_lab_directory_entries",
   "caseproof_external_exchange_drafts",
-  "caseproof_synthetic_trial_onboarding_progress"
+  "caseproof_synthetic_trial_onboarding_progress",
+  "caseproof_synthetic_trial_case_summaries"
 ];
 const SNAPSHOT_COUNT_KEYS = [
   "cdlCases",
@@ -45,20 +46,26 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofMemberships",
   "caseProofLabDirectoryEntries",
   "caseProofExternalExchangeDrafts",
-  "caseProofOnboardingRows"
+  "caseProofOnboardingRows",
+  "caseProofSyntheticCaseSummaries",
+  "caseProofActiveSyntheticCaseSummaries",
+  "caseProofRevokedSyntheticCaseSummaries"
 ];
 const REQUIRED_POPULATED_KEYS = [
   "cdlCases",
   "auditEvents",
   "caseProofAccounts",
   "caseProofMemberships",
-  "caseProofOnboardingRows"
+  "caseProofOnboardingRows",
+  "caseProofSyntheticCaseSummaries",
+  "caseProofRevokedSyntheticCaseSummaries"
 ];
 const SNAPSHOT_FINGERPRINT_KEYS = [
   "schemaFingerprint",
   "accountFingerprint",
   "membershipFingerprint",
   "onboardingFingerprint",
+  "caseSummaryFingerprint",
   "auditFingerprint"
 ];
 const SNAPSHOT_KEYS = ["contractVersion", ...SNAPSHOT_COUNT_KEYS, ...SNAPSHOT_FINGERPRINT_KEYS].sort();
@@ -73,6 +80,9 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'caseProofLabDirectoryEntries', (SELECT count(*) FROM caseproof_lab_directory_entries),
   'caseProofExternalExchangeDrafts', (SELECT count(*) FROM caseproof_external_exchange_drafts),
   'caseProofOnboardingRows', (SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress),
+  'caseProofSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries),
+  'caseProofActiveSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries WHERE summary_status = 'active' AND deleted_at IS NULL),
+  'caseProofRevokedSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries WHERE summary_status = 'revoked' AND deleted_at IS NOT NULL),
   'schemaFingerprint', (
     SELECT md5(COALESCE(string_agg(table_name || ':' || column_name || ':' || data_type || ':' || is_nullable, ',' ORDER BY table_name, ordinal_position), ''))
     FROM information_schema.columns
@@ -89,6 +99,10 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'onboardingFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' || review_demo_workflow::text || ':' || inspect_packet_readiness::text || ':' || review_closed_actions::text || ':' || identify_next_safe_action::text, ',' ORDER BY workspace_id::text, user_id), ''))
     FROM caseproof_synthetic_trial_onboarding_progress
+  ),
+  'caseSummaryFingerprint', (
+    SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || summary_id::text || ':' || display_order::text || ':' || summary_label || ':' || case_type || ':' || workflow_status || ':' || priority || ':' || readiness_status || ':' || summary_status || ':' || created_at::text || ':' || updated_at::text || ':' || COALESCE(deleted_at::text, ''), ',' ORDER BY workspace_id::text, display_order, summary_id::text), ''))
+    FROM caseproof_synthetic_trial_case_summaries
   ),
   'auditFingerprint', (
     SELECT md5(COALESCE(string_agg(record_id::text || ':' || actor_id || ':' || role || ':' || action || ':' || source_client || ':' || array_to_string(changed_fields, '|'), ',' ORDER BY record_id::text, timestamp, id::text), ''))
@@ -191,6 +205,17 @@ function parseSnapshot(stdout) {
     if (snapshot[key] < 1) {
       throw new Error(`Database snapshot ${key} lacked required synthetic drill evidence.`);
     }
+  }
+  if (snapshot.caseProofActiveSyntheticCaseSummaries !== 0) {
+    throw new Error("Database snapshot retained active synthetic case summaries after workspace reset.");
+  }
+  if (
+    snapshot.caseProofRevokedSyntheticCaseSummaries < 6 ||
+    snapshot.caseProofRevokedSyntheticCaseSummaries % 3 !== 0 ||
+    snapshot.caseProofSyntheticCaseSummaries !==
+      snapshot.caseProofActiveSyntheticCaseSummaries + snapshot.caseProofRevokedSyntheticCaseSummaries
+  ) {
+    throw new Error("Database snapshot synthetic case-summary retirement evidence was invalid.");
   }
   for (const key of SNAPSHOT_FINGERPRINT_KEYS) {
     if (typeof snapshot[key] !== "string" || !FINGERPRINT_PATTERN.test(snapshot[key])) {

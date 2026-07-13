@@ -40,6 +40,7 @@ export interface CaseProofRuntimePosture {
     labDirectoryEnabled: boolean;
     externalExchangeEnabled: boolean;
     syntheticTrialWorkspaceEnabled: boolean;
+    syntheticCaseSummariesEnabled: boolean;
     productionEnabled: false;
   };
   actions: {
@@ -56,6 +57,16 @@ export interface CaseProofSyntheticTrialWorkspace {
   environment: "demo";
   synthetic: true;
   membershipRole: "owner";
+}
+
+export interface CaseProofSyntheticTrialCaseSummary {
+  summaryId: string;
+  displayOrder: number;
+  summaryLabel: string;
+  caseType: string;
+  workflowStatus: "needs_review" | "ready" | "completed";
+  priority: "routine" | "urgent" | "rush";
+  readinessStatus: "missing_information" | "ready_for_review" | "reference_complete";
 }
 
 export interface CaseProofSyntheticTrialInvitePreviewContract {

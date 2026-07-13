@@ -60,7 +60,8 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "createdWorkspaces",
       "onboardingStepsCompleted",
       "clonedCasesCreated",
-      "metadataOnlyAuditEvents"
+      "metadataOnlyAuditEvents",
+      "syntheticCaseSummariesRead"
     ]);
     expect(Object.keys(evidence.checkpoints)).toEqual([
       "health",
@@ -68,6 +69,7 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "viewerWorkspaceCreateDenied",
       "multiActorWorkspaceIsolation",
       "actorScopedOnboarding",
+      "actorScopedCaseSummaries",
       "invitePreviewClosed",
       "inviteWriteMethodsBlocked",
       "syntheticCaseMetadataAudit",
@@ -84,7 +86,8 @@ describe("CaseProof synthetic staging rehearsal", () => {
         createdWorkspaces: 2,
         onboardingStepsCompleted: 4,
         clonedCasesCreated: 1,
-        metadataOnlyAuditEvents: 1
+        metadataOnlyAuditEvents: 1,
+        syntheticCaseSummariesRead: 6
       },
       roleMfaPosture: {
         roleEnforcement: "dev_header_role_denial_passed",
@@ -95,7 +98,7 @@ describe("CaseProof synthetic staging rehearsal", () => {
       supportRole: "generic_support_placeholder_not_hosted_on_call",
       rollbackPosture: "close_app_and_discard_in_memory_state"
     });
-    expect(Object.values(evidence.checkpoints)).toEqual(Array(9).fill("passed"));
+    expect(Object.values(evidence.checkpoints)).toEqual(Array(10).fill("passed"));
     expect(evidence.killCriteria).toEqual([
       "unsafe_rehearsal_environment",
       "health_check_failure",

@@ -37,18 +37,22 @@ describe("CaseProof future schema migration planning docs", () => {
     const source = readRepoFile(planDocPath);
     const boundarySection = section(source, "## Current SQL Boundary", /\n## /u);
 
-    expect(source).toContain("Status: docs and static guards only.");
+    expect(source).toContain(
+      "Status: implemented for local, test, development, and isolated synthetic staging behind production-forbidden gates; production execution remains unapproved."
+    );
     expect(boundarySection).toContain("`018_caseproof_accounts.sql`");
     expect(boundarySection).toContain("`019_caseproof_lab_directory.sql`");
     expect(boundarySection).toContain("`020_caseproof_external_exchange_drafts.sql`");
     expect(boundarySection).toContain("`022_caseproof_synthetic_trial_onboarding_progress.sql`");
+    expect(boundarySection).toContain("`023_caseproof_synthetic_trial_case_summaries.sql`");
     expect(boundarySection).toContain("`caseproof_accounts`");
     expect(boundarySection).toContain("`caseproof_account_memberships`");
     expect(boundarySection).toContain("`caseproof_lab_directory_entries`");
     expect(boundarySection).toContain("`caseproof_external_exchange_drafts`");
     expect(boundarySection).toContain("`caseproof_synthetic_trial_onboarding_progress`");
-    expect(boundarySection).toContain("authorized local/test/dev synthetic capability");
-    expect(boundarySection).toContain("do not record or authorize a production migration run");
+    expect(boundarySection).toContain("`caseproof_synthetic_trial_case_summaries`");
+    expect(boundarySection).toContain("authorized local/test/dev/synthetic-staging capability");
+    expect(boundarySection).toContain("none records or authorizes a production migration run");
     expect(boundarySection).toContain("No additional CaseProof migration beyond these bounded files is approved by this plan.");
   });
 
@@ -137,7 +141,8 @@ describe("CaseProof future schema migration planning docs", () => {
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
-      "022_caseproof_synthetic_trial_onboarding_progress.sql"
+      "022_caseproof_synthetic_trial_onboarding_progress.sql",
+      "023_caseproof_synthetic_trial_case_summaries.sql"
     ]);
   });
 });

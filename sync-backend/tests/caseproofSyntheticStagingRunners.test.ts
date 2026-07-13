@@ -38,6 +38,11 @@ const smokeAuditEvents = [
   { action: "create", actorRole: "operator", changedFields: ["status"] },
   { action: "update", actorRole: "operator", changedFields: ["needsReview"] }
 ];
+const smokeWorkspaceRoles = new Set<string>();
+const smokeWorkspaceIds = {
+  operator: "11111111-1111-4111-8111-111111111111",
+  admin: "22222222-2222-4222-8222-222222222222"
+} as const;
 
 function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   const url = new URL(String(input));
@@ -72,6 +77,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       gates: {
         accountsEnabled: true,
         syntheticTrialWorkspaceEnabled: true,
+        syntheticCaseSummariesEnabled: true,
         labDirectoryEnabled: false,
         externalExchangeEnabled: false,
         productionEnabled: false
@@ -104,16 +110,44 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace") {
     if (init.method === "POST") {
+      if (role === "operator" || role === "admin") smokeWorkspaceRoles.add(role);
       return Promise.resolve(role === "viewer"
         ? json({ error: "insufficient_role" }, { status: 403 })
-        : json({ workspace: { workspaceId: "11111111-1111-4111-8111-111111111111" } }, { status: 201 }));
+        : json({ workspace: { workspaceId: smokeWorkspaceIds[role as "operator" | "admin"] } }, { status: 201 }));
     }
     if (init.method === "DELETE") {
       if (role === "viewer") return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
-      if (role === "admin") return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+      const ownWorkspaceId = smokeWorkspaceIds[role as "operator" | "admin"];
+      const expectedWorkspaceId = new Headers(init.headers).get("if-match")?.replaceAll('"', "");
+      if (!smokeWorkspaceRoles.has(role ?? "")) {
+        return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+      }
+      if (expectedWorkspaceId !== ownWorkspaceId) {
+        return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+      }
+      smokeWorkspaceRoles.delete(role ?? "");
       return Promise.resolve(new Response(null, { status: 204 }));
     }
-    return Promise.resolve(json({ workspace: role === "operator" ? { workspaceId: "11111111-1111-4111-8111-111111111111" } : null }));
+    const ownWorkspaceId = role === "operator" || role === "admin" ? smokeWorkspaceIds[role] : null;
+    return Promise.resolve(json({
+      workspace: ownWorkspaceId && smokeWorkspaceRoles.has(role ?? "")
+        ? { workspaceId: ownWorkspaceId }
+        : null
+    }));
+  }
+  if (url.pathname.endsWith("/case-summaries")) {
+    if ((role !== "operator" && role !== "admin") || !smokeWorkspaceRoles.has(role)) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const workspaceId = smokeWorkspaceIds[role];
+    const summaryPrefix = role === "operator" ? "0000000000" : "0000000010";
+    return Promise.resolve(json({
+      workspaceId,
+      summaries: [1, 2, 3].map((displayOrder) => ({
+        summaryId: `00000000-0000-4000-8000-${summaryPrefix}${displayOrder.toString().padStart(2, "0")}`,
+        displayOrder
+      }))
+    }));
   }
   if (url.pathname.endsWith("/onboarding-progress")) {
     if (init.method === "PUT") return Promise.resolve(json({ progress: { completedStepIds: ["one", "two", "three", "four"] } }, { headers: { etag: "\"11111111-1111-4111-8111-111111111111:1\"" } }));

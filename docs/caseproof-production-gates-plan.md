@@ -3,11 +3,11 @@
 Generated: 2026-06-18
 Updated: 2026-07-12
 
-Status: `CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are implemented as disabled required-false runtime gates. The synthetic trial-workspace and synthetic-staging gates are additionally rejected by backend config in production. This document enables no production behavior.
+Status: `CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are implemented as disabled required-false runtime gates. The synthetic trial-workspace, synthetic case-summary, and synthetic-staging gates are additionally rejected by backend config in production. This document enables no production behavior.
 
 ## Implemented Disabled Flag
 
-`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
+`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
 
 The synthetic trial-workspace flag has one narrow non-production consumer: authenticated local, test, development, or synthetic-staging create/read/reset of a generic demo account and owner membership. It requires the accounts flag and a database, returns `404` before auth while disabled, and cannot be loaded as enabled when `NODE_ENV=production`. The synthetic-staging flag has one narrower consumer: the separately named local/ephemeral-CI `NODE_ENV=staging` stack. It requires OIDC, the synthetic IdP, exact MFA, seeded synthetic data, the accounts/workspace gates, closed risky runtime flags, the exact isolated `caseproof_synthetic_staging` database service identity, and the fixed localhost OIDC/web identity. Compose publishes its web and API ports on host loopback only. It is not a generic hosted-staging switch, does not make staging production-like, and cannot truthfully report `synthetic_only` while configured for a shared or differently named database. Neither flag enables invites, uploads, sending, public links, exchange, AI, or PHI behavior. There is no production-approved window for either flag.
 
@@ -27,7 +27,7 @@ CASEPROOF_AI_REVIEW_ENABLED=false
 
 ## Required-False Production Policy
 
-Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`, `CASEPROOF_LAB_DIRECTORY_ENABLED=false`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED=false`. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
+Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`, `CASEPROOF_LAB_DIRECTORY_ENABLED=false`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED=false`. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
 
 Any future owner-approved override should record:
 

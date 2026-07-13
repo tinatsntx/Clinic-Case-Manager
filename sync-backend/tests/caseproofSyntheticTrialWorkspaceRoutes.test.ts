@@ -10,6 +10,7 @@ const actorId = "actor-from-auth";
 const endpoint = "/v1/caseproof/synthetic-trial-workspace";
 const invitePreviewEndpoint = `${endpoint}/invite-preview`;
 const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
+const caseSummariesEndpoint = `${endpoint}/case-summaries`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 
 const invitePreview = {
@@ -45,6 +46,23 @@ const onboardingProgressRecord = (extra: Record<string, unknown> = {}) => ({
   ...extra
 });
 
+const caseSummaryRecord = (displayOrder: number, extra: Record<string, unknown> = {}) => ({
+  summaryId: `00000000-0000-4000-8000-0000000000${displayOrder.toString().padStart(2, "0")}`,
+  displayOrder,
+  summaryLabel: [
+    "Demo crown readiness review",
+    "Demo bridge route review",
+    "Completed demo reference"
+  ][displayOrder - 1],
+  caseType: ["Crown", "Bridge", "Night guard"][displayOrder - 1],
+  workflowStatus: ["needs_review", "ready", "completed"][displayOrder - 1],
+  priority: displayOrder === 1 ? "urgent" : "routine",
+  readinessStatus: ["missing_information", "ready_for_review", "reference_complete"][displayOrder - 1],
+  ...extra
+});
+
+const caseSummaryRecords = () => [caseSummaryRecord(1), caseSummaryRecord(2), caseSummaryRecord(3)];
+
 class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   readonly calls: Array<{
     method: string;
@@ -65,6 +83,9 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   onboardingProgressSaveResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveOnboardingProgressForActor"]>
   > = { status: "saved", progress: onboardingProgressRecord() };
+  caseSummaryLookupResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["listCaseSummariesForActor"]>
+  > = { status: "ready", workspaceId, summaries: caseSummaryRecords() as never };
 
   async getForActor(actorId: string) {
     this.calls.push({ method: "get", actorId });
@@ -101,11 +122,20 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     });
     return this.onboardingProgressSaveResult;
   }
+
+  async listCaseSummariesForActor(actorId: string) {
+    this.calls.push({ method: "list-case-summaries", actorId });
+    return this.caseSummaryLookupResult;
+  }
 }
 
-const baseConfig = (): AppConfig & { caseProofSyntheticTrialWorkspaceEnabled: boolean } => ({
+const baseConfig = (): AppConfig & {
+  caseProofSyntheticTrialWorkspaceEnabled: boolean;
+  caseProofSyntheticCaseSummariesEnabled: boolean;
+} => ({
   ...testConfig(),
-  caseProofSyntheticTrialWorkspaceEnabled: true
+  caseProofSyntheticTrialWorkspaceEnabled: true,
+  caseProofSyntheticCaseSummariesEnabled: true
 });
 
 function buildRouteApp(
@@ -192,6 +222,104 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({ error: "not_found" });
     expect(store.calls).toEqual([]);
+  });
+
+  it("keeps case summaries default-closed before auth and store access", async () => {
+    for (const overrides of [
+      { caseProofSyntheticCaseSummariesEnabled: false },
+      { caseProofSyntheticTrialWorkspaceEnabled: false }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store, { ...overrides, devAuthEnabled: false });
+      apps.push(app);
+
+      const response = await app.inject({ method: "GET", url: caseSummariesEndpoint });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  it("requires authentication before reading enabled case summaries", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store, { devAuthEnabled: false });
+    apps.push(app);
+
+    const response = await app.inject({ method: "GET", url: caseSummariesEndpoint });
+
+    expect(response.statusCode).toBe(401);
+    expect(store.calls).toEqual([]);
+  });
+
+  it("returns only minimized actor-scoped synthetic case summaries to viewer+", async () => {
+    for (const role of ["viewer", "operator", "admin"] as const) {
+      const store = new FakeStore();
+      store.caseSummaryLookupResult = {
+        status: "ready",
+        workspaceId,
+        summaries: caseSummaryRecords().map((summary) => ({ ...summary, patientIdentifier: "do-not-return" })) as never
+      };
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({
+        method: "GET",
+        url: caseSummariesEndpoint,
+        headers: { ...authHeaders(role), "x-caseproof-account-id": "spoofed" }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ workspaceId, summaries: caseSummaryRecords() });
+      expect(JSON.stringify(response.json())).not.toContain("patientIdentifier");
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(store.calls).toEqual([{ method: "list-case-summaries", actorId }]);
+    }
+  });
+
+  it("rejects case-summary input and hides missing, ambiguous, or malformed scope", async () => {
+    for (const request of [
+      { url: `${caseSummariesEndpoint}?workspaceId=${workspaceId}` },
+      {
+        url: caseSummariesEndpoint,
+        headers: { "content-type": "application/json", "content-length": "21" },
+        payload: JSON.stringify({ actorId: "spoofed" })
+      }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "GET",
+        url: request.url,
+        headers: { ...authHeaders(), ...request.headers },
+        payload: request.payload
+      });
+      expect(response.statusCode).toBe(400);
+      expect(store.calls).toEqual([]);
+    }
+
+    for (const result of [
+      { status: "not_found" },
+      { status: "ambiguous" },
+      { status: "ready", workspaceId, summaries: [caseSummaryRecord(1)] }
+    ] as const) {
+      const store = new FakeStore();
+      store.caseSummaryLookupResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({ method: "GET", url: caseSummariesEndpoint, headers: authHeaders() });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+    }
+
+    const unavailableStore = new FakeStore();
+    unavailableStore.caseSummaryLookupResult = { status: "unavailable" };
+    const unavailableApp = buildRouteApp(unavailableStore);
+    apps.push(unavailableApp);
+    const unavailable = await unavailableApp.inject({ method: "GET", url: caseSummariesEndpoint, headers: authHeaders() });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.json()).toEqual({ error: "synthetic_trial_case_summary_store_unavailable" });
   });
 
   it("returns 404 for invite preview before auth or store access when disabled", async () => {

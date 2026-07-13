@@ -4,6 +4,7 @@ import { ApiError, createApiClient } from "./client";
 const path = "http://test.local/v1/caseproof/synthetic-trial-workspace";
 const onboardingProgressPath = `${path}/onboarding-progress`;
 const invitePreviewPath = `${path}/invite-preview`;
+const caseSummariesPath = `${path}/case-summaries`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -34,6 +35,36 @@ const invitePreview = {
   exchange: "excluded",
   aiRuntime: "excluded"
 } as const;
+
+const caseSummaries = [
+  {
+    summaryId: "00000000-0000-4000-8000-000000000001",
+    displayOrder: 1,
+    summaryLabel: "Demo crown readiness review",
+    caseType: "Crown",
+    workflowStatus: "needs_review",
+    priority: "urgent",
+    readinessStatus: "missing_information"
+  },
+  {
+    summaryId: "00000000-0000-4000-8000-000000000002",
+    displayOrder: 2,
+    summaryLabel: "Demo bridge route review",
+    caseType: "Bridge",
+    workflowStatus: "ready",
+    priority: "routine",
+    readinessStatus: "ready_for_review"
+  },
+  {
+    summaryId: "00000000-0000-4000-8000-000000000003",
+    displayOrder: 3,
+    summaryLabel: "Completed demo reference",
+    caseType: "Night guard",
+    workflowStatus: "completed",
+    priority: "routine",
+    readinessStatus: "reference_complete"
+  }
+] as const;
 
 function response(status: number, body: unknown) {
   return {
@@ -161,6 +192,42 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     const request = fetchMock.mock.lastCall?.[1] as RequestInit;
     expect(request.body).toBeUndefined();
     expect((request.headers as Headers).get("If-Match")).toBe('"11111111-1111-4111-8111-111111111111"');
+  });
+
+  it("gets exact minimized synthetic case summaries and returns unavailable for 404", async () => {
+    fetchMock.mockResolvedValueOnce(response(200, { workspaceId: workspace.workspaceId, summaries: caseSummaries }));
+    await expect(makeClient().getCaseProofSyntheticTrialCaseSummaries!()).resolves.toEqual({
+      available: true,
+      workspaceId: workspace.workspaceId,
+      summaries: caseSummaries
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(caseSummariesPath, expect.objectContaining({ credentials: "omit" }));
+
+    fetchMock.mockResolvedValueOnce(response(404, { error: "not_found" }));
+    await expect(makeClient().getCaseProofSyntheticTrialCaseSummaries!()).resolves.toEqual({
+      available: false,
+      workspaceId: null,
+      summaries: []
+    });
+  });
+
+  it("rejects malformed or expanded synthetic case-summary responses", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { workspaceId: workspace.workspaceId, summaries: caseSummaries.slice(0, 2) }))
+      .mockResolvedValueOnce(response(200, {
+        workspaceId: workspace.workspaceId,
+        summaries: caseSummaries.map((summary, index) => index === 0 ? { ...summary, patientIdentifier: "hidden" } : summary)
+      }))
+      .mockResolvedValueOnce(response(200, {
+        workspaceId: workspace.workspaceId,
+        summaries: [caseSummaries[1], caseSummaries[0], caseSummaries[2]]
+      }));
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await expect(makeClient().getCaseProofSyntheticTrialCaseSummaries!()).rejects.toThrow(
+        "Malformed synthetic trial case summary response"
+      );
+    }
   });
 
   it("rejects an invalid reset id before making a request", async () => {

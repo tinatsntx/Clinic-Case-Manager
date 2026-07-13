@@ -55,6 +55,7 @@ export interface AppConfig {
   caseProofLabDirectoryEnabled: boolean;
   caseProofExternalExchangeEnabled: boolean;
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
+  caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticStagingEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
@@ -219,6 +220,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED,
     false
   );
+  const caseProofSyntheticCaseSummariesEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED,
+    false
+  );
   const caseProofSyntheticStagingEnabled = boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED, false);
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
@@ -252,6 +257,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!caseProofSyntheticTrialWorkspaceEnabled) {
       throw new Error(
         "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=true."
+      );
+    }
+    if (!caseProofSyntheticCaseSummariesEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=true."
       );
     }
     if (!seedSyntheticData) {
@@ -323,6 +333,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
     if (nodeEnv === "production") {
       throw new Error("CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED must be false in production.");
+    }
+  }
+
+  if (caseProofSyntheticCaseSummariesEnabled) {
+    if (!caseProofSyntheticTrialWorkspaceEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED requires the synthetic trial workspace runtime gate."
+      );
+    }
+    if (!databaseUrl) {
+      throw new Error("DATABASE_URL is required when CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=true.");
+    }
+    if (nodeEnv === "production") {
+      throw new Error("CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED must be false in production.");
     }
   }
 
@@ -404,6 +428,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofLabDirectoryEnabled,
     caseProofExternalExchangeEnabled,
     caseProofSyntheticTrialWorkspaceEnabled,
+    caseProofSyntheticCaseSummariesEnabled,
     caseProofSyntheticStagingEnabled,
     aiExtractEnabled,
     aiProxyUrl,
@@ -457,6 +482,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofLabDirectoryEnabled: false,
     caseProofExternalExchangeEnabled: false,
     caseProofSyntheticTrialWorkspaceEnabled: false,
+    caseProofSyntheticCaseSummariesEnabled: false,
     caseProofSyntheticStagingEnabled: false,
     aiExtractEnabled: false,
     ...overrides

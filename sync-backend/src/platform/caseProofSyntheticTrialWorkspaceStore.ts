@@ -6,6 +6,28 @@ export interface CaseProofSyntheticTrialWorkspaceRecord {
   membershipRole: "owner";
 }
 
+export const CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT = 3;
+
+export interface CaseProofSyntheticTrialCaseSummary {
+  summaryId: string;
+  displayOrder: number;
+  summaryLabel: string;
+  caseType: string;
+  workflowStatus: "needs_review" | "ready" | "completed";
+  priority: "routine" | "urgent" | "rush";
+  readinessStatus: "missing_information" | "ready_for_review" | "reference_complete";
+}
+
+export type CaseProofSyntheticTrialCaseSummaryLookupResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      summaries: readonly CaseProofSyntheticTrialCaseSummary[];
+    }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export type CaseProofSyntheticTrialWorkspaceLookupResult =
   | { status: "not_found" }
   | { status: "ready"; workspace: CaseProofSyntheticTrialWorkspaceRecord }
@@ -69,6 +91,9 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedRevision: number
   ): Promise<CaseProofSyntheticTrialOnboardingProgressSaveResult>;
+  listCaseSummariesForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialCaseSummaryLookupResult>;
 }
 
 export type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {

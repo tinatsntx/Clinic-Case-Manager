@@ -7,6 +7,7 @@ import type {
   CaseProofRuntimePosture,
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialWorkspace,
+  CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
   CDLCaseSyncEnvelope,
@@ -66,6 +67,11 @@ export interface ApiClient {
     created: boolean;
   }>;
   resetCaseProofSyntheticTrialWorkspace(workspaceId: string): Promise<void>;
+  getCaseProofSyntheticTrialCaseSummaries?(): Promise<{
+    available: boolean;
+    workspaceId: string | null;
+    summaries: readonly CaseProofSyntheticTrialCaseSummary[];
+  }>;
   getCaseProofSyntheticTrialOnboardingProgress?(): Promise<{
     available: boolean;
     progress: CaseProofSyntheticTrialOnboardingProgress | null;
@@ -237,6 +243,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
     typeof (gates as Record<string, unknown>).labDirectoryEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).externalExchangeEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialWorkspaceEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).syntheticCaseSummariesEnabled !== "boolean" ||
     (gates as Record<string, unknown>).productionEnabled !== false ||
     typeof actions !== "object" ||
     actions === null ||
@@ -265,6 +272,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
       labDirectoryEnabled: typedGates.labDirectoryEnabled,
       externalExchangeEnabled: typedGates.externalExchangeEnabled,
       syntheticTrialWorkspaceEnabled: typedGates.syntheticTrialWorkspaceEnabled,
+      syntheticCaseSummariesEnabled: typedGates.syntheticCaseSummariesEnabled,
       productionEnabled: false
     },
     actions: {
@@ -297,6 +305,46 @@ function parseCaseProofSyntheticTrialWorkspace(value: unknown): CaseProofSynthet
     environment: "demo",
     synthetic: true,
     membershipRole: "owner"
+  };
+}
+
+function parseCaseProofSyntheticTrialCaseSummary(value: unknown): CaseProofSyntheticTrialCaseSummary {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial case summary response");
+  }
+  const source = value as Record<string, unknown>;
+  if (
+    Object.keys(source).length !== 7 ||
+    typeof source.summaryId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(source.summaryId) ||
+    typeof source.displayOrder !== "number" ||
+    !Number.isSafeInteger(source.displayOrder) ||
+    source.displayOrder < 1 ||
+    source.displayOrder > 3 ||
+    typeof source.summaryLabel !== "string" ||
+    source.summaryLabel.trim() !== source.summaryLabel ||
+    source.summaryLabel.length < 1 ||
+    source.summaryLabel.length > 120 ||
+    typeof source.caseType !== "string" ||
+    source.caseType.trim() !== source.caseType ||
+    source.caseType.length < 1 ||
+    source.caseType.length > 80 ||
+    !["needs_review", "ready", "completed"].includes(String(source.workflowStatus)) ||
+    !["routine", "urgent", "rush"].includes(String(source.priority)) ||
+    !["missing_information", "ready_for_review", "reference_complete"].includes(
+      String(source.readinessStatus)
+    )
+  ) {
+    throw new Error("Malformed synthetic trial case summary response");
+  }
+  return {
+    summaryId: source.summaryId,
+    displayOrder: source.displayOrder,
+    summaryLabel: source.summaryLabel,
+    caseType: source.caseType,
+    workflowStatus: source.workflowStatus as CaseProofSyntheticTrialCaseSummary["workflowStatus"],
+    priority: source.priority as CaseProofSyntheticTrialCaseSummary["priority"],
+    readinessStatus: source.readinessStatus as CaseProofSyntheticTrialCaseSummary["readinessStatus"]
   };
 }
 
@@ -684,6 +732,34 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         method: "DELETE",
         headers: { "If-Match": `"${workspaceId}"` }
       });
+    },
+    getCaseProofSyntheticTrialCaseSummaries: async () => {
+      try {
+        const response = await request<{ workspaceId: unknown; summaries: unknown }>(
+          "/v1/caseproof/synthetic-trial-workspace/case-summaries"
+        );
+        if (
+          typeof response.workspaceId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(response.workspaceId) ||
+          !Array.isArray(response.summaries) ||
+          response.summaries.length !== 3
+        ) {
+          throw new Error("Malformed synthetic trial case summary response");
+        }
+        const summaries = response.summaries.map(parseCaseProofSyntheticTrialCaseSummary);
+        if (
+          new Set(summaries.map((summary) => summary.summaryId)).size !== summaries.length ||
+          summaries.some((summary, index) => summary.displayOrder !== index + 1)
+        ) {
+          throw new Error("Malformed synthetic trial case summary response");
+        }
+        return { available: true, workspaceId: response.workspaceId, summaries };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspaceId: null, summaries: [] };
+        }
+        throw error;
+      }
     },
     getCaseProofSyntheticTrialOnboardingProgress: async () => {
       try {

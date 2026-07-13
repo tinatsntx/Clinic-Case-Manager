@@ -13,6 +13,8 @@ The visible product is now consolidated around one self-guided path: CaseProof o
 
 CCM Patients must remain visibly usable while canonical iPhone patient sync is unavailable. The Dashboard may show a clearly labeled, deduplicated count derived from active synced CDL identifiers, and that count must open the existing read-only case-derived directory, patient detail, and linked case path. Overlapping patient loads must be ordered so stale responses cannot replace newer results. This fallback must not invent an iPhone snapshot, add patient seed rows, enable patient writes, or change PHI/production posture.
 
+The first actor-scoped synthetic case-visibility capability is now a local candidate. Creating a synthetic trial workspace provisions exactly three separate minimized case summaries, and the Trial Workbench renders them through a backend-auth-derived route without coupling them to global CCM `cdl_cases`. The runtime gate defaults off and is prohibited in production. This proves a safe visible bridge from workspace onboarding to case review, not production case storage, real-case isolation, PHI readiness, or exchange.
+
 ## Why this vision exists
 
 Clinic Case Manager started as the doctor-office / clinic-side command center for dental-lab case work. The next product direction is larger:

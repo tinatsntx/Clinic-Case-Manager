@@ -110,6 +110,7 @@ describe("CaseProof runtime posture route", () => {
         labDirectoryEnabled: true,
         externalExchangeEnabled: true,
         syntheticTrialWorkspaceEnabled: true,
+        syntheticCaseSummariesEnabled: false,
         productionEnabled: false
       },
       actions: {
@@ -207,6 +208,7 @@ describe("CaseProof runtime posture route", () => {
         labDirectoryEnabled: true,
         externalExchangeEnabled: false,
         syntheticTrialWorkspaceEnabled: true,
+        syntheticCaseSummariesEnabled: false,
         productionEnabled: false
       },
       actions: {

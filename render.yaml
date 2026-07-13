@@ -13,9 +13,9 @@ services:
       - key: AI_IMPORT_FALLBACK_ENABLED
         value: "true"
       - key: OPENAI_MODEL
-        value: gpt-5.5
+        value: gpt-5.6-sol
       - key: OPENAI_MODEL_FALLBACKS
-        value: gpt-5.2,gpt-4.1
+        value: gpt-5.6-terra,gpt-5.5
       - key: REQUEST_TIMEOUT_MS
         value: "90000"
       - key: MAX_RETRIES

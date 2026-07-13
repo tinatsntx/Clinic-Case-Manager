@@ -27,10 +27,10 @@ test("falls back when configured OpenAI model is unavailable", async (t) => {
     const body = JSON.parse(String(options.body));
     triedModels.push(body.model);
 
-    if (body.model === "gpt-5.5") {
+    if (body.model === "gpt-5.6-sol") {
       return new Response(JSON.stringify({
         error: {
-          message: "The model 'gpt-5.5' does not exist or you do not have access to it."
+          message: "The model 'gpt-5.6-sol' does not exist or you do not have access to it."
         }
       }), {
         status: 404,
@@ -65,8 +65,8 @@ test("falls back when configured OpenAI model is unavailable", async (t) => {
     config: {
       openAIApiKey: "test-key",
       openAIBaseUrl: "https://api.openai.com/v1",
-      openAIModel: "gpt-5.5",
-      openAIModelFallbacks: ["gpt-5.2"],
+      openAIModel: "gpt-5.6-sol",
+      openAIModelFallbacks: ["gpt-5.6-terra"],
       requestTimeoutMs: 20_000,
       maxRetries: 0
     },
@@ -74,16 +74,18 @@ test("falls back when configured OpenAI model is unavailable", async (t) => {
     requestId: "test-request"
   });
 
-  assert.deepEqual(triedModels, ["gpt-5.5", "gpt-5.2"]);
+  assert.deepEqual(triedModels, ["gpt-5.6-sol", "gpt-5.6-terra"]);
   assert.equal(result.patient_name, "DOE, JOHN");
 });
 
 test("prompt directs lab-card extraction to header crop panels", async (t) => {
   const originalFetch = globalThis.fetch;
   let capturedPrompt = "";
+  let capturedRequestBody;
 
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(String(options.body));
+    capturedRequestBody = body;
     capturedPrompt = body.messages[1].content.find((item) => item.type === "text").text;
 
     return new Response(JSON.stringify({
@@ -113,7 +115,7 @@ test("prompt directs lab-card extraction to header crop panels", async (t) => {
     config: {
       openAIApiKey: "test-key",
       openAIBaseUrl: "https://api.openai.com/v1",
-      openAIModel: "gpt-5.2",
+      openAIModel: "gpt-5.6-sol",
       openAIModelFallbacks: [],
       requestTimeoutMs: 20_000,
       maxRetries: 0
@@ -126,4 +128,7 @@ test("prompt directs lab-card extraction to header crop panels", async (t) => {
   assert.match(capturedPrompt, /CONTRAST-ENHANCED HEADER CROP/);
   assert.match(capturedPrompt, /CARD FOCUS CROP/);
   assert.match(capturedPrompt, /CARD FOCUS OCR FROM FULL\/CARD\/HEADER PANELS/);
+  const imageInput = capturedRequestBody.messages[1].content.find((item) => item.type === "image_url");
+  assert.equal(imageInput.image_url.detail, "auto");
+  assert.equal("temperature" in capturedRequestBody, false);
 });

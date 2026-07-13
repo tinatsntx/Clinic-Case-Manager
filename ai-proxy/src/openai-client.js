@@ -300,7 +300,6 @@ function buildRequestBody({ payload, model, structuredOutput }) {
   });
   const body = {
     model,
-    temperature: 0,
     store: false,
     messages: [
       {
@@ -316,7 +315,7 @@ function buildRequestBody({ payload, model, structuredOutput }) {
             type: "image_url",
             image_url: {
               url: `data:image/jpeg;base64,${payload.imageBase64}`,
-              detail: "high"
+              detail: "auto"
             }
           }
         ]

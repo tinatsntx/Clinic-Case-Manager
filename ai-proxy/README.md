@@ -13,8 +13,8 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
    - `cp .env.example .env`
 2. Set `OPENAI_API_KEY` in `.env`.
    - Set `AI_PROXY_BEARER_TOKEN` in `.env` for any non-local or shared deployment.
-   - Optional: set `OPENAI_MODEL` (default is `gpt-5.5`).
-   - Optional: set `OPENAI_MODEL_FALLBACKS` as a comma-separated fallback list (default is `gpt-5.2,gpt-4.1`).
+   - Optional: set `OPENAI_MODEL` (default is `gpt-5.6-sol`).
+   - Optional: set `OPENAI_MODEL_FALLBACKS` as a comma-separated fallback list (default is `gpt-5.6-terra,gpt-5.5`).
    - Optional limits: `MAX_IMAGE_BYTES` (default 8388608) and `MAX_BODY_BYTES` (default 16777216).
 3. Start:
    - `npm start`
@@ -28,6 +28,7 @@ Service default port is `8787` and should be configured in app settings as:
 - Logs only include operational metadata (counts, durations, status codes).
 - Raw OCR text and image bytes are never logged.
 - OpenAI calls set `store: false`.
+- Images use `detail: auto`; GPT-5.6 treats this as original-resolution analysis to preserve small handwriting.
 - When `AI_PROXY_BEARER_TOKEN` is configured, callers must send `Authorization: Bearer <token>`.
 
 ## Contract

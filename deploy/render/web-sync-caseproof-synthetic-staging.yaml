@@ -110,7 +110,7 @@ services:
       - key: OPERATIONAL_ASSET_SYNC_ENABLED
         value: "false"
       - key: CASEPROOF_LAB_DIRECTORY_ENABLED
-        value: "false"
+        value: "true"
       - key: CASEPROOF_EXTERNAL_EXCHANGE_ENABLED
         value: "false"
       - key: AI_EXTRACT_ENABLED

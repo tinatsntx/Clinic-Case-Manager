@@ -103,6 +103,22 @@ function smokeSummaryIds(role: SmokeRole) {
   );
 }
 
+function smokeLabEntry(role: SmokeRole) {
+  return {
+    id:
+      role === "admin"
+        ? "44444444-4444-4444-8444-444444444444"
+        : "55555555-5555-4555-8555-555555555555",
+    entryKind: "unmanaged_lab",
+    displayName: "Synthetic Review Lab",
+    connectionStatus: "active",
+    caseProofVerificationStatus: "not_applicable",
+    manualPacketAllowed: true,
+    seamlessExchangeEligible: false,
+    synthetic: true
+  };
+}
+
 function createSmokeReviewProgress(role: SmokeRole) {
   const workspaceId = smokeWorkspaceIds[role];
   const progress = smokeSummaryIds(role).map((summaryId, index) => ({
@@ -194,7 +210,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         syntheticTrialWorkspaceEnabled: true,
         syntheticCaseSummariesEnabled: true,
         syntheticTrialReviewProgressEnabled: true,
-        labDirectoryEnabled: false,
+        labDirectoryEnabled: true,
         externalExchangeEnabled: false,
         productionEnabled: false
       },
@@ -223,6 +239,23 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   }
   if (url.pathname.startsWith("/v1/audit/cdl-cases/")) {
     return Promise.resolve(json({ data: smokeAuditEvents }));
+  }
+  if (url.pathname === "/v1/caseproof/lab-directory" || url.pathname.startsWith("/v1/caseproof/lab-directory/")) {
+    if (init.method && init.method !== "GET") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ error: "active_account_required" }, { status: 403 }));
+    }
+    const entry = smokeLabEntry(identityRole);
+    if (url.pathname === "/v1/caseproof/lab-directory") {
+      return Promise.resolve(json({ entries: [entry] }));
+    }
+    return Promise.resolve(
+      url.pathname.endsWith(`/${entry.id}`)
+        ? json({ entry })
+        : json({ error: "not_found" }, { status: 404 })
+    );
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace") {
     if (init.method === "POST") {
@@ -503,6 +536,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("OIDC PKCE same-actor viewer identity override");
     expect(report).toContain("OIDC PKCE synthetic lab participant identity override");
     expect(report).toContain("synthetic-only OIDC MFA runtime posture");
+    expect(report).toContain("operator one-lab manual-review route");
     expect(report).toContain("viewer/operator/admin role matrix and metadata-only audit");
     expect(report).toContain("report-back prerequisite gate");
     expect(report).toContain("operator packet review exact 3x5 checkpoints");

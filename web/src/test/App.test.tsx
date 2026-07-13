@@ -1444,13 +1444,13 @@ describe("Clinic Case Manager web app", () => {
     ] as unknown as CaseProofAccountScope[];
     const labEntries = [
       {
-        id: "lab.synthetic-ready",
-        entryKind: "caseproof_lab",
-        displayName: "Synthetic Ready Lab",
-        connectionStatus: "connected",
-        caseProofVerificationStatus: "verified",
+        id: "lab.synthetic-review",
+        entryKind: "unmanaged_lab",
+        displayName: "Synthetic Review Lab",
+        connectionStatus: "active",
+        caseProofVerificationStatus: "not_applicable",
         manualPacketAllowed: true,
-        seamlessExchangeEligible: true,
+        seamlessExchangeEligible: false,
         synthetic: true,
         patientData: "SYNTHETIC, S5678",
         attachmentData: "attachment-do-not-render",
@@ -2934,7 +2934,10 @@ describe("Clinic Case Manager web app", () => {
     expect(within(accounts).getByText("operator")).toBeInTheDocument();
     const labs = within(accountsAndLabs).getByRole("region", { name: "CaseProof labs section" });
     expect(within(labs).getByRole("heading", { name: "Labs" })).toBeInTheDocument();
-    expect(within(labs).getByText("1 verified / 1 manual packet / 1 seamless candidate")).toBeInTheDocument();
+    expect(within(labs).getByText("0 verified / 1 manual packet / 0 seamless candidates")).toBeInTheDocument();
+    expect(within(labs).getByText("Synthetic Review Lab")).toBeInTheDocument();
+    expect(within(labs).getByText("Human review only")).toBeInTheDocument();
+    expect(within(labs).getByText(/seamless exchange is unavailable/i)).toBeInTheDocument();
     expect(within(labs).getByText("Read-only")).toBeInTheDocument();
 
     const workflow = within(mainSurface).getByRole("region", { name: "CaseProof synthetic demo workflow section" });

@@ -11,6 +11,7 @@ const workspaceId = "00000000-0000-0000-0000-000000000901";
 const membershipId = "00000000-0000-0000-0000-000000000902";
 const participantMembershipId = "00000000-0000-0000-0000-000000000903";
 const invitationId = "00000000-0000-4000-8000-000000000904";
+const syntheticLabId = "00000000-0000-4000-8000-000000000905";
 const now = "2026-07-10T12:00:00.000Z";
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
 const onboardingSteps = [
@@ -137,6 +138,24 @@ function insertedMembershipRow(
     role,
     status: "active",
     deleted_at: null
+  };
+}
+
+function syntheticLabRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: syntheticLabId,
+    created_by_account_id: workspaceId,
+    entry_kind: "unmanaged_lab",
+    display_name: "Synthetic Review Lab",
+    connection_status: "active",
+    caseproof_verification_status: "not_applicable",
+    owning_account_id: null,
+    linked_caseproof_account_id: null,
+    synthetic: true,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+    ...overrides
   };
 }
 
@@ -583,6 +602,105 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(ambiguousPool.queries[3].text)).toBe("ROLLBACK");
   });
 
+  it("creates the opt-in synthetic manual lab route in the same transaction", async () => {
+    const pool = new QueueingPool([], (text, values) => {
+      if (/INSERT\s+INTO\s+caseproof_accounts/iu.test(text)) return [insertedAccountRow(String(values?.[0]))];
+      if (/INSERT\s+INTO\s+caseproof_account_memberships/iu.test(text)) {
+        return [insertedMembershipRow(String(values?.[0]), String(values?.[1]))];
+      }
+      if (/INSERT\s+INTO\s+caseproof_lab_directory_entries/iu.test(text)) {
+        return [syntheticLabRow({ id: values?.[0], created_by_account_id: values?.[1] })];
+      }
+      return [];
+    });
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: false,
+      syntheticLabRouteEnabled: true
+    });
+
+    const result = await store.createForActor(actorId);
+    expect(result).toMatchObject({ status: "created" });
+    expect(normalizedSql(pool.queries[5].text)).toContain("FROM caseproof_lab_directory_entries");
+    expect(normalizedSql(pool.queries[6].text)).toContain("INSERT INTO caseproof_lab_directory_entries");
+    expect(pool.queries[6].values?.[1]).toBe(result.status === "created" ? result.workspace.workspaceId : null);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("rolls back a newly inserted synthetic lab route when a later case-summary write fails", async () => {
+    const pool = new QueueingPool([], (text, values) => {
+      if (/INSERT\s+INTO\s+caseproof_accounts/iu.test(text)) {
+        return [insertedAccountRow(String(values?.[0]))];
+      }
+      if (/INSERT\s+INTO\s+caseproof_account_memberships/iu.test(text)) {
+        return [insertedMembershipRow(String(values?.[0]), String(values?.[1]))];
+      }
+      if (/SELECT[\s\S]+FROM\s+caseproof_lab_directory_entries/iu.test(text)) return [];
+      if (/INSERT\s+INTO\s+caseproof_lab_directory_entries/iu.test(text)) {
+        return [syntheticLabRow({ id: values?.[0], created_by_account_id: values?.[1] })];
+      }
+      if (/INSERT\s+INTO\s+caseproof_synthetic_trial_case_summaries/iu.test(text)) return [];
+      return [];
+    });
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      syntheticLabRouteEnabled: true
+    });
+
+    await expect(store.createForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    const labInsertIndex = pool.queries.findIndex((query) =>
+      /INSERT\s+INTO\s+caseproof_lab_directory_entries/iu.test(query.text)
+    );
+    const summaryInsertIndex = pool.queries.findIndex((query) =>
+      /INSERT\s+INTO\s+caseproof_synthetic_trial_case_summaries/iu.test(query.text)
+    );
+    expect(labInsertIndex).toBeGreaterThan(-1);
+    expect(summaryInsertIndex).toBeGreaterThan(labInsertIndex);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("resumes only with exactly one valid opt-in synthetic manual lab route", async () => {
+    const pool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [syntheticLabRow()]
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: false,
+      syntheticLabRouteEnabled: true
+    });
+
+    await expect(store.createForActor(actorId)).resolves.toMatchObject({ status: "existing" });
+    expect(pool.queries.some((query) => /INSERT\s+INTO\s+caseproof_lab_directory_entries/iu.test(query.text))).toBe(false);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("rolls back opt-in create/resume for duplicate or malformed synthetic lab routes", async () => {
+    const duplicatePool = new QueueingPool([[], [], [candidateRow()], [syntheticLabRow(), syntheticLabRow({ id: "00000000-0000-4000-8000-000000000906" })]]);
+    const duplicateStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(duplicatePool, {
+      caseSummariesEnabled: false,
+      syntheticLabRouteEnabled: true
+    });
+    await expect(duplicateStore.createForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(duplicatePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const malformedPool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [syntheticLabRow(), syntheticLabRow({
+        id: "00000000-0000-4000-8000-000000000907",
+        display_name: "Unexpected Synthetic Lab"
+      })]
+    ]);
+    const malformedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool, {
+      caseSummariesEnabled: false,
+      syntheticLabRouteEnabled: true
+    });
+    await expect(malformedStore.createForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(malformedPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
   it("keeps workspace creation/reset owner-only and rejects already-active participants", async () => {
     const operatorCandidate = candidateRow({}, {
       membership_id: participantMembershipId,
@@ -613,6 +731,46 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       )
     ).resolves.toEqual({ status: "already_active" });
     expect(normalizedSql(acceptPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("retires the exact opt-in synthetic manual lab route during reset", async () => {
+    const pool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [syntheticLabRow()],
+      [{ id: syntheticLabId, connection_status: "inactive", deleted_at: now }],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ table_exists: false }],
+      [{ table_exists: false }],
+      [],
+      [{ table_exists: false }],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ id: workspaceId }],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: false,
+      syntheticLabRouteEnabled: true
+    });
+
+    await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
+    expect(normalizedSql(pool.queries[3].text)).toContain("FROM caseproof_lab_directory_entries");
+    expect(normalizedSql(pool.queries[4].text)).toContain("UPDATE caseproof_lab_directory_entries");
+    expect(pool.queries[4].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("rolls back reset when the opt-in synthetic lab route is ambiguous", async () => {
+    const pool = new QueueingPool([[], [], [candidateRow()], [syntheticLabRow(), syntheticLabRow({ id: "00000000-0000-4000-8000-000000000906" })], []]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: false,
+      syntheticLabRouteEnabled: true
+    });
+
+    await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "ambiguous" });
+    expect(pool.queries.some((query) => /UPDATE\s+caseproof_lab_directory_entries/iu.test(query.text))).toBe(false);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
   });
 
   it("creates, reads, and revokes one owner invitation without passing the raw claim code to SQL", async () => {

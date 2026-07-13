@@ -60,6 +60,7 @@ type CaseProofSyntheticTrialWorkspaceStoreClient =
   | CaseProofSyntheticTrialWorkspaceStoreConnectionProvider;
 
 const DEMO_ACCOUNT_DISPLAY_NAME = "CaseProof Trial Workspace";
+const SYNTHETIC_LAB_DISPLAY_NAME = "Synthetic Review Lab";
 const INVITATION_TABLE = "caseproof_synthetic_trial_invitations";
 const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
 const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
@@ -208,6 +209,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     private readonly options: Readonly<{
       caseSummariesEnabled: boolean;
       reviewProgressEnabled?: boolean;
+      syntheticLabRouteEnabled?: boolean;
       generateInvitationClaimCode?: () => string;
     }> = {
       caseSummariesEnabled: false,
@@ -248,7 +250,10 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         const summariesReady =
           !this.options.caseSummariesEnabled ||
           (await ensureCaseSummaries(transactionClient, access.workspace.workspaceId));
-        return summariesReady
+        const labRouteReady =
+          !this.options.syntheticLabRouteEnabled ||
+          (await ensureSyntheticLabRoute(transactionClient, access.workspace.workspaceId));
+        return summariesReady && labRouteReady
           ? commitTransaction(createResult("existing", access.workspace))
           : rollbackTransaction(createResult("ambiguous"));
       }
@@ -299,6 +304,13 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
 
       if (
+        this.options.syntheticLabRouteEnabled &&
+        !(await ensureSyntheticLabRoute(transactionClient, workspaceId))
+      ) {
+        return rollbackTransaction(createResult("ambiguous"));
+      }
+
+      if (
         this.options.caseSummariesEnabled &&
         !(await insertCaseSummaries(transactionClient, workspaceId))
       ) {
@@ -330,6 +342,24 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
       if (ownerAccess.workspace.workspaceId !== expectedWorkspaceId) {
         return rollbackTransaction(resetResult("stale"));
+      }
+
+      if (this.options.syntheticLabRouteEnabled) {
+        const labRows = await transactionClient.query(
+          syntheticLabRouteSelectSql(),
+          [ownerAccess.workspace.workspaceId]
+        );
+        if (!isExactActiveSyntheticLabRoute(labRows.rows, ownerAccess.workspace.workspaceId)) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
+
+        const retiredLab = await transactionClient.query(
+          syntheticLabRouteRetireSql(),
+          [ownerAccess.workspace.workspaceId]
+        );
+        if (!isRetiredSyntheticLabRoute(retiredLab.rows, labRows.rows[0]?.id)) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       const activeMemberships = await transactionClient.query(
@@ -1230,6 +1260,118 @@ function activeDemoWorkspaceCandidatesSql(): string {
             AND membership.status = 'active'
             AND membership.deleted_at IS NULL
           ORDER BY membership.account_id ASC, membership.id ASC`;
+}
+
+function syntheticLabRouteSelectSql(): string {
+  return `SELECT id,
+                 created_by_account_id,
+                 entry_kind,
+                 display_name,
+                 connection_status,
+                 caseproof_verification_status,
+                 owning_account_id,
+                 linked_caseproof_account_id,
+                 synthetic,
+                 created_at,
+                 updated_at,
+                 deleted_at
+          FROM caseproof_lab_directory_entries
+          WHERE created_by_account_id = $1
+          ORDER BY id ASC`;
+}
+
+function syntheticLabRouteInsertSql(): string {
+  return `INSERT INTO caseproof_lab_directory_entries (
+            id,
+            created_by_account_id,
+            entry_kind,
+            display_name,
+            connection_status,
+            caseproof_verification_status,
+            owning_account_id,
+            linked_caseproof_account_id,
+            synthetic,
+            created_at,
+            updated_at,
+            deleted_at
+          ) VALUES (
+            $1, $2, 'unmanaged_lab', '${SYNTHETIC_LAB_DISPLAY_NAME}', 'active',
+            'not_applicable', NULL, NULL, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
+          )
+          RETURNING id,
+                    created_by_account_id,
+                    entry_kind,
+                    display_name,
+                    connection_status,
+                    caseproof_verification_status,
+                    owning_account_id,
+                    linked_caseproof_account_id,
+                    synthetic,
+                    created_at,
+                    updated_at,
+                    deleted_at`;
+}
+
+function syntheticLabRouteRetireSql(): string {
+  return `UPDATE caseproof_lab_directory_entries
+          SET connection_status = 'inactive',
+              updated_at = CURRENT_TIMESTAMP,
+              deleted_at = CURRENT_TIMESTAMP
+          WHERE created_by_account_id = $1
+            AND entry_kind = 'unmanaged_lab'
+            AND display_name = '${SYNTHETIC_LAB_DISPLAY_NAME}'
+            AND connection_status = 'active'
+            AND caseproof_verification_status = 'not_applicable'
+            AND owning_account_id IS NULL
+            AND linked_caseproof_account_id IS NULL
+            AND synthetic = TRUE
+            AND deleted_at IS NULL
+          RETURNING id, connection_status, deleted_at`;
+}
+
+async function ensureSyntheticLabRoute(
+  client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
+  workspaceId: string
+): Promise<boolean> {
+  const existing = await client.query(syntheticLabRouteSelectSql(), [workspaceId]);
+  if (existing.rows.length === 0) {
+    const inserted = await client.query(syntheticLabRouteInsertSql(), [randomUUID(), workspaceId]);
+    return isExactActiveSyntheticLabRoute(inserted.rows, workspaceId);
+  }
+  return isExactActiveSyntheticLabRoute(existing.rows, workspaceId);
+}
+
+function isExactActiveSyntheticLabRoute(rows: QueryRow[], workspaceId: string): boolean {
+  if (rows.length !== 1) return false;
+  const row = rows[0];
+  return (
+    UUID_PATTERN.test(String(row.id ?? "")) &&
+    row.created_by_account_id === workspaceId &&
+    row.entry_kind === "unmanaged_lab" &&
+    row.display_name === SYNTHETIC_LAB_DISPLAY_NAME &&
+    row.connection_status === "active" &&
+    row.caseproof_verification_status === "not_applicable" &&
+    row.owning_account_id === null &&
+    row.linked_caseproof_account_id === null &&
+    row.synthetic === true &&
+    row.deleted_at === null &&
+    isValidTimestamp(row.created_at) &&
+    isValidTimestamp(row.updated_at)
+  );
+}
+
+function isRetiredSyntheticLabRoute(rows: QueryRow[], expectedId: unknown): boolean {
+  return (
+    rows.length === 1 &&
+    rows[0]?.id === expectedId &&
+    rows[0]?.connection_status === "inactive" &&
+    isValidTimestamp(rows[0]?.deleted_at)
+  );
+}
+
+function isValidTimestamp(value: unknown): boolean {
+  return (value instanceof Date && !Number.isNaN(value.getTime())) ||
+    (typeof value === "string" && !Number.isNaN(Date.parse(value)));
 }
 
 function onboardingProgressSelectSql(): string {

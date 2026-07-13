@@ -306,7 +306,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).toHaveBeenCalledTimes(1);
     expect(
       within(runtime).getByText(
-        "Synthetic workspace and three read-only case summaries created for this signed-in user. No clinic case, claim code, upload, route, or send channel was created."
+        "Synthetic workspace, three read-only case summaries, and one manual-review lab preview created for this signed-in user. No clinic case, claim code, upload, routing decision, exchange, or send channel was created."
       )
     ).toBeInTheDocument();
     expect(
@@ -330,7 +330,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(runtime).queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument();
     expect(
       within(runtime).getByText(
-        "Backend synthetic workspace reset. Its demo account and owner membership are inactive; any browser-local demo draft was left unchanged."
+        "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; any browser-local demo draft was left unchanged."
       )
     ).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();

@@ -21,6 +21,7 @@ function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
     CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
     CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
     CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true",
+    CASEPROOF_LAB_DIRECTORY_ENABLED: "true",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true",
     SEED_SYNTHETIC_DATA: "true",
     ...overrides
@@ -317,6 +318,7 @@ describe("app config", () => {
       "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=true",
       { CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false" }
     ],
+    ["CASEPROOF_LAB_DIRECTORY_ENABLED=true", { CASEPROOF_LAB_DIRECTORY_ENABLED: "false" }],
     ["SEED_SYNTHETIC_DATA=true", { SEED_SYNTHETIC_DATA: "false" }]
   ])("rejects synthetic staging unless %s", (expectedRequirement, overrides) => {
     expect(() => loadConfig(syntheticStagingEnv(overrides))).toThrow(expectedRequirement);

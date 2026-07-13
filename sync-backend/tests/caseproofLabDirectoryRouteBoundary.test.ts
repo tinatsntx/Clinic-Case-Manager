@@ -199,13 +199,19 @@ describe("CaseProof lab-directory route boundary", () => {
     ]);
   });
 
-  it("keeps production flag enablement out of non-test runtime and deployment files", () => {
+  it("limits lab-directory enablement to isolated synthetic staging", () => {
+    const syntheticOnlyFiles = new Set([
+      "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
+      "docker-compose.web-sync.synthetic-staging.yml",
+      "sync-backend/src/config.ts"
+    ]);
     const guardedFiles = trackedFiles().filter(
       (file) =>
         !file.startsWith("sync-backend/tests/") &&
         !file.startsWith("docs/") &&
         file !== "CHATGPT_CODEX_HANDOFF.md" &&
-        file !== "MASTER_GOAL_PROMPT.md"
+        file !== "MASTER_GOAL_PROMPT.md" &&
+        !syntheticOnlyFiles.has(file)
     );
 
     expect(
@@ -217,5 +223,23 @@ describe("CaseProof lab-directory route boundary", () => {
         { label: "caseProofLabDirectoryEnabled: true", pattern: /\bcaseProofLabDirectoryEnabled\s*:\s*true\b/u }
       ])
     ).toEqual([]);
+
+    expect(repoFile("sync-backend/src/config.ts")).toContain(
+      "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_LAB_DIRECTORY_ENABLED=true."
+    );
+    expect(repoFile("docker-compose.web-sync.synthetic-staging.yml")).toContain(
+      'CASEPROOF_LAB_DIRECTORY_ENABLED: "true"'
+    );
+    expect(repoFile("deploy/render/web-sync-caseproof-synthetic-staging.yaml")).toMatch(
+      /key:\s*CASEPROOF_LAB_DIRECTORY_ENABLED\s+value:\s*"true"/u
+    );
+    for (const productionManifest of [
+      "deploy/render/web-sync-prod-rehearsal.yaml",
+      "deploy/render/web-sync-phi-production.yaml"
+    ]) {
+      expect(repoFile(productionManifest)).toMatch(
+        /key:\s*CASEPROOF_LAB_DIRECTORY_ENABLED\s+value:\s*"false"/u
+      );
+    }
   });
 });

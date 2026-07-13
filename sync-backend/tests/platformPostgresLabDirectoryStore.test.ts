@@ -405,6 +405,11 @@ describe("Postgres CaseProof lab directory store", () => {
       "sync-backend/src/routes/caseProofLabDirectory.ts"
     ]);
     expect(routeRuntimeMatches).toEqual(["sync-backend/src/routes/caseProofLabDirectory.ts"]);
-    expect(runtimeSources).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED\s*=\s*true/iu);
+    const syntheticStagingRequirement =
+      "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_LAB_DIRECTORY_ENABLED=true.";
+    expect(readRepoFile("sync-backend/src/config.ts")).toContain(syntheticStagingRequirement);
+    expect(runtimeSources.replace(syntheticStagingRequirement, "")).not.toMatch(
+      /CASEPROOF_LAB_DIRECTORY_ENABLED\s*=\s*true/iu
+    );
   });
 });

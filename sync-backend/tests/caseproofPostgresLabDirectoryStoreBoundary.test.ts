@@ -182,6 +182,10 @@ describe("CaseProof Postgres lab directory store boundary", () => {
       { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "caseProofPostgresLabDirectoryStore" }
     ]);
     expect(findTokenUses(runtimeRouteSurfaceFiles(), deniedRouteTokens)).toEqual([
+      {
+        relativePath: "scripts/web-sync-caseproof-synthetic-staging-smoke.mjs",
+        token: "/v1/caseproof/lab-directory"
+      },
       { relativePath: "sync-backend/src/app.ts", token: "registerCaseProofLabDirectory" },
       { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "/v1/caseproof/lab-directory" },
       { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "registerCaseProofLabDirectory" },

@@ -229,7 +229,8 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
       migrationPath,
       "scripts/web-sync-db-restore-drill.mjs",
       "scripts/web-sync-caseproof-synthetic-staging-rollback.mjs",
-      "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts"
+      "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts",
+      "sync-backend/src/platform/caseProofPostgresSyntheticTrialWorkspaceStore.ts"
     ]);
     const runtimeFiles = runtimeFilesForLabDirectory();
     const filesToScanForTableUse = runtimeFiles.filter((relativePath) => !allowedTableReferences.has(relativePath));
@@ -245,6 +246,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
         relativePath !== "sync-backend/src/app.ts" &&
         relativePath !== "sync-backend/src/routes/caseProofLabDirectory.ts" &&
         ![
+          "scripts/web-sync-caseproof-synthetic-staging-smoke.mjs",
           "sync-backend/src/platform/labDirectory.ts",
           "sync-backend/src/platform/labDirectoryApiDto.ts",
           "sync-backend/src/platform/labDirectoryApiPolicy.ts",

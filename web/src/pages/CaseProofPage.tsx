@@ -617,7 +617,7 @@ function formatLabRouteSummary(
   const verified = labDirectoryEntries.filter((entry) => entry.caseProofVerificationStatus === "verified").length;
   const manual = labDirectoryEntries.filter((entry) => entry.manualPacketAllowed).length;
   const seamless = labDirectoryEntries.filter((entry) => entry.seamlessExchangeEligible).length;
-  return `${countText(verified, "verified")} / ${countText(manual, "manual packet")} / ${countText(seamless, "seamless candidate")}`;
+  return `${verified} verified / ${countText(manual, "manual packet")} / ${countText(seamless, "seamless candidate")}`;
 }
 
 function MiniRow({
@@ -5226,7 +5226,7 @@ export function CaseProofPage({
       setTrialWorkspaceRuntime({ status: "ready", workspace: result.workspace });
       setTrialWorkspaceRuntimeFeedback(
         result.created
-          ? "Synthetic workspace and three read-only case summaries created for this signed-in user. No clinic case, claim code, upload, route, or send channel was created."
+          ? "Synthetic workspace, three read-only case summaries, and one manual-review lab preview created for this signed-in user. No clinic case, claim code, upload, routing decision, exchange, or send channel was created."
           : "Existing synthetic workspace restored for this signed-in user. No duplicate workspace was created."
       );
       setPendingRuntimeCreateDraft({
@@ -5316,7 +5316,7 @@ export function CaseProofPage({
       setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
       setTrialReviewProgressFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
-        "Backend synthetic workspace reset. Its demo account and owner membership are inactive; any browser-local demo draft was left unchanged."
+        "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; any browser-local demo draft was left unchanged."
       );
       await onRefreshReadiness?.();
     } catch {
@@ -6085,7 +6085,7 @@ export function CaseProofPage({
             contextLabel: "Access path",
             contextValue: "Manual claim code",
             boundaryLabel:
-              "Synthetic data only. No public link, delivery channel, recipient identity, clinic case, upload, route, approval, or send state is created.",
+              "Synthetic data only. No public link, delivery channel, recipient identity, clinic case, upload, routing decision, approval, or send state is created.",
             tone: "neutral",
             disabled: true
           };
@@ -6102,7 +6102,7 @@ export function CaseProofPage({
           contextValue: trialWorkspaceRuntimeSummary.status,
           boundaryLabel:
             trialWorkspaceRuntimeFeedback ??
-            "Synthetic data only. Join is manual-code-only with no public link or delivery path, and no clinic case, upload, route, approval, or send state is created.",
+            "Synthetic data only. Join is manual-code-only with no public link or delivery path, and no clinic case, upload, routing decision, approval, or send state is created.",
           tone: "warn",
           disabled: trialWorkspaceLifecycleBusy
         };
@@ -6825,7 +6825,7 @@ export function CaseProofPage({
             {currentTrialWorkspaceRuntime.status === "ready"
               ? `The backend stores only this synthetic demo workspace with ${
                   activeTrialWorkspaceMembershipRole === "operator" ? "operator" : "owner"
-                } membership plus bounded onboarding, review, report-back, and claim-handoff records. No case, upload, route, or delivery channel is created.`
+                } membership plus bounded onboarding, review, report-back, claim-handoff records, and one synthetic manual-review lab preview. No case, upload, routing decision, exchange, or delivery channel is created.`
               : "No backend workspace, account, membership, invite, or delivery state is created."}
             {syntheticDraftPersistenceAllowed
               ? " Local saving stores only a fixed synthetic packet label, save time, and guided-step pointer in this browser."
@@ -9817,7 +9817,7 @@ export function CaseProofPage({
           <div className="section-heading">
             <div>
               <h2>Labs</h2>
-              <span>Read-only directory posture for CaseProof and unmanaged lab routes.</span>
+              <span>Read-only directory entries and manual-review routing posture.</span>
             </div>
             <StatusPill tone={labDirectoryEntries?.length ? "good" : labDirectoryError ? "danger" : "neutral"}>
               {labDirectoryStatus({ labDirectoryEntries, labDirectoryError }).status}
@@ -9827,9 +9827,28 @@ export function CaseProofPage({
             <MiniRow
               label="Route posture"
               status={formatLabRouteSummary(labDirectoryEntries, labDirectoryError)}
-              detail="Names and identifiers stay out of this module summary."
+              detail="Only minimized directory metadata is shown; account identifiers stay hidden."
               tone={labDirectoryEntries?.length ? "good" : labDirectoryError ? "danger" : "neutral"}
             />
+            {labDirectoryEntries?.map((entry) => (
+              <MiniRow
+                key={entry.id}
+                label={entry.displayName}
+                status={
+                  entry.seamlessExchangeEligible
+                    ? "Seamless candidate"
+                    : entry.manualPacketAllowed
+                      ? "Human review only"
+                      : "Not selectable"
+                }
+                detail={`${entry.synthetic ? "Synthetic" : "Directory"} ${entry.entryKind.replace(/_/gu, " ")}. ${
+                  entry.seamlessExchangeEligible
+                    ? "Eligibility is informational; no exchange action is available."
+                    : "Manual packet preview only; seamless exchange is unavailable."
+                }`}
+                tone={entry.manualPacketAllowed ? "good" : "neutral"}
+              />
+            ))}
             <MiniRow
               label="Directory safety"
               status="Read-only"

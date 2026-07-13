@@ -177,7 +177,8 @@ function postgresCaseProofExternalExchangeDraftStore(
 function postgresCaseProofSyntheticTrialWorkspaceStore(
   databaseUrl: string,
   caseSummariesEnabled: boolean,
-  reviewProgressEnabled: boolean
+  reviewProgressEnabled: boolean,
+  syntheticLabRouteEnabled: boolean
 ): ClosableCaseProofSyntheticTrialWorkspaceStore {
   const pool = new Pool({
     connectionString: databaseUrl,
@@ -185,7 +186,7 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   });
   const workspaceStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
     pool,
-    { caseSummariesEnabled, reviewProgressEnabled }
+    { caseSummariesEnabled, reviewProgressEnabled, syntheticLabRouteEnabled }
   ) as ClosableCaseProofSyntheticTrialWorkspaceStore;
   workspaceStore.close = () => pool.end();
   return workspaceStore;
@@ -229,7 +230,8 @@ export function buildApp({
       ? postgresCaseProofSyntheticTrialWorkspaceStore(
           config.databaseUrl,
           config.caseProofSyntheticCaseSummariesEnabled,
-          config.caseProofSyntheticTrialReviewProgressEnabled
+          config.caseProofSyntheticTrialReviewProgressEnabled,
+          config.caseProofSyntheticStagingEnabled && config.caseProofLabDirectoryEnabled
         )
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =

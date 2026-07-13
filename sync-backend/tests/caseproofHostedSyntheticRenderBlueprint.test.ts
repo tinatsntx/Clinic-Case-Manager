@@ -184,7 +184,6 @@ describe("dormant hosted CaseProof synthetic Render Blueprint", () => {
       "PATIENT_SYNC_ENABLED",
       "TASK_ITEM_SYNC_ENABLED",
       "OPERATIONAL_ASSET_SYNC_ENABLED",
-      "CASEPROOF_LAB_DIRECTORY_ENABLED",
       "CASEPROOF_EXTERNAL_EXCHANGE_ENABLED",
       "AI_EXTRACT_ENABLED",
       "OIDC_AUTH_DIAGNOSTICS_ENABLED"
@@ -193,6 +192,7 @@ describe("dormant hosted CaseProof synthetic Render Blueprint", () => {
     for (const key of disabledFlags) {
       expectValue(backend, key, '"false"');
     }
+    expectValue(backend, "CASEPROOF_LAB_DIRECTORY_ENABLED", '"true"');
   });
 
   it("keeps static web OIDC/trial settings non-secret and synthetic", () => {

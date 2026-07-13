@@ -434,6 +434,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=true."
       );
     }
+    if (!caseProofLabDirectoryEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_LAB_DIRECTORY_ENABLED=true."
+      );
+    }
     if (!seedSyntheticData) {
       throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires SEED_SYNTHETIC_DATA=true.");
     }

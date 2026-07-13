@@ -21,12 +21,15 @@ function safeEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 const sourceSnapshot = {
-  contractVersion: 1,
+  contractVersion: 3,
   cdlCases: 3,
   auditEvents: 7,
   caseProofAccounts: 2,
   caseProofMemberships: 3,
-  caseProofLabDirectoryEntries: 0,
+  caseProofLabDirectoryEntries: 2,
+  caseProofActiveSyntheticLabDirectoryEntries: 0,
+  caseProofRetiredSyntheticLabDirectoryEntries: 2,
+  caseProofRetiredSyntheticLabWorkspaceCount: 2,
   caseProofExternalExchangeDrafts: 0,
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
@@ -41,6 +44,7 @@ const sourceSnapshot = {
   schemaFingerprint: "11111111111111111111111111111111",
   accountFingerprint: "22222222222222222222222222222222",
   membershipFingerprint: "33333333333333333333333333333333",
+  labDirectoryFingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   onboardingFingerprint: "44444444444444444444444444444444",
   reviewProgressFingerprint: "77777777777777777777777777777777",
   reportBackFingerprint: "88888888888888888888888888888888",
@@ -248,6 +252,7 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(report).toContain("exact isolated stack identity");
     expect(report).toContain("required tables present in backup");
     expect(report).toContain("post-rehearsal trial-progress reset evidence");
+    expect(report).toContain("synthetic lab-route retirement evidence");
     expect(report).not.toMatch(/https?:\/\//u);
     expect(report).not.toContain("abcdef0123456789");
     expect(report).not.toContain("11111111111111111111111111111111");
@@ -316,6 +321,32 @@ describe("CaseProof synthetic staging rollback", () => {
       expect(result.ok).toBe(false);
       expect(result.failures).toContain(
         `Database snapshot ${key} did not reflect the post-rehearsal workspace reset.`
+      );
+      expect(fake.calls.map(callKind)).not.toContain("dump");
+    }
+  });
+
+  it("requires every synthetic lab route to be retired after reset", async () => {
+    const { runSyntheticStagingRollback } = await loadRollback();
+    for (const snapshot of [
+      { ...sourceSnapshot, caseProofActiveSyntheticLabDirectoryEntries: 1 },
+      { ...sourceSnapshot, caseProofRetiredSyntheticLabDirectoryEntries: 1 },
+      { ...sourceSnapshot, caseProofRetiredSyntheticLabWorkspaceCount: 1 },
+      { ...sourceSnapshot, caseProofLabDirectoryEntries: 3 }
+    ]) {
+      const fake = createFakeDirectSpawnRunner({ snapshots: [snapshot] });
+      const result = await runSyntheticStagingRollback(
+        safeEnv(),
+        fake.run,
+        readyFetch,
+        async (fetchImpl) => {
+          await fetchImpl("http://localhost:8789/health");
+        }
+      );
+
+      expect(result.ok).toBe(false);
+      expect(result.failures).toContain(
+        "Database snapshot synthetic lab-directory retirement evidence was invalid."
       );
       expect(fake.calls.map(callKind)).not.toContain("dump");
     }

@@ -361,7 +361,11 @@ describe("CaseProof lab-directory import boundary", () => {
       ])
     ).toEqual([
       { relativePath: approvedStorePath, token: "caseproof_lab_directory_entries" },
-      { relativePath: approvedStorePath, token: "PostgresCaseProofLabDirectoryStore" }
+      { relativePath: approvedStorePath, token: "PostgresCaseProofLabDirectoryStore" },
+      {
+        relativePath: "sync-backend/src/platform/caseProofPostgresSyntheticTrialWorkspaceStore.ts",
+        token: "caseproof_lab_directory_entries"
+      }
     ]);
     expect(
       findTokenUses(webRuntimeFiles, [

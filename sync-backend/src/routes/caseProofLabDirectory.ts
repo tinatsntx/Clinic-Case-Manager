@@ -31,6 +31,20 @@ async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
 }
 
+function protectActorScopedResponse(reply: FastifyReply): void {
+  reply.header("Cache-Control", "no-store, private");
+  const vary = new Set(
+    String(reply.getHeader("Vary") ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean)
+  );
+  vary.add("Authorization");
+  vary.add("X-Dev-User");
+  vary.add("X-Dev-Role");
+  reply.header("Vary", Array.from(vary).join(", "));
+}
+
 function evaluateDisabledGate(
   config: AppConfig,
   operation: CaseProofLabDirectoryApiOperation
@@ -121,6 +135,7 @@ export function registerCaseProofLabDirectoryRoutes(
       preHandler: requireRole(config, "viewer")
     },
     async (request, reply) => {
+      protectActorScopedResponse(reply);
       const activeAccountScope = await activeScopeForActor(accountStore, request.actor!.id);
       const policy = evaluateAuthorizedPolicy(config, activeAccountScope, "list");
       if (policy.status !== "allowed") {
@@ -147,6 +162,7 @@ export function registerCaseProofLabDirectoryRoutes(
       preHandler: requireRole(config, "viewer")
     },
     async (request, reply) => {
+      protectActorScopedResponse(reply);
       const entryId = request.params.entryId;
       const activeAccountScope = await activeScopeForActor(accountStore, request.actor!.id);
       const policy = evaluateAuthorizedPolicy(config, activeAccountScope, "detail", entryId);

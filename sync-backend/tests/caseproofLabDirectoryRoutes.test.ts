@@ -264,6 +264,10 @@ describe("CaseProof lab-directory routes", () => {
       });
 
       expect(response.statusCode).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(response.headers.vary).toContain("Authorization");
+      expect(response.headers.vary).toContain("X-Dev-User");
+      expect(response.headers.vary).toContain("X-Dev-Role");
       expectOnlyListMembershipLookups(accountStore, [actorUserId]);
       expect(labDirectoryStore.listLookups).toEqual([accountIds.doctorOfficeAccountId]);
       expect(labDirectoryStore.detailLookups).toEqual([]);
@@ -359,6 +363,10 @@ describe("CaseProof lab-directory routes", () => {
       });
 
       expect(response.statusCode).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(response.headers.vary).toContain("Authorization");
+      expect(response.headers.vary).toContain("X-Dev-User");
+      expect(response.headers.vary).toContain("X-Dev-Role");
       expectOnlyListMembershipLookups(accountStore, [actorUserId]);
       expect(labDirectoryStore.detailLookups).toEqual([
         [accountIds.doctorOfficeAccountId, "lab-synthetic-caseproof-verified"]

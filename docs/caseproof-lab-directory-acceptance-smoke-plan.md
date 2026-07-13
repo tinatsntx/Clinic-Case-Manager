@@ -1,9 +1,9 @@
 # CaseProof Lab Directory Acceptance Smoke Plan
 
 Generated: 2026-06-19
-Updated: 2026-06-20
+Updated: 2026-07-13
 
-Status: synthetic acceptance smoke checks implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, internal read-only backend API routes, and Settings read-only web display/client now exist. The Dashboard may expose only the compact `Open CaseProof module` shortcut and no lab-directory detail, and this smoke proof does not add auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: synthetic acceptance smoke checks remain implemented in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`, and isolated synthetic staging now exercises the same read-only route/display against one bounded `Synthetic Review Lab` fixture owned by each synthetic trial workspace. The schema, restore drill, default-disabled flag, read-only Postgres store, internal GET routes, Settings display/client, private cache posture, live closed-method probes, and exact-stack browser path are covered. The Dashboard may expose only the compact `Open CaseProof module` shortcut and no lab-directory detail. This staging proof adds no production flag enablement, public/no-login link, lab exchange, upload/storage, AI/model call, clinical case, routing decision, real lab data, or PHI behavior.
 
 ## Purpose
 
@@ -58,7 +58,7 @@ Proof:
 
 ### Stage 3 - disabled flag proof
 
-Runtime flag `CASEPROOF_LAB_DIRECTORY_ENABLED=false` remains default false.
+Runtime flag `CASEPROOF_LAB_DIRECTORY_ENABLED=false` remains the default and the required production/PHI posture. It is true only in the isolated synthetic-staging profiles where the exact workspace fixture lifecycle is also enabled.
 
 Proof:
 
@@ -99,7 +99,9 @@ Proof:
 - active account scope required;
 - no global entry lookup;
 - response uses minimized DTO fields only;
+- actor-scoped responses are `Cache-Control: no-store, private` and vary on authorization/dev identity headers;
 - no POST, PUT, PATCH, or DELETE route exists.
+- exact-stack smoke sends POST, PUT, PATCH, and DELETE to both paths, requires 404, then proves the GET result is unchanged.
 
 ### Stage 6 - web client proof
 
@@ -164,6 +166,7 @@ The lab-directory feature is not acceptance-smoke complete until all of these pa
 - backend and web builds;
 - docker compose config;
 - secret and PHI-shaped scans.
+- exact-stack OIDC/MFA API and production-browser rehearsal, rollback/restore, reset/reseed, privacy-log review, and scoped teardown.
 
 ## Failure And Abort Criteria
 
@@ -220,12 +223,12 @@ This approval covers only synthetic test/smoke checks. It does not approve produ
 
 ## Current Boundary Proof
 
-At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, approved read-only Postgres store, internal read-only backend API routes, approved no-argument web client method, Settings read-only display, and test-only synthetic acceptance smoke proof exist. The repo should still have no:
+At this checkpoint, the schema, restore-drill count layer, default-disabled flag scaffold, approved read-only Postgres store, internal read-only backend API routes, approved no-argument web client method, Settings read-only display, test-only acceptance proof, and isolated exact-stack proof exist. The separate synthetic workspace lifecycle may create and retire only its one fixed unmanaged-lab fixture when both synthetic staging and lab-directory gates are enabled. The lab-directory store and routes remain read-only. The repo should still have no:
 
 - additional web lab-directory client method beyond the approved no-argument read-only method;
 - additional web lab-directory display beyond the approved Settings display.
 
-The store is wired only through `sync-backend/src/app.ts`, `sync-backend/src/routes/caseProofLabDirectory.ts`, and the approved Settings web display/client path behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`. It remains unwired from other routes, services, web code, seeds, production enablement, writes, lab exchange, public/no-login links, and PHI behavior.
+The read-only store is wired only through `sync-backend/src/app.ts`, `sync-backend/src/routes/caseProofLabDirectory.ts`, and the approved Settings/CaseProof display-client path. `CASEPROOF_LAB_DIRECTORY_ENABLED=false` remains the default and production/PHI requirement; only isolated synthetic staging sets it true alongside the exact synthetic workspace fixture lifecycle. No lab-directory write route, general seed, production enablement, lab exchange, public/no-login link, or PHI behavior exists.
 
 ## Static Guard
 

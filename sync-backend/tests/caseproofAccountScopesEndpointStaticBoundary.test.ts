@@ -5,13 +5,18 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const routePath = "sync-backend/src/routes/caseProofAccountScopes.ts";
+const repoFileCache = new Map<string, string>();
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
 }
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(pathFor(relativePath), "utf8");
+  const cached = repoFileCache.get(relativePath);
+  if (cached !== undefined) return cached;
+  const source = readFileSync(pathFor(relativePath), "utf8");
+  repoFileCache.set(relativePath, source);
+  return source;
 }
 
 function relativeRepoPath(absolutePath: string): string {

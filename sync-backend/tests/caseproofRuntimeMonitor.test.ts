@@ -50,7 +50,7 @@ function safeRuntimePosture() {
     auth: { mode: "oidc", mfa: "verified" },
     gates: {
       accountsEnabled: true,
-      labDirectoryEnabled: false,
+      labDirectoryEnabled: true,
       externalExchangeEnabled: false,
       syntheticTrialWorkspaceEnabled: true,
       syntheticCaseSummariesEnabled: true,

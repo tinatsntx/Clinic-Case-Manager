@@ -86,7 +86,7 @@ const SELF_GUIDED_EVALUATION_STEPS = [
 ];
 const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /favicon.ico",
-  "404 /v1/caseproof/lab-directory",
+  "403 /v1/caseproof/lab-directory",
   "404 /v1/sync/doctor-contacts",
   "404 /v1/sync/iphone-dashboard",
   "404 /v1/sync/patients",
@@ -464,12 +464,36 @@ async function openCaseProof(page, stage) {
 
 async function assertCaseProofReferenceReadiness(page, stage) {
   const readiness = page.getByRole("region", { name: "CaseProof readiness status" });
+  const runtimePosture = readiness.getByText("Runtime posture", { exact: true }).locator("..");
   if (stage) stage.value = "CaseProof synthetic staging posture";
-  await waitForVisible(readiness.getByText("Synthetic staging", { exact: true }));
+  await waitForVisible(runtimePosture.getByText("Synthetic staging", { exact: true }));
   if (stage) stage.value = "CaseProof identity posture";
-  await waitForVisible(readiness.getByText(/Synthetic-only; OIDC\/MFA verified\./u));
+  await waitForVisible(runtimePosture.getByText(/Synthetic-only; OIDC\/MFA verified\./u));
   if (stage) stage.value = "CaseProof closed-boundary posture";
-  await waitForVisible(readiness.getByText(/Sending closed; uploads closed; AI closed; production closed\./u));
+  await waitForVisible(runtimePosture.getByText(/Sending closed; uploads closed; AI closed; production closed\./u));
+}
+
+async function assertSyntheticLabDirectoryProof(page, stage) {
+  if (stage) stage.value = "Synthetic Review Lab directory proof";
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const labDirectory = page.getByRole("region", { name: "CaseProof lab directory", exact: true });
+  await waitForVisible(labDirectory);
+  const rows = labDirectory.locator("tbody tr");
+  assert.equal(await rows.count(), 1, "Synthetic staging did not expose exactly one lab-directory entry.");
+  const row = rows.first();
+  await waitForVisible(row.getByText("Synthetic Review Lab", { exact: true }));
+  await waitForVisible(row.getByText("Allowed candidate", { exact: true }));
+  await waitForVisible(row.getByText("Not eligible", { exact: true }));
+  await waitForVisible(row.getByText("Synthetic", { exact: true }));
+  assert.equal(await labDirectory.getByRole("button").count(), 0, "Lab directory exposed an action button.");
+  assert.equal(await labDirectory.getByRole("link").count(), 0, "Lab directory exposed an action link.");
+
+  const humanReview = page.getByRole("region", { name: "CaseProof human review proof", exact: true });
+  await waitForVisible(humanReview.getByText("Staff review required", { exact: true }));
+  await waitForVisible(humanReview.getByText("No exchange action", { exact: true }));
+
+  await page.getByRole("button", { name: "CaseProof", exact: true }).click();
+  await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
 }
 
 async function resetWorkspaceIfPresent(page) {
@@ -757,6 +781,7 @@ async function runOperatorJourney(page, stage) {
     await (await waitForVisible(create)).click();
     workspaceActive = true;
     await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
+    await assertSyntheticLabDirectoryProof(page, stage);
     stage.value = "operator onboarding continuation";
     await waitForVisible(
       trialEntry.getByRole("heading", { name: "Continue Getting Started", exact: true })
@@ -2043,12 +2068,17 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
       if (response.status() >= 500) serverErrors += 1;
     });
     const journeyResult = await journey(page, stage);
-    stage.value = "browser safety assertions";
+    stage.value = "browser approved-target safety assertion";
     assert.equal(blockedRequests, 0, "Browser attempted a request outside the approved synthetic target.");
+    stage.value = "browser mutation-allowlist safety assertion";
     assert.equal(blockedMutations, 0, "Browser attempted a mutation outside the synthetic lifecycle allowlist.");
+    stage.value = "browser client-response safety assertion";
     assert.equal(clientErrors, 0, "Browser received an unexpected client error response.");
+    stage.value = "browser console safety assertion";
     assert.equal(consoleErrors, 0, "Browser console emitted an error.");
+    stage.value = "browser page-error safety assertion";
     assert.equal(pageErrors, 0, "Browser page emitted an unhandled runtime error.");
+    stage.value = "browser server-response safety assertion";
     assert.equal(serverErrors, 0, "Browser received an unexpected server error response.");
     return journeyResult;
   } finally {

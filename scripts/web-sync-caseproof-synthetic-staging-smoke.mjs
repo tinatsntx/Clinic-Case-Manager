@@ -30,6 +30,7 @@ const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
 const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
+const LAB_DIRECTORY_PATH = "/v1/caseproof/lab-directory";
 export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   "POST /synthetic-oidc/token",
   "POST /v1/cdl-cases",
@@ -45,7 +46,15 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `PATCH ${INVITE_PREVIEW_PATH}`,
   `DELETE ${INVITE_PREVIEW_PATH}`,
   `POST ${INVITATION_PATH}`,
-  `POST ${INVITATION_ACCEPT_PATH}`
+  `POST ${INVITATION_ACCEPT_PATH}`,
+  `POST ${LAB_DIRECTORY_PATH}`,
+  `PUT ${LAB_DIRECTORY_PATH}`,
+  `PATCH ${LAB_DIRECTORY_PATH}`,
+  `DELETE ${LAB_DIRECTORY_PATH}`,
+  `POST ${LAB_DIRECTORY_PATH}/:uuid`,
+  `PUT ${LAB_DIRECTORY_PATH}/:uuid`,
+  `PATCH ${LAB_DIRECTORY_PATH}/:uuid`,
+  `DELETE ${LAB_DIRECTORY_PATH}/:uuid`
 ]);
 const REPORT_BACK_CHOICES = {
   workflowClarity: "clear",
@@ -362,6 +371,36 @@ function assertClosedInvitePreview(result) {
   );
 }
 
+function assertSyntheticManualLabDirectory(result, label) {
+  expectStatus(result, 200, label);
+  const entries = result.json?.entries;
+  requireCondition(Array.isArray(entries) && entries.length === 1, `${label} did not return exactly one lab.`);
+  const entry = entries[0];
+  requireUuid(entry?.id, `${label} did not return a UUID lab identifier.`);
+  requireCondition(
+    Object.keys(entry).sort().join(",") ===
+      [
+        "caseProofVerificationStatus",
+        "connectionStatus",
+        "displayName",
+        "entryKind",
+        "id",
+        "manualPacketAllowed",
+        "seamlessExchangeEligible",
+        "synthetic"
+      ].sort().join(",") &&
+      entry.entryKind === "unmanaged_lab" &&
+      entry.displayName === "Synthetic Review Lab" &&
+      entry.connectionStatus === "active" &&
+      entry.caseProofVerificationStatus === "not_applicable" &&
+      entry.manualPacketAllowed === true &&
+      entry.seamlessExchangeEligible === false &&
+      entry.synthetic === true,
+    `${label} did not preserve the minimized synthetic manual-review route.`
+  );
+  return entry;
+}
+
 export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetch) {
   if (!plan.ok) return { ok: false, checks: [], failures: plan.failures.map((failure) => failure.name) };
   const checks = [];
@@ -370,6 +409,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   let sameActorViewerToken;
   let participantOperatorToken;
   let workspaceId;
+  let operatorLabDirectoryEntryId;
   let invitationId;
   let invitationClaimCode;
   let operatorSummaryIds = [];
@@ -455,7 +495,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         posture?.gates?.syntheticTrialWorkspaceEnabled === true &&
         posture?.gates?.syntheticCaseSummariesEnabled === true &&
         posture?.gates?.syntheticTrialReviewProgressEnabled === true &&
-        posture?.gates?.labDirectoryEnabled === false &&
+        posture?.gates?.labDirectoryEnabled === true &&
         posture?.gates?.externalExchangeEnabled === false &&
         posture?.gates?.productionEnabled === false &&
         posture?.actions?.workspaceResetAvailable === true &&
@@ -571,6 +611,66 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
 
     const invite = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITE_PREVIEW_PATH);
     assertClosedInvitePreview(invite);
+  });
+
+  await check("operator one-lab manual-review route", async () => {
+    requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for lab routing.");
+    const listed = await authenticatedRequest(fetchImpl, plan, operatorToken, LAB_DIRECTORY_PATH);
+    const entry = assertSyntheticManualLabDirectory(listed, "Operator synthetic lab directory");
+    operatorLabDirectoryEntryId = entry.id;
+
+    const detail = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      `${LAB_DIRECTORY_PATH}/${operatorLabDirectoryEntryId}`
+    );
+    expectStatus(detail, 200, "Operator synthetic lab detail");
+    requireCondition(
+      JSON.stringify(detail.json?.entry) === JSON.stringify(entry),
+      "Operator synthetic lab detail did not match the minimized list DTO."
+    );
+
+    const spoofed = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      `${LAB_DIRECTORY_PATH}?accountId=00000000-0000-4000-8000-000000000099`
+    );
+    const spoofedEntry = assertSyntheticManualLabDirectory(spoofed, "Operator account-spoof-resistant lab directory");
+    requireCondition(
+      spoofedEntry.id === operatorLabDirectoryEntryId,
+      "A client account query changed the actor-scoped lab directory."
+    );
+
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const listMutation = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        operatorToken,
+        LAB_DIRECTORY_PATH,
+        { method }
+      );
+      expectStatus(listMutation, 404, `${method} synthetic lab directory list`);
+      const detailMutation = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        operatorToken,
+        `${LAB_DIRECTORY_PATH}/${operatorLabDirectoryEntryId}`,
+        { method }
+      );
+      expectStatus(detailMutation, 404, `${method} synthetic lab directory detail`);
+    }
+
+    const unchanged = await authenticatedRequest(fetchImpl, plan, operatorToken, LAB_DIRECTORY_PATH);
+    const unchangedEntry = assertSyntheticManualLabDirectory(
+      unchanged,
+      "Operator synthetic lab directory after closed write methods"
+    );
+    requireCondition(
+      unchangedEntry.id === operatorLabDirectoryEntryId,
+      "Closed lab-directory write methods changed the actor-scoped route."
+    );
   });
 
   await check("actor-scoped synthetic case summaries", async () => {
@@ -885,6 +985,20 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       Boolean(participantOperatorToken && workspaceId),
       "Accepted participant workspace was unavailable for its persisted trial."
     );
+    const participantLabs = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      LAB_DIRECTORY_PATH
+    );
+    const participantLab = assertSyntheticManualLabDirectory(
+      participantLabs,
+      "Participant synthetic lab directory"
+    );
+    requireCondition(
+      participantLab.id === operatorLabDirectoryEntryId,
+      "Participant lab routing did not remain scoped to the claimed workspace."
+    );
     const onboarding = await authenticatedRequest(
       fetchImpl,
       plan,
@@ -1051,6 +1165,12 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       adminWorkspaceId !== workspaceId,
       "Admin workspace was not independent from the operator workspace."
     );
+    const adminLabs = await authenticatedRequest(fetchImpl, plan, tokens.admin, LAB_DIRECTORY_PATH);
+    const adminLab = assertSyntheticManualLabDirectory(adminLabs, "Admin independent synthetic lab directory");
+    requireCondition(
+      adminLab.id !== operatorLabDirectoryEntryId,
+      "Independent actor lab routing crossed workspace scope."
+    );
     const adminOwnedSummaries = await authenticatedRequest(
       fetchImpl,
       plan,
@@ -1154,6 +1274,12 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     expectStatus(adminReviewAfterReset, 404, "Admin packet review progress after own reset");
     const adminReportBackAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
     expectStatus(adminReportBackAfterReset, 404, "Admin report-back after own reset");
+    const adminLabsAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, LAB_DIRECTORY_PATH);
+    expectStatus(adminLabsAfterReset, 403, "Admin lab directory after own reset");
+    requireCondition(
+      adminLabsAfterReset.json?.error === "active_account_required",
+      "Admin lab directory did not fail closed after its workspace reset."
+    );
 
     const operatorWorkspace = await authenticatedRequest(fetchImpl, plan, operatorToken, WORKSPACE_PATH);
     expectStatus(operatorWorkspace, 200, "Operator workspace retained after cross-actor reset attempts");
@@ -1182,6 +1308,12 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       expectStatus(reviewAfterReset, 404, "Operator packet review progress after reset");
       const reportBackAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
       expectStatus(reportBackAfterReset, 404, "Operator report-back after reset");
+      const labsAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, LAB_DIRECTORY_PATH);
+      expectStatus(labsAfterReset, 403, "Operator lab directory after reset");
+      requireCondition(
+        labsAfterReset.json?.error === "active_account_required",
+        "Operator lab directory did not fail closed after reset."
+      );
       if (participantOperatorToken) {
         const participantWorkspaceAfterReset = await authenticatedRequest(
           fetchImpl,
@@ -1226,6 +1358,17 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
           REPORT_BACK_PATH
         );
         expectStatus(participantReportBackAfterReset, 404, "Participant report-back after owner reset");
+        const participantLabsAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          LAB_DIRECTORY_PATH
+        );
+        expectStatus(participantLabsAfterReset, 403, "Participant lab directory after owner reset");
+        requireCondition(
+          participantLabsAfterReset.json?.error === "active_account_required",
+          "Participant lab directory did not fail closed after owner reset."
+        );
         if (invitationClaimCode) {
           const revokedClaim = await authenticatedRequest(
             fetchImpl,

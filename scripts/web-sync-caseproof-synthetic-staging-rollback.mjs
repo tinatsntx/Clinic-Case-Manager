@@ -48,6 +48,9 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofAccounts",
   "caseProofMemberships",
   "caseProofLabDirectoryEntries",
+  "caseProofActiveSyntheticLabDirectoryEntries",
+  "caseProofRetiredSyntheticLabDirectoryEntries",
+  "caseProofRetiredSyntheticLabWorkspaceCount",
   "caseProofExternalExchangeDrafts",
   "caseProofOnboardingRows",
   "caseProofReviewProgressRows",
@@ -65,6 +68,9 @@ const REQUIRED_POPULATED_KEYS = [
   "auditEvents",
   "caseProofAccounts",
   "caseProofMemberships",
+  "caseProofLabDirectoryEntries",
+  "caseProofRetiredSyntheticLabDirectoryEntries",
+  "caseProofRetiredSyntheticLabWorkspaceCount",
   "caseProofInvitationRows",
   "caseProofRevokedInvitationRows",
   "caseProofSyntheticCaseSummaries",
@@ -81,6 +87,7 @@ const SNAPSHOT_FINGERPRINT_KEYS = [
   "schemaFingerprint",
   "accountFingerprint",
   "membershipFingerprint",
+  "labDirectoryFingerprint",
   "onboardingFingerprint",
   "reviewProgressFingerprint",
   "reportBackFingerprint",
@@ -92,12 +99,45 @@ const SNAPSHOT_KEYS = ["contractVersion", ...SNAPSHOT_COUNT_KEYS, ...SNAPSHOT_FI
 const FINGERPRINT_PATTERN = /^[0-9a-f]{32}$/u;
 
 const SNAPSHOT_SQL = `SELECT json_build_object(
-  'contractVersion', 1,
+  'contractVersion', 3,
   'cdlCases', (SELECT count(*) FROM cdl_cases),
   'auditEvents', (SELECT count(*) FROM audit_events),
   'caseProofAccounts', (SELECT count(*) FROM caseproof_accounts),
   'caseProofMemberships', (SELECT count(*) FROM caseproof_account_memberships),
   'caseProofLabDirectoryEntries', (SELECT count(*) FROM caseproof_lab_directory_entries),
+  'caseProofActiveSyntheticLabDirectoryEntries', (
+    SELECT count(*) FROM caseproof_lab_directory_entries
+    WHERE entry_kind = 'unmanaged_lab'
+      AND display_name = 'Synthetic Review Lab'
+      AND connection_status = 'active'
+      AND caseproof_verification_status = 'not_applicable'
+      AND owning_account_id IS NULL
+      AND linked_caseproof_account_id IS NULL
+      AND synthetic = TRUE
+      AND deleted_at IS NULL
+  ),
+  'caseProofRetiredSyntheticLabDirectoryEntries', (
+    SELECT count(*) FROM caseproof_lab_directory_entries
+    WHERE entry_kind = 'unmanaged_lab'
+      AND display_name = 'Synthetic Review Lab'
+      AND connection_status = 'inactive'
+      AND caseproof_verification_status = 'not_applicable'
+      AND owning_account_id IS NULL
+      AND linked_caseproof_account_id IS NULL
+      AND synthetic = TRUE
+      AND deleted_at IS NOT NULL
+  ),
+  'caseProofRetiredSyntheticLabWorkspaceCount', (
+    SELECT count(DISTINCT created_by_account_id) FROM caseproof_lab_directory_entries
+    WHERE entry_kind = 'unmanaged_lab'
+      AND display_name = 'Synthetic Review Lab'
+      AND connection_status = 'inactive'
+      AND caseproof_verification_status = 'not_applicable'
+      AND owning_account_id IS NULL
+      AND linked_caseproof_account_id IS NULL
+      AND synthetic = TRUE
+      AND deleted_at IS NOT NULL
+  ),
   'caseProofExternalExchangeDrafts', (SELECT count(*) FROM caseproof_external_exchange_drafts),
   'caseProofOnboardingRows', (SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress),
   'caseProofReviewProgressRows', (SELECT count(*) FROM caseproof_synthetic_trial_review_progress),
@@ -121,6 +161,10 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'membershipFingerprint', (
     SELECT md5(COALESCE(string_agg(account_id::text || ':' || user_id || ':' || role || ':' || status || ':' || synthetic::text, ',' ORDER BY account_id::text, user_id, role, status), ''))
     FROM caseproof_account_memberships
+  ),
+  'labDirectoryFingerprint', (
+    SELECT md5(COALESCE(string_agg(id::text || ':' || created_by_account_id::text || ':' || entry_kind || ':' || display_name || ':' || connection_status || ':' || caseproof_verification_status || ':' || synthetic::text || ':' || COALESCE(deleted_at::text, ''), ',' ORDER BY created_by_account_id::text, id::text), ''))
+    FROM caseproof_lab_directory_entries
   ),
   'onboardingFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' || review_demo_workflow::text || ':' || inspect_packet_readiness::text || ':' || review_closed_actions::text || ':' || identify_next_safe_action::text, ',' ORDER BY workspace_id::text, user_id), ''))
@@ -231,7 +275,7 @@ function parseSnapshot(stdout) {
   if (JSON.stringify(Object.keys(snapshot).sort()) !== JSON.stringify(SNAPSHOT_KEYS)) {
     throw new Error("Database snapshot contained unexpected evidence fields.");
   }
-  if (snapshot.contractVersion !== 1) {
+  if (snapshot.contractVersion !== 3) {
     throw new Error("Database snapshot contract version was invalid.");
   }
   for (const key of SNAPSHOT_COUNT_KEYS) {
@@ -251,6 +295,15 @@ function parseSnapshot(stdout) {
   }
   if (snapshot.caseProofActiveSyntheticCaseSummaries !== 0) {
     throw new Error("Database snapshot retained active synthetic case summaries after workspace reset.");
+  }
+  if (
+    snapshot.caseProofActiveSyntheticLabDirectoryEntries !== 0 ||
+    snapshot.caseProofRetiredSyntheticLabDirectoryEntries < 2 ||
+    snapshot.caseProofLabDirectoryEntries !== snapshot.caseProofRetiredSyntheticLabDirectoryEntries ||
+    snapshot.caseProofRetiredSyntheticLabDirectoryEntries !==
+      snapshot.caseProofRetiredSyntheticLabWorkspaceCount
+  ) {
+    throw new Error("Database snapshot synthetic lab-directory retirement evidence was invalid.");
   }
   if (
     snapshot.caseProofRevokedSyntheticCaseSummaries < 6 ||
@@ -510,6 +563,7 @@ export async function runSyntheticStagingRollback(
     sourceSnapshot = await captureSnapshot("Synthetic staging source metadata snapshot", run, env);
     checks.push("metadata-only source snapshot");
     checks.push("post-rehearsal trial-progress reset evidence");
+    checks.push("synthetic lab-route retirement evidence");
     assertNotInterrupted();
 
     candidateCleanupRequired = true;

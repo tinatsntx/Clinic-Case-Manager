@@ -392,7 +392,7 @@ function assertRuntimePosture(posture) {
     posture?.auth?.mode === "oidc" &&
     posture?.auth?.mfa === "verified" &&
     posture?.gates?.accountsEnabled === true &&
-    posture?.gates?.labDirectoryEnabled === false &&
+    posture?.gates?.labDirectoryEnabled === true &&
     posture?.gates?.externalExchangeEnabled === false &&
     posture?.gates?.syntheticTrialWorkspaceEnabled === true &&
     posture?.gates?.syntheticCaseSummariesEnabled === true &&

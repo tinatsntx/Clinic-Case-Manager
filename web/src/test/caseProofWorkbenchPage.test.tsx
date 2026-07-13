@@ -1216,6 +1216,185 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(screen.getByRole("region", { name: "CaseProof trial readout section" })).toHaveFocus();
   });
 
+  it("renders the synthetic workspace Trial Readout for valid partial progress without writes", async () => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const storageClear = vi.spyOn(Storage.prototype, "clear");
+    const fetchRequest = vi.spyOn(globalThis, "fetch");
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: ["intake", "evidence"]
+        })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const readout = screen.getByRole("region", { name: "Synthetic workspace Trial Readout" });
+    expect(await within(readout).findByText("7 of 15 recorded")).toBeInTheDocument();
+    const totals = readout.querySelector<HTMLElement>('[aria-label="Workspace Trial Readout totals"]');
+    if (!totals) throw new Error("Workspace Trial Readout totals were not rendered.");
+    expect(within(totals).getByText("Packets fully recorded").parentElement).toHaveTextContent("1 of 3");
+    expect(within(totals).getByText("Needs information").parentElement).toHaveTextContent("1");
+    expect(within(totals).getByText("Ready for review").parentElement).toHaveTextContent("1");
+    expect(within(totals).getByText("Reference complete").parentElement).toHaveTextContent("1");
+
+    const packetList = within(readout).getByRole("list", { name: "Workspace Trial Readout packets" });
+    const packetRows = within(packetList).getAllByRole("listitem");
+    expect(packetRows).toHaveLength(3);
+    expect(packetRows.map((row) => within(row).getByText(/^SYN-TRIAL-\d{3}$/u).textContent)).toEqual([
+      "SYN-TRIAL-001",
+      "SYN-TRIAL-002",
+      "SYN-TRIAL-003"
+    ]);
+    expect(within(packetRows[0]!).getByText("5 of 5 recorded")).toBeInTheDocument();
+    expect(within(packetRows[1]!).getByText("2 of 5 recorded")).toBeInTheDocument();
+    expect(within(packetRows[2]!).getByText("0 of 5 recorded")).toBeInTheDocument();
+    expect(within(packetRows[0]!).getByText("Crown", { exact: true })).toBeInTheDocument();
+    expect(within(packetRows[1]!).getByText("Bridge", { exact: true })).toBeInTheDocument();
+    expect(within(packetRows[2]!).getByText("Night guard", { exact: true })).toBeInTheDocument();
+    expect(within(packetRows[0]!).getByText("Needs information", { exact: true })).toBeInTheDocument();
+    expect(within(packetRows[1]!).getByText("Ready for review", { exact: true })).toBeInTheDocument();
+    expect(within(packetRows[2]!).getByText("Reference complete", { exact: true })).toBeInTheDocument();
+    expect(packetRows[0]).toHaveAttribute("aria-current", "true");
+    expect(within(packetRows[0]!).getByRole("button", { name: "Selected SYN-TRIAL-001" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    expect(within(readout).getByText("SYN-TRIAL-002 | Missing information")).toBeInTheDocument();
+    expect(within(readout).getByText("Resume SYN-TRIAL-002 at Missing information.")).toBeInTheDocument();
+    const filters = screen.getByRole("group", { name: "Synthetic packet filters" });
+    fireEvent.click(within(filters).getByRole("button", { name: "Needs info 1" }));
+    expect(within(filters).getByRole("button", { name: "Needs info 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    fireEvent.click(within(packetRows[1]!).getByRole("button", { name: "Inspect SYN-TRIAL-002" }));
+    expect(within(filters).getByRole("button", { name: "All 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(packetRows[1]).toHaveAttribute("aria-current", "true");
+    expect(within(packetRows[1]!).getByRole("button", { name: "Selected SYN-TRIAL-002" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("region", { name: "CaseProof case packets section" })).toHaveFocus();
+    expect(
+      within(screen.getByRole("region", { name: "Selected synthetic packet detail" })).getByRole(
+        "heading",
+        { name: "Demo bridge route review" }
+      )
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(readout).getByRole("button", { name: "Continue SYN-TRIAL-002" }));
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(guidedReview).getByRole("button", { name: "Open guided step 3: Missing information" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(
+      within(guidedReview).getByRole("heading", { name: "Check whether a human follow-up is needed." })
+    ).toHaveFocus();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+    expect(storageSet).not.toHaveBeenCalled();
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(storageClear).not.toHaveBeenCalled();
+    expect(fetchRequest).not.toHaveBeenCalled();
+  });
+
+  it("renders three complete packet rows and focuses the report-back checklist at 15 of 15", async () => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const readout = screen.getByRole("region", { name: "Synthetic workspace Trial Readout" });
+    expect(await within(readout).findByText("15 of 15 recorded")).toBeInTheDocument();
+    const totals = readout.querySelector<HTMLElement>('[aria-label="Workspace Trial Readout totals"]');
+    if (!totals) throw new Error("Workspace Trial Readout totals were not rendered.");
+    expect(within(totals).getByText("Packets fully recorded").parentElement).toHaveTextContent("3 of 3");
+    const packetRows = within(
+      within(readout).getByRole("list", { name: "Workspace Trial Readout packets" })
+    ).getAllByRole("listitem");
+    expect(packetRows).toHaveLength(3);
+    expect(packetRows.map((row) => within(row).getByText("5 of 5 recorded").textContent)).toEqual([
+      "5 of 5 recorded",
+      "5 of 5 recorded",
+      "5 of 5 recorded"
+    ]);
+    expect(within(readout).getByText("Prepare the trial report-back")).toBeInTheDocument();
+    const reportBackButton = within(readout).getByRole("button", { name: "Open Report-Back Checklist" });
+    expect(within(readout).queryByRole("button", { name: /Continue /u })).not.toBeInTheDocument();
+
+    fireEvent.click(reportBackButton);
+    expect(screen.getByRole("region", { name: "CaseProof trial report-back checklist" })).toHaveFocus();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+    expect(storageSet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["partial", reviewProgressRecords().slice(0, 2)],
+    [
+      "malformed",
+      reviewProgressRecords().map((entry, index) =>
+        index === 1 ? ({ ...entry, unexpected: "invalid" } as never) : entry
+      )
+    ]
+  ] as const)("renders only the unavailable readout for %s review state", async (_kind, progress) => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(progress),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const readout = screen.getByRole("region", { name: "Synthetic workspace Trial Readout" });
+    expect(await within(readout).findByText("Workspace readout unavailable")).toBeInTheDocument();
+    expect(
+      within(readout).getByText(
+        "The exact actor-scoped three-packet summary and review records could not be verified, so no fallback workspace totals, packet rows, or continuation are shown."
+      )
+    ).toBeInTheDocument();
+    expect(within(readout).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(readout).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readout).queryByText(/of 15 recorded/u)).not.toBeInTheDocument();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+    expect(storageSet).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["partial", reviewProgressRecords().slice(0, 2)],
     [

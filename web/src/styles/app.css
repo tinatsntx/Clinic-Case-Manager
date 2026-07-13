@@ -1754,6 +1754,131 @@ label {
   border-block: 1px solid var(--ccm-divider);
 }
 
+.caseproof-workspace-trial-readout {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 16px 0;
+  border-block: 1px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-trial-readout-heading,
+.caseproof-workspace-trial-readout-action {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.caseproof-workspace-trial-readout-heading > div,
+.caseproof-workspace-trial-readout-action > div,
+.caseproof-workspace-trial-readout-packet > div,
+.caseproof-workspace-trial-readout-unavailable {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-workspace-trial-readout-heading h3,
+.caseproof-workspace-trial-readout-heading p,
+.caseproof-workspace-trial-readout-action p {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.caseproof-workspace-trial-readout-heading h3 {
+  font-size: 1rem;
+}
+
+.caseproof-workspace-trial-readout-heading span,
+.caseproof-workspace-trial-readout-facts span,
+.caseproof-workspace-trial-readout-packet span,
+.caseproof-workspace-trial-readout-packet small,
+.caseproof-workspace-trial-readout-action span,
+.caseproof-workspace-trial-readout > small,
+.caseproof-workspace-trial-readout-unavailable span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+}
+
+.caseproof-workspace-trial-readout-heading p,
+.caseproof-workspace-trial-readout-action p,
+.caseproof-workspace-trial-readout-packet strong,
+.caseproof-workspace-trial-readout-packet small,
+.caseproof-workspace-trial-readout > small,
+.caseproof-workspace-trial-readout-unavailable span {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-workspace-trial-readout progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--ccm-primary-blue);
+}
+
+.caseproof-workspace-trial-readout-facts {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.caseproof-workspace-trial-readout-facts > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 3px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-trial-readout-packets {
+  min-width: 0;
+  display: grid;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-trial-readout-packet {
+  min-width: 0;
+  display: grid;
+  grid-template-columns:
+    minmax(175px, 1.2fr)
+    minmax(130px, 0.75fr)
+    minmax(145px, 0.85fr)
+    minmax(180px, 1fr)
+    minmax(150px, auto);
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-trial-readout-packet[aria-current="true"] {
+  padding-left: 10px;
+  border-left: 3px solid var(--ccm-primary-blue);
+  background: var(--ccm-selected-field);
+}
+
+.caseproof-workspace-trial-readout-packet button,
+.caseproof-workspace-trial-readout-action button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: normal;
+}
+
+.caseproof-workspace-trial-readout-action {
+  align-items: center;
+}
+
+.caseproof-workspace-trial-readout-unavailable {
+  padding-left: 12px;
+  border-left: 3px solid var(--ccm-divider);
+}
+
 .caseproof-trial-readout-handoff-heading {
   min-width: 0;
   display: flex;
@@ -4281,6 +4406,15 @@ textarea {
     grid-template-columns: 1fr;
   }
 
+  .caseproof-workspace-trial-readout-packet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .caseproof-workspace-trial-readout-packet button {
+    width: 100%;
+    grid-column: 1 / -1;
+  }
+
   .caseproof-workbench-detail {
     padding-top: 16px;
     padding-left: 0;
@@ -4593,6 +4727,20 @@ textarea {
 
   .caseproof-trial-readout-handoff-heading {
     display: grid;
+  }
+
+  .caseproof-workspace-trial-readout-heading,
+  .caseproof-workspace-trial-readout-action {
+    display: grid;
+  }
+
+  .caseproof-workspace-trial-readout-facts,
+  .caseproof-workspace-trial-readout-packet {
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-workspace-trial-readout-action .primary-button {
+    width: 100%;
   }
 
   .caseproof-review-continuation {

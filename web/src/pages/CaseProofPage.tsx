@@ -52,6 +52,7 @@ import {
   type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
 import { deriveCaseProofSyntheticTrialReviewQueue } from "../domain/caseProofSyntheticTrialReviewQueue";
+import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../domain/caseProofSyntheticTrialWorkspaceReadout";
 import {
   createSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraft
@@ -755,6 +756,15 @@ export function CaseProofPage({
     actorScopedTrialReviewProgressRuntime.actorKey === trialWorkspaceActorKey &&
     actorScopedTrialCaseSummariesRuntime.actorKey === trialWorkspaceActorKey
       ? deriveCaseProofSyntheticTrialReviewQueue(
+          actorScopedTrialCaseSummariesRuntime.summaries,
+          actorScopedTrialReviewProgressRuntime.progress
+        )
+      : null;
+  const syntheticTrialWorkspaceReadout =
+    syntheticTrialReviewQueue &&
+    actorScopedTrialReviewProgressRuntime.status === "ready" &&
+    actorScopedTrialCaseSummariesRuntime.status === "ready"
+      ? deriveCaseProofSyntheticTrialWorkspaceReadout(
           actorScopedTrialCaseSummariesRuntime.summaries,
           actorScopedTrialReviewProgressRuntime.progress
         )
@@ -3983,6 +3993,25 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-report-back");
   };
+  const openWorkspaceReadoutPacket = (packetLabel: string) => {
+    if (!syntheticTrialWorkspaceReadout?.packets.some((packet) => packet.packetLabel === packetLabel)) {
+      return;
+    }
+    setSyntheticWorkbenchFilter("all");
+    selectSyntheticTrialPacket(packetLabel);
+    setActiveModulePhase("demo");
+    openModuleSection("caseproof-case-packets");
+  };
+  const continueWorkspaceReadout = () => {
+    if (!syntheticTrialWorkspaceReadout) {
+      return;
+    }
+    if (syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back") {
+      openTrialReportBackFromReadout();
+      return;
+    }
+    continueWorkspacePacketReview();
+  };
   const openTrialReadinessQuestionsFromReportBack = () => {
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readiness-questions");
@@ -7095,6 +7124,132 @@ export function CaseProofPage({
             <span>Progress snapshot for the synthetic demo before any staging decision.</span>
           </div>
           <StatusPill tone="warn">Progress snapshot</StatusPill>
+        </div>
+        <div
+          className="caseproof-workspace-trial-readout"
+          role="region"
+          aria-label="Synthetic workspace Trial Readout"
+        >
+          {syntheticTrialWorkspaceReadout ? (
+            <>
+              <div className="caseproof-workspace-trial-readout-heading">
+                <div>
+                  <span>Workspace readout</span>
+                  <h3>Three-packet trial progress</h3>
+                  <p>Derived from the exact actor-scoped synthetic summaries and fixed review records.</p>
+                </div>
+                <StatusPill tone={syntheticTrialWorkspaceReadout.allCheckpointsRecorded ? "good" : "warn"}>
+                  {`${syntheticTrialWorkspaceReadout.recordedCheckpoints} of 15 recorded`}
+                </StatusPill>
+              </div>
+              <progress
+                aria-label="Workspace Trial Readout checkpoint recording"
+                value={syntheticTrialWorkspaceReadout.recordedCheckpoints}
+                max={syntheticTrialWorkspaceReadout.totalCheckpoints}
+              />
+              <div
+                className="caseproof-workspace-trial-readout-facts"
+                aria-label="Workspace Trial Readout totals"
+              >
+                <div>
+                  <span>Packets fully recorded</span>
+                  <strong>{`${syntheticTrialWorkspaceReadout.fullyRecordedPackets} of 3`}</strong>
+                </div>
+                <div>
+                  <span>Needs information</span>
+                  <strong>{syntheticTrialWorkspaceReadout.distribution.needsInformation}</strong>
+                </div>
+                <div>
+                  <span>Ready for review</span>
+                  <strong>{syntheticTrialWorkspaceReadout.distribution.readyForReview}</strong>
+                </div>
+                <div>
+                  <span>Reference complete</span>
+                  <strong>{syntheticTrialWorkspaceReadout.distribution.referenceComplete}</strong>
+                </div>
+              </div>
+              <div
+                className="caseproof-workspace-trial-readout-packets"
+                role="list"
+                aria-label="Workspace Trial Readout packets"
+              >
+                {syntheticTrialWorkspaceReadout.packets.map((packet) => {
+                  const selected = packet.packetLabel === selectedSyntheticPacket.packetLabel;
+                  return (
+                    <div
+                      key={packet.packetLabel}
+                      className="caseproof-workspace-trial-readout-packet"
+                      role="listitem"
+                      aria-current={selected ? "true" : undefined}
+                    >
+                      <div className="caseproof-workspace-trial-readout-packet-identity">
+                        <span>{`Packet ${packet.displayOrder}`}</span>
+                        <strong>{packet.packetLabel}</strong>
+                        <small>{packet.summaryLabel}</small>
+                      </div>
+                      <div>
+                        <span>Case / readiness</span>
+                        <strong>{packet.caseTypeLabel}</strong>
+                        <StatusPill tone={packet.tone}>{packet.readinessLabel}</StatusPill>
+                        <small>{`${packet.priorityLabel} | ${packet.missingInfoLabel}`}</small>
+                      </div>
+                      <div>
+                        <span>Review record</span>
+                        <strong>{`${packet.recordedCheckpoints} of 5 recorded`}</strong>
+                        <small>{packet.firstMissingCheckpointLabel ?? "All fixed checkpoints recorded"}</small>
+                      </div>
+                      <div>
+                        <span>Owner / route posture</span>
+                        <strong>{packet.humanReviewLabel}</strong>
+                        <small>{`${packet.routeDraftLabel} | ${packet.packetNextAction}`}</small>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openWorkspaceReadoutPacket(packet.packetLabel)}
+                        aria-pressed={selected}
+                      >
+                        <FolderOpen size={17} aria-hidden="true" />
+                        {selected ? `Selected ${packet.packetLabel}` : `Inspect ${packet.packetLabel}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="caseproof-workspace-trial-readout-action">
+                <div>
+                  <span>Next safe action</span>
+                  <strong>
+                    {syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back"
+                      ? "Prepare the trial report-back"
+                      : `${syntheticTrialWorkspaceReadout.nextAction.packetLabel} | ${syntheticTrialWorkspaceReadout.nextAction.checkpointLabel}`}
+                  </strong>
+                  <p>{syntheticTrialWorkspaceReadout.nextAction.detail}</p>
+                </div>
+                <button type="button" className="primary-button" onClick={continueWorkspaceReadout}>
+                  {syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back" ? (
+                    <ClipboardCheck size={17} aria-hidden="true" />
+                  ) : (
+                    <Play size={17} aria-hidden="true" />
+                  )}
+                  {syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back"
+                    ? "Open Report-Back Checklist"
+                    : `${canManageTrialWorkspace ? "Continue" : "View"} ${syntheticTrialWorkspaceReadout.nextAction.packetLabel}`}
+                </button>
+              </div>
+              <small>
+                Derived synthetic proof only. No readout, answer, note, decision, approval, route, send, staging, or pilot
+                state is saved.
+              </small>
+            </>
+          ) : (
+            <div className="caseproof-workspace-trial-readout-unavailable">
+              <strong>Workspace readout unavailable</strong>
+              <span>
+                The exact actor-scoped three-packet summary and review records could not be verified, so no fallback
+                workspace totals, packet rows, or continuation are shown.
+              </span>
+            </div>
+          )}
         </div>
         <div
           className="caseproof-trial-readout-handoff"

@@ -2298,6 +2298,12 @@ describe("Clinic Case Manager web app", () => {
       within(trialReadout).getByText("Progress snapshot for the synthetic demo before any staging decision.")
     ).toBeInTheDocument();
     expect(within(trialReadout).getByText("Progress snapshot")).toBeInTheDocument();
+    const workspaceTrialReadout = within(trialReadout).getByRole("region", {
+      name: "Synthetic workspace Trial Readout"
+    });
+    expect(within(workspaceTrialReadout).getByText("Workspace readout unavailable")).toBeInTheDocument();
+    expect(within(workspaceTrialReadout).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(workspaceTrialReadout).queryByRole("button")).not.toBeInTheDocument();
     const trialReadoutSurface = within(trialReadout).getByRole("region", {
       name: "CaseProof trial readout surface"
     });

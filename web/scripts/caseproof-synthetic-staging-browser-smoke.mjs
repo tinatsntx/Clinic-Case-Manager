@@ -73,6 +73,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "onboarding-to-packet-review handoff continuation",
       "persisted packet review reload and resume",
       "workspace review queue progress and continuation",
+      "synthetic workspace Trial Readout",
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile operator actor-scoped workbench",
@@ -179,6 +180,71 @@ async function assertNoHorizontalOverflow(page) {
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1
   );
   assert.equal(fits, true, "CaseProof browser surface overflowed horizontally.");
+}
+
+async function assertSyntheticWorkspaceTrialReadout(
+  page,
+  { recordedCheckpoints, fullyRecordedPackets, packetCheckpoints, selectedPacketLabel }
+) {
+  const readout = page.getByRole("region", { name: "Synthetic workspace Trial Readout", exact: true });
+  await waitForVisible(readout);
+  await waitForVisible(readout.getByText(`${recordedCheckpoints} of 15 recorded`, { exact: true }));
+
+  const totals = readout.getByLabel("Workspace Trial Readout totals", { exact: true });
+  await waitForVisible(totals.getByText(`${fullyRecordedPackets} of 3`, { exact: true }));
+  for (const [label, value] of [
+    ["Needs information", "1"],
+    ["Ready for review", "1"],
+    ["Reference complete", "1"]
+  ]) {
+    await waitForVisible(
+      totals.getByText(label, { exact: true }).locator("..").getByText(value, { exact: true })
+    );
+  }
+
+  const packetList = readout.getByRole("list", { name: "Workspace Trial Readout packets", exact: true });
+  const packetItems = packetList.getByRole("listitem");
+  assert.equal(
+    await packetItems.count(),
+    3,
+    "Synthetic workspace Trial Readout did not expose exactly three canonical packet listitems."
+  );
+  const packets = [
+    ["SYN-TRIAL-001", "Demo crown readiness review", "Needs information"],
+    ["SYN-TRIAL-002", "Demo bridge route review", "Ready for review"],
+    ["SYN-TRIAL-003", "Completed demo reference", "Reference complete"]
+  ];
+  for (const [packetLabel, summaryLabel, readinessLabel] of packets) {
+    const packet = packetItems.filter({ hasText: packetLabel });
+    assert.equal(
+      await packet.count(),
+      1,
+      `${packetLabel} did not resolve to exactly one workspace Trial Readout row.`
+    );
+    await waitForVisible(packet.getByText(summaryLabel, { exact: true }));
+    await waitForVisible(packet.getByText(readinessLabel, { exact: true }));
+    await waitForVisible(packet.getByText(`${packetCheckpoints[packetLabel]} of 5 recorded`, { exact: true }));
+    const selected = packetLabel === selectedPacketLabel;
+    assert.equal(
+      await packet.getAttribute("aria-current"),
+      selected ? "true" : null,
+      `${packetLabel} selected packet semantics were incorrect.`
+    );
+    assert.equal(
+      await packet
+        .getByRole("button", { name: `${selected ? "Selected" : "Inspect"} ${packetLabel}`, exact: true })
+        .getAttribute("aria-pressed"),
+      selected ? "true" : "false",
+      `${packetLabel} packet control semantics were incorrect.`
+    );
+  }
+
+  const nextAction = readout.getByText("Next safe action", { exact: true }).locator("..").locator("..");
+  await waitForVisible(nextAction.getByText("SYN-TRIAL-001 | Intake", { exact: true }));
+  await waitForVisible(
+    nextAction.getByRole("button", { name: "Continue SYN-TRIAL-001", exact: true })
+  );
+  await assertNoHorizontalOverflow(page);
 }
 
 async function runOperatorJourney(page, stage) {
@@ -452,6 +518,46 @@ async function runOperatorJourney(page, stage) {
     stage.value = "trial readout navigation";
     await page.getByRole("button", { name: "Open reference readout", exact: true }).click();
     await waitForVisible(page.getByRole("heading", { name: "Trial Readout", exact: true }));
+    await assertSyntheticWorkspaceTrialReadout(page, {
+      recordedCheckpoints: 5,
+      fullyRecordedPackets: 1,
+      packetCheckpoints: {
+        "SYN-TRIAL-001": 0,
+        "SYN-TRIAL-002": 5,
+        "SYN-TRIAL-003": 0
+      },
+      selectedPacketLabel: "SYN-TRIAL-002"
+    });
+    stage.value = "filtered workspace Trial Readout packet drilldown";
+    const packetFilters = page.getByRole("group", { name: "Synthetic packet filters", exact: true });
+    await packetFilters.getByRole("button", { name: "Needs info 1", exact: true }).click();
+    const workspaceReadout = page.getByRole("region", {
+      name: "Synthetic workspace Trial Readout",
+      exact: true
+    });
+    await workspaceReadout
+      .getByRole("button", { name: "Inspect SYN-TRIAL-002", exact: true })
+      .click();
+    const casePacketsSection = page.getByRole("region", {
+      name: "CaseProof case packets section",
+      exact: true
+    });
+    await waitForVisible(casePacketsSection);
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "CaseProof case packets section",
+      undefined,
+      { timeout: ACTION_TIMEOUT_MS }
+    );
+    assert.equal(
+      await packetFilters.getByRole("button", { name: "All 3", exact: true }).getAttribute("aria-pressed"),
+      "true",
+      "Workspace readout drill-down did not restore the complete packet inbox."
+    );
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
+        .getByRole("heading", { name: "Demo bridge route review", exact: true })
+    );
 
     for (const label of ONBOARDING_LABELS.slice(1)) {
       const checkbox = reloadedOnboarding.getByRole("checkbox", { name: label, exact: true });
@@ -617,6 +723,20 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(terminalReadout.getByText("Routine", { exact: true }));
     await assertNoHorizontalOverflow(page);
 
+    stage.value = "mobile operator workspace Trial Readout";
+    await guidedReview.getByRole("button", { name: "Open reference readout", exact: true }).click();
+    await waitForVisible(page.getByRole("heading", { name: "Trial Readout", exact: true }));
+    await assertSyntheticWorkspaceTrialReadout(page, {
+      recordedCheckpoints: 0,
+      fullyRecordedPackets: 0,
+      packetCheckpoints: {
+        "SYN-TRIAL-001": 0,
+        "SYN-TRIAL-002": 0,
+        "SYN-TRIAL-003": 0
+      },
+      selectedPacketLabel: "SYN-TRIAL-002"
+    });
+
     stage.value = "mobile operator persisted workspace reload";
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
@@ -671,6 +791,23 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     });
     await waitForVisible(staging.getByText("Summaries unavailable", { exact: true }));
     assert.equal(await workspace.getByRole("button", { name: "Start staging rehearsal", exact: true }).count(), 0);
+    const unavailableWorkspaceReadout = page.getByRole("region", {
+      name: "Synthetic workspace Trial Readout",
+      exact: true
+    });
+    await waitForVisible(
+      unavailableWorkspaceReadout.getByText("Workspace readout unavailable", { exact: true })
+    );
+    assert.equal(
+      await unavailableWorkspaceReadout.getByRole("list").count(),
+      0,
+      "Malformed summaries exposed workspace Trial Readout packet rows."
+    );
+    assert.equal(
+      await unavailableWorkspaceReadout.getByRole("button").count(),
+      0,
+      "Malformed summaries exposed a workspace Trial Readout action."
+    );
     await assertNoHorizontalOverflow(page);
 
     await page.unroute(summaryRoute);
@@ -697,6 +834,12 @@ async function runViewerJourney(page, stage) {
   const caseProofView = page.getByRole("group", { name: "CaseProof view" });
   await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
   await assertCaseProofReferenceReadiness(page, stage);
+  await assertNoHorizontalOverflow(page);
+  const viewerWorkspaceReadout = page.getByRole("region", {
+    name: "Synthetic workspace Trial Readout",
+    exact: true
+  });
+  await waitForVisible(viewerWorkspaceReadout.getByText("Workspace readout unavailable", { exact: true }));
   await assertNoHorizontalOverflow(page);
   const workspace = page.getByLabel("Synthetic workspace runtime");
   await waitForVisible(workspace.getByText("Operator access required", { exact: true }));

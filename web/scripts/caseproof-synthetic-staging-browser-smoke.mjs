@@ -60,6 +60,7 @@ function classifyBrowserFailure(error) {
   if (message.includes("not enabled") || message.includes("did not become enabled")) {
     return "browser control remained disabled";
   }
+  if (message.includes("focus did not settle")) return "browser focus did not settle";
   if (message.includes("timeout")) return "browser checkpoint timed out";
   if (message.includes("assertion") || error?.code === "ERR_ASSERTION") return "browser assertion failed";
   return "browser checkpoint failed";
@@ -97,6 +98,24 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
 async function waitForVisible(locator) {
   await locator.waitFor({ state: "visible", timeout: ACTION_TIMEOUT_MS });
   return locator;
+}
+
+async function waitForFocused(locator) {
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await locator.evaluate((element) => element === document.activeElement)) return locator;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  throw new Error("browser focus did not settle");
+}
+
+async function waitForAttribute(locator, name, expectedValue) {
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if ((await locator.getAttribute(name)) === expectedValue) return locator;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  throw new Error(`browser ${name} state did not settle`);
 }
 
 async function waitForEnabled(locator) {
@@ -800,6 +819,10 @@ async function runOperatorJourney(page, stage) {
     await assertNoHorizontalOverflow(page, reportBackSynthesis);
     await assertNoHorizontalOverflow(page, followUpWorklist);
     const reviewNavigator = page.getByRole("region", { name: "CaseProof module sections" });
+    const trialReadoutSection = page.getByRole("region", {
+      name: "CaseProof trial readout section",
+      exact: true
+    });
     for (const [actionLabel, targetLabel, packetLabel] of [
       ["Review workflow entry", "CaseProof synthetic trial workbench", "SYN-TRIAL-001"],
       ["Review packet evidence", "CaseProof case packets section", "SYN-TRIAL-001"],
@@ -807,26 +830,29 @@ async function runOperatorJourney(page, stage) {
       ["Review route and owner posture", "CaseProof external exchange drafts section", "SYN-TRIAL-002"],
       ["Review trial readout", "CaseProof trial readout section", "SYN-TRIAL-003"]
     ]) {
+      stage.value = `${actionLabel} follow-up action at 320px`;
       await followUpWorklist.getByRole("button", { name: actionLabel, exact: true }).click();
       const target = page.getByRole("region", { name: targetLabel, exact: true });
+      stage.value = `${actionLabel} target visibility at 320px`;
       await waitForVisible(target);
-      assert.equal(
-        await target.evaluate((element) => element === document.activeElement),
-        true,
-        `${actionLabel} did not focus ${targetLabel}.`
-      );
-      assert.equal(
-        await page
-          .getByLabel("Synthetic demo packet inbox", { exact: true })
-          .getByRole("button", { name: `Open ${packetLabel}`, exact: true })
-          .getAttribute("aria-pressed"),
-        "true",
-        `${actionLabel} did not select ${packetLabel}.`
-      );
+      stage.value = `${actionLabel} target focus at 320px`;
+      await waitForFocused(target);
+      stage.value = `${actionLabel} packet selection at 320px`;
+      const selectedPacket = page
+        .getByLabel("Synthetic demo packet inbox", { exact: true })
+        .getByRole("button", { name: `Open ${packetLabel}`, exact: true });
+      await waitForAttribute(selectedPacket, "aria-pressed", "true");
+      stage.value = `${actionLabel} overflow proof at 320px`;
       await assertNoHorizontalOverflow(page, target);
+      stage.value = `${actionLabel} return to follow-up worklist at 320px`;
       await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
-      await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
-      await waitForVisible(reportBackSynthesis);
+      const trialReadoutButton = reviewNavigator.getByRole("button", {
+        name: "Trial Readout",
+        exact: true
+      });
+      await (await waitForVisible(trialReadoutButton)).click();
+      await waitForVisible(followUpWorklist);
+      await waitForFocused(trialReadoutSection);
     }
     const synthesisContinuation = reportBackSynthesis.getByRole("button", {
       name: "Open Trial Readiness Questions",

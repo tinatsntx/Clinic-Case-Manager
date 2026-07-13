@@ -52,6 +52,7 @@ import {
   type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
 import { deriveCaseProofSyntheticTrialReviewQueue } from "../domain/caseProofSyntheticTrialReviewQueue";
+import { deriveCaseProofSyntheticTrialReportBackReadout } from "../domain/caseProofSyntheticTrialReportBackReadout";
 import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../domain/caseProofSyntheticTrialWorkspaceReadout";
 import {
   createSyntheticCaseProofTrialWorkspaceDraft,
@@ -925,6 +926,19 @@ export function CaseProofPage({
           setReportBackRuntime({ status: "error", reportBack: null });
           return;
         }
+        if (
+          !deriveCaseProofSyntheticTrialReportBackReadout(
+            result.reportBack,
+            activeWorkspace.workspaceId
+          )
+        ) {
+          setReportBackDraft(null);
+          setReportBackRuntime({ status: "error", reportBack: null });
+          setReportBackFeedback(
+            "Report-back state could not be verified. No server choices are shown or treated as saved."
+          );
+          return;
+        }
         setReportBackRuntime({ status: "ready", reportBack: result.reportBack });
         setReportBackDraft({
           client: trialWorkspaceClient,
@@ -1160,6 +1174,15 @@ export function CaseProofPage({
       ? unanswered.unansweredQuestion
       : "Is a controlled staging demo worth scoping with Tina?";
   })();
+  const persistedReportBackReadout =
+    syntheticTrialWorkspaceReadout &&
+    currentTrialWorkspaceRuntime.status === "ready" &&
+    currentReportBackRuntime.status === "ready"
+      ? deriveCaseProofSyntheticTrialReportBackReadout(
+          currentReportBackRuntime.reportBack,
+          currentTrialWorkspaceRuntime.workspace.workspaceId
+        )
+      : null;
   const reportBackControlsDisabled =
     !canManageTrialWorkspace ||
     !reportBackPrerequisitesMet ||
@@ -4840,6 +4863,9 @@ export function CaseProofPage({
       if (saved.workspaceId !== expectedWorkspaceId) {
         throw new Error("Mismatched report-back workspace");
       }
+      if (!deriveCaseProofSyntheticTrialReportBackReadout(saved, expectedWorkspaceId)) {
+        throw new Error("Malformed report-back state");
+      }
       setReportBackRuntime({ status: "ready", reportBack: saved });
       setReportBackDraft({
         client: operationClient,
@@ -4883,7 +4909,15 @@ export function CaseProofPage({
         if (!isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
           return;
         }
-        if (!refreshed.available || !refreshed.reportBack || refreshed.reportBack.workspaceId !== refreshedWorkspace.workspace.workspaceId) {
+        if (
+          !refreshed.available ||
+          !refreshed.reportBack ||
+          refreshed.reportBack.workspaceId !== refreshedWorkspace.workspace.workspaceId ||
+          !deriveCaseProofSyntheticTrialReportBackReadout(
+            refreshed.reportBack,
+            refreshedWorkspace.workspace.workspaceId
+          )
+        ) {
           setReportBackDraft(null);
           setReportBackRuntime({ status: "error", reportBack: null });
           setReportBackFeedback("Backend state changed during recovery. Report-back saving remains closed until it can be verified.");
@@ -7599,8 +7633,8 @@ export function CaseProofPage({
                 </button>
               </div>
               <small>
-                Derived synthetic proof only. No readout, answer, note, decision, approval, route, send, staging, or pilot
-                state is saved.
+                Packet proof remains derived. Only the five fixed report-back choices may be saved through the checklist;
+                no note, decision, approval, route, send, staging, or pilot state is saved.
               </small>
             </>
           ) : (
@@ -7609,6 +7643,89 @@ export function CaseProofPage({
               <span>
                 The exact actor-scoped three-packet summary and review records could not be verified, so no fallback
                 workspace totals, packet rows, or continuation are shown.
+              </span>
+            </div>
+          )}
+        </div>
+        <div
+          className="caseproof-report-back-readout"
+          role="region"
+          aria-label="Saved trial report-back synthesis"
+        >
+          <div className="caseproof-report-back-readout-heading">
+            <div>
+              <span>Server-loaded report-back</span>
+              <h3>Evaluator feedback synthesis</h3>
+              <p>Five bounded categories carried back into this workspace readout.</p>
+            </div>
+            <StatusPill tone={persistedReportBackReadout?.statusTone ?? "neutral"}>
+              {persistedReportBackReadout?.statusLabel ?? "Unavailable"}
+            </StatusPill>
+          </div>
+          {persistedReportBackReadout ? (
+            <>
+              <div className="caseproof-report-back-readout-facts" aria-label="Saved report-back totals">
+                <div>
+                  <span>Answered</span>
+                  <strong>{`${persistedReportBackReadout.answeredCount} of 5`}</strong>
+                </div>
+                <div>
+                  <span>Clear</span>
+                  <strong>{persistedReportBackReadout.clearCount}</strong>
+                </div>
+                <div>
+                  <span>Needs follow-up</span>
+                  <strong>{persistedReportBackReadout.needsFollowUpCount}</strong>
+                </div>
+                <div>
+                  <span>Unanswered</span>
+                  <strong>{persistedReportBackReadout.unansweredCount}</strong>
+                </div>
+              </div>
+              <div
+                className="caseproof-report-back-readout-categories"
+                role="list"
+                aria-label="Saved report-back categories"
+              >
+                {persistedReportBackReadout.categories.map((category) => (
+                  <div key={category.key} className="caseproof-report-back-readout-category" role="listitem">
+                    <span>{category.label}</span>
+                    <StatusPill tone={category.tone}>{category.choiceLabel}</StatusPill>
+                  </div>
+                ))}
+              </div>
+              <div className="caseproof-report-back-readout-action">
+                <div>
+                  <span>Next safe question</span>
+                  <strong>{persistedReportBackReadout.nextSafeQuestion}</strong>
+                  <p>{persistedReportBackReadout.statusDetail}</p>
+                </div>
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={
+                    persistedReportBackReadout.persisted
+                      ? openTrialReadinessQuestionsFromReportBack
+                      : openTrialReportBackFromReadout
+                  }
+                >
+                  {persistedReportBackReadout.persisted ? <Compass size={17} /> : <ClipboardCheck size={17} />}
+                  {persistedReportBackReadout.persisted
+                    ? "Open Trial Readiness Questions"
+                    : "Open Report-Back Checklist"}
+                </button>
+              </div>
+              <small>
+                Read-only synthesis of the verified server record. The checklist remains the only write surface; no
+                free text, acceptance, decision, signoff, staging request, or approval is captured here.
+              </small>
+            </>
+          ) : (
+            <div className="caseproof-report-back-readout-unavailable">
+              <strong>Feedback synthesis unavailable</strong>
+              <span>
+                Exact workspace readout and server-loaded report-back state could not both be verified, so no fallback
+                choices, totals, question, or continuation are shown.
               </span>
             </div>
           )}
@@ -7713,16 +7830,21 @@ export function CaseProofPage({
           aria-label="Trial Readout to report-back handoff"
         >
           <div>
-            <span>Optional report-back path</span>
-            <h3>Prepare the trial report-back</h3>
+            <span>{persistedReportBackReadout?.persisted ? "Saved report-back path" : "Optional report-back path"}</span>
+            <h3>
+              {persistedReportBackReadout?.persisted
+                ? "Review the saved report-back"
+                : "Prepare the trial report-back"}
+            </h3>
             <p>Review workflow clarity, evidence, missing-information cues, blockers, and follow-up before owner review.</p>
           </div>
           <button type="button" className="primary-button" onClick={openTrialReportBackFromReadout}>
             <ClipboardCheck size={17} />
-            Open Report-Back Checklist
+            {persistedReportBackReadout?.persisted ? "Review Report-Back Checklist" : "Open Report-Back Checklist"}
           </button>
           <small>
-            Viewing aid only. No report, answer, note, acceptance, or checklist state is captured.
+            The checklist may save only five fixed synthetic choices. No free text, acceptance, decision, or approval is
+            captured.
           </small>
         </div>
       </section>

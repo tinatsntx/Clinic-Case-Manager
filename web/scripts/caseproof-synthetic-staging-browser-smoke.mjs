@@ -81,7 +81,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "persisted packet review reload and resume",
       "workspace review queue progress and continuation",
       "synthetic workspace Trial Readout",
-      "persisted fixed-choice trial report-back reload",
+      "persisted fixed-choice trial report-back reload and readout synthesis",
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile operator actor-scoped workbench",
@@ -752,6 +752,61 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(
       reloadedReportBack.getByText("What needs follow-up about packet evidence?", { exact: true })
     );
+    stage.value = "persisted trial report-back synthesis";
+    const reportBackSynthesis = page.getByRole("region", {
+      name: "Saved trial report-back synthesis",
+      exact: true
+    });
+    await waitForVisible(reportBackSynthesis.getByText("1 needs follow-up", { exact: true }));
+    const synthesisTotals = reportBackSynthesis.getByLabel("Saved report-back totals", { exact: true });
+    for (const [label, value] of [
+      ["Answered", "5 of 5"],
+      ["Clear", "4"],
+      ["Needs follow-up", "1"],
+      ["Unanswered", "0"]
+    ]) {
+      await waitForVisible(
+        synthesisTotals.getByText(label, { exact: true }).locator("..").getByText(value, { exact: true })
+      );
+    }
+    const synthesisCategories = reportBackSynthesis.getByRole("list", {
+      name: "Saved report-back categories",
+      exact: true
+    });
+    assert.equal(await synthesisCategories.getByRole("listitem").count(), 5);
+    await waitForVisible(
+      synthesisCategories
+        .getByRole("listitem")
+        .filter({ hasText: "Packet evidence" })
+        .getByText("Needs follow-up", { exact: true })
+    );
+    await waitForVisible(
+      reportBackSynthesis.getByText("What needs follow-up about packet evidence?", { exact: true })
+    );
+    const desktopViewport = page.viewportSize();
+    assert.ok(desktopViewport, "Browser viewport was unavailable before narrow synthesis proof.");
+    stage.value = "persisted trial report-back synthesis at 320px";
+    await page.setViewportSize({ width: 320, height: desktopViewport.height });
+    await assertNoHorizontalOverflow(page);
+    await assertNoHorizontalOverflow(page, reportBackSynthesis);
+    const synthesisContinuation = reportBackSynthesis.getByRole("button", {
+      name: "Open Trial Readiness Questions",
+      exact: true
+    });
+    await waitForVisible(synthesisContinuation);
+    await synthesisContinuation.click();
+    const readinessQuestions = page.getByRole("region", {
+      name: "CaseProof trial readiness questions",
+      exact: true
+    });
+    await waitForVisible(readinessQuestions);
+    assert.equal(
+      await readinessQuestions.evaluate((element) => element === document.activeElement),
+      true,
+      "Saved report-back synthesis did not continue to Trial Readiness Questions."
+    );
+    await assertNoHorizontalOverflow(page);
+    await page.setViewportSize(desktopViewport);
     await assertNoHorizontalOverflow(page);
     assert.equal(
       await caseProofView.getByRole("button", { name: "Reference", exact: true }).getAttribute("aria-pressed"),

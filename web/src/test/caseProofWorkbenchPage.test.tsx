@@ -1410,6 +1410,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(readout).queryByRole("list")).not.toBeInTheDocument();
     expect(within(readout).queryByRole("button")).not.toBeInTheDocument();
     expect(within(readout).queryByText(/of 15 recorded/u)).not.toBeInTheDocument();
+    const synthesis = screen.getByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(within(synthesis).getByText("Feedback synthesis unavailable")).toBeInTheDocument();
+    expect(within(synthesis).queryByRole("list", { name: "Saved report-back categories" })).not.toBeInTheDocument();
+    expect(within(synthesis).queryByRole("button")).not.toBeInTheDocument();
     expect(saveReviewProgress).not.toHaveBeenCalled();
     expect(storageSet).not.toHaveBeenCalled();
   });
@@ -3201,11 +3205,16 @@ describe("CaseProof synthetic trial workbench page", () => {
     const region = await screen.findByRole("region", { name: "CaseProof trial report-back checklist" });
     const workflow = within(region).getByRole("group", { name: "Synthetic workflow entry" });
     const packet = within(region).getByRole("group", { name: "Packet evidence" });
+    const synthesis = await screen.findByRole("region", { name: "Saved trial report-back synthesis" });
+    const synthesisCategories = within(synthesis).getByRole("list", { name: "Saved report-back categories" });
 
     expect(within(region).getByText("0 of 5 answered")).toBeInTheDocument();
+    expect(within(synthesis).getByText("Not saved")).toBeInTheDocument();
     fireEvent.click(within(workflow).getByRole("radio", { name: "Needs follow-up" }));
     fireEvent.click(within(packet).getByRole("radio", { name: "Clear" }));
     expect(within(region).getByText("What needs follow-up about the synthetic workflow entry?")).toBeInTheDocument();
+    expect(within(synthesis).getByText("Not saved")).toBeInTheDocument();
+    expect(within(synthesisCategories).getAllByText("Unanswered")).toHaveLength(5);
 
     const saveButton = within(region).getByRole("button", { name: "Save report-back" });
     fireEvent.click(saveButton);
@@ -3216,6 +3225,24 @@ describe("CaseProof synthetic trial workbench page", () => {
     );
     expect(await within(region).findByText(/Synthetic report-back choices were saved/u)).toBeInTheDocument();
     expect(saveButton).toHaveFocus();
+    expect(await within(synthesis).findByText("1 needs follow-up")).toBeInTheDocument();
+    const synthesisTotals = within(synthesis).getByLabelText("Saved report-back totals");
+    expect(within(synthesisTotals).getByText("Answered").parentElement).toHaveTextContent(/Answered\s*2 of 5/u);
+    expect(within(synthesisTotals).getByText("Clear").parentElement).toHaveTextContent(/Clear\s*1/u);
+    expect(within(synthesisTotals).getByText("Needs follow-up").parentElement).toHaveTextContent(
+      /Needs follow-up\s*1/u
+    );
+    expect(within(synthesisTotals).getByText("Unanswered").parentElement).toHaveTextContent(/Unanswered\s*3/u);
+    const savedWorkflowCategory = within(synthesisCategories)
+      .getByText("Synthetic workflow entry")
+      .closest<HTMLElement>('[role="listitem"]');
+    if (!savedWorkflowCategory) throw new Error("Saved workflow category was not rendered.");
+    expect(within(savedWorkflowCategory).getByText("Needs follow-up")).toBeInTheDocument();
+    expect(within(synthesis).getByText("What needs follow-up about the synthetic workflow entry?")).toBeInTheDocument();
+    fireEvent.click(within(synthesis).getByRole("button", { name: "Open Trial Readiness Questions" }));
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "CaseProof trial readiness questions" })).toHaveFocus()
+    );
 
     view.unmount();
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
@@ -3227,6 +3254,61 @@ describe("CaseProof synthetic trial workbench page", () => {
         .getByRole("radio", { name: "Needs follow-up" })
     ).toBeChecked();
     expect(within(restored).getByText("2 of 5 answered")).toBeInTheDocument();
+    const restoredSynthesis = await screen.findByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(within(restoredSynthesis).getByText("1 needs follow-up")).toBeInTheDocument();
+    expect(
+      within(restoredSynthesis).getByText("What needs follow-up about the synthetic workflow entry?")
+    ).toBeInTheDocument();
+  });
+
+  it("fails closed across the checklist and readout for an impossible unsaved server record", async () => {
+    const saveReportBack = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      getCaseProofSyntheticTrialReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        reportBack: reportBack({ workflowClarity: "clear" }, 0)
+      }),
+      saveCaseProofSyntheticTrialReportBack: saveReportBack,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+    const checklist = await screen.findByRole("region", { name: "CaseProof trial report-back checklist" });
+    expect(
+      await within(checklist).findByText(
+        "Report-back state could not be verified. No server choices are shown or treated as saved."
+      )
+    ).toBeInTheDocument();
+    const workflow = within(checklist).getByRole("group", { name: "Synthetic workflow entry" });
+    expect(within(workflow).getByRole("radio", { name: "Clear" })).not.toBeChecked();
+    expect(within(workflow).getByRole("radio", { name: "Unanswered" })).toBeChecked();
+    expect(within(workflow).getByRole("radio", { name: "Unanswered" })).toBeDisabled();
+    expect(within(checklist).getByRole("button", { name: "Save report-back" })).toBeDisabled();
+
+    const synthesis = screen.getByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(within(synthesis).getByText("Feedback synthesis unavailable")).toBeInTheDocument();
+    expect(within(synthesis).queryByRole("list", { name: "Saved report-back categories" })).not.toBeInTheDocument();
+    expect(within(synthesis).queryByRole("button")).not.toBeInTheDocument();
+    expect(saveReportBack).not.toHaveBeenCalled();
   });
 
   it("drops an unsaved report-back draft immediately when the actor scope changes", async () => {
@@ -3282,6 +3364,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(switchedWorkflow).getByRole("radio", { name: "Needs follow-up" })).not.toBeChecked();
     expect(within(switchedWorkflow).getByRole("radio", { name: "Unanswered" })).toBeChecked();
     expect(within(switchedWorkflow).getByRole("radio", { name: "Unanswered" })).toBeDisabled();
+    const switchedSynthesis = screen.getByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(within(switchedSynthesis).getByText("Feedback synthesis unavailable")).toBeInTheDocument();
+    expect(within(switchedSynthesis).queryByRole("list", { name: "Saved report-back categories" })).not.toBeInTheDocument();
 
     await waitFor(() => expect(getReportBack).toHaveBeenCalledTimes(2));
     view.rerender(
@@ -3298,6 +3383,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(returnedWorkflow).getByRole("radio", { name: "Needs follow-up" })).not.toBeChecked();
     expect(within(returnedWorkflow).getByRole("radio", { name: "Unanswered" })).toBeChecked();
     expect(within(returnedWorkflow).getByRole("radio", { name: "Unanswered" })).toBeDisabled();
+    const returnedSynthesis = screen.getByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(within(returnedSynthesis).getByText("Feedback synthesis unavailable")).toBeInTheDocument();
+    expect(within(returnedSynthesis).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("locks onboarding and packet-review writes while a report-back save is pending", async () => {
@@ -3415,6 +3503,14 @@ describe("CaseProof synthetic trial workbench page", () => {
         name: "Clear"
       })
     ).toBeChecked();
+    const restoredSynthesis = screen.getByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(within(restoredSynthesis).getByText("1 of 5 saved")).toBeInTheDocument();
+    const restoredRouteCategory = within(restoredSynthesis)
+      .getByText("Route and owner posture")
+      .closest<HTMLElement>('[role="listitem"]');
+    if (!restoredRouteCategory) throw new Error("Restored route category was not rendered.");
+    expect(within(restoredRouteCategory).getByText("Clear")).toBeInTheDocument();
+    expect(within(restoredRouteCategory).queryByText("Needs follow-up")).not.toBeInTheDocument();
 
     operator.unmount();
     const viewerClient: TrialWorkspaceClient = { ...operatorClient, getCaseProofSyntheticTrialReportBack: vi.fn().mockResolvedValue({ available: true, reportBack: refreshed }) };
@@ -3428,5 +3524,9 @@ describe("CaseProof synthetic trial workbench page", () => {
       )
         .getByRole("radio", { name: "Clear" })
     ).toBeDisabled();
+    const viewerSynthesis = await screen.findByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(within(viewerSynthesis).getByText("1 of 5 saved")).toBeInTheDocument();
+    expect(within(viewerSynthesis).getByRole("button", { name: "Open Trial Readiness Questions" })).toBeEnabled();
+    expect(within(viewerSynthesis).queryByRole("button", { name: /Save/u })).not.toBeInTheDocument();
   });
 });

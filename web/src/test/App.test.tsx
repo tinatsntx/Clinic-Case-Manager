@@ -2304,6 +2304,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workspaceTrialReadout).getByText("Workspace readout unavailable")).toBeInTheDocument();
     expect(within(workspaceTrialReadout).queryByRole("list")).not.toBeInTheDocument();
     expect(within(workspaceTrialReadout).queryByRole("button")).not.toBeInTheDocument();
+    const reportBackSynthesis = within(trialReadout).getByRole("region", {
+      name: "Saved trial report-back synthesis"
+    });
+    expect(within(reportBackSynthesis).getByRole("heading", { name: "Evaluator feedback synthesis" })).toBeInTheDocument();
+    expect(within(reportBackSynthesis).getByText("Feedback synthesis unavailable")).toBeInTheDocument();
+    expect(within(reportBackSynthesis).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(reportBackSynthesis).queryByRole("button")).not.toBeInTheDocument();
     const trialReadoutSurface = within(trialReadout).getByRole("region", {
       name: "CaseProof trial readout surface"
     });
@@ -2332,7 +2339,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readoutToReportBack).getByText("Optional report-back path")).toBeInTheDocument();
     expect(
       within(readoutToReportBack).getByText(
-        "Viewing aid only. No report, answer, note, acceptance, or checklist state is captured."
+        "The checklist may save only five fixed synthetic choices. No free text, acceptance, decision, or approval is captured."
       )
     ).toBeInTheDocument();
     expect(

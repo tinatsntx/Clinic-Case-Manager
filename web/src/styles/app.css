@@ -1273,6 +1273,11 @@ label {
   gap: 12px;
 }
 
+.caseproof-workbench-label > div,
+.caseproof-workbench-detail-heading > div {
+  min-width: 0;
+}
+
 .caseproof-workbench-label div {
   gap: 8px;
 }
@@ -1282,6 +1287,11 @@ label {
 .caseproof-workbench-requirements h4 {
   margin: 0;
   letter-spacing: 0;
+}
+
+.caseproof-workbench-label h3,
+.caseproof-workbench-detail-heading h3 {
+  overflow-wrap: anywhere;
 }
 
 .caseproof-worklist {
@@ -2237,6 +2247,7 @@ label {
 }
 
 .caseproof-workbench-boundary {
+  align-items: flex-start;
   gap: 9px;
   padding: 10px 12px;
   border-left: 3px solid var(--ccm-primary-blue);
@@ -2244,6 +2255,11 @@ label {
   color: var(--ccm-secondary-text);
   font-size: 0.82rem;
   line-height: 1.4;
+}
+
+.caseproof-workbench-boundary span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .caseproof-proof-grid {
@@ -4953,6 +4969,13 @@ textarea {
 
   .caseproof-workbench-evidence-handoff button {
     width: 100%;
+  }
+
+  .caseproof-workbench-label,
+  .caseproof-workbench-detail-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
   }
 
   .caseproof-staging-rehearsal-summary {

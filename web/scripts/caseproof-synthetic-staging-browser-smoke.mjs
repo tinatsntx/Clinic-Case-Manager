@@ -239,27 +239,65 @@ async function runPatientJourney(page, stage, audience) {
   await assertNoHorizontalOverflow(page);
 }
 
+async function captureHorizontalMeasurements(page, surface) {
+  const documentMeasurements = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth
+  }));
+  const surfaceMeasurements = surface
+    ? await surface.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const round = (value) => Math.round(value * 100) / 100;
+        return {
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          left: round(rect.left),
+          right: round(rect.right),
+          viewportWidth: document.documentElement.clientWidth
+        };
+      })
+    : null;
+  return { document: documentMeasurements, surface: surfaceMeasurements };
+}
+
 async function assertNoHorizontalOverflow(page, surface) {
-  const fits = await page.evaluate(
-    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1
+  await page.evaluate(async () => {
+    await document.fonts?.ready;
+  });
+
+  let previousKey = "";
+  let measurements;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await page.evaluate(
+      () => new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)))
+    );
+    measurements = await captureHorizontalMeasurements(page, surface);
+    const key = JSON.stringify(measurements);
+    if (key === previousKey) break;
+    previousKey = key;
+  }
+
+  assert.ok(measurements, "CaseProof browser measurements were unavailable.");
+  assert.equal(
+    measurements.document.scrollWidth <= measurements.document.clientWidth + 1,
+    true,
+    `CaseProof browser surface overflowed horizontally (${measurements.document.scrollWidth}px scroll, ${measurements.document.clientWidth}px client).`
   );
-  assert.equal(fits, true, "CaseProof browser surface overflowed horizontally.");
-  if (surface) {
-    const measurements = await surface.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return {
-        contentFits: element.scrollWidth <= element.clientWidth + 1,
-        left: rect.left,
-        right: rect.right,
-        viewportWidth: document.documentElement.clientWidth
-      };
-    });
-    assert.equal(measurements.contentFits, true, "CaseProof report-back content overflowed its surface.");
-    assert.equal(measurements.left >= -1, true, "CaseProof report-back escaped the left viewport edge.");
+  if (measurements.surface) {
     assert.equal(
-      measurements.right <= measurements.viewportWidth + 1,
+      measurements.surface.scrollWidth <= measurements.surface.clientWidth + 1,
       true,
-      "CaseProof report-back escaped the right viewport edge."
+      `CaseProof content overflowed its surface (${measurements.surface.scrollWidth}px scroll, ${measurements.surface.clientWidth}px client).`
+    );
+    assert.equal(
+      measurements.surface.left >= -1,
+      true,
+      `CaseProof content escaped the left viewport edge (${measurements.surface.left}px).`
+    );
+    assert.equal(
+      measurements.surface.right <= measurements.surface.viewportWidth + 1,
+      true,
+      `CaseProof content escaped the right viewport edge (${measurements.surface.right}px of ${measurements.surface.viewportWidth}px).`
     );
   }
 }

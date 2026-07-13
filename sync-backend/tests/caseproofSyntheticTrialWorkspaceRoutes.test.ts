@@ -11,6 +11,7 @@ const endpoint = "/v1/caseproof/synthetic-trial-workspace";
 const invitePreviewEndpoint = `${endpoint}/invite-preview`;
 const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
 const caseSummariesEndpoint = `${endpoint}/case-summaries`;
+const reviewProgressEndpoint = `${endpoint}/review-progress`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 
 const invitePreview = {
@@ -62,6 +63,19 @@ const caseSummaryRecord = (displayOrder: number, extra: Record<string, unknown> 
 });
 
 const caseSummaryRecords = () => [caseSummaryRecord(1), caseSummaryRecord(2), caseSummaryRecord(3)];
+const reviewProgressRecord = (displayOrder: number, extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  summaryId: caseSummaryRecord(displayOrder).summaryId,
+  displayOrder,
+  completedCheckpointIds: displayOrder === 1 ? ["intake", "evidence"] : [],
+  revision: displayOrder === 1 ? 2 : 0,
+  ...extra
+});
+const reviewProgressRecords = () => [
+  reviewProgressRecord(1),
+  reviewProgressRecord(2),
+  reviewProgressRecord(3)
+];
 
 class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   readonly calls: Array<{
@@ -70,6 +84,8 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId?: string;
     expectedRevision?: number;
     completedStepIds?: string[];
+    summaryId?: string;
+    completedCheckpointIds?: string[];
   }> = [];
   lookupResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>> = { status: "not_found" };
   createResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["createForActor"]>> = {
@@ -86,6 +102,12 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   caseSummaryLookupResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["listCaseSummariesForActor"]>
   > = { status: "ready", workspaceId, summaries: caseSummaryRecords() as never };
+  reviewProgressLookupResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["listReviewProgressForActor"]>
+  > = { status: "ready", workspaceId, progress: reviewProgressRecords() as never };
+  reviewProgressSaveResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveReviewProgressForActor"]>
+  > = { status: "saved", progress: reviewProgressRecord(1, { revision: 3 }) as never };
 
   async getForActor(actorId: string) {
     this.calls.push({ method: "get", actorId });
@@ -127,15 +149,40 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     this.calls.push({ method: "list-case-summaries", actorId });
     return this.caseSummaryLookupResult;
   }
+
+  async listReviewProgressForActor(actorId: string) {
+    this.calls.push({ method: "list-review-progress", actorId });
+    return this.reviewProgressLookupResult;
+  }
+
+  async saveReviewProgressForActor(
+    actorId: string,
+    summaryId: string,
+    completedCheckpointIds: string[],
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({
+      method: "save-review-progress",
+      actorId,
+      summaryId,
+      completedCheckpointIds,
+      expectedWorkspaceId,
+      expectedRevision
+    });
+    return this.reviewProgressSaveResult;
+  }
 }
 
 const baseConfig = (): AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
+  caseProofSyntheticTrialReviewProgressEnabled: boolean;
 } => ({
   ...testConfig(),
   caseProofSyntheticTrialWorkspaceEnabled: true,
-  caseProofSyntheticCaseSummariesEnabled: true
+  caseProofSyntheticCaseSummariesEnabled: true,
+  caseProofSyntheticTrialReviewProgressEnabled: true
 });
 
 function buildRouteApp(
@@ -916,5 +963,140 @@ describe("CaseProof synthetic trial workspace routes", () => {
     });
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.json()).toEqual({ error: "synthetic_trial_workspace_store_unavailable" });
+  });
+
+  it("returns exactly three minimized actor-scoped packet review records", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const response = await app.inject({
+      method: "GET",
+      url: reviewProgressEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ workspaceId, progress: reviewProgressRecords() });
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(JSON.stringify(response.json())).not.toMatch(/actor|patient|provider|note|approval/iu);
+    expect(store.calls).toEqual([{ method: "list-review-progress", actorId }]);
+  });
+
+  it("saves one bounded packet checkpoint set with actor auth and exact ETag scope", async () => {
+    const store = new FakeStore();
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+    store.reviewProgressSaveResult = {
+      status: "saved",
+      progress: reviewProgressRecord(1, {
+        completedCheckpointIds: ["intake", "evidence", "missing"],
+        revision: 3,
+        patientIdentifier: "do-not-return"
+      }) as never
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const response = await app.inject({
+      method: "PUT",
+      url: `${reviewProgressEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${workspaceId}:${summaryId}:2"`,
+        "content-type": "application/json",
+        "x-caseproof-actor-id": "spoofed"
+      },
+      payload: JSON.stringify({ completedCheckpointIds: ["intake", "evidence", "missing"] })
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      progress: reviewProgressRecord(1, {
+        completedCheckpointIds: ["intake", "evidence", "missing"],
+        revision: 3
+      })
+    });
+    expect(response.headers.etag).toBe(`"${workspaceId}:${summaryId}:3"`);
+    expect(store.calls).toEqual([
+      {
+        method: "save-review-progress",
+        actorId,
+        summaryId,
+        completedCheckpointIds: ["intake", "evidence", "missing"],
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 2
+      }
+    ]);
+  });
+
+  it("fails review progress closed for disabled, viewer-write, malformed, and stale requests", async () => {
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+    const disabledStore = new FakeStore();
+    const disabledApp = buildRouteApp(disabledStore, {
+      caseProofSyntheticTrialReviewProgressEnabled: false
+    });
+    apps.push(disabledApp);
+    const disabled = await disabledApp.inject({
+      method: "GET",
+      url: reviewProgressEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(disabled.statusCode).toBe(404);
+    expect(disabledStore.calls).toEqual([]);
+
+    const viewerStore = new FakeStore();
+    const viewerApp = buildRouteApp(viewerStore);
+    apps.push(viewerApp);
+    const viewerWrite = await viewerApp.inject({
+      method: "PUT",
+      url: `${reviewProgressEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("viewer"),
+        "if-match": `"${workspaceId}:${summaryId}:2"`,
+        "content-type": "application/json"
+      },
+      payload: JSON.stringify({ completedCheckpointIds: ["intake"] })
+    });
+    expect(viewerWrite.statusCode).toBe(403);
+    expect(viewerStore.calls).toEqual([]);
+
+    for (const [header, payload] of [
+      [undefined, { completedCheckpointIds: ["intake"] }],
+      [`"${workspaceId}:${caseSummaryRecord(2).summaryId}:2"`, { completedCheckpointIds: ["intake"] }],
+      [`"${workspaceId}:${summaryId}:2"`, { completedCheckpointIds: ["notes"] }],
+      [`"${workspaceId}:${summaryId}:2"`, { completedCheckpointIds: ["intake"], notes: "free text" }]
+    ] as const) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: `${reviewProgressEndpoint}/${summaryId}`,
+        headers: {
+          ...authHeaders("operator"),
+          ...(header ? { "if-match": header } : {}),
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify(payload)
+      });
+      expect(response.statusCode).toBe(header === undefined ? 428 : 400);
+      expect(store.calls).toEqual([]);
+    }
+
+    const staleStore = new FakeStore();
+    staleStore.reviewProgressSaveResult = { status: "stale" };
+    const staleApp = buildRouteApp(staleStore);
+    apps.push(staleApp);
+    const stale = await staleApp.inject({
+      method: "PUT",
+      url: `${reviewProgressEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("admin"),
+        "if-match": `"${workspaceId}:${summaryId}:2"`,
+        "content-type": "application/json"
+      },
+      payload: JSON.stringify({ completedCheckpointIds: ["intake"] })
+    });
+    expect(stale.statusCode).toBe(412);
+    expect(stale.json()).toEqual({ error: "precondition_failed" });
   });
 });

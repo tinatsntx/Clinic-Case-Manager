@@ -28,7 +28,8 @@ const sourceSnapshot = {
   caseProofMemberships: 3,
   caseProofLabDirectoryEntries: 0,
   caseProofExternalExchangeDrafts: 0,
-  caseProofOnboardingRows: 2,
+  caseProofOnboardingRows: 0,
+  caseProofReviewProgressRows: 0,
   caseProofSyntheticCaseSummaries: 6,
   caseProofActiveSyntheticCaseSummaries: 0,
   caseProofRevokedSyntheticCaseSummaries: 6,
@@ -36,6 +37,7 @@ const sourceSnapshot = {
   accountFingerprint: "22222222222222222222222222222222",
   membershipFingerprint: "33333333333333333333333333333333",
   onboardingFingerprint: "44444444444444444444444444444444",
+  reviewProgressFingerprint: "77777777777777777777777777777777",
   caseSummaryFingerprint: "66666666666666666666666666666666",
   auditFingerprint: "55555555555555555555555555555555"
 };
@@ -48,6 +50,7 @@ const requiredArchiveTables = [
   "caseproof_lab_directory_entries",
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
+  "caseproof_synthetic_trial_review_progress",
   "caseproof_synthetic_trial_case_summaries"
 ];
 
@@ -235,11 +238,51 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(report).toContain("PASS: CaseProof synthetic staging backup/restore rollback passed.");
     expect(report).toContain("exact isolated stack identity");
     expect(report).toContain("required tables present in backup");
+    expect(report).toContain("post-rehearsal trial-progress reset evidence");
     expect(report).not.toMatch(/https?:\/\//u);
     expect(report).not.toContain("abcdef0123456789");
     expect(report).not.toContain("11111111111111111111111111111111");
+    expect(report).not.toContain("77777777777777777777777777777777");
     expect(report).not.toContain("caseproof_synthetic_staging");
     expect(report).not.toContain("raw");
+  });
+
+  it("requires review-progress rows to be empty after the post-rehearsal workspace reset", async () => {
+    const { runSyntheticStagingRollback } = await loadRollback();
+    const fake = createFakeDirectSpawnRunner({
+      snapshots: [{ ...sourceSnapshot, caseProofReviewProgressRows: 1 }]
+    });
+
+    const result = await runSyntheticStagingRollback(safeEnv(), fake.run, readyFetch, async (fetchImpl) => {
+      await fetchImpl("http://localhost:8789/health");
+    });
+    const kinds = fake.calls.map(callKind);
+
+    expect(result.ok).toBe(false);
+    expect(result.failures).toContain(
+      "Database snapshot caseProofReviewProgressRows did not reflect the post-rehearsal workspace reset."
+    );
+    expect(kinds).not.toContain("dump");
+    expect(kinds).not.toContain("drop");
+  });
+
+  it("requires onboarding rows to be empty after the post-rehearsal workspace reset", async () => {
+    const { runSyntheticStagingRollback } = await loadRollback();
+    const fake = createFakeDirectSpawnRunner({
+      snapshots: [{ ...sourceSnapshot, caseProofOnboardingRows: 1 }]
+    });
+
+    const result = await runSyntheticStagingRollback(safeEnv(), fake.run, readyFetch, async (fetchImpl) => {
+      await fetchImpl("http://localhost:8789/health");
+    });
+    const kinds = fake.calls.map(callKind);
+
+    expect(result.ok).toBe(false);
+    expect(result.failures).toContain(
+      "Database snapshot caseProofOnboardingRows did not reflect the post-rehearsal workspace reset."
+    );
+    expect(kinds).not.toContain("dump");
+    expect(kinds).not.toContain("drop");
   });
 
   it("validates a replacement candidate before touching any retained recovery backup", async () => {

@@ -3,6 +3,7 @@ import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   type CaseProofSyntheticTrialWorkspaceStore
 } from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
 
@@ -10,6 +11,7 @@ const ROUTE = "/v1/caseproof/synthetic-trial-workspace";
 const INVITE_PREVIEW_ROUTE = `${ROUTE}/invite-preview`;
 const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
+const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
 
 const INVITE_PREVIEW = {
   contractVersion: 1,
@@ -31,6 +33,7 @@ const INVITE_PREVIEW = {
 type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
+  caseProofSyntheticTrialReviewProgressEnabled: boolean;
 };
 
 export type MinimizedSyntheticTrialWorkspace = {
@@ -57,12 +60,25 @@ export type MinimizedSyntheticTrialCaseSummary = {
   readinessStatus: "missing_information" | "ready_for_review" | "reference_complete";
 };
 
+export type MinimizedSyntheticTrialReviewProgress = {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  completedCheckpointIds: string[];
+  revision: number;
+};
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const QUOTED_UUID_PATTERN =
   /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"$/iu;
 const QUOTED_ONBOARDING_PROGRESS_ETAG_PATTERN =
   /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(0|[1-9][0-9]*)"$/iu;
+const QUOTED_REVIEW_PROGRESS_ETAG_PATTERN =
+  /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(0|[1-9][0-9]*)"$/iu;
 const ONBOARDING_STEP_IDS: ReadonlySet<string> = new Set(CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS);
+const REVIEW_CHECKPOINT_IDS: ReadonlySet<string> = new Set(
+  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+);
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -200,6 +216,44 @@ function minimizeCaseSummary(summary: unknown): MinimizedSyntheticTrialCaseSumma
   };
 }
 
+function minimizeReviewProgress(progress: unknown): MinimizedSyntheticTrialReviewProgress | null {
+  if (typeof progress !== "object" || progress === null || Array.isArray(progress)) {
+    return null;
+  }
+  const candidate = progress as Record<string, unknown>;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    typeof candidate.summaryId !== "string" ||
+    !UUID_PATTERN.test(candidate.summaryId) ||
+    typeof candidate.displayOrder !== "number" ||
+    !Number.isSafeInteger(candidate.displayOrder) ||
+    candidate.displayOrder < 1 ||
+    candidate.displayOrder > 3 ||
+    !Array.isArray(candidate.completedCheckpointIds) ||
+    candidate.completedCheckpointIds.some(
+      (checkpointId) => typeof checkpointId !== "string" || !REVIEW_CHECKPOINT_IDS.has(checkpointId)
+    ) ||
+    new Set(candidate.completedCheckpointIds).size !== candidate.completedCheckpointIds.length ||
+    typeof candidate.revision !== "number" ||
+    !Number.isSafeInteger(candidate.revision) ||
+    candidate.revision < 0
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    summaryId: candidate.summaryId,
+    displayOrder: candidate.displayOrder,
+    completedCheckpointIds: [...candidate.completedCheckpointIds] as string[],
+    revision: candidate.revision
+  };
+}
+
+function reviewProgressEtag(progress: MinimizedSyntheticTrialReviewProgress): string {
+  return `"${progress.workspaceId}:${progress.summaryId}:${progress.revision}"`;
+}
+
 function sendCaseSummaryLookupResult(
   reply: FastifyReply,
   result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["listCaseSummariesForActor"]>>
@@ -222,6 +276,60 @@ function sendCaseSummaryLookupResult(
     workspaceId: result.workspaceId,
     summaries: summaries as MinimizedSyntheticTrialCaseSummary[]
   });
+}
+
+function sendReviewProgressLookupResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["listReviewProgressForActor"]>>
+) {
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_review_progress_store_unavailable" });
+  }
+  if (result.status !== "ready") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  const progress = result.progress.map(minimizeReviewProgress);
+  if (
+    progress.some((entry) => entry === null) ||
+    progress.length !== 3 ||
+    !UUID_PATTERN.test(result.workspaceId) ||
+    progress.some((entry, index) =>
+      entry === null ||
+      entry.workspaceId !== result.workspaceId ||
+      entry.displayOrder !== index + 1
+    ) ||
+    new Set(progress.map((entry) => entry?.summaryId)).size !== progress.length
+  ) {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  return reply.send({
+    workspaceId: result.workspaceId,
+    progress: progress as MinimizedSyntheticTrialReviewProgress[]
+  });
+}
+
+function sendReviewProgressSaveResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveReviewProgressForActor"]>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_review_progress_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const progress = minimizeReviewProgress(result.progress);
+  if (!progress) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header("ETag", reviewProgressEtag(progress));
+  return reply.send({ progress });
 }
 
 function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>) {
@@ -391,11 +499,138 @@ function completedOnboardingStepIds(request: FastifyRequest): string[] | null {
   return [...completedStepIds];
 }
 
+function expectedReviewProgressVersion(
+  request: FastifyRequest
+): { workspaceId: string; summaryId: string; revision: number } | null | undefined {
+  const header = request.headers["if-match"];
+  if (header === undefined) {
+    return null;
+  }
+  if (Array.isArray(header) || typeof header !== "string") {
+    return undefined;
+  }
+  const match = QUOTED_REVIEW_PROGRESS_ETAG_PATTERN.exec(header.trim());
+  if (!match) {
+    return undefined;
+  }
+  const revision = Number(match[3]);
+  return Number.isSafeInteger(revision)
+    ? { workspaceId: match[1], summaryId: match[2], revision }
+    : undefined;
+}
+
+function completedReviewCheckpointIds(request: FastifyRequest): string[] | null {
+  if (typeof request.body !== "object" || request.body === null || Array.isArray(request.body)) {
+    return null;
+  }
+  const body = request.body as Record<string, unknown>;
+  if (
+    Object.keys(body).length !== 1 ||
+    !Object.hasOwn(body, "completedCheckpointIds") ||
+    !Array.isArray(body.completedCheckpointIds)
+  ) {
+    return null;
+  }
+  const checkpointIds = body.completedCheckpointIds;
+  if (
+    checkpointIds.some(
+      (checkpointId) => typeof checkpointId !== "string" || !REVIEW_CHECKPOINT_IDS.has(checkpointId)
+    ) ||
+    new Set(checkpointIds).size !== checkpointIds.length
+  ) {
+    return null;
+  }
+  return [...checkpointIds] as string[];
+}
+
+function reviewSummaryId(request: FastifyRequest): string | null {
+  const params = request.params as Record<string, unknown>;
+  return Object.keys(params).length === 1 && typeof params.summaryId === "string" && UUID_PATTERN.test(params.summaryId)
+    ? params.summaryId
+    : null;
+}
+
 export function registerCaseProofSyntheticTrialWorkspaceRoutes(
   app: FastifyInstance,
   config: SyntheticTrialWorkspaceConfig,
   store?: CaseProofSyntheticTrialWorkspaceStore
 ): void {
+  app.get(
+    REVIEW_PROGRESS_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply.code(503).send({ error: "synthetic_trial_review_progress_store_unavailable" });
+      }
+      return sendReviewProgressLookupResult(
+        reply,
+        await store.listReviewProgressForActor(request.actor!.id)
+      );
+    }
+  );
+
+  app.put(
+    `${REVIEW_PROGRESS_ROUTE}/:summaryId`,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request)) {
+        return invalidRequest(reply);
+      }
+      const summaryId = reviewSummaryId(request);
+      const checkpointIds = completedReviewCheckpointIds(request);
+      const expected = expectedReviewProgressVersion(request);
+      if (!summaryId || !checkpointIds || expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expected.summaryId !== summaryId) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply.code(503).send({ error: "synthetic_trial_review_progress_store_unavailable" });
+      }
+      return sendReviewProgressSaveResult(
+        reply,
+        await store.saveReviewProgressForActor(
+          request.actor!.id,
+          summaryId,
+          checkpointIds,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
   app.get(
     CASE_SUMMARIES_ROUTE,
     {

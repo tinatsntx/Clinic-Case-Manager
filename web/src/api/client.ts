@@ -1,4 +1,7 @@
-import { CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS } from "../types";
+import {
+  CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+} from "../types";
 import type {
   AuditEvent,
   AuthenticatedActor,
@@ -10,6 +13,8 @@ import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialReviewCheckpointId,
+  CaseProofSyntheticTrialReviewProgress,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
   ExtractCasePayload,
@@ -80,6 +85,15 @@ export interface ApiClient {
     completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[],
     expectedProgress: CaseProofSyntheticTrialOnboardingProgress
   ): Promise<CaseProofSyntheticTrialOnboardingProgress>;
+  getCaseProofSyntheticTrialReviewProgress?(): Promise<{
+    available: boolean;
+    workspaceId: string | null;
+    progress: readonly CaseProofSyntheticTrialReviewProgress[];
+  }>;
+  saveCaseProofSyntheticTrialReviewProgress?(
+    completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[],
+    expectedProgress: CaseProofSyntheticTrialReviewProgress
+  ): Promise<CaseProofSyntheticTrialReviewProgress>;
   exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -244,6 +258,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
     typeof (gates as Record<string, unknown>).externalExchangeEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialWorkspaceEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticCaseSummariesEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).syntheticTrialReviewProgressEnabled !== "boolean" ||
     (gates as Record<string, unknown>).productionEnabled !== false ||
     typeof actions !== "object" ||
     actions === null ||
@@ -273,6 +288,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
       externalExchangeEnabled: typedGates.externalExchangeEnabled,
       syntheticTrialWorkspaceEnabled: typedGates.syntheticTrialWorkspaceEnabled,
       syntheticCaseSummariesEnabled: typedGates.syntheticCaseSummariesEnabled,
+      syntheticTrialReviewProgressEnabled: typedGates.syntheticTrialReviewProgressEnabled,
       productionEnabled: false
     },
     actions: {
@@ -448,6 +464,50 @@ function parseCaseProofSyntheticTrialOnboardingProgress(
     workspaceId: source.workspaceId,
     completedStepIds: CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((stepId) =>
       completedStepIds.includes(stepId)
+    ),
+    revision: source.revision
+  };
+}
+
+function parseCaseProofSyntheticTrialReviewProgress(
+  value: unknown
+): CaseProofSyntheticTrialReviewProgress {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial review progress response");
+  }
+  const source = value as Record<string, unknown>;
+  if (
+    Object.keys(source).length !== 5 ||
+    typeof source.workspaceId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(source.workspaceId) ||
+    typeof source.summaryId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(source.summaryId) ||
+    typeof source.displayOrder !== "number" ||
+    !Number.isSafeInteger(source.displayOrder) ||
+    source.displayOrder < 1 ||
+    source.displayOrder > 3 ||
+    !Array.isArray(source.completedCheckpointIds) ||
+    source.completedCheckpointIds.some(
+      (checkpointId) =>
+        typeof checkpointId !== "string" ||
+        !CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.includes(
+          checkpointId as CaseProofSyntheticTrialReviewCheckpointId
+        )
+    ) ||
+    new Set(source.completedCheckpointIds).size !== source.completedCheckpointIds.length ||
+    typeof source.revision !== "number" ||
+    !Number.isSafeInteger(source.revision) ||
+    source.revision < 0
+  ) {
+    throw new Error("Malformed synthetic trial review progress response");
+  }
+  const completed = new Set(source.completedCheckpointIds as string[]);
+  return {
+    workspaceId: source.workspaceId,
+    summaryId: source.summaryId,
+    displayOrder: source.displayOrder,
+    completedCheckpointIds: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.filter(
+      (checkpointId) => completed.has(checkpointId)
     ),
     revision: source.revision
   };
@@ -807,6 +867,72 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       const saved = parseCaseProofSyntheticTrialOnboardingProgress(response.progress);
       if (saved.workspaceId !== expected.workspaceId || saved.revision <= expected.revision) {
         throw new Error("Malformed synthetic trial onboarding progress response");
+      }
+      return saved;
+    },
+    getCaseProofSyntheticTrialReviewProgress: async () => {
+      try {
+        const response = await request<{ workspaceId: unknown; progress: unknown }>(
+          "/v1/caseproof/synthetic-trial-workspace/review-progress"
+        );
+        if (
+          typeof response.workspaceId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(response.workspaceId) ||
+          !Array.isArray(response.progress) ||
+          response.progress.length !== 3
+        ) {
+          throw new Error("Malformed synthetic trial review progress response");
+        }
+        const progress = response.progress.map(parseCaseProofSyntheticTrialReviewProgress);
+        if (
+          progress.some(
+            (entry, index) =>
+              entry.workspaceId !== response.workspaceId || entry.displayOrder !== index + 1
+          ) ||
+          new Set(progress.map((entry) => entry.summaryId)).size !== progress.length
+        ) {
+          throw new Error("Malformed synthetic trial review progress response");
+        }
+        return { available: true, workspaceId: response.workspaceId, progress };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspaceId: null, progress: [] };
+        }
+        throw error;
+      }
+    },
+    saveCaseProofSyntheticTrialReviewProgress: async (
+      completedCheckpointIds,
+      expectedProgress
+    ) => {
+      const expected = parseCaseProofSyntheticTrialReviewProgress(expectedProgress);
+      const canonicalCheckpointIds = CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.filter(
+        (checkpointId) => completedCheckpointIds.includes(checkpointId)
+      );
+      if (
+        completedCheckpointIds.length !== canonicalCheckpointIds.length ||
+        new Set(completedCheckpointIds).size !== completedCheckpointIds.length
+      ) {
+        throw new Error("Invalid synthetic trial review progress request");
+      }
+      const response = await request<{ progress: unknown }>(
+        `/v1/caseproof/synthetic-trial-workspace/review-progress/${encodeURIComponent(expected.summaryId)}`,
+        {
+          method: "PUT",
+          headers: {
+            "If-Match": `"${expected.workspaceId}:${expected.summaryId}:${expected.revision}"`
+          },
+          body: JSON.stringify({ completedCheckpointIds: canonicalCheckpointIds })
+        }
+      );
+      const saved = parseCaseProofSyntheticTrialReviewProgress(response.progress);
+      if (
+        saved.workspaceId !== expected.workspaceId ||
+        saved.summaryId !== expected.summaryId ||
+        saved.displayOrder !== expected.displayOrder ||
+        saved.revision <= expected.revision
+      ) {
+        throw new Error("Malformed synthetic trial review progress response");
       }
       return saved;
     },

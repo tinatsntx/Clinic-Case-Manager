@@ -13,6 +13,8 @@ const CASEPROOF_MEMBERSHIP_ASSOCIATION_FINGERPRINT_SQL =
   "SELECT md5(COALESCE(string_agg(account_id::text || ':' || user_id || ':' || role || ':' || status, ',' ORDER BY account_id::text, user_id, role, status), '')) FROM caseproof_account_memberships;";
 const CASEPROOF_ONBOARDING_ASSOCIATION_FINGERPRINT_SQL =
   "SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' || review_demo_workflow::text || ':' || inspect_packet_readiness::text || ':' || review_closed_actions::text || ':' || identify_next_safe_action::text, ',' ORDER BY workspace_id::text, user_id), '')) FROM caseproof_synthetic_trial_onboarding_progress;";
+const CASEPROOF_REVIEW_PROGRESS_ASSOCIATION_FINGERPRINT_SQL =
+  "SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || schema_version::text || ':' || revision::text || ':' || intake_reviewed::text || ':' || evidence_reviewed::text || ':' || missing_information_reviewed::text || ':' || route_posture_reviewed::text || ':' || human_ownership_reviewed::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), '')) FROM caseproof_synthetic_trial_review_progress;";
 const CASEPROOF_CASE_SUMMARY_ASSOCIATION_FINGERPRINT_SQL =
   "SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || summary_id::text || ':' || display_order::text || ':' || summary_label || ':' || case_type || ':' || workflow_status || ':' || priority || ':' || readiness_status || ':' || summary_status || ':' || created_at::text || ':' || updated_at::text || ':' || COALESCE(deleted_at::text, ''), ',' ORDER BY workspace_id::text, display_order, summary_id::text), '')) FROM caseproof_synthetic_trial_case_summaries;";
 const AUDIT_ASSOCIATION_FINGERPRINT_SQL =
@@ -336,6 +338,18 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "sourceCaseProofOnboardingAssociationFingerprint"
   });
   commands.push({
+    label: "Record source CaseProof synthetic trial review progress count",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_review_progress;"],
+    captureKey: "sourceCaseProofSyntheticTrialReviewProgressCount"
+  });
+  commands.push({
+    label: "Record source CaseProof review progress association fingerprint",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", CASEPROOF_REVIEW_PROGRESS_ASSOCIATION_FINGERPRINT_SQL],
+    captureKey: "sourceCaseProofReviewProgressAssociationFingerprint"
+  });
+  commands.push({
     label: "Record source CaseProof synthetic case summary count",
     command: "psql",
     args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_case_summaries;"],
@@ -446,6 +460,18 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "restoredCaseProofOnboardingAssociationFingerprint"
   });
   commands.push({
+    label: "Verify restored CaseProof synthetic trial review progress count",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_review_progress;"],
+    captureKey: "restoredCaseProofSyntheticTrialReviewProgressCount"
+  });
+  commands.push({
+    label: "Verify restored CaseProof review progress association fingerprint",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", CASEPROOF_REVIEW_PROGRESS_ASSOCIATION_FINGERPRINT_SQL],
+    captureKey: "restoredCaseProofReviewProgressAssociationFingerprint"
+  });
+  commands.push({
     label: "Verify restored CaseProof synthetic case summary count",
     command: "psql",
     args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_case_summaries;"],
@@ -551,6 +577,10 @@ export function validateRestoreVerification(captures) {
   const restoredCaseProofSyntheticTrialOnboardingProgressCount = trim(captures.restoredCaseProofSyntheticTrialOnboardingProgressCount);
   const sourceCaseProofOnboardingAssociationFingerprint = trim(captures.sourceCaseProofOnboardingAssociationFingerprint);
   const restoredCaseProofOnboardingAssociationFingerprint = trim(captures.restoredCaseProofOnboardingAssociationFingerprint);
+  const sourceCaseProofSyntheticTrialReviewProgressCount = trim(captures.sourceCaseProofSyntheticTrialReviewProgressCount);
+  const restoredCaseProofSyntheticTrialReviewProgressCount = trim(captures.restoredCaseProofSyntheticTrialReviewProgressCount);
+  const sourceCaseProofReviewProgressAssociationFingerprint = trim(captures.sourceCaseProofReviewProgressAssociationFingerprint);
+  const restoredCaseProofReviewProgressAssociationFingerprint = trim(captures.restoredCaseProofReviewProgressAssociationFingerprint);
   const sourceCaseProofSyntheticCaseSummaryCount = trim(captures.sourceCaseProofSyntheticCaseSummaryCount);
   const restoredCaseProofSyntheticCaseSummaryCount = trim(captures.restoredCaseProofSyntheticCaseSummaryCount);
   const sourceCaseProofCaseSummaryAssociationFingerprint = trim(captures.sourceCaseProofCaseSummaryAssociationFingerprint);
@@ -618,6 +648,18 @@ export function validateRestoreVerification(captures) {
   }
   if (!restoredCaseProofOnboardingAssociationFingerprint) {
     failures.push("Restored CaseProof onboarding association fingerprint was empty.");
+  }
+  if (!sourceCaseProofSyntheticTrialReviewProgressCount) {
+    failures.push("Source CaseProof synthetic trial review progress count was empty.");
+  }
+  if (!restoredCaseProofSyntheticTrialReviewProgressCount) {
+    failures.push("Restored CaseProof synthetic trial review progress count was empty.");
+  }
+  if (!sourceCaseProofReviewProgressAssociationFingerprint) {
+    failures.push("Source CaseProof review progress association fingerprint was empty.");
+  }
+  if (!restoredCaseProofReviewProgressAssociationFingerprint) {
+    failures.push("Restored CaseProof review progress association fingerprint was empty.");
   }
   if (!sourceCaseProofSyntheticCaseSummaryCount) {
     failures.push("Source CaseProof synthetic case summary count was empty.");
@@ -697,11 +739,23 @@ export function validateRestoreVerification(captures) {
   if (restoredCaseProofSyntheticTrialOnboardingProgressCount && !/^\d+$/.test(restoredCaseProofSyntheticTrialOnboardingProgressCount)) {
     failures.push("Restored CaseProof synthetic trial onboarding progress count was not numeric.");
   }
+  if (sourceCaseProofSyntheticTrialReviewProgressCount && !/^\d+$/.test(sourceCaseProofSyntheticTrialReviewProgressCount)) {
+    failures.push("Source CaseProof synthetic trial review progress count was not numeric.");
+  }
+  if (restoredCaseProofSyntheticTrialReviewProgressCount && !/^\d+$/.test(restoredCaseProofSyntheticTrialReviewProgressCount)) {
+    failures.push("Restored CaseProof synthetic trial review progress count was not numeric.");
+  }
   if (sourceCaseProofOnboardingAssociationFingerprint && !ASSOCIATION_FINGERPRINT_PATTERN.test(sourceCaseProofOnboardingAssociationFingerprint)) {
     failures.push("Source CaseProof onboarding association fingerprint was invalid.");
   }
   if (restoredCaseProofOnboardingAssociationFingerprint && !ASSOCIATION_FINGERPRINT_PATTERN.test(restoredCaseProofOnboardingAssociationFingerprint)) {
     failures.push("Restored CaseProof onboarding association fingerprint was invalid.");
+  }
+  if (sourceCaseProofReviewProgressAssociationFingerprint && !ASSOCIATION_FINGERPRINT_PATTERN.test(sourceCaseProofReviewProgressAssociationFingerprint)) {
+    failures.push("Source CaseProof review progress association fingerprint was invalid.");
+  }
+  if (restoredCaseProofReviewProgressAssociationFingerprint && !ASSOCIATION_FINGERPRINT_PATTERN.test(restoredCaseProofReviewProgressAssociationFingerprint)) {
+    failures.push("Restored CaseProof review progress association fingerprint was invalid.");
   }
   if (sourceCaseProofSyntheticCaseSummaryCount && !/^\d+$/.test(sourceCaseProofSyntheticCaseSummaryCount)) {
     failures.push("Source CaseProof synthetic case summary count was not numeric.");
@@ -803,6 +857,22 @@ export function validateRestoreVerification(captures) {
     failures.push("Source/restored CaseProof onboarding associations differ.");
   }
   if (
+    /^\d+$/.test(sourceCaseProofSyntheticTrialReviewProgressCount) &&
+    /^\d+$/.test(restoredCaseProofSyntheticTrialReviewProgressCount) &&
+    sourceCaseProofSyntheticTrialReviewProgressCount !== restoredCaseProofSyntheticTrialReviewProgressCount
+  ) {
+    failures.push(
+      `Source/restored CaseProof synthetic trial review progress counts differ (${sourceCaseProofSyntheticTrialReviewProgressCount} vs ${restoredCaseProofSyntheticTrialReviewProgressCount}).`
+    );
+  }
+  if (
+    ASSOCIATION_FINGERPRINT_PATTERN.test(sourceCaseProofReviewProgressAssociationFingerprint) &&
+    ASSOCIATION_FINGERPRINT_PATTERN.test(restoredCaseProofReviewProgressAssociationFingerprint) &&
+    sourceCaseProofReviewProgressAssociationFingerprint !== restoredCaseProofReviewProgressAssociationFingerprint
+  ) {
+    failures.push("Source/restored CaseProof review progress associations differ.");
+  }
+  if (
     /^\d+$/.test(sourceCaseProofSyntheticCaseSummaryCount) &&
     /^\d+$/.test(restoredCaseProofSyntheticCaseSummaryCount) &&
     sourceCaseProofSyntheticCaseSummaryCount !== restoredCaseProofSyntheticCaseSummaryCount
@@ -866,6 +936,10 @@ export function validateRestoreVerification(captures) {
     restoredCaseProofSyntheticTrialOnboardingProgressCount,
     sourceCaseProofOnboardingAssociationFingerprint,
     restoredCaseProofOnboardingAssociationFingerprint,
+    sourceCaseProofSyntheticTrialReviewProgressCount,
+    restoredCaseProofSyntheticTrialReviewProgressCount,
+    sourceCaseProofReviewProgressAssociationFingerprint,
+    restoredCaseProofReviewProgressAssociationFingerprint,
     sourceCaseProofSyntheticCaseSummaryCount,
     restoredCaseProofSyntheticCaseSummaryCount,
     sourceCaseProofCaseSummaryAssociationFingerprint,
@@ -883,7 +957,7 @@ export function validateRestoreVerification(captures) {
 
 export function formatRestoreVerificationResult(result) {
   if (result.ok) {
-    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, CaseProof synthetic trial onboarding progress count ${result.sourceCaseProofSyntheticTrialOnboardingProgressCount}, CaseProof synthetic case summary count ${result.sourceCaseProofSyntheticCaseSummaryCount}, audit event count ${result.sourceAuditEventCount}, metadata-only audit action summary ${result.sourceAuditActionSummary}, privacy-safe membership/onboarding/case-summary/audit association fingerprints, and sample stable_id.\n`;
+    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, CaseProof synthetic trial onboarding progress count ${result.sourceCaseProofSyntheticTrialOnboardingProgressCount}, CaseProof synthetic trial review progress count ${result.sourceCaseProofSyntheticTrialReviewProgressCount}, CaseProof synthetic case summary count ${result.sourceCaseProofSyntheticCaseSummaryCount}, audit event count ${result.sourceAuditEventCount}, metadata-only audit action summary ${result.sourceAuditActionSummary}, privacy-safe membership/onboarding/review-progress/case-summary/audit association fingerprints, and sample stable_id.\n`;
   }
 
   return [

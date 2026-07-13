@@ -5,6 +5,7 @@ const path = "http://test.local/v1/caseproof/synthetic-trial-workspace";
 const onboardingProgressPath = `${path}/onboarding-progress`;
 const invitePreviewPath = `${path}/invite-preview`;
 const caseSummariesPath = `${path}/case-summaries`;
+const reviewProgressPath = `${path}/review-progress`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -65,6 +66,15 @@ const caseSummaries = [
     readinessStatus: "reference_complete"
   }
 ] as const;
+
+const reviewProgress = caseSummaries.map((summary, index) => ({
+  workspaceId: workspace.workspaceId,
+  summaryId: summary.summaryId,
+  displayOrder: summary.displayOrder,
+  completedCheckpointIds:
+    index === 0 ? (["intake", "evidence"] as const) : ([] as const),
+  revision: index === 0 ? 2 : 0
+}));
 
 function response(status: number, body: unknown) {
   return {
@@ -305,6 +315,109 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     await expect(makeClient().getCaseProofSyntheticTrialOnboardingProgress!()).rejects.toThrow(
       "Malformed synthetic trial onboarding progress response"
     );
+  });
+
+  it("gets exact actor-scoped packet review progress and returns unavailable for 404", async () => {
+    fetchMock.mockResolvedValueOnce(
+      response(200, {
+        workspaceId: workspace.workspaceId,
+        progress: reviewProgress.map((entry) => ({
+          ...entry,
+          completedCheckpointIds: [...entry.completedCheckpointIds].reverse()
+        }))
+      })
+    );
+    await expect(makeClient().getCaseProofSyntheticTrialReviewProgress!()).resolves.toEqual({
+      available: true,
+      workspaceId: workspace.workspaceId,
+      progress: reviewProgress
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      reviewProgressPath,
+      expect.objectContaining({ credentials: "omit" })
+    );
+
+    fetchMock.mockResolvedValueOnce(response(404, { error: "not_found" }));
+    await expect(makeClient().getCaseProofSyntheticTrialReviewProgress!()).resolves.toEqual({
+      available: false,
+      workspaceId: null,
+      progress: []
+    });
+  });
+
+  it("saves canonical packet checkpoints with an exact workspace, summary, and revision ETag", async () => {
+    const expected = reviewProgress[0];
+    fetchMock.mockResolvedValue(
+      response(200, {
+        progress: {
+          ...expected,
+          completedCheckpointIds: ["intake", "evidence", "missing"],
+          revision: 3
+        }
+      })
+    );
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialReviewProgress!(
+        ["missing", "evidence", "intake"],
+        expected
+      )
+    ).resolves.toEqual({
+      ...expected,
+      completedCheckpointIds: ["intake", "evidence", "missing"],
+      revision: 3
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${reviewProgressPath}/${expected.summaryId}`,
+      expect.objectContaining({ method: "PUT" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBe(
+      JSON.stringify({ completedCheckpointIds: ["intake", "evidence", "missing"] })
+    );
+    expect((request.headers as Headers).get("If-Match")).toBe(
+      `"${workspace.workspaceId}:${expected.summaryId}:2"`
+    );
+  });
+
+  it("rejects malformed, partial, cross-workspace, and expanded review progress", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, { workspaceId: workspace.workspaceId, progress: reviewProgress.slice(0, 2) })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          workspaceId: workspace.workspaceId,
+          progress: reviewProgress.map((entry, index) =>
+            index === 0 ? { ...entry, notes: "not allowed" } : entry
+          )
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          workspaceId: "22222222-2222-4222-8222-222222222222",
+          progress: reviewProgress
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          workspaceId: workspace.workspaceId,
+          progress: [reviewProgress[1], reviewProgress[0], reviewProgress[2]]
+        })
+      );
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await expect(makeClient().getCaseProofSyntheticTrialReviewProgress!()).rejects.toThrow(
+        "Malformed synthetic trial review progress response"
+      );
+    }
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialReviewProgress!(
+        ["intake", "intake"],
+        reviewProgress[0]
+      )
+    ).rejects.toThrow("Invalid synthetic trial review progress request");
   });
 
   it("propagates non-404 failures", async () => {

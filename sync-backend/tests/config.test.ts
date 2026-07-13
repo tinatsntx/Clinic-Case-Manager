@@ -20,6 +20,7 @@ function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
     CASEPROOF_ACCOUNTS_ENABLED: "true",
     CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
     CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
+    CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true",
     SEED_SYNTHETIC_DATA: "true",
     ...overrides
@@ -38,6 +39,8 @@ describe("app config", () => {
     expect(testConfig().caseProofSyntheticTrialWorkspaceEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticCaseSummariesEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticCaseSummariesEnabled).toBe(false);
+    expect(loadConfig({}).caseProofSyntheticTrialReviewProgressEnabled).toBe(false);
+    expect(testConfig().caseProofSyntheticTrialReviewProgressEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticStagingEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticStagingEnabled).toBe(false);
   });
@@ -112,6 +115,37 @@ describe("app config", () => {
     ).toThrow(/requires the synthetic trial workspace runtime gate/i);
   });
 
+  it("permits synthetic trial review progress only behind case summaries and outside production", () => {
+    const enabled = loadConfig({
+      NODE_ENV: "development",
+      DATABASE_URL: "postgres://synthetic-only",
+      CASEPROOF_ACCOUNTS_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true"
+    });
+    expect(enabled.caseProofSyntheticTrialReviewProgressEnabled).toBe(true);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "development",
+        DATABASE_URL: "postgres://synthetic-only",
+        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true"
+      })
+    ).toThrow(/requires the synthetic case summaries runtime gate/i);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://synthetic-only",
+        CASEPROOF_ACCOUNTS_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true"
+      })
+    ).toThrow(/must be false in production/i);
+  });
+
   it("accepts the complete fail-closed synthetic-staging posture", () => {
     const config = loadConfig(syntheticStagingEnv());
 
@@ -123,6 +157,7 @@ describe("app config", () => {
       caseProofAccountsEnabled: true,
       caseProofSyntheticTrialWorkspaceEnabled: true,
       caseProofSyntheticCaseSummariesEnabled: true,
+      caseProofSyntheticTrialReviewProgressEnabled: true,
       caseProofSyntheticStagingEnabled: true,
       seedSyntheticData: true,
       iphoneBackupImportEnabled: false,
@@ -199,6 +234,10 @@ describe("app config", () => {
     [
       "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=true",
       { CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "false" }
+    ],
+    [
+      "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=true",
+      { CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false" }
     ],
     ["SEED_SYNTHETIC_DATA=true", { SEED_SYNTHETIC_DATA: "false" }]
   ])("rejects synthetic staging unless %s", (expectedRequirement, overrides) => {

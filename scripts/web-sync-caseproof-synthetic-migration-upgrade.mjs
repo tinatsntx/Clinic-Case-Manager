@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-staging.yml");
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
-const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23]);
+const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
   "caseproof-synthetic-staging-postgres",
@@ -28,11 +28,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "d3714f2acbdcf55dbf3f13af1d6ed4e5e8108a25d3d69a66b100ec91ded9933a",
-  constraints: "f791b60cab1748b7a0bf61190427504d9aa49875de5c6fa1c0808a79e5bc4c01",
-  indexes: "32666e70a9871b14fd63c12d5add27e1f0f48fca95eea379d6fb611f8690da98",
+  columns: "030ee099195d76bf870938e3170d2adc56eee5808dce1bd39eba2cc0ff4a18a7",
+  constraints: "55c5dd745d062b16caa096e8c43f664e24a6b899d47e6f73abbed254b96b5501",
+  indexes: "139b53a0fd302d7721d90a8e7c2b91be4982ae75a8fbbae2411a82b7c6e442ae",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "fbdfb0f86353f83ac9cbb333b1b3dc1199a16043852b1107b74c465cb3eaccd7"
+  owners: "eede97e1f2cdfc3aeee6a892b43d3db34e5c3f17ea3c796d5d912c0b31a8413d"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),
@@ -40,7 +40,8 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["external", "exchange", "drafts"]),
   Object.freeze(["lab", "directory", "entries"]),
   Object.freeze(["synthetic", "trial", "case", "summaries"]),
-  Object.freeze(["synthetic", "trial", "onboarding", "progress"])
+  Object.freeze(["synthetic", "trial", "onboarding", "progress"]),
+  Object.freeze(["synthetic", "trial", "review", "progress"])
 ]);
 const FIXED_CHECKS = Object.freeze([
   "pre_caseproof_baseline",

@@ -70,7 +70,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "actor-scoped workspace create and reset",
       "selected actor-scoped packet evidence drill-in",
       "persisted onboarding reload",
-      "session-only guided demo completion",
+      "persisted packet review reload and resume",
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile operator actor-scoped workbench",
@@ -214,11 +214,14 @@ async function runOperatorJourney(page, stage) {
     stage.value = "operator account-scoped case summaries";
     const caseSummaries = page.getByRole("region", { name: "Workspace case summaries", exact: true });
     await waitForVisible(caseSummaries.getByText("3 isolated summaries", { exact: true }));
+    stage.value = "operator actor-scoped packet inbox";
     const scopedInbox = page.getByLabel("Synthetic demo packet inbox", { exact: true });
     await waitForVisible(scopedInbox.getByText("Actor-scoped workspace", { exact: true }));
     await waitForVisible(scopedInbox.getByText("Demo crown readiness review", { exact: true }));
     await waitForVisible(scopedInbox.getByText("Demo bridge route review", { exact: true }));
     await waitForVisible(scopedInbox.getByText("Completed demo reference", { exact: true }));
+    stage.value = "operator packet review initial progress";
+    await waitForVisible(scopedInbox.getByText(/0 of 5 recorded/u).first());
     await scopedInbox.getByRole("button", { name: "Open SYN-TRIAL-002", exact: true }).click();
     const selectedSummary = page.getByRole("region", { name: "Selected synthetic packet detail", exact: true });
     await waitForVisible(selectedSummary.getByRole("heading", { name: "Demo bridge route review", exact: true }));
@@ -245,18 +248,27 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(selectedTrialReadout.getByText("Review the synthetic summary evidence", { exact: true }));
     await assertNoHorizontalOverflow(page);
 
-    stage.value = "session-only guided demo launch";
+    stage.value = "persisted packet review launch";
     await page.getByRole("button", { name: "Prepare entry preview", exact: true }).click();
-    await page.getByRole("button", { name: "Begin guided demo", exact: true }).click();
+    await page.getByRole("button", { name: "Begin guided review", exact: true }).click();
     assert.equal(
       await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
       "true",
       "Starting a guided demo did not restore the focused Trial view."
     );
-    await waitForVisible(page.getByRole("region", { name: "Guided synthetic packet review" }));
-    stage.value = "session-only guided demo step two";
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
-    await waitForVisible(page.getByText(/Step 2 of 5 \| Session only/u));
+    const initialGuidedReview = page.getByRole("region", { name: "Guided synthetic packet review" });
+    await waitForVisible(initialGuidedReview);
+    await waitForVisible(initialGuidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
+    const intakeCheckpoint = initialGuidedReview.getByRole("checkbox", {
+      name: "Record intake as reviewed",
+      exact: true
+    });
+    await waitForEnabled(intakeCheckpoint);
+    await intakeCheckpoint.click();
+    await waitForVisible(initialGuidedReview.getByText(/Step 1 of 5 \| 1 of 5 recorded/u));
+    stage.value = "persisted packet review step two";
+    await initialGuidedReview.getByRole("button", { name: "Next step", exact: true }).click();
+    await waitForVisible(initialGuidedReview.getByText(/Step 2 of 5 \| 1 of 5 recorded/u));
 
     stage.value = "first onboarding control";
     await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
@@ -304,6 +316,7 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(reloadedOnboarding.getByText("1 of 4 complete", { exact: true }));
     assert.equal(await page.getByRole("button", { name: "Continue saved demo", exact: true }).count(), 0);
     await reloadedScopedInbox.getByRole("button", { name: "Open SYN-TRIAL-002", exact: true }).click();
+    await waitForVisible(reloadedScopedInbox.getByText(/1 of 5 recorded/u));
     const reloadedSelectedSummary = page.getByRole("region", {
       name: "Selected synthetic packet detail",
       exact: true
@@ -314,12 +327,30 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(reloadedSelectedSummary.getByText("Bridge", { exact: true }));
     await waitForVisible(reloadedSelectedSummary.getByText("Routine", { exact: true }));
     await waitForVisible(reloadedSelectedSummary.getByText("Ready for review", { exact: true }).first());
-    await (await waitForVisible(page.getByRole("button", { name: "Start demo", exact: true }))).click();
-    await waitForVisible(page.getByText(/Step 1 of 5 \| Session only/u));
+    await page.getByRole("button", { name: "Prepare entry preview", exact: true }).click();
+    await (await waitForVisible(
+      page.getByRole("button", { name: "Continue saved review", exact: true })
+    )).click();
+    const reloadedGuidedReview = page.getByRole("region", {
+      name: "Guided synthetic packet review",
+      exact: true
+    });
+    await waitForVisible(reloadedGuidedReview.getByText(/Step 2 of 5 \| 1 of 5 recorded/u));
+    const evidenceCheckpoint = reloadedGuidedReview.getByRole("checkbox", {
+      name: "Record packet evidence as reviewed",
+      exact: true
+    });
+    await waitForEnabled(evidenceCheckpoint);
+    await evidenceCheckpoint.click();
+    await waitForVisible(reloadedGuidedReview.getByText(/Step 2 of 5 \| 2 of 5 recorded/u));
 
-    for (let step = 2; step <= 5; step += 1) {
-      await page.getByRole("button", { name: "Next step", exact: true }).click();
-      if (step < 5) await waitForVisible(page.getByText(new RegExp(`Step ${step} of 5 \\| Session only`, "u")));
+    for (let step = 3; step <= 5; step += 1) {
+      await reloadedGuidedReview.getByRole("button", { name: "Next step", exact: true }).click();
+      if (step < 5) {
+        await waitForVisible(
+          reloadedGuidedReview.getByText(new RegExp(`Step ${step} of 5 \\| 2 of 5 recorded`, "u"))
+        );
+      }
     }
     await waitForVisible(page.getByText("Final guided checkpoint reached", { exact: true }));
     const terminalReadout = page.getByRole("region", { name: "Synthetic trial terminal readout" });
@@ -328,6 +359,7 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(terminalReadout.getByText("Bridge", { exact: true }));
     await waitForVisible(terminalReadout.getByText("Routine", { exact: true }));
     await waitForVisible(terminalReadout.getByText("Ready for review", { exact: true }).first());
+    await waitForVisible(terminalReadout.getByText("2 of 5 recorded", { exact: true }));
     await assertNoHorizontalOverflow(page);
     stage.value = "trial readout navigation";
     await page.getByRole("button", { name: "Open reference readout", exact: true }).click();

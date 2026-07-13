@@ -15,6 +15,7 @@ const onboardingSteps = [
   "review-closed-actions",
   "identify-next-safe-action"
 ] as const;
+const reviewCheckpoints = ["intake", "evidence", "missing", "route", "review"] as const;
 
 class QueueingPool implements CaseProofSyntheticTrialWorkspaceStoreQueryClient {
   readonly queries: { text: string; values?: unknown[] }[] = [];
@@ -187,6 +188,79 @@ function caseSummaryRow(displayOrder: number, overrides: Record<string, unknown>
   };
 }
 
+function joinedReviewProgressRow(
+  displayOrder: number,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    workspace_count: 1,
+    membership_count: 1,
+    scoped_workspace_id: workspaceId,
+    summary_workspace_id: workspaceId,
+    summary_id: caseSummaryRow(displayOrder).summary_id,
+    display_order: displayOrder,
+    summary_count: 3,
+    display_order_count: 3,
+    minimum_display_order: 1,
+    maximum_display_order: 3,
+    progress_workspace_id: workspaceId,
+    progress_account_kind: "demo",
+    progress_synthetic: true,
+    progress_user_id: actorId,
+    progress_schema_version: 1,
+    progress_revision: 1,
+    intake_reviewed: true,
+    evidence_reviewed: false,
+    missing_information_reviewed: false,
+    route_posture_reviewed: false,
+    human_ownership_reviewed: false,
+    progress_created_at: now,
+    progress_updated_at: now,
+    ...overrides
+  };
+}
+
+function absentJoinedReviewProgressRow(displayOrder: number): Record<string, unknown> {
+  return joinedReviewProgressRow(displayOrder, {
+    progress_workspace_id: null,
+    progress_account_kind: null,
+    progress_synthetic: null,
+    progress_user_id: null,
+    progress_schema_version: null,
+    progress_revision: null,
+    intake_reviewed: null,
+    evidence_reviewed: null,
+    missing_information_reviewed: null,
+    route_posture_reviewed: null,
+    human_ownership_reviewed: null,
+    progress_created_at: null,
+    progress_updated_at: null
+  });
+}
+
+function savedReviewProgressRow(
+  displayOrder: number,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    user_id: actorId,
+    summary_id: caseSummaryRow(displayOrder).summary_id,
+    schema_version: 1,
+    revision: 1,
+    intake_reviewed: true,
+    evidence_reviewed: false,
+    missing_information_reviewed: false,
+    route_posture_reviewed: false,
+    human_ownership_reviewed: false,
+    created_at: now,
+    updated_at: now,
+    ...overrides
+  };
+}
+
 function normalizedSql(sql: string): string {
   return sql.replace(/\s+/gu, " ").trim();
 }
@@ -199,8 +273,10 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "getForActor",
       "getOnboardingProgressForActor",
       "listCaseSummariesForActor",
+      "listReviewProgressForActor",
       "resetForActor",
-      "saveOnboardingProgressForActor"
+      "saveOnboardingProgressForActor",
+      "saveReviewProgressForActor"
     ]);
   });
 
@@ -496,27 +572,40 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
   });
 
   it("resets only the exact current workspace by revoking its membership and disabling its account", async () => {
-    const pool = new QueueingPool([[], [], [candidateRow()], [{ id: membershipId }], [{ id: workspaceId }], []]);
+    const pool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [],
+      [{ table_exists: false }],
+      [{ id: membershipId }],
+      [{ id: workspaceId }],
+      []
+    ]);
     const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool);
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
 
     expect(normalizedSql(pool.queries[1].text)).toBe("SELECT pg_advisory_xact_lock(hashtext($1::text))");
-    const membershipUpdate = normalizedSql(pool.queries[3].text);
+    expect(normalizedSql(pool.queries[3].text)).toContain(
+      "DELETE FROM caseproof_synthetic_trial_onboarding_progress"
+    );
+    expect(normalizedSql(pool.queries[4].text)).toContain("to_regclass");
+    const membershipUpdate = normalizedSql(pool.queries[5].text);
     expect(membershipUpdate).toContain("UPDATE caseproof_account_memberships");
     expect(membershipUpdate).toContain("SET status = 'revoked'");
     expect(membershipUpdate).toContain("WHERE id = $1");
     expect(membershipUpdate).toContain("AND account_id = $2");
     expect(membershipUpdate).toContain("AND user_id = $3");
-    expect(pool.queries[3].values).toEqual([membershipId, workspaceId, actorId]);
-    const accountUpdate = normalizedSql(pool.queries[4].text);
+    expect(pool.queries[5].values).toEqual([membershipId, workspaceId, actorId]);
+    const accountUpdate = normalizedSql(pool.queries[6].text);
     expect(accountUpdate).toContain("UPDATE caseproof_accounts");
     expect(accountUpdate).toContain("SET status = 'disabled'");
     expect(accountUpdate).toContain("WHERE id = $1");
     expect(accountUpdate).toContain("AND kind = 'demo'");
     expect(accountUpdate).toContain("AND environment = 'demo'");
     expect(accountUpdate).toContain("AND synthetic = TRUE");
-    expect(normalizedSql(pool.queries[5].text)).toBe("COMMIT");
+    expect(normalizedSql(pool.queries[7].text)).toBe("COMMIT");
   });
 
   it("retires exactly three active summaries during a summary-enabled reset", async () => {
@@ -527,6 +616,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [],
+      [{ table_exists: false }],
       summaryRows,
       [{ id: membershipId }],
       [{ id: workspaceId }],
@@ -537,12 +628,49 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
-    const summaryUpdate = normalizedSql(pool.queries[3].text);
+    const summaryUpdate = normalizedSql(pool.queries[5].text);
     expect(summaryUpdate).toContain("UPDATE caseproof_synthetic_trial_case_summaries");
     expect(summaryUpdate).toContain("SET summary_status = 'revoked'");
     expect(summaryUpdate).toContain("deleted_at = CURRENT_TIMESTAMP");
-    expect(pool.queries[3].values).toEqual([workspaceId]);
-    expect(normalizedSql(pool.queries[6].text)).toBe("COMMIT");
+    expect(pool.queries[5].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[8].text)).toBe("COMMIT");
+  });
+
+  it("removes onboarding and packet-review progress even when the review runtime flag is disabled", async () => {
+    const reviewRows = [1, 2].map((displayOrder) => ({
+      summary_id: caseSummaryRow(displayOrder).summary_id
+    }));
+    const summaryRows = [1, 2, 3].map((displayOrder) => ({
+      summary_id: caseSummaryRow(displayOrder).summary_id
+    }));
+    const pool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [{ workspace_id: workspaceId }],
+      [{ table_exists: true }],
+      reviewRows,
+      summaryRows,
+      [{ id: membershipId }],
+      [{ id: workspaceId }],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true
+    });
+
+    await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
+    expect(normalizedSql(pool.queries[3].text)).toContain(
+      "DELETE FROM caseproof_synthetic_trial_onboarding_progress"
+    );
+    expect(normalizedSql(pool.queries[5].text)).toContain(
+      "DELETE FROM caseproof_synthetic_trial_review_progress"
+    );
+    expect(pool.queries[5].values).toEqual([workspaceId, actorId]);
+    expect(normalizedSql(pool.queries[6].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_case_summaries"
+    );
+    expect(normalizedSql(pool.queries[9].text)).toBe("COMMIT");
   });
 
   it("returns stale, not found, or ambiguous without mutating and rolls back failed connected transactions", async () => {
@@ -559,7 +687,13 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     await expect(missingStore.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "not_found" });
     expect(normalizedSql(missingPool.queries[3].text)).toBe("ROLLBACK");
 
-    const connectedPool = new ConnectedQueueingPool([[], [], [candidateRow()]]);
+    const connectedPool = new ConnectedQueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [],
+      [{ table_exists: false }]
+    ]);
     connectedPool.transactionClient.throwOnMembershipUpdate = true;
     const connectedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(connectedPool);
     await expect(connectedStore.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "unavailable" });
@@ -719,5 +853,229 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
     expect(connectedPool.transactionClient.releaseCount).toBe(1);
     expect(normalizedSql(connectedPool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("returns exact actor-scoped per-packet review progress with revision-zero defaults", async () => {
+    const pool = new QueueingPool([
+      [
+        joinedReviewProgressRow(1),
+        absentJoinedReviewProgressRow(2),
+        joinedReviewProgressRow(3, {
+          progress_revision: 2,
+          intake_reviewed: true,
+          evidence_reviewed: true,
+          missing_information_reviewed: true,
+          route_posture_reviewed: true,
+          human_ownership_reviewed: true
+        })
+      ]
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true
+    });
+
+    const result = await store.listReviewProgressForActor(actorId);
+    expect(result).toEqual({
+      status: "ready",
+      workspaceId,
+      progress: [
+        {
+          workspaceId,
+          summaryId: caseSummaryRow(1).summary_id,
+          displayOrder: 1,
+          completedCheckpointIds: [reviewCheckpoints[0]],
+          revision: 1
+        },
+        {
+          workspaceId,
+          summaryId: caseSummaryRow(2).summary_id,
+          displayOrder: 2,
+          completedCheckpointIds: [],
+          revision: 0
+        },
+        {
+          workspaceId,
+          summaryId: caseSummaryRow(3).summary_id,
+          displayOrder: 3,
+          completedCheckpointIds: reviewCheckpoints,
+          revision: 2
+        }
+      ]
+    });
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.status === "ready" ? result.progress : null)).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(actorId);
+    expect(normalizedSql(pool.queries[0].text)).toContain(
+      "FROM caseproof_account_memberships membership"
+    );
+    expect(normalizedSql(pool.queries[0].text)).toContain(
+      "LEFT JOIN caseproof_synthetic_trial_review_progress progress"
+    );
+    expect(pool.queries[0].values).toEqual([actorId]);
+  });
+
+  it("fails closed for malformed, partial, duplicate-membership, and disabled review progress", async () => {
+    const malformedPool = new QueueingPool([
+      [
+        joinedReviewProgressRow(1),
+        absentJoinedReviewProgressRow(2),
+        joinedReviewProgressRow(3, { progress_schema_version: 2 })
+      ],
+      [joinedReviewProgressRow(1), absentJoinedReviewProgressRow(2)],
+      [
+        joinedReviewProgressRow(1, { membership_count: 2 }),
+        absentJoinedReviewProgressRow(2),
+        absentJoinedReviewProgressRow(3)
+      ]
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true
+    });
+    await expect(store.listReviewProgressForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    await expect(store.listReviewProgressForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    await expect(store.listReviewProgressForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(new QueueingPool()).listReviewProgressForActor(actorId)
+    ).resolves.toEqual({ status: "not_found" });
+  });
+
+  it("inserts and updates bounded review checkpoints under actor and revision locks", async () => {
+    const summaryId = String(caseSummaryRow(1).summary_id);
+    const insertPool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [absentJoinedReviewProgressRow(1)],
+      [savedReviewProgressRow(1, { evidence_reviewed: true })],
+      []
+    ]);
+    const insertStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(insertPool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true
+    });
+    await expect(
+      insertStore.saveReviewProgressForActor(
+        actorId,
+        summaryId,
+        [reviewCheckpoints[1], reviewCheckpoints[0]],
+        workspaceId,
+        0
+      )
+    ).resolves.toEqual({
+      status: "saved",
+      progress: {
+        workspaceId,
+        summaryId,
+        displayOrder: 1,
+        completedCheckpointIds: [reviewCheckpoints[0], reviewCheckpoints[1]],
+        revision: 1
+      }
+    });
+    expect(normalizedSql(insertPool.queries[1].text)).toBe(
+      "SELECT pg_advisory_xact_lock(hashtext($1::text))"
+    );
+    expect(normalizedSql(insertPool.queries[4].text)).toContain(
+      "INSERT INTO caseproof_synthetic_trial_review_progress"
+    );
+    expect(insertPool.queries[4].values).toEqual([
+      workspaceId,
+      actorId,
+      summaryId,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]);
+
+    const updatePool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [joinedReviewProgressRow(1)],
+      [savedReviewProgressRow(1, { revision: 2, route_posture_reviewed: true })],
+      []
+    ]);
+    const updateStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(updatePool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true
+    });
+    await expect(
+      updateStore.saveReviewProgressForActor(
+        actorId,
+        summaryId,
+        [reviewCheckpoints[0], reviewCheckpoints[3]],
+        workspaceId,
+        1
+      )
+    ).resolves.toMatchObject({ status: "saved", progress: { revision: 2 } });
+    expect(normalizedSql(updatePool.queries[4].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_review_progress"
+    );
+    expect(updatePool.queries[4].values).toEqual([
+      workspaceId,
+      actorId,
+      summaryId,
+      1,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]);
+  });
+
+  it("rejects invalid or stale review progress without crossing packet scope", async () => {
+    const summaryId = String(caseSummaryRow(1).summary_id);
+    const invalidStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(new QueueingPool(), {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true
+    });
+    await expect(
+      invalidStore.saveReviewProgressForActor(
+        actorId,
+        summaryId,
+        [reviewCheckpoints[0], reviewCheckpoints[0]],
+        workspaceId,
+        0
+      )
+    ).resolves.toEqual({ status: "ambiguous" });
+    await expect(
+      invalidStore.saveReviewProgressForActor(actorId, summaryId, ["notes"], workspaceId, 0)
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const stalePool = new QueueingPool([[], [], [candidateRow()], [joinedReviewProgressRow(1)], []]);
+    const staleStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(stalePool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true
+    });
+    await expect(
+      staleStore.saveReviewProgressForActor(actorId, summaryId, [], workspaceId, 0)
+    ).resolves.toEqual({ status: "stale" });
+    expect(normalizedSql(stalePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const partialSummaryPool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [joinedReviewProgressRow(1, { summary_count: 2, maximum_display_order: 2 })],
+      []
+    ]);
+    const partialSummaryStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      partialSummaryPool,
+      { caseSummariesEnabled: true, reviewProgressEnabled: true }
+    );
+    await expect(
+      partialSummaryStore.saveReviewProgressForActor(
+        actorId,
+        summaryId,
+        [reviewCheckpoints[0]],
+        workspaceId,
+        1
+      )
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(partialSummaryPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
   });
 });

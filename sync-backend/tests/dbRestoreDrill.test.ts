@@ -42,6 +42,10 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredCaseProofSyntheticTrialOnboardingProgressCount: "0",
     sourceCaseProofOnboardingAssociationFingerprint: associationFingerprint,
     restoredCaseProofOnboardingAssociationFingerprint: associationFingerprint,
+    sourceCaseProofSyntheticTrialReviewProgressCount: "0",
+    restoredCaseProofSyntheticTrialReviewProgressCount: "0",
+    sourceCaseProofReviewProgressAssociationFingerprint: associationFingerprint,
+    restoredCaseProofReviewProgressAssociationFingerprint: associationFingerprint,
     sourceCaseProofSyntheticCaseSummaryCount: "0",
     restoredCaseProofSyntheticCaseSummaryCount: "0",
     sourceCaseProofCaseSummaryAssociationFingerprint: associationFingerprint,
@@ -202,6 +206,10 @@ describe("web sync database restore drill", () => {
 
     const plan = buildDrillPlan(validEnv(), { backupFile: "backup.dump" });
     const commandText = plan.commands.map((command) => `${command.command} ${command.args.join(" ")}`).join("\n");
+    const reviewFingerprintCommand = plan.commands.find(
+      (command) => command.captureKey === "sourceCaseProofReviewProgressAssociationFingerprint"
+    );
+    const reviewFingerprintSql = reviewFingerprintCommand?.args.at(-1) ?? "";
 
     expect(plan.ok).toBe(true);
     expect(commandText).toContain("npm --prefix sync-backend run migrate");
@@ -217,7 +225,17 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("SELECT count(*) FROM caseproof_lab_directory_entries;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_external_exchange_drafts;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress;");
+    expect(commandText).toContain("SELECT count(*) FROM caseproof_synthetic_trial_review_progress;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_synthetic_trial_case_summaries;");
+    expect(commandText).toContain("schema_version::text");
+    expect(commandText).toContain("revision::text");
+    expect(commandText).toContain("intake_reviewed::text");
+    expect(commandText).toContain("evidence_reviewed::text");
+    expect(commandText).toContain("missing_information_reviewed::text");
+    expect(commandText).toContain("route_posture_reviewed::text");
+    expect(commandText).toContain("human_ownership_reviewed::text");
+    expect(reviewFingerprintSql).not.toContain("created_at");
+    expect(reviewFingerprintSql).not.toContain("updated_at");
     expect(commandText).toContain("ORDER BY updated_at DESC, stable_id DESC LIMIT 1");
   });
 
@@ -252,6 +270,10 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceCaseProofOnboardingAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialOnboardingProgressCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofOnboardingAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofSyntheticTrialReviewProgressCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofReviewProgressAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialReviewProgressCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofReviewProgressAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "sourceCaseProofSyntheticCaseSummaryCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticCaseSummaryCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofCaseSummaryAssociationFingerprint" }),
@@ -275,6 +297,8 @@ describe("web sync database restore drill", () => {
       restoredCaseProofExternalExchangeDraftCount: "4",
       sourceCaseProofSyntheticTrialOnboardingProgressCount: "4",
       restoredCaseProofSyntheticTrialOnboardingProgressCount: "4",
+      sourceCaseProofSyntheticTrialReviewProgressCount: "5",
+      restoredCaseProofSyntheticTrialReviewProgressCount: "5",
       sourceCaseProofSyntheticCaseSummaryCount: "6",
       restoredCaseProofSyntheticCaseSummaryCount: "6",
       sourceAuditEventCount: "3",
@@ -289,11 +313,14 @@ describe("web sync database restore drill", () => {
     expect(formatRestoreVerificationResult(result)).toContain(
       "CaseProof synthetic trial onboarding progress count 4"
     );
+    expect(formatRestoreVerificationResult(result)).toContain(
+      "CaseProof synthetic trial review progress count 5"
+    );
     expect(formatRestoreVerificationResult(result)).toContain("CaseProof synthetic case summary count 6");
     expect(formatRestoreVerificationResult(result)).toContain(
       "metadata-only audit action summary create:1,update:2"
     );
-    expect(formatRestoreVerificationResult(result)).toContain("privacy-safe membership/onboarding/case-summary/audit association fingerprints");
+    expect(formatRestoreVerificationResult(result)).toContain("privacy-safe membership/onboarding/review-progress/case-summary/audit association fingerprints");
   });
 
   it("fails restore verification when case counts differ", async () => {
@@ -406,6 +433,33 @@ describe("web sync database restore drill", () => {
 
     expect(result.ok).toBe(false);
     expect(result.failures.join(" ")).toContain("CaseProof synthetic trial onboarding progress counts differ");
+  });
+
+  it("fails closed for empty, malformed, or mismatched CaseProof review progress evidence", async () => {
+    const { formatRestoreVerificationResult, validateRestoreVerification } = await loadDrill();
+
+    const empty = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofSyntheticTrialReviewProgressCount: ""
+    }));
+    expect(empty.ok).toBe(false);
+    expect(empty.failures.join(" ")).toContain("Source CaseProof synthetic trial review progress count was empty");
+
+    const malformed = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofReviewProgressAssociationFingerprint: "review-progress-user-raw-value"
+    }));
+    expect(malformed.ok).toBe(false);
+    expect(malformed.failures.join(" ")).toContain("Source CaseProof review progress association fingerprint was invalid");
+    expect(formatRestoreVerificationResult(malformed)).not.toContain("review-progress-user-raw-value");
+
+    const mismatched = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofSyntheticTrialReviewProgressCount: "2",
+      restoredCaseProofSyntheticTrialReviewProgressCount: "1",
+      sourceCaseProofReviewProgressAssociationFingerprint: "a".repeat(32),
+      restoredCaseProofReviewProgressAssociationFingerprint: "b".repeat(32)
+    }));
+    expect(mismatched.ok).toBe(false);
+    expect(mismatched.failures.join(" ")).toContain("CaseProof synthetic trial review progress counts differ");
+    expect(mismatched.failures.join(" ")).toContain("CaseProof review progress associations differ");
   });
 
   it("fails restore verification when audit event counts are empty", async () => {
@@ -552,7 +606,9 @@ describe("web sync database restore drill", () => {
     expect(doc).toContain("SELECT count(*) FROM caseproof_account_memberships;");
     expect(doc).toContain("SELECT count(*) FROM caseproof_lab_directory_entries;");
     expect(doc).toContain("SELECT count(*) FROM caseproof_external_exchange_drafts;");
+    expect(doc).toContain("SELECT count(*) FROM caseproof_synthetic_trial_review_progress;");
     expect(doc).toContain("SELECT count(*) FROM audit_events;");
     expect(doc).toContain("metadata-only audit action summary");
+    expect(doc).toContain("excludes timestamps and raw PHI/free text");
   });
 });

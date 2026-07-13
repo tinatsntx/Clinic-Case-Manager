@@ -6,7 +6,8 @@ import {
 } from "./caseProofAccountStoreContract";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT,
-  CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS
+  CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
 } from "./caseProofSyntheticTrialWorkspaceStore";
 import type {
   CaseProofSyntheticTrialCaseSummary,
@@ -15,6 +16,10 @@ import type {
   CaseProofSyntheticTrialOnboardingProgressLookupResult,
   CaseProofSyntheticTrialOnboardingProgressSaveResult,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialReviewCheckpointId,
+  CaseProofSyntheticTrialReviewProgress,
+  CaseProofSyntheticTrialReviewProgressLookupResult,
+  CaseProofSyntheticTrialReviewProgressSaveResult,
   CaseProofSyntheticTrialWorkspaceCreateResult,
   CaseProofSyntheticTrialWorkspaceLookupResult,
   CaseProofSyntheticTrialWorkspaceRecord,
@@ -43,6 +48,7 @@ type CaseProofSyntheticTrialWorkspaceStoreClient =
   | CaseProofSyntheticTrialWorkspaceStoreConnectionProvider;
 
 const DEMO_ACCOUNT_DISPLAY_NAME = "CaseProof Trial Workspace";
+const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const CASE_SUMMARY_COLUMNS = [
   "workspace_id",
@@ -100,6 +106,22 @@ const ONBOARDING_PROGRESS_COLUMNS = [
   "created_at",
   "updated_at"
 ].join(", ");
+const REVIEW_PROGRESS_COLUMNS = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "user_id",
+  "summary_id",
+  "schema_version",
+  "revision",
+  "intake_reviewed",
+  "evidence_reviewed",
+  "missing_information_reviewed",
+  "route_posture_reviewed",
+  "human_ownership_reviewed",
+  "created_at",
+  "updated_at"
+].join(", ");
 
 const ACTIVE_DEMO_MEMBERSHIP_ACCOUNT_COLUMNS = [
   "membership.id AS membership_id",
@@ -128,8 +150,12 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
 {
   constructor(
     private readonly client: CaseProofSyntheticTrialWorkspaceStoreClient,
-    private readonly options: Readonly<{ caseSummariesEnabled: boolean }> = {
-      caseSummariesEnabled: false
+    private readonly options: Readonly<{
+      caseSummariesEnabled: boolean;
+      reviewProgressEnabled?: boolean;
+    }> = {
+      caseSummariesEnabled: false,
+      reviewProgressEnabled: false
     }
   ) {}
 
@@ -251,6 +277,48 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
       if (lookup.workspace.workspaceId !== expectedWorkspaceId) {
         return rollbackTransaction(resetResult("stale"));
+      }
+
+      const removedOnboarding = await transactionClient.query(
+        `DELETE FROM caseproof_synthetic_trial_onboarding_progress
+         WHERE workspace_id = $1
+           AND user_id = $2
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+         RETURNING workspace_id`,
+        [lookup.workspace.workspaceId, actorId]
+      );
+      if (removedOnboarding.rows.length > 1) {
+        return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      const reviewProgressTableRows = await transactionClient.query(
+        reviewProgressTablePresenceSql()
+      );
+      const reviewProgressTablePresent = mapReviewProgressTablePresence(
+        reviewProgressTableRows.rows
+      );
+      if (reviewProgressTablePresent === null) {
+        return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      if (reviewProgressTablePresent) {
+        const removedReviewProgress = await transactionClient.query(
+          `DELETE FROM caseproof_synthetic_trial_review_progress
+           WHERE workspace_id = $1
+             AND user_id = $2
+             AND account_kind = 'demo'
+             AND synthetic = TRUE
+           RETURNING summary_id`,
+          [lookup.workspace.workspaceId, actorId]
+        );
+        if (
+          removedReviewProgress.rows.length > CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+          new Set(removedReviewProgress.rows.map((row) => row.summary_id)).size !==
+            removedReviewProgress.rows.length
+        ) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       if (this.options.caseSummariesEnabled) {
@@ -432,6 +500,122 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       return caseSummaryLookupResult("unavailable");
     }
   }
+
+  async listReviewProgressForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialReviewProgressLookupResult> {
+    if (!this.options.reviewProgressEnabled) {
+      return reviewProgressLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return reviewProgressLookupResult("ambiguous");
+    }
+
+    try {
+      const result = await this.client.query(reviewProgressActorScopeSql(), [actorId]);
+      return mapReviewProgressLookupRows(result.rows, actorId);
+    } catch {
+      return reviewProgressLookupResult("unavailable");
+    }
+  }
+
+  async saveReviewProgressForActor(
+    actorId: string,
+    summaryId: string,
+    completedCheckpointIds: readonly string[],
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ): Promise<CaseProofSyntheticTrialReviewProgressSaveResult> {
+    if (!this.options.reviewProgressEnabled) {
+      return reviewProgressSaveResult("not_found");
+    }
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(summaryId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isValidExpectedRevision(expectedRevision)
+    ) {
+      return reviewProgressSaveResult("ambiguous");
+    }
+    const canonicalCheckpointIds = canonicalReviewCheckpointIdsForSave(completedCheckpointIds);
+    if (canonicalCheckpointIds === null) {
+      return reviewProgressSaveResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const lookup = lookupFromRows(candidates.rows, actorId);
+      if (lookup.status === "ambiguous") {
+        return rollbackTransaction(reviewProgressSaveResult("ambiguous"));
+      }
+      if (lookup.status === "unavailable") {
+        return rollbackTransaction(reviewProgressSaveResult("unavailable"));
+      }
+      if (lookup.status === "not_found") {
+        return rollbackTransaction(reviewProgressSaveResult("not_found"));
+      }
+      if (lookup.workspace.workspaceId !== expectedWorkspaceId) {
+        return rollbackTransaction(reviewProgressSaveResult("stale"));
+      }
+
+      const existingRows = await transactionClient.query(reviewProgressSelectSql(), [
+        lookup.workspace.workspaceId,
+        actorId,
+        summaryId
+      ]);
+      if (existingRows.rows.length === 0) {
+        return rollbackTransaction(reviewProgressSaveResult("not_found"));
+      }
+      const existingProgress = mapSingleReviewProgressRows(
+        existingRows.rows,
+        lookup.workspace.workspaceId,
+        actorId,
+        summaryId
+      );
+      if (existingProgress === null) {
+        return rollbackTransaction(reviewProgressSaveResult("ambiguous"));
+      }
+      if (existingProgress.revision !== expectedRevision) {
+        return rollbackTransaction(reviewProgressSaveResult("stale"));
+      }
+
+      const savedRows = expectedRevision === 0
+        ? await transactionClient.query(
+            reviewProgressInsertSql(),
+            reviewProgressValues(
+              lookup.workspace.workspaceId,
+              actorId,
+              summaryId,
+              canonicalCheckpointIds
+            )
+          )
+        : await transactionClient.query(
+            reviewProgressUpdateSql(),
+            reviewProgressUpdateValues(
+              lookup.workspace.workspaceId,
+              actorId,
+              summaryId,
+              expectedRevision,
+              canonicalCheckpointIds
+            )
+          );
+      const savedProgress = mapSavedReviewProgressRows(
+        savedRows.rows,
+        lookup.workspace.workspaceId,
+        actorId,
+        summaryId,
+        existingProgress.displayOrder,
+        expectedRevision + 1
+      );
+      return savedProgress === null
+        ? rollbackTransaction(
+            reviewProgressSaveResult(expectedRevision === 0 ? "ambiguous" : "stale")
+          )
+        : commitTransaction(reviewProgressSaveResult("saved", savedProgress));
+    }, reviewProgressSaveResult("unavailable"));
+  }
 }
 
 async function ensureCaseSummaries(
@@ -607,6 +791,194 @@ function onboardingProgressUpdateSql(): string {
           RETURNING ${ONBOARDING_PROGRESS_COLUMNS}`;
 }
 
+function reviewProgressActorScopeSql(): string {
+  return `WITH candidate_memberships AS (
+            SELECT membership.id AS membership_id,
+                   account.id AS workspace_id
+            FROM caseproof_account_memberships membership
+            INNER JOIN caseproof_accounts account
+              ON membership.account_id = account.id
+             AND membership.account_kind = account.kind
+             AND membership.synthetic = account.synthetic
+            WHERE membership.user_id = $1
+              AND membership.account_kind = 'demo'
+              AND membership.synthetic = TRUE
+              AND membership.role = 'owner'
+              AND membership.status = 'active'
+              AND membership.deleted_at IS NULL
+              AND account.kind = 'demo'
+              AND account.environment = 'demo'
+              AND account.synthetic = TRUE
+              AND account.status = 'active'
+              AND account.deleted_at IS NULL
+          ), actor_scope AS (
+            SELECT COUNT(DISTINCT workspace_id)::integer AS workspace_count,
+                   COUNT(*)::integer AS membership_count,
+                   MIN(workspace_id::text)::uuid AS workspace_id
+            FROM candidate_memberships
+          )
+          SELECT actor_scope.workspace_count,
+                 actor_scope.membership_count,
+                 actor_scope.workspace_id AS scoped_workspace_id,
+                 summary.workspace_id AS summary_workspace_id,
+                 summary.summary_id,
+                 summary.display_order,
+                 progress.workspace_id AS progress_workspace_id,
+                 progress.account_kind AS progress_account_kind,
+                 progress.synthetic AS progress_synthetic,
+                 progress.user_id AS progress_user_id,
+                 progress.schema_version AS progress_schema_version,
+                 progress.revision AS progress_revision,
+                 progress.intake_reviewed,
+                 progress.evidence_reviewed,
+                 progress.missing_information_reviewed,
+                 progress.route_posture_reviewed,
+                 progress.human_ownership_reviewed,
+                 progress.created_at AS progress_created_at,
+                 progress.updated_at AS progress_updated_at
+          FROM actor_scope
+          LEFT JOIN caseproof_synthetic_trial_case_summaries summary
+            ON summary.workspace_id = actor_scope.workspace_id
+           AND summary.account_kind = 'demo'
+           AND summary.synthetic = TRUE
+           AND summary.summary_status = 'active'
+           AND summary.deleted_at IS NULL
+          LEFT JOIN caseproof_synthetic_trial_review_progress progress
+            ON progress.workspace_id = summary.workspace_id
+           AND progress.summary_id = summary.summary_id
+           AND progress.user_id = $1
+           AND progress.account_kind = 'demo'
+           AND progress.synthetic = TRUE
+          ORDER BY summary.display_order ASC NULLS LAST, summary.summary_id ASC NULLS LAST`;
+}
+
+function reviewProgressSelectSql(): string {
+  return `WITH active_summaries AS (
+            SELECT workspace_id, summary_id, display_order
+            FROM caseproof_synthetic_trial_case_summaries
+            WHERE workspace_id = $1
+              AND account_kind = 'demo'
+              AND synthetic = TRUE
+              AND summary_status = 'active'
+              AND deleted_at IS NULL
+          ), summary_contract AS (
+            SELECT COUNT(*)::integer AS summary_count,
+                   COUNT(DISTINCT display_order)::integer AS display_order_count,
+                   MIN(display_order)::integer AS minimum_display_order,
+                   MAX(display_order)::integer AS maximum_display_order
+            FROM active_summaries
+          )
+          SELECT summary.workspace_id AS summary_workspace_id,
+                 summary.summary_id,
+                 summary.display_order,
+                 summary_contract.summary_count,
+                 summary_contract.display_order_count,
+                 summary_contract.minimum_display_order,
+                 summary_contract.maximum_display_order,
+                 progress.workspace_id AS progress_workspace_id,
+                 progress.account_kind AS progress_account_kind,
+                 progress.synthetic AS progress_synthetic,
+                 progress.user_id AS progress_user_id,
+                 progress.schema_version AS progress_schema_version,
+                 progress.revision AS progress_revision,
+                 progress.intake_reviewed,
+                 progress.evidence_reviewed,
+                 progress.missing_information_reviewed,
+                 progress.route_posture_reviewed,
+                 progress.human_ownership_reviewed,
+                 progress.created_at AS progress_created_at,
+                 progress.updated_at AS progress_updated_at
+          FROM active_summaries summary
+          CROSS JOIN summary_contract
+          LEFT JOIN caseproof_synthetic_trial_review_progress progress
+            ON progress.workspace_id = summary.workspace_id
+           AND progress.summary_id = summary.summary_id
+           AND progress.user_id = $2
+           AND progress.account_kind = 'demo'
+           AND progress.synthetic = TRUE
+          WHERE summary.summary_id = $3
+          ORDER BY summary.display_order ASC, summary.summary_id ASC`;
+}
+
+function reviewProgressTablePresenceSql(): string {
+  return `SELECT to_regclass('public.${REVIEW_PROGRESS_TABLE}') IS NOT NULL AS table_exists`;
+}
+
+function reviewProgressInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_review_progress (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            summary_id,
+            schema_version,
+            revision,
+            intake_reviewed,
+            evidence_reviewed,
+            missing_information_reviewed,
+            route_posture_reviewed,
+            human_ownership_reviewed,
+            created_at,
+            updated_at
+          ) VALUES (
+            $1, 'demo', TRUE, $2, $3, 1, 1, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          RETURNING ${REVIEW_PROGRESS_COLUMNS}`;
+}
+
+function reviewProgressUpdateSql(): string {
+  return `UPDATE caseproof_synthetic_trial_review_progress
+          SET revision = revision + 1,
+              intake_reviewed = $5,
+              evidence_reviewed = $6,
+              missing_information_reviewed = $7,
+              route_posture_reviewed = $8,
+              human_ownership_reviewed = $9,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND summary_id = $3
+            AND revision = $4
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+            AND schema_version = 1
+          RETURNING ${REVIEW_PROGRESS_COLUMNS}`;
+}
+
+function reviewProgressValues(
+  workspaceId: string,
+  actorId: string,
+  summaryId: string,
+  completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[]
+): unknown[] {
+  return [workspaceId, actorId, summaryId, ...reviewCheckpointColumns(completedCheckpointIds)];
+}
+
+function reviewProgressUpdateValues(
+  workspaceId: string,
+  actorId: string,
+  summaryId: string,
+  expectedRevision: number,
+  completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[]
+): unknown[] {
+  return [
+    workspaceId,
+    actorId,
+    summaryId,
+    expectedRevision,
+    ...reviewCheckpointColumns(completedCheckpointIds)
+  ];
+}
+
+function reviewCheckpointColumns(
+  completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[]
+): [boolean, boolean, boolean, boolean, boolean] {
+  const completed = new Set(completedCheckpointIds);
+  return CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.map((checkpointId) =>
+    completed.has(checkpointId)
+  ) as [boolean, boolean, boolean, boolean, boolean];
+}
+
 function onboardingProgressValues(
   workspaceId: string,
   actorId: string,
@@ -726,6 +1098,229 @@ function onboardingProgress(
   return Object.freeze({
     workspaceId,
     completedStepIds: Object.freeze([...completedStepIds]),
+    revision
+  });
+}
+
+function mapReviewProgressLookupRows(
+  rows: readonly QueryRow[],
+  actorId: string
+): CaseProofSyntheticTrialReviewProgressLookupResult {
+  const first = rows[0];
+  if (!first) {
+    return reviewProgressLookupResult("ambiguous");
+  }
+  const workspaceCount = Number(first.workspace_count);
+  const membershipCount = Number(first.membership_count);
+  if (workspaceCount === 0 && membershipCount === 0 && first.scoped_workspace_id == null) {
+    return reviewProgressLookupResult("not_found");
+  }
+  if (
+    workspaceCount !== 1 ||
+    membershipCount !== 1 ||
+    typeof first.scoped_workspace_id !== "string" ||
+    !UUID_PATTERN.test(first.scoped_workspace_id) ||
+    rows.length !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT
+  ) {
+    return reviewProgressLookupResult("ambiguous");
+  }
+
+  const progress = rows.map((row) =>
+    mapJoinedReviewProgressRow(row, first.scoped_workspace_id as string, actorId)
+  );
+  if (progress.some((entry) => entry === null)) {
+    return reviewProgressLookupResult("ambiguous");
+  }
+  const mapped = progress as CaseProofSyntheticTrialReviewProgress[];
+  if (
+    new Set(mapped.map((entry) => entry.summaryId)).size !== mapped.length ||
+    mapped.some((entry, index) => entry.displayOrder !== index + 1)
+  ) {
+    return reviewProgressLookupResult("ambiguous");
+  }
+  return reviewProgressLookupResult("ready", first.scoped_workspace_id, mapped);
+}
+
+function mapSingleReviewProgressRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  summaryId: string
+): CaseProofSyntheticTrialReviewProgress | null {
+  if (rows.length !== 1) {
+    return null;
+  }
+  const row = rows[0];
+  if (
+    Number(row.summary_count) !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    Number(row.display_order_count) !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    Number(row.minimum_display_order) !== 1 ||
+    Number(row.maximum_display_order) !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT
+  ) {
+    return null;
+  }
+  const progress = mapJoinedReviewProgressRow(row, workspaceId, actorId);
+  return progress?.summaryId === summaryId ? progress : null;
+}
+
+function mapReviewProgressTablePresence(rows: readonly QueryRow[]): boolean | null {
+  if (rows.length !== 1 || typeof rows[0].table_exists !== "boolean") {
+    return null;
+  }
+  return rows[0].table_exists;
+}
+
+function mapJoinedReviewProgressRow(
+  row: QueryRow,
+  workspaceId: string,
+  actorId: string
+): CaseProofSyntheticTrialReviewProgress | null {
+  if (
+    row.summary_workspace_id !== workspaceId ||
+    typeof row.summary_id !== "string" ||
+    !UUID_PATTERN.test(row.summary_id) ||
+    typeof row.display_order !== "number" ||
+    !Number.isSafeInteger(row.display_order) ||
+    row.display_order < 1 ||
+    row.display_order > CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT
+  ) {
+    return null;
+  }
+
+  const persistedValues = [
+    row.progress_workspace_id,
+    row.progress_account_kind,
+    row.progress_synthetic,
+    row.progress_user_id,
+    row.progress_schema_version,
+    row.progress_revision,
+    row.intake_reviewed,
+    row.evidence_reviewed,
+    row.missing_information_reviewed,
+    row.route_posture_reviewed,
+    row.human_ownership_reviewed,
+    row.progress_created_at,
+    row.progress_updated_at
+  ];
+  if (persistedValues.every((value) => value == null)) {
+    return reviewProgress(workspaceId, row.summary_id, row.display_order, [], 0);
+  }
+  if (
+    row.progress_workspace_id !== workspaceId ||
+    row.progress_account_kind !== "demo" ||
+    row.progress_synthetic !== true ||
+    row.progress_user_id !== actorId ||
+    row.progress_schema_version !== 1 ||
+    !isStoredRevision(row.progress_revision) ||
+    typeof row.intake_reviewed !== "boolean" ||
+    typeof row.evidence_reviewed !== "boolean" ||
+    typeof row.missing_information_reviewed !== "boolean" ||
+    typeof row.route_posture_reviewed !== "boolean" ||
+    typeof row.human_ownership_reviewed !== "boolean" ||
+    !isTimestamp(row.progress_created_at) ||
+    !isTimestamp(row.progress_updated_at)
+  ) {
+    return null;
+  }
+
+  return reviewProgress(
+    workspaceId,
+    row.summary_id,
+    row.display_order,
+    reviewCheckpointIdsFromRow(row),
+    row.progress_revision
+  );
+}
+
+function mapSavedReviewProgressRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  summaryId: string,
+  displayOrder: number,
+  expectedRevision: number
+): CaseProofSyntheticTrialReviewProgress | null {
+  if (rows.length !== 1) {
+    return null;
+  }
+  const row = rows[0];
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.user_id !== actorId ||
+    row.summary_id !== summaryId ||
+    row.schema_version !== 1 ||
+    row.revision !== expectedRevision ||
+    typeof row.intake_reviewed !== "boolean" ||
+    typeof row.evidence_reviewed !== "boolean" ||
+    typeof row.missing_information_reviewed !== "boolean" ||
+    typeof row.route_posture_reviewed !== "boolean" ||
+    typeof row.human_ownership_reviewed !== "boolean" ||
+    !isTimestamp(row.created_at) ||
+    !isTimestamp(row.updated_at)
+  ) {
+    return null;
+  }
+  return reviewProgress(
+    workspaceId,
+    summaryId,
+    displayOrder,
+    reviewCheckpointIdsFromRow(row),
+    expectedRevision
+  );
+}
+
+function reviewCheckpointIdsFromRow(
+  row: QueryRow
+): readonly CaseProofSyntheticTrialReviewCheckpointId[] {
+  return CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.filter((checkpointId) => {
+    if (checkpointId === "intake") return row.intake_reviewed === true;
+    if (checkpointId === "evidence") return row.evidence_reviewed === true;
+    if (checkpointId === "missing") return row.missing_information_reviewed === true;
+    if (checkpointId === "route") return row.route_posture_reviewed === true;
+    return row.human_ownership_reviewed === true;
+  });
+}
+
+function canonicalReviewCheckpointIdsForSave(
+  completedCheckpointIds: readonly string[]
+): readonly CaseProofSyntheticTrialReviewCheckpointId[] | null {
+  if (!Array.isArray(completedCheckpointIds)) {
+    return null;
+  }
+  const requested = new Set<string>();
+  for (const checkpointId of completedCheckpointIds) {
+    if (
+      typeof checkpointId !== "string" ||
+      !CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.includes(
+        checkpointId as CaseProofSyntheticTrialReviewCheckpointId
+      ) ||
+      requested.has(checkpointId)
+    ) {
+      return null;
+    }
+    requested.add(checkpointId);
+  }
+  return Object.freeze(
+    CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.filter((checkpointId) =>
+      requested.has(checkpointId)
+    )
+  );
+}
+
+function reviewProgress(
+  workspaceId: string,
+  summaryId: string,
+  displayOrder: number,
+  completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[],
+  revision: number
+): CaseProofSyntheticTrialReviewProgress {
+  return Object.freeze({
+    workspaceId,
+    summaryId,
+    displayOrder,
+    completedCheckpointIds: Object.freeze([...completedCheckpointIds]),
     revision
   });
 }
@@ -1016,6 +1611,49 @@ function onboardingSaveResult(
     ? Object.freeze({
         status,
         progress: onboardingProgress(progress.workspaceId, progress.completedStepIds, progress.revision)
+      })
+    : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
+}
+
+function reviewProgressLookupResult(
+  status: CaseProofSyntheticTrialReviewProgressLookupResult["status"],
+  workspaceId?: string,
+  progress?: readonly CaseProofSyntheticTrialReviewProgress[]
+): CaseProofSyntheticTrialReviewProgressLookupResult {
+  if (status === "ready" && workspaceId && progress) {
+    return Object.freeze({
+      status,
+      workspaceId,
+      progress: Object.freeze(
+        progress.map((entry) =>
+          reviewProgress(
+            entry.workspaceId,
+            entry.summaryId,
+            entry.displayOrder,
+            entry.completedCheckpointIds,
+            entry.revision
+          )
+        )
+      )
+    });
+  }
+  return Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function reviewProgressSaveResult(
+  status: CaseProofSyntheticTrialReviewProgressSaveResult["status"],
+  progress?: CaseProofSyntheticTrialReviewProgress
+): CaseProofSyntheticTrialReviewProgressSaveResult {
+  return status === "saved" && progress !== undefined
+    ? Object.freeze({
+        status,
+        progress: reviewProgress(
+          progress.workspaceId,
+          progress.summaryId,
+          progress.displayOrder,
+          progress.completedCheckpointIds,
+          progress.revision
+        )
       })
     : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
 }

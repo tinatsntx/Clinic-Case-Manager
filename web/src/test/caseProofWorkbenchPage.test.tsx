@@ -9,6 +9,7 @@ import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialOnboardingProgress,
+  CaseProofSyntheticTrialReviewProgress,
   CaseProofSyntheticTrialWorkspace
 } from "../types";
 
@@ -25,6 +26,8 @@ type TrialWorkspaceClient = Pick<
       | "getCaseProofSyntheticTrialCaseSummaries"
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
+      | "getCaseProofSyntheticTrialReviewProgress"
+      | "saveCaseProofSyntheticTrialReviewProgress"
     >
   >;
 
@@ -71,6 +74,28 @@ function mockActiveWorkspaceCaseSummaryRead(workspaceId = activeWorkspace.worksp
     available: true,
     workspaceId,
     summaries: activeWorkspaceCaseSummaries
+  });
+}
+
+function reviewProgressRecords(
+  completedByDisplayOrder: Readonly<Record<number, readonly ("intake" | "evidence" | "missing" | "route" | "review")[]>> = {}
+): readonly CaseProofSyntheticTrialReviewProgress[] {
+  return activeWorkspaceCaseSummaries.map((summary) => ({
+    workspaceId: activeWorkspace.workspaceId,
+    summaryId: summary.summaryId,
+    displayOrder: summary.displayOrder,
+    completedCheckpointIds: completedByDisplayOrder[summary.displayOrder] ?? [],
+    revision: completedByDisplayOrder[summary.displayOrder]?.length ? 1 : 0
+  }));
+}
+
+function mockActiveWorkspaceReviewProgressRead(
+  progress: readonly CaseProofSyntheticTrialReviewProgress[] = reviewProgressRecords()
+) {
+  return vi.fn().mockResolvedValue({
+    available: true,
+    workspaceId: activeWorkspace.workspaceId,
+    progress
   });
 }
 
@@ -1101,6 +1126,222 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).not.toHaveBeenCalled();
+  });
+
+  it("records per-packet review checkpoints, survives reload, and resumes the first unrecorded step", async () => {
+    let persisted = reviewProgressRecords();
+    const getReviewProgress = vi.fn().mockImplementation(() =>
+      Promise.resolve({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        progress: persisted
+      })
+    );
+    const saveReviewProgress = vi.fn().mockImplementation((checkpointIds, expected) => {
+      const saved = {
+        ...expected,
+        completedCheckpointIds: checkpointIds,
+        revision: expected.revision + 1
+      } as CaseProofSyntheticTrialReviewProgress;
+      persisted = persisted.map((entry) =>
+        entry.summaryId === saved.summaryId ? saved : entry
+      );
+      return Promise.resolve(saved);
+    });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: getReviewProgress,
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided review" }));
+    const guidedReview = within(workbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    const intake = within(guidedReview).getByRole("checkbox", {
+      name: "Record intake as reviewed"
+    });
+    fireEvent.click(intake);
+    await waitFor(() => expect(saveReviewProgress).toHaveBeenCalledTimes(1));
+    expect(saveReviewProgress).toHaveBeenLastCalledWith(
+      ["intake"],
+      expect.objectContaining({ displayOrder: 1, revision: 0 })
+    );
+    expect(intake).toBeChecked();
+    expect(
+      within(guidedReview).getByText(
+        "Packet checkpoint saved to this synthetic workspace. This is not approval or a routing decision."
+      )
+    ).toBeInTheDocument();
+    expect(within(guidedReview).getByText(/Step 1 of 5 \| 1 of 5 recorded/u)).toBeInTheDocument();
+
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Next step" }));
+    fireEvent.click(
+      within(guidedReview).getByRole("checkbox", {
+        name: "Record packet evidence as reviewed",
+      })
+    );
+    await waitFor(() => expect(saveReviewProgress).toHaveBeenCalledTimes(2));
+    expect(within(guidedReview).getByText(/Step 2 of 5 \| 2 of 5 recorded/u)).toBeInTheDocument();
+
+    const secondPacket = within(
+      within(workbench).getByLabelText("Synthetic demo packet inbox")
+    ).getByRole("button", { name: "Open SYN-TRIAL-002" });
+    fireEvent.click(secondPacket);
+    expect(within(secondPacket).getByText(/0 of 5 recorded/u)).toBeInTheDocument();
+
+    view.unmount();
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+    const reloadedWorkbench = screen.getByRole("region", {
+      name: "CaseProof synthetic trial workbench"
+    });
+    await within(reloadedWorkbench).findByText(/2 of 5 recorded/u);
+    fireEvent.click(within(reloadedWorkbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(reloadedWorkbench).getByRole("button", { name: "Continue saved review" }));
+    const reloadedReview = within(reloadedWorkbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    expect(
+      within(reloadedReview).getByRole("button", {
+        name: "Open guided step 3: Missing information"
+      })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(reloadedReview).getByRole("checkbox", {
+        name: "Record missing information as reviewed"
+      })
+    ).not.toBeChecked();
+  });
+
+  it("does not show a completed packet save message after selection moves to another packet", async () => {
+    let resolveSave: ((value: CaseProofSyntheticTrialReviewProgress) => void) | undefined;
+    const saveReviewProgress = vi.fn().mockImplementation((checkpointIds, expected) =>
+      new Promise<CaseProofSyntheticTrialReviewProgress>((resolve) => {
+        resolveSave = resolve;
+      }).then(() => ({
+        ...expected,
+        completedCheckpointIds: checkpointIds,
+        revision: expected.revision + 1
+      }))
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords()
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided review" }));
+    fireEvent.click(
+      within(workbench).getByRole("checkbox", { name: "Record intake as reviewed" })
+    );
+    await waitFor(() => expect(saveReviewProgress).toHaveBeenCalledTimes(1));
+
+    const inbox = within(workbench).getByLabelText("Synthetic demo packet inbox");
+    const firstPacket = within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" });
+    const secondPacket = within(inbox).getByRole("button", { name: "Open SYN-TRIAL-002" });
+    fireEvent.click(secondPacket);
+    expect(
+      within(workbench).queryByText(
+        "Packet checkpoint saved to this synthetic workspace. This is not approval or a routing decision."
+      )
+    ).not.toBeInTheDocument();
+
+    resolveSave?.(reviewProgressRecords()[0]);
+    await waitFor(() => expect(within(firstPacket).getByText(/1 of 5 recorded/u)).toBeInTheDocument());
+    expect(within(secondPacket).getByText(/0 of 5 recorded/u)).toBeInTheDocument();
+    expect(
+      within(workbench).queryByText(
+        "Packet checkpoint saved to this synthetic workspace. This is not approval or a routing decision."
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it("reloads backend truth after a checkpoint conflict and keeps viewers read-only", async () => {
+    const initial = reviewProgressRecords();
+    const refreshed = reviewProgressRecords({ 1: ["intake"] });
+    const getReviewProgress = vi
+      .fn()
+      .mockResolvedValueOnce({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        progress: initial
+      })
+      .mockResolvedValueOnce({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        progress: refreshed
+      });
+    const saveReviewProgress = vi.fn().mockRejectedValue(new Error("stale"));
+    const operatorClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: getReviewProgress,
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const operator = renderCaseProofPage({
+      trialWorkspaceClient: operatorClient,
+      canManageTrialWorkspace: true
+    });
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided review" }));
+    fireEvent.click(
+      within(workbench).getByRole("checkbox", { name: "Record intake as reviewed" })
+    );
+    expect(
+      await within(workbench).findByText("Backend truth was refreshed. The requested checkpoint is saved.")
+    ).toBeInTheDocument();
+    expect(
+      within(workbench).getByRole("checkbox", { name: "Record intake as reviewed" })
+    ).toBeChecked();
+
+    operator.unmount();
+    const viewerClient: TrialWorkspaceClient = {
+      ...operatorClient,
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(refreshed),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient: viewerClient, canManageTrialWorkspace: false });
+    const viewerWorkbench = screen.getByRole("region", {
+      name: "CaseProof synthetic trial workbench"
+    });
+    await within(viewerWorkbench).findByText(/1 of 5 recorded/u);
+    fireEvent.click(within(viewerWorkbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(viewerWorkbench).getByRole("button", { name: "Continue saved review" }));
+    expect(
+      within(viewerWorkbench).getByRole("checkbox", {
+        name: "Record packet evidence as reviewed",
+      })
+    ).toBeDisabled();
+    expect(viewerClient.saveCaseProofSyntheticTrialReviewProgress).not.toHaveBeenCalled();
   });
 
   it("runs the operator staging rehearsal in the existing section and resets it without browser storage", async () => {

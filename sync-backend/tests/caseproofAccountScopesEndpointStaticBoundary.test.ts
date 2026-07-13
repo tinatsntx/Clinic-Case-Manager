@@ -743,7 +743,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "this readout does not start staging"
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Any trial notes, outreach, or owner decisions stay outside this read-only module"
+      "Free-text notes, outreach, and owner decisions stay outside the app; only fixed synthetic review checkpoints can be recorded."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Owner-facing summary of whether the synthetic demo is ready to scope staging."

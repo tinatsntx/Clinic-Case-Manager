@@ -456,6 +456,7 @@ function assertRuntimePosture(posture) {
     posture?.gates?.externalExchangeEnabled === false &&
     posture?.gates?.syntheticTrialWorkspaceEnabled === true &&
     posture?.gates?.syntheticCaseSummariesEnabled === true &&
+    posture?.gates?.syntheticTrialReviewProgressEnabled === true &&
     posture?.gates?.productionEnabled === false &&
     posture?.actions?.workspaceResetAvailable === true &&
     posture?.actions?.sendingAvailable === false &&

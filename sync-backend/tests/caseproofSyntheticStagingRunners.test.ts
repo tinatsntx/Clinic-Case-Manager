@@ -43,6 +43,33 @@ const smokeWorkspaceIds = {
   operator: "11111111-1111-4111-8111-111111111111",
   admin: "22222222-2222-4222-8222-222222222222"
 } as const;
+const smokeReviewProgress = new Map<string, Array<{
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  completedCheckpointIds: string[];
+  revision: number;
+}>>();
+
+function smokeSummaryIds(role: "operator" | "admin") {
+  const summaryPrefix = role === "operator" ? "0000000000" : "0000000010";
+  return [1, 2, 3].map(
+    (displayOrder) => `00000000-0000-4000-8000-${summaryPrefix}${displayOrder.toString().padStart(2, "0")}`
+  );
+}
+
+function createSmokeReviewProgress(role: "operator" | "admin") {
+  const workspaceId = smokeWorkspaceIds[role];
+  const progress = smokeSummaryIds(role).map((summaryId, index) => ({
+    workspaceId,
+    summaryId,
+    displayOrder: index + 1,
+    completedCheckpointIds: [],
+    revision: 0
+  }));
+  smokeReviewProgress.set(role, progress);
+  return progress;
+}
 
 function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   const url = new URL(String(input));
@@ -78,6 +105,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         accountsEnabled: true,
         syntheticTrialWorkspaceEnabled: true,
         syntheticCaseSummariesEnabled: true,
+        syntheticTrialReviewProgressEnabled: true,
         labDirectoryEnabled: false,
         externalExchangeEnabled: false,
         productionEnabled: false
@@ -110,7 +138,10 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace") {
     if (init.method === "POST") {
-      if (role === "operator" || role === "admin") smokeWorkspaceRoles.add(role);
+      if (role === "operator" || role === "admin") {
+        smokeWorkspaceRoles.add(role);
+        createSmokeReviewProgress(role);
+      }
       return Promise.resolve(role === "viewer"
         ? json({ error: "insufficient_role" }, { status: 403 })
         : json({ workspace: { workspaceId: smokeWorkspaceIds[role as "operator" | "admin"] } }, { status: 201 }));
@@ -126,6 +157,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
       }
       smokeWorkspaceRoles.delete(role ?? "");
+      smokeReviewProgress.delete(role ?? "");
       return Promise.resolve(new Response(null, { status: 204 }));
     }
     const ownWorkspaceId = role === "operator" || role === "admin" ? smokeWorkspaceIds[role] : null;
@@ -140,14 +172,39 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
     }
     const workspaceId = smokeWorkspaceIds[role];
-    const summaryPrefix = role === "operator" ? "0000000000" : "0000000010";
     return Promise.resolve(json({
       workspaceId,
-      summaries: [1, 2, 3].map((displayOrder) => ({
-        summaryId: `00000000-0000-4000-8000-${summaryPrefix}${displayOrder.toString().padStart(2, "0")}`,
-        displayOrder
+      summaries: smokeSummaryIds(role).map((summaryId, index) => ({
+        summaryId,
+        displayOrder: index + 1
       }))
     }));
+  }
+  if (url.pathname.startsWith("/v1/caseproof/synthetic-trial-workspace/review-progress")) {
+    if (init.method === "PUT" && role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if ((role !== "operator" && role !== "admin") || !smokeWorkspaceRoles.has(role)) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const progress = smokeReviewProgress.get(role) ?? createSmokeReviewProgress(role);
+    if (init.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      const requested = new Headers(init.headers).get("if-match");
+      const entry = progress.find((candidate) => requested?.includes(candidate.summaryId));
+      const expected = entry
+        ? `"${entry.workspaceId}:${entry.summaryId}:${entry.revision}"`
+        : undefined;
+      if (!entry || requested !== expected) {
+        return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+      }
+      entry.completedCheckpointIds = body.completedCheckpointIds;
+      entry.revision += 1;
+      return Promise.resolve(json({ progress: entry }, {
+        headers: { etag: `"${entry.workspaceId}:${entry.summaryId}:${entry.revision}"` }
+      }));
+    }
+    return Promise.resolve(json({ workspaceId: smokeWorkspaceIds[role], progress }));
   }
   if (url.pathname.endsWith("/onboarding-progress")) {
     if (init.method === "PUT") return Promise.resolve(json({ progress: { completedStepIds: ["one", "two", "three", "four"] } }, { headers: { etag: "\"11111111-1111-4111-8111-111111111111:1\"" } }));
@@ -195,6 +252,9 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("OIDC PKCE viewer/operator/admin");
     expect(report).toContain("synthetic-only OIDC MFA runtime posture");
     expect(report).toContain("viewer/operator/admin role matrix and metadata-only audit");
+    expect(report).toContain("operator packet review GET/PUT/stale-ETag");
+    expect(report).toContain("viewer packet review write denial");
+    expect(report).toContain("cross-actor packet review isolation and reset");
     expect(report).toContain("workspace reset");
     expect(report).not.toContain("token-viewer");
     expect(report).not.toContain("11111111-1111-4111-8111-111111111111");
@@ -291,6 +351,12 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Open case SYN-CASE-101");
     expect(runner).toContain("Create synthetic workspace");
     expect(runner).toContain("Final guided checkpoint reached");
+    expect(runner).toContain('await page.reload({ waitUntil: "domcontentloaded" });');
+    expect(runner).toContain("Record intake as reviewed");
+    expect(runner).toContain("Continue saved review");
+    expect(runner).toContain("Record packet evidence as reviewed");
+    expect(runner).toContain("2 of 5 recorded");
+    expect(runner).toContain("Viewer onboarding controls were not disabled.");
     expect(runner).toContain("Internal synthetic invite simulation");
     expect(runner).toContain("Browser attempted a request outside the isolated loopback stack.");
     expect(runner).toContain("Browser received an unexpected client error response.");

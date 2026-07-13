@@ -143,7 +143,8 @@ describe("CaseProof production migration execution planning docs", () => {
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
       "022_caseproof_synthetic_trial_onboarding_progress.sql",
-      "023_caseproof_synthetic_trial_case_summaries.sql"
+      "023_caseproof_synthetic_trial_case_summaries.sql",
+      "024_caseproof_synthetic_trial_review_progress.sql"
     ]);
   });
 

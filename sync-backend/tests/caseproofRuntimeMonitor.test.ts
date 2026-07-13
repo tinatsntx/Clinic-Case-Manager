@@ -54,6 +54,7 @@ function safeRuntimePosture() {
       externalExchangeEnabled: false,
       syntheticTrialWorkspaceEnabled: true,
       syntheticCaseSummariesEnabled: true,
+      syntheticTrialReviewProgressEnabled: true,
       productionEnabled: false
     },
     actions: {
@@ -335,6 +336,25 @@ describe("CaseProof runtime monitor", () => {
         delete unsafePosture.gates.syntheticCaseSummariesEnabled;
       } else {
         unsafePosture.gates.syntheticCaseSummariesEnabled = syntheticCaseSummariesEnabled;
+      }
+      const { fetchImpl } = healthyFetch(unsafePosture);
+
+      const result = await runCaseProofMonitorPlan(plan, fetchImpl);
+      expect(result.decision).toBe("KILL");
+      expect(result.killReasons).toContain("runtime_posture_drift");
+    }
+  });
+
+  it("returns KILL when the synthetic trial review-progress gate is absent or disabled", async () => {
+    const { buildCaseProofMonitorPlan, runCaseProofMonitorPlan } = await loadMonitor();
+    for (const syntheticTrialReviewProgressEnabled of [undefined, false]) {
+      const plan = buildCaseProofMonitorPlan(hostedEnv(), undefined, approvedTargets());
+      const unsafePosture = safeRuntimePosture();
+      if (syntheticTrialReviewProgressEnabled === undefined) {
+        delete unsafePosture.gates.syntheticTrialReviewProgressEnabled;
+      } else {
+        unsafePosture.gates.syntheticTrialReviewProgressEnabled =
+          syntheticTrialReviewProgressEnabled;
       }
       const { fetchImpl } = healthyFetch(unsafePosture);
 

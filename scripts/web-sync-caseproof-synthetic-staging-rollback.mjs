@@ -37,6 +37,7 @@ const REQUIRED_BACKUP_TABLES = [
   "caseproof_lab_directory_entries",
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
+  "caseproof_synthetic_trial_review_progress",
   "caseproof_synthetic_trial_case_summaries"
 ];
 const SNAPSHOT_COUNT_KEYS = [
@@ -47,6 +48,7 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofLabDirectoryEntries",
   "caseProofExternalExchangeDrafts",
   "caseProofOnboardingRows",
+  "caseProofReviewProgressRows",
   "caseProofSyntheticCaseSummaries",
   "caseProofActiveSyntheticCaseSummaries",
   "caseProofRevokedSyntheticCaseSummaries"
@@ -56,15 +58,19 @@ const REQUIRED_POPULATED_KEYS = [
   "auditEvents",
   "caseProofAccounts",
   "caseProofMemberships",
-  "caseProofOnboardingRows",
   "caseProofSyntheticCaseSummaries",
   "caseProofRevokedSyntheticCaseSummaries"
 ];
+const REQUIRED_POST_REHEARSAL_RESET_COUNTS = Object.freeze({
+  caseProofOnboardingRows: 0,
+  caseProofReviewProgressRows: 0
+});
 const SNAPSHOT_FINGERPRINT_KEYS = [
   "schemaFingerprint",
   "accountFingerprint",
   "membershipFingerprint",
   "onboardingFingerprint",
+  "reviewProgressFingerprint",
   "caseSummaryFingerprint",
   "auditFingerprint"
 ];
@@ -80,6 +86,7 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'caseProofLabDirectoryEntries', (SELECT count(*) FROM caseproof_lab_directory_entries),
   'caseProofExternalExchangeDrafts', (SELECT count(*) FROM caseproof_external_exchange_drafts),
   'caseProofOnboardingRows', (SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress),
+  'caseProofReviewProgressRows', (SELECT count(*) FROM caseproof_synthetic_trial_review_progress),
   'caseProofSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries),
   'caseProofActiveSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries WHERE summary_status = 'active' AND deleted_at IS NULL),
   'caseProofRevokedSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries WHERE summary_status = 'revoked' AND deleted_at IS NOT NULL),
@@ -99,6 +106,10 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'onboardingFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' || review_demo_workflow::text || ':' || inspect_packet_readiness::text || ':' || review_closed_actions::text || ':' || identify_next_safe_action::text, ',' ORDER BY workspace_id::text, user_id), ''))
     FROM caseproof_synthetic_trial_onboarding_progress
+  ),
+  'reviewProgressFingerprint', (
+    SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || schema_version::text || ':' || revision::text || ':' || intake_reviewed::text || ':' || evidence_reviewed::text || ':' || missing_information_reviewed::text || ':' || route_posture_reviewed::text || ':' || human_ownership_reviewed::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), ''))
+    FROM caseproof_synthetic_trial_review_progress
   ),
   'caseSummaryFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || summary_id::text || ':' || display_order::text || ':' || summary_label || ':' || case_type || ':' || workflow_status || ':' || priority || ':' || readiness_status || ':' || summary_status || ':' || created_at::text || ':' || updated_at::text || ':' || COALESCE(deleted_at::text, ''), ',' ORDER BY workspace_id::text, display_order, summary_id::text), ''))
@@ -204,6 +215,11 @@ function parseSnapshot(stdout) {
   for (const key of REQUIRED_POPULATED_KEYS) {
     if (snapshot[key] < 1) {
       throw new Error(`Database snapshot ${key} lacked required synthetic drill evidence.`);
+    }
+  }
+  for (const [key, expectedCount] of Object.entries(REQUIRED_POST_REHEARSAL_RESET_COUNTS)) {
+    if (snapshot[key] !== expectedCount) {
+      throw new Error(`Database snapshot ${key} did not reflect the post-rehearsal workspace reset.`);
     }
   }
   if (snapshot.caseProofActiveSyntheticCaseSummaries !== 0) {
@@ -466,6 +482,7 @@ export async function runSyntheticStagingRollback(
 
     sourceSnapshot = await captureSnapshot("Synthetic staging source metadata snapshot", run, env);
     checks.push("metadata-only source snapshot");
+    checks.push("post-rehearsal trial-progress reset evidence");
     assertNotInterrupted();
 
     candidateCleanupRequired = true;

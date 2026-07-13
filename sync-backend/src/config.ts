@@ -56,6 +56,7 @@ export interface AppConfig {
   caseProofExternalExchangeEnabled: boolean;
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
+  caseProofSyntheticTrialReviewProgressEnabled: boolean;
   caseProofSyntheticStagingEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
@@ -224,6 +225,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED,
     false
   );
+  const caseProofSyntheticTrialReviewProgressEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED,
+    false
+  );
   const caseProofSyntheticStagingEnabled = boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED, false);
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
@@ -262,6 +267,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!caseProofSyntheticCaseSummariesEnabled) {
       throw new Error(
         "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=true."
+      );
+    }
+    if (!caseProofSyntheticTrialReviewProgressEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=true."
       );
     }
     if (!seedSyntheticData) {
@@ -350,6 +360,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  if (caseProofSyntheticTrialReviewProgressEnabled) {
+    if (!caseProofSyntheticCaseSummariesEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED requires the synthetic case summaries runtime gate."
+      );
+    }
+    if (!databaseUrl) {
+      throw new Error(
+        "DATABASE_URL is required when CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=true."
+      );
+    }
+    if (nodeEnv === "production") {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED must be false in production."
+      );
+    }
+  }
+
   if (nodeEnv === "production") {
     if (devAuthEnabled) {
       throw new Error("DEV_AUTH_ENABLED must be false in production.");
@@ -429,6 +457,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofExternalExchangeEnabled,
     caseProofSyntheticTrialWorkspaceEnabled,
     caseProofSyntheticCaseSummariesEnabled,
+    caseProofSyntheticTrialReviewProgressEnabled,
     caseProofSyntheticStagingEnabled,
     aiExtractEnabled,
     aiProxyUrl,
@@ -483,6 +512,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofExternalExchangeEnabled: false,
     caseProofSyntheticTrialWorkspaceEnabled: false,
     caseProofSyntheticCaseSummariesEnabled: false,
+    caseProofSyntheticTrialReviewProgressEnabled: false,
     caseProofSyntheticStagingEnabled: false,
     aiExtractEnabled: false,
     ...overrides

@@ -220,6 +220,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED),
+    "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=false; synthetic trial review progress is not permitted in production."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED),
     "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
     "Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false; synthetic staging mode is never a production runtime."

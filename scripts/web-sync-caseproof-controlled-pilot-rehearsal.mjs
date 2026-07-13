@@ -68,6 +68,7 @@ function faultFetch(baseFetch, scenario) {
           externalExchangeEnabled: false,
           syntheticTrialWorkspaceEnabled: true,
           syntheticCaseSummariesEnabled: true,
+          syntheticTrialReviewProgressEnabled: true,
           productionEnabled: false
         },
         actions: {

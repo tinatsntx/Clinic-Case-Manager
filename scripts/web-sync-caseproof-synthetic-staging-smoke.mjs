@@ -14,12 +14,14 @@ export const ONBOARDING_STEPS = [
   "review-closed-actions",
   "identify-next-safe-action"
 ];
+export const REVIEW_CHECKPOINTS = ["intake", "evidence", "missing", "route", "review"];
 
 const PRODUCTION_LIKE = /(?:\bprod(?:uction)?\b|render\.com|onrender\.com|cliniccasemanager\.app)/iu;
 const WORKSPACE_PATH = "/v1/caseproof/synthetic-trial-workspace";
 const INVITE_PREVIEW_PATH = `${WORKSPACE_PATH}/invite-preview`;
 const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
 const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
+const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -95,8 +97,10 @@ export function buildSyntheticStagingSmokePlan(inputEnv = process.env) {
       "viewer/operator/admin role matrix and metadata-only audit",
       "operator workspace and onboarding",
       "actor-scoped synthetic case summaries",
+      "operator packet review GET/PUT/stale-ETag",
+      "viewer packet review write denial",
       "closed invite methods",
-      "cross-actor isolation and reset"
+      "cross-actor packet review isolation and reset"
     ]
   };
 }
@@ -252,6 +256,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   let operatorToken;
   let workspaceId;
   let operatorSummaryIds = [];
+  let operatorReviewProgress;
   let smokeCaseId;
   let smokePatientIdentifier;
 
@@ -298,6 +303,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         posture?.gates?.accountsEnabled === true &&
         posture?.gates?.syntheticTrialWorkspaceEnabled === true &&
         posture?.gates?.syntheticCaseSummariesEnabled === true &&
+        posture?.gates?.syntheticTrialReviewProgressEnabled === true &&
         posture?.gates?.labDirectoryEnabled === false &&
         posture?.gates?.externalExchangeEnabled === false &&
         posture?.gates?.productionEnabled === false &&
@@ -431,6 +437,86 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
   });
 
+  await check("operator packet review GET/PUT/stale-ETag", async () => {
+    requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for packet review.");
+    const current = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
+    expectStatus(current, 200, "Operator packet review progress read");
+    requireCondition(
+      current.json?.workspaceId === workspaceId &&
+        Array.isArray(current.json?.progress) &&
+        current.json.progress.length === 3 &&
+        current.json.progress.every(
+          (entry, index) =>
+            entry?.workspaceId === workspaceId &&
+            entry?.summaryId === operatorSummaryIds[index] &&
+            entry?.displayOrder === index + 1 &&
+            Array.isArray(entry?.completedCheckpointIds) &&
+            entry.completedCheckpointIds.length === 0 &&
+            entry?.revision === 0
+        ),
+      "Operator packet review progress was not an empty actor-scoped set."
+    );
+    operatorReviewProgress = current.json.progress[0];
+    const initialEtag = `"${workspaceId}:${operatorReviewProgress.summaryId}:${operatorReviewProgress.revision}"`;
+    const completedCheckpointIds = REVIEW_CHECKPOINTS.slice(0, 2);
+    const saved = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      `${REVIEW_PROGRESS_PATH}/${operatorReviewProgress.summaryId}`,
+      {
+      method: "PUT",
+      headers: { "If-Match": initialEtag },
+      body: JSON.stringify({ completedCheckpointIds })
+      }
+    );
+    expectStatus(saved, 200, "Operator packet review progress save");
+    requireCondition(
+      saved.json?.progress?.completedCheckpointIds?.join(",") === completedCheckpointIds.join(",") &&
+        saved.json.progress.revision === 1 &&
+        saved.response.headers.get("etag") === `"${workspaceId}:${operatorReviewProgress.summaryId}:1"`,
+      "Operator packet review progress did not return the persisted revision ETag."
+    );
+
+    const stale = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      `${REVIEW_PROGRESS_PATH}/${operatorReviewProgress.summaryId}`,
+      {
+      method: "PUT",
+      headers: { "If-Match": initialEtag },
+      body: JSON.stringify({ completedCheckpointIds: ["intake", "evidence", "missing"] })
+      }
+    );
+    expectStatus(stale, 412, "Stale packet review progress save");
+    requireCondition(stale.json?.error === "precondition_failed", "Stale packet review progress did not fail on its old ETag.");
+
+    const persisted = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
+    expectStatus(persisted, 200, "Operator packet review progress reload");
+    requireCondition(
+      persisted.json?.progress?.[0]?.completedCheckpointIds?.join(",") === "intake,evidence" &&
+        persisted.json.progress[0].revision === 1,
+      "Operator packet review progress was not preserved after the stale write."
+    );
+  });
+
+  await check("viewer packet review write denial", async () => {
+    requireCondition(Boolean(workspaceId && operatorReviewProgress), "Operator packet review progress was unavailable for viewer denial.");
+    const result = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.viewer,
+      `${REVIEW_PROGRESS_PATH}/${operatorReviewProgress.summaryId}`,
+      {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:${operatorReviewProgress.summaryId}:1"` },
+      body: JSON.stringify({ completedCheckpointIds: ["intake"] })
+      }
+    );
+    expectStatus(result, 403, "Viewer packet review progress write denial");
+  });
+
   await check("closed invite methods", async () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const result = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITE_PREVIEW_PATH, { method });
@@ -438,7 +524,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     }
   });
 
-  await check("cross-actor isolation", async () => {
+  await check("cross-actor packet review isolation and reset", async () => {
     requireCondition(typeof workspaceId === "string", "Operator workspace was unavailable for isolation checks.");
     const viewer = await authenticatedRequest(fetchImpl, plan, tokens.viewer, WORKSPACE_PATH);
     expectStatus(viewer, 200, "Viewer workspace isolation");
@@ -450,6 +536,10 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     expectStatus(viewerSummaries, 404, "Viewer cross-actor case summary isolation");
     const adminSummaries = await authenticatedRequest(fetchImpl, plan, tokens.admin, CASE_SUMMARIES_PATH);
     expectStatus(adminSummaries, 404, "Admin cross-actor case summary isolation");
+    const viewerReview = await authenticatedRequest(fetchImpl, plan, tokens.viewer, REVIEW_PROGRESS_PATH);
+    expectStatus(viewerReview, 404, "Viewer cross-actor packet review isolation");
+    const adminReview = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
+    expectStatus(adminReview, 404, "Admin cross-actor packet review isolation");
 
     const adminCreate = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH, {
       method: "POST"
@@ -494,6 +584,30 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         ),
       "Creating a second actor workspace changed the operator summary scope."
     );
+    const adminOwnedReview = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
+    expectStatus(adminOwnedReview, 200, "Admin independent packet review progress");
+    requireCondition(
+      adminOwnedReview.json?.workspaceId === adminWorkspaceId &&
+        adminOwnedReview.json.progress.every(
+          (entry, index) =>
+            entry.summaryId !== operatorSummaryIds[index] &&
+            entry.completedCheckpointIds.length === 0 &&
+            entry.revision === 0
+        ),
+      "Independent actor packet review progress crossed workspace scope."
+    );
+    const adminCrossActorWrite = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      `${REVIEW_PROGRESS_PATH}/${operatorReviewProgress.summaryId}`,
+      {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:${operatorReviewProgress.summaryId}:1"` },
+      body: JSON.stringify({ completedCheckpointIds: ["intake"] })
+      }
+    );
+    expectStatus(adminCrossActorWrite, 412, "Admin cross-actor packet review write isolation");
 
     const resetHeaders = { "If-Match": `"${workspaceId}"` };
     const viewerReset = await authenticatedRequest(fetchImpl, plan, tokens.viewer, WORKSPACE_PATH, {
@@ -529,6 +643,8 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       adminWorkspaceAfterReset.json?.workspace === null,
       "Admin workspace remained visible after its reset."
     );
+    const adminReviewAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
+    expectStatus(adminReviewAfterReset, 404, "Admin packet review progress after own reset");
 
     const operatorWorkspace = await authenticatedRequest(fetchImpl, plan, operatorToken, WORKSPACE_PATH);
     expectStatus(operatorWorkspace, 200, "Operator workspace retained after cross-actor reset attempts");
@@ -553,6 +669,8 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         workspaceAfterReset.json?.workspace === null,
         "Operator workspace remained visible after reset."
       );
+      const reviewAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
+      expectStatus(reviewAfterReset, 404, "Operator packet review progress after reset");
       checks.push("workspace reset");
     } catch (error) {
       failures.push(error instanceof Error ? `workspace reset: ${error.message}` : "workspace reset: failed");

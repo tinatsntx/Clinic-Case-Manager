@@ -38,6 +38,7 @@ const localCaseProofRuntimePosture: CaseProofRuntimePosture = {
     externalExchangeEnabled: false,
     syntheticTrialWorkspaceEnabled: true,
     syntheticCaseSummariesEnabled: true,
+    syntheticTrialReviewProgressEnabled: true,
     productionEnabled: false
   },
   actions: {
@@ -73,7 +74,8 @@ const productionClosedCaseProofRuntimePosture: CaseProofRuntimePosture = {
     accountsEnabled: false,
     labDirectoryEnabled: false,
     syntheticTrialWorkspaceEnabled: false,
-    syntheticCaseSummariesEnabled: false
+    syntheticCaseSummariesEnabled: false,
+    syntheticTrialReviewProgressEnabled: false
   }
 };
 

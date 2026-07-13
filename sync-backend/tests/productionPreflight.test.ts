@@ -36,6 +36,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "false",
     CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "false",
+    CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
     VITE_AUTH_MODE: "oidc",
@@ -100,6 +101,7 @@ describe("web sync production preflight", () => {
       CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: undefined,
+      CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_STAGING_ENABLED: undefined,
       AI_EXTRACT_ENABLED: undefined,
       VITE_DEV_AUTH_ENABLED: undefined
@@ -125,6 +127,7 @@ describe("web sync production preflight", () => {
       "CASEPROOF_EXTERNAL_EXCHANGE_ENABLED",
       "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED",
       "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED",
+      "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED",
       "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
       "AI_EXTRACT_ENABLED",
       "VITE_DEV_AUTH_ENABLED"
@@ -277,6 +280,16 @@ describe("web sync production preflight", () => {
     const missing = await run({ CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED");
+  });
+
+  it("requires the CaseProof synthetic trial review-progress flag to be explicitly disabled in production", async () => {
+    const enabled = await run({ CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED");
+
+    const missing = await run({ CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED");
   });
 
   it("requires the CaseProof synthetic-staging flag to be explicitly disabled in production", async () => {

@@ -99,6 +99,7 @@ SELECT count(*) FROM caseproof_account_memberships;
 SELECT count(*) FROM caseproof_lab_directory_entries;
 SELECT count(*) FROM caseproof_external_exchange_drafts;
 SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress;
+SELECT count(*) FROM caseproof_synthetic_trial_review_progress;
 SELECT count(*) FROM audit_events;
 SELECT COALESCE(
   string_agg(action || ':' || action_count, ',' ORDER BY action),
@@ -122,6 +123,15 @@ SELECT md5(COALESCE(
   ''
 )) FROM caseproof_synthetic_trial_onboarding_progress;
 SELECT md5(COALESCE(
+  string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' ||
+    user_id || ':' || summary_id::text || ':' || schema_version::text || ':' ||
+    revision::text || ':' || intake_reviewed::text || ':' || evidence_reviewed::text || ':' ||
+    missing_information_reviewed::text || ':' || route_posture_reviewed::text || ':' ||
+    human_ownership_reviewed::text, ','
+    ORDER BY workspace_id::text, user_id, summary_id::text),
+  ''
+)) FROM caseproof_synthetic_trial_review_progress;
+SELECT md5(COALESCE(
   string_agg(record_id::text || ':' || actor_id || ':' || role || ':' || action || ':' ||
     source_client || ':' || array_to_string(changed_fields, '|'), ','
     ORDER BY record_id::text, timestamp, id::text),
@@ -142,9 +152,10 @@ Verification must confirm:
 - Restored CaseProof lab directory count matches the source count recorded before backup, including zero-row Phase 2 rehearsals.
 - Restored CaseProof external exchange draft count matches the source count recorded before backup, including zero-row schema-only rehearsals.
 - Restored CaseProof synthetic trial onboarding progress count matches the source count recorded before backup.
+- Restored CaseProof synthetic trial review progress count matches the source count recorded before backup, including zero-row migration-024 rehearsals.
 - Restored `audit_events` count matches the source count recorded before backup. Empty, nonnumeric, or mismatched audit count evidence fails the drill.
 - The source/restored stable metadata-only audit action summary matches exactly. It contains only aggregate `action:count` values (or `none:0`), never audit payloads, actor IDs, record IDs, patient identifiers, URLs, or secrets.
-- Privacy-safe comparison fingerprints for membership/account, onboarding/workspace, and audit/record associations match exactly. The fingerprints are integrity comparisons, not security hashes, and raw association values are never printed in the result.
+- Privacy-safe comparison fingerprints for membership/account, onboarding/workspace, review-progress scope, and audit/record associations match exactly. The review-progress fingerprint may include workspace/account/synthetic/user/summary scope, schema version, revision, and the five fixed booleans only; it excludes timestamps and raw PHI/free text. The fingerprints are integrity comparisons, not security hashes, and raw association values are never printed in the result.
 - A known synthetic case ID exists after restore.
 - Audit rows restore successfully without exporting or displaying raw audit rows.
 - Soft-deleted rows remain soft-deleted through `deleted_at`, not hard deleted.

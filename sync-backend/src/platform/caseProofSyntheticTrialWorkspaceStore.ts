@@ -75,6 +75,42 @@ export type CaseProofSyntheticTrialOnboardingProgressSaveResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export const CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS = [
+  "intake",
+  "evidence",
+  "missing",
+  "route",
+  "review"
+] as const;
+
+export type CaseProofSyntheticTrialReviewCheckpointId =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS)[number];
+
+export interface CaseProofSyntheticTrialReviewProgress {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[];
+  revision: number;
+}
+
+export type CaseProofSyntheticTrialReviewProgressLookupResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      progress: readonly CaseProofSyntheticTrialReviewProgress[];
+    }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialReviewProgressSaveResult =
+  | { status: "saved"; progress: CaseProofSyntheticTrialReviewProgress }
+  | { status: "not_found" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export interface CaseProofSyntheticTrialWorkspaceStore {
   getForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceLookupResult>;
   createForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceCreateResult>;
@@ -94,6 +130,16 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
   listCaseSummariesForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialCaseSummaryLookupResult>;
+  listReviewProgressForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialReviewProgressLookupResult>;
+  saveReviewProgressForActor(
+    actorId: string,
+    summaryId: string,
+    completedCheckpointIds: readonly string[],
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ): Promise<CaseProofSyntheticTrialReviewProgressSaveResult>;
 }
 
 export type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {

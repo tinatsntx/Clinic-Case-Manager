@@ -28,7 +28,8 @@ const caseProofTables = [
   "caseproof_external_exchange_drafts",
   "caseproof_lab_directory_entries",
   "caseproof_synthetic_trial_case_summaries",
-  "caseproof_synthetic_trial_onboarding_progress"
+  "caseproof_synthetic_trial_onboarding_progress",
+  "caseproof_synthetic_trial_review_progress"
 ];
 
 const catalogOutputs = {
@@ -202,13 +203,14 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(plan.ok).toBe(true);
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 6)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 7)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
       "021_cdl_partial_return_records.sql",
       "022_caseproof_synthetic_trial_onboarding_progress.sql",
-      "023_caseproof_synthetic_trial_case_summaries.sql"
+      "023_caseproof_synthetic_trial_case_summaries.sql",
+      "024_caseproof_synthetic_trial_review_progress.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",

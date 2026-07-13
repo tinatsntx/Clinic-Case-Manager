@@ -41,6 +41,7 @@ export interface CaseProofRuntimePosture {
     externalExchangeEnabled: boolean;
     syntheticTrialWorkspaceEnabled: boolean;
     syntheticCaseSummariesEnabled: boolean;
+    syntheticTrialReviewProgressEnabled: boolean;
     productionEnabled: false;
   };
   actions: {
@@ -99,6 +100,25 @@ export type CaseProofSyntheticTrialOnboardingStepId =
 export interface CaseProofSyntheticTrialOnboardingProgress {
   workspaceId: string;
   completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[];
+  revision: number;
+}
+
+export const CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS = [
+  "intake",
+  "evidence",
+  "missing",
+  "route",
+  "review"
+] as const;
+
+export type CaseProofSyntheticTrialReviewCheckpointId =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS)[number];
+
+export interface CaseProofSyntheticTrialReviewProgress {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[];
   revision: number;
 }
 

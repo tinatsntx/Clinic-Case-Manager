@@ -47,6 +47,7 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 35. The path from trial workspace to controlled staging demo to production pilot must be explicit and gated.
 36. The module must provide a prominent first-visit Start/Continue cue before its long content. The cue must derive status from the existing synthetic preset and gated pointer, prepare without automatically saving, resume the exact saved packet/checkpoint, keep production session-only, and add no account, completion, decision, routing, approval, or delivery state.
 37. The final guided checkpoint must provide an explicit handoff to the existing Trial Readout, activate the Review stage, move focus to the readout, and explain packet/checkpoint/readout/decision posture without saving completion, approval, answers, notes, decisions, staging state, pilot state, or a new pointer field.
+38. An active actor-scoped synthetic workspace must persist only five fixed review checkpoints per minimized packet, resume the first unrecorded checkpoint after reload, remain viewer-readable/operator-writable, and delete progress on reset without accepting answers, free text, notes, approvals, routes, sends, uploads, exchange, AI, production state, identity, or PHI.
 
 ## Visible Product Ladder
 
@@ -89,8 +90,11 @@ This plan is product-source-of-truth guidance only. It does not enable PHI, prod
 37. Controlled staging prerequisites.
 38. Staging and pilot review.
 39. Guided final-checkpoint-to-Trial-Readout handoff.
+40. Actor-scoped per-packet review checkpoint continuity.
 
 ## Current Visible Module State
+
+Current actor-scoped review-progress update: an active synthetic workspace now persists five fixed review checkpoints independently for each of its three minimized packet summaries. Operator/admin users can record or clear a checkpoint, reload, and continue at the first unrecorded step; viewers can inspect counts but cannot write. The server derives actor/workspace scope, uses optimistic revisions, and reset removes onboarding plus review-progress rows before retiring the synthetic workspace. Storage is limited to actor/workspace/packet scope metadata, schema version, optimistic revision, five fixed booleans, and timestamps; no patient or clinical identifiers, answers, free text, notes, approvals, routes, sends, uploads, exchange, AI, production state, or PHI are accepted. This supersedes older browser-only/session-only statements for an active actor-scoped workspace; the fixed local demo remains session/browser-local when no backend workspace is active.
 
 Current first-visit entry update: the module now places `CaseProof demo start` directly below its header. A first-time user sees the selected synthetic preset, Not started posture, synthetic-only boundary, and one Start action before the long module content. The same cue becomes setup ready, saved ready, saved checkpoint, saved final checkpoint, or guided demo in progress from existing state. Start only prepares the immutable preview, Continue restores the exact saved packet/checkpoint, and an active action returns focus to the current review heading. No new persistence field, storage key, completion state, answer, note, decision, identity, invite, provisioning, route, approval, send, or production behavior exists.
 

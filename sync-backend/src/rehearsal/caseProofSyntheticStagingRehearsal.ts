@@ -4,9 +4,12 @@ import { MemoryCaseStore } from "../db/memoryStore";
 import { syntheticSeedCases } from "../db/seedData";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   type CaseProofSyntheticTrialCaseSummary,
   type CaseProofSyntheticTrialOnboardingProgress,
   type CaseProofSyntheticTrialOnboardingStepId,
+  type CaseProofSyntheticTrialReviewCheckpointId,
+  type CaseProofSyntheticTrialReviewProgress,
   type CaseProofSyntheticTrialWorkspaceRecord,
   type CaseProofSyntheticTrialWorkspaceStore
 } from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
@@ -16,6 +19,7 @@ const WORKSPACE_ROUTE = "/v1/caseproof/synthetic-trial-workspace";
 const INVITE_PREVIEW_ROUTE = `${WORKSPACE_ROUTE}/invite-preview`;
 const ONBOARDING_ROUTE = `${WORKSPACE_ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${WORKSPACE_ROUTE}/case-summaries`;
+const REVIEW_PROGRESS_ROUTE = `${WORKSPACE_ROUTE}/review-progress`;
 const ACTOR_A = "caseproof-rehearsal-operator-a";
 const ACTOR_B = "caseproof-rehearsal-operator-b";
 const ACTOR_VIEWER = "caseproof-rehearsal-viewer";
@@ -85,6 +89,8 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     clonedCasesCreated: 1;
     metadataOnlyAuditEvents: 1;
     syntheticCaseSummariesRead: 6;
+    packetReviewRecordsRead: 6;
+    packetReviewCheckpointsCompleted: 2;
   }>;
   readonly checkpoints: Readonly<{
     health: CheckpointStatus;
@@ -95,6 +101,10 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     actorScopedCaseSummaries: CheckpointStatus;
     invitePreviewClosed: CheckpointStatus;
     inviteWriteMethodsBlocked: CheckpointStatus;
+    persistedPacketReview: CheckpointStatus;
+    stalePacketReviewWriteRejected: CheckpointStatus;
+    viewerPacketReviewWriteDenied: CheckpointStatus;
+    actorScopedPacketReview: CheckpointStatus;
     syntheticCaseMetadataAudit: CheckpointStatus;
     actorScopedReset: CheckpointStatus;
   }>;
@@ -113,6 +123,10 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     "non_synthetic_seed_data",
     "actor_scope_isolation_failure",
     "closed_invite_action_exposed",
+    "stale_review_write_accepted",
+    "viewer_review_write_allowed",
+    "review_scope_isolation_failure",
+    "review_reset_cleanup_failure",
     "audit_value_exposure",
     "backup_restore_mismatch",
     "support_ownership_unavailable"
@@ -129,6 +143,7 @@ class RehearsalFailure extends Error {
 type WorkspaceEntry = {
   workspace: CaseProofSyntheticTrialWorkspaceRecord;
   progress: CaseProofSyntheticTrialOnboardingProgress;
+  reviewProgress: CaseProofSyntheticTrialReviewProgress[];
 };
 
 class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
@@ -159,7 +174,14 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
     };
     this.entries.set(actorId, {
       workspace,
-      progress: { workspaceId, completedStepIds: [], revision: 0 }
+      progress: { workspaceId, completedStepIds: [], revision: 0 },
+      reviewProgress: rehearsalCaseSummaries(actorId).map((summary) => ({
+        workspaceId,
+        summaryId: summary.summaryId,
+        displayOrder: summary.displayOrder,
+        completedCheckpointIds: [],
+        revision: 0
+      }))
     });
     return { status: "created" as const, workspace: cloneWorkspace(workspace) };
   }
@@ -209,6 +231,49 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
       summaries: rehearsalCaseSummaries(actorId)
     };
   }
+
+  async listReviewProgressForActor(actorId: string) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    return {
+      status: "ready" as const,
+      workspaceId: entry.workspace.workspaceId,
+      progress: entry.reviewProgress.map(cloneReviewProgress)
+    };
+  }
+
+  async saveReviewProgressForActor(
+    actorId: string,
+    summaryId: string,
+    completedCheckpointIds: readonly string[],
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    const index = entry.reviewProgress.findIndex((progress) => progress.summaryId === summaryId);
+    const current = entry.reviewProgress[index];
+    if (
+      !current ||
+      entry.workspace.workspaceId !== expectedWorkspaceId ||
+      current.revision !== expectedRevision ||
+      completedCheckpointIds.length > CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length ||
+      new Set(completedCheckpointIds).size !== completedCheckpointIds.length ||
+      !completedCheckpointIds.every((checkpointId) =>
+        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.includes(checkpointId as never)
+      )
+    ) {
+      return { status: "stale" as const };
+    }
+    const saved: CaseProofSyntheticTrialReviewProgress = {
+      ...current,
+      completedCheckpointIds:
+        completedCheckpointIds as CaseProofSyntheticTrialReviewProgress["completedCheckpointIds"],
+      revision: current.revision + 1
+    };
+    entry.reviewProgress[index] = saved;
+    return { status: "saved" as const, progress: cloneReviewProgress(saved) };
+  }
 }
 
 function rehearsalCaseSummaries(actorId: string): readonly CaseProofSyntheticTrialCaseSummary[] {
@@ -250,6 +315,12 @@ function cloneWorkspace(workspace: CaseProofSyntheticTrialWorkspaceRecord): Case
 
 function cloneProgress(progress: CaseProofSyntheticTrialOnboardingProgress): CaseProofSyntheticTrialOnboardingProgress {
   return { ...progress, completedStepIds: [...progress.completedStepIds] };
+}
+
+function cloneReviewProgress(
+  progress: CaseProofSyntheticTrialReviewProgress
+): CaseProofSyntheticTrialReviewProgress {
+  return { ...progress, completedCheckpointIds: [...progress.completedCheckpointIds] };
 }
 
 function isCanonicalStepSelection(stepIds: readonly string[]): boolean {
@@ -338,6 +409,22 @@ function progress(
   return { workspaceId, completedStepIds, revision };
 }
 
+function reviewProgress(
+  actorId: string,
+  displayOrder: number,
+  completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[],
+  revision: number
+): CaseProofSyntheticTrialReviewProgress {
+  const actorMarker = actorId === ACTOR_A ? "a" : "b";
+  return {
+    workspaceId: actorId === ACTOR_A ? WORKSPACE_A : WORKSPACE_B,
+    summaryId: `00000000-0000-4000-8001-0000000000${actorMarker}${displayOrder}`,
+    displayOrder,
+    completedCheckpointIds,
+    revision
+  };
+}
+
 function headers(actorId: string, role: "viewer" | "operator") {
   return { "x-dev-user": actorId, "x-dev-role": role };
 }
@@ -401,7 +488,8 @@ export async function runCaseProofSyntheticStagingRehearsal(
     config: testConfig({
       caseProofAccountsEnabled: true,
       caseProofSyntheticTrialWorkspaceEnabled: true,
-      caseProofSyntheticCaseSummariesEnabled: true
+      caseProofSyntheticCaseSummariesEnabled: true,
+      caseProofSyntheticTrialReviewProgressEnabled: true
     }),
     store: new MemoryCaseStore(syntheticSeedCases),
     caseProofSyntheticTrialWorkspaceStore: new RehearsalWorkspaceStore()
@@ -499,6 +587,94 @@ export async function runCaseProofSyntheticStagingRehearsal(
       { progress: progress(WORKSPACE_B, [], 0) }
     );
 
+    const actorAReviewSummary = reviewProgress(ACTOR_A, 1, [], 0);
+    expectResponse(
+      "actor_a_packet_review_get",
+      await app.inject({ method: "GET", url: REVIEW_PROGRESS_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      {
+        workspaceId: WORKSPACE_A,
+        progress: [
+          actorAReviewSummary,
+          reviewProgress(ACTOR_A, 2, [], 0),
+          reviewProgress(ACTOR_A, 3, [], 0)
+        ]
+      }
+    );
+    expectResponse(
+      "viewer_packet_review_write_denied",
+      await app.inject({
+        method: "PUT",
+        url: `${REVIEW_PROGRESS_ROUTE}/${actorAReviewSummary.summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "viewer"),
+          "if-match": `"${WORKSPACE_A}:${actorAReviewSummary.summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ completedCheckpointIds: ["intake"] })
+      }),
+      403,
+      { error: "insufficient_role" }
+    );
+    expectResponse(
+      "actor_a_packet_review_put",
+      await app.inject({
+        method: "PUT",
+        url: `${REVIEW_PROGRESS_ROUTE}/${actorAReviewSummary.summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "operator"),
+          "if-match": `"${WORKSPACE_A}:${actorAReviewSummary.summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ completedCheckpointIds: ["intake", "evidence"] })
+      }),
+      200,
+      {
+        progress: reviewProgress(ACTOR_A, 1, ["intake", "evidence"], 1)
+      }
+    );
+    expectResponse(
+      "stale_packet_review_write_rejected",
+      await app.inject({
+        method: "PUT",
+        url: `${REVIEW_PROGRESS_ROUTE}/${actorAReviewSummary.summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "operator"),
+          "if-match": `"${WORKSPACE_A}:${actorAReviewSummary.summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ completedCheckpointIds: ["intake", "evidence", "missing"] })
+      }),
+      412,
+      { error: "precondition_failed" }
+    );
+    expectResponse(
+      "actor_a_packet_review_persisted",
+      await app.inject({ method: "GET", url: REVIEW_PROGRESS_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      {
+        workspaceId: WORKSPACE_A,
+        progress: [
+          reviewProgress(ACTOR_A, 1, ["intake", "evidence"], 1),
+          reviewProgress(ACTOR_A, 2, [], 0),
+          reviewProgress(ACTOR_A, 3, [], 0)
+        ]
+      }
+    );
+    expectResponse(
+      "actor_b_packet_review_isolated",
+      await app.inject({ method: "GET", url: REVIEW_PROGRESS_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      200,
+      {
+        workspaceId: WORKSPACE_B,
+        progress: [
+          reviewProgress(ACTOR_B, 1, [], 0),
+          reviewProgress(ACTOR_B, 2, [], 0),
+          reviewProgress(ACTOR_B, 3, [], 0)
+        ]
+      }
+    );
+
     expectResponse(
       "invite_preview_closed",
       await app.inject({ method: "GET", url: INVITE_PREVIEW_ROUTE, headers: headers(ACTOR_A, "viewer") }),
@@ -564,6 +740,12 @@ export async function runCaseProofSyntheticStagingRehearsal(
       { progress: null }
     );
     expectResponse(
+      "actor_a_reset_packet_review_empty",
+      await app.inject({ method: "GET", url: REVIEW_PROGRESS_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      404,
+      { error: "not_found" }
+    );
+    expectResponse(
       "actor_b_survives_actor_a_reset",
       await app.inject({ method: "GET", url: ONBOARDING_ROUTE, headers: headers(ACTOR_B, "viewer") }),
       200,
@@ -581,6 +763,19 @@ export async function runCaseProofSyntheticStagingRehearsal(
       200,
       { workspaceId: WORKSPACE_B, summaries: rehearsalCaseSummaries(ACTOR_B) }
     );
+    expectResponse(
+      "actor_b_packet_review_survives_actor_a_reset",
+      await app.inject({ method: "GET", url: REVIEW_PROGRESS_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      200,
+      {
+        workspaceId: WORKSPACE_B,
+        progress: [
+          reviewProgress(ACTOR_B, 1, [], 0),
+          reviewProgress(ACTOR_B, 2, [], 0),
+          reviewProgress(ACTOR_B, 3, [], 0)
+        ]
+      }
+    );
 
     return freezeEvidence({
       status: "passed",
@@ -593,7 +788,9 @@ export async function runCaseProofSyntheticStagingRehearsal(
         onboardingStepsCompleted: 4,
         clonedCasesCreated: 1,
         metadataOnlyAuditEvents: 1,
-        syntheticCaseSummariesRead: 6
+        syntheticCaseSummariesRead: 6,
+        packetReviewRecordsRead: 6,
+        packetReviewCheckpointsCompleted: 2
       },
       checkpoints: {
         health: "passed",
@@ -604,6 +801,10 @@ export async function runCaseProofSyntheticStagingRehearsal(
         actorScopedCaseSummaries: "passed",
         invitePreviewClosed: "passed",
         inviteWriteMethodsBlocked: "passed",
+        persistedPacketReview: "passed",
+        stalePacketReviewWriteRejected: "passed",
+        viewerPacketReviewWriteDenied: "passed",
+        actorScopedPacketReview: "passed",
         syntheticCaseMetadataAudit: "passed",
         actorScopedReset: "passed"
       },
@@ -622,6 +823,10 @@ export async function runCaseProofSyntheticStagingRehearsal(
         "non_synthetic_seed_data",
         "actor_scope_isolation_failure",
         "closed_invite_action_exposed",
+        "stale_review_write_accepted",
+        "viewer_review_write_allowed",
+        "review_scope_isolation_failure",
+        "review_reset_cleanup_failure",
         "audit_value_exposure",
         "backup_restore_mismatch",
         "support_ownership_unavailable"

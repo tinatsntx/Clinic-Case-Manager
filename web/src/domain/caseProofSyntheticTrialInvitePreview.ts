@@ -40,7 +40,8 @@ export function normalizeSyntheticCaseProofTrialClaimCode(value: string): string
 export function createSyntheticCaseProofTrialInvitePreview(
   contract: CaseProofSyntheticTrialInvitePreviewContract,
   workspaceId: string,
-  packet: CaseProofSyntheticWorkbenchPacket
+  packet: CaseProofSyntheticWorkbenchPacket,
+  verifiedManualLabLabel?: string
 ): CaseProofSyntheticTrialInvitePreview {
   assertInvitePreviewContract(contract);
   if (!workspaceIdPattern.test(workspaceId)) {
@@ -52,8 +53,19 @@ export function createSyntheticCaseProofTrialInvitePreview(
   if (!canonicalPacket) {
     throw new Error("Invalid synthetic trial workbench packet");
   }
+  if (
+    verifiedManualLabLabel !== undefined &&
+    verifiedManualLabLabel !== "Synthetic Review Lab"
+  ) {
+    throw new Error("Invalid synthetic trial manual lab label");
+  }
 
-  return freezePreview(workspaceId, canonicalPacket.packetLabel, canonicalPacket.labLabel, "preview_open");
+  return freezePreview(
+    workspaceId,
+    canonicalPacket.packetLabel,
+    verifiedManualLabLabel ?? canonicalPacket.labLabel,
+    "preview_open"
+  );
 }
 
 export function markSyntheticCaseProofTrialInvitePreviewReviewed(

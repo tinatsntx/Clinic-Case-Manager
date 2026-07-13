@@ -14,6 +14,7 @@ const INVITE_PREVIEW_ROUTE = `${ROUTE}/invite-preview`;
 const INVITATION_ACCEPT_ROUTE = "/v1/caseproof/synthetic-trial-invitations/accept";
 const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
+const LAB_ROUTE = `${ROUTE}/lab-route`;
 const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 
@@ -38,6 +39,7 @@ type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
+  caseProofLabDirectoryEnabled: boolean;
 };
 
 export type MinimizedSyntheticTrialWorkspace = {
@@ -73,6 +75,27 @@ export type MinimizedSyntheticTrialCaseSummary = {
   workflowStatus: "needs_review" | "ready" | "completed";
   priority: "routine" | "urgent" | "rush";
   readinessStatus: "missing_information" | "ready_for_review" | "reference_complete";
+};
+
+export type MinimizedSyntheticTrialLabRoute = {
+  labDirectoryEntryId: string;
+  displayName: "Synthetic Review Lab";
+  routeMode: "manual_review";
+  manualPacketAllowed: true;
+  seamlessExchangeEligible: false;
+  synthetic: true;
+};
+
+export type MinimizedSyntheticTrialLabRouteSummaryBinding = {
+  summaryId: string;
+  displayOrder: number;
+  labDirectoryEntryId: string;
+};
+
+export type MinimizedSyntheticTrialLabRouteResponse = {
+  workspaceId: string;
+  labRoute: MinimizedSyntheticTrialLabRoute;
+  summaryBindings: MinimizedSyntheticTrialLabRouteSummaryBinding[];
 };
 
 export type MinimizedSyntheticTrialReviewProgress = {
@@ -278,6 +301,78 @@ function minimizeCaseSummary(summary: unknown): MinimizedSyntheticTrialCaseSumma
   };
 }
 
+function minimizeLabRouteResponse(result: unknown): MinimizedSyntheticTrialLabRouteResponse | null {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) {
+    return null;
+  }
+  const candidate = result as Record<string, unknown>;
+  const labRoute = candidate.labRoute;
+  const summaryBindings = candidate.summaryBindings;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    typeof labRoute !== "object" ||
+    labRoute === null ||
+    Array.isArray(labRoute) ||
+    !Array.isArray(summaryBindings) ||
+    summaryBindings.length !== 3
+  ) {
+    return null;
+  }
+
+  const route = labRoute as Record<string, unknown>;
+  if (
+    typeof route.labDirectoryEntryId !== "string" ||
+    !UUID_PATTERN.test(route.labDirectoryEntryId) ||
+    route.displayName !== "Synthetic Review Lab" ||
+    route.routeMode !== "manual_review" ||
+    route.manualPacketAllowed !== true ||
+    route.seamlessExchangeEligible !== false ||
+    route.synthetic !== true
+  ) {
+    return null;
+  }
+
+  const bindings = summaryBindings.map((binding, index) => {
+    if (typeof binding !== "object" || binding === null || Array.isArray(binding)) {
+      return null;
+    }
+    const value = binding as Record<string, unknown>;
+    if (
+      typeof value.summaryId !== "string" ||
+      !UUID_PATTERN.test(value.summaryId) ||
+      value.displayOrder !== index + 1 ||
+      value.labDirectoryEntryId !== route.labDirectoryEntryId
+    ) {
+      return null;
+    }
+    return {
+      summaryId: value.summaryId,
+      displayOrder: value.displayOrder,
+      labDirectoryEntryId: value.labDirectoryEntryId
+    } as MinimizedSyntheticTrialLabRouteSummaryBinding;
+  });
+  if (
+    bindings.some((binding) => binding === null) ||
+    new Set(bindings.map((binding) => binding?.summaryId)).size !== bindings.length
+  ) {
+    return null;
+  }
+
+  return {
+    workspaceId: candidate.workspaceId,
+    labRoute: {
+      labDirectoryEntryId: route.labDirectoryEntryId,
+      displayName: "Synthetic Review Lab",
+      routeMode: "manual_review",
+      manualPacketAllowed: true,
+      seamlessExchangeEligible: false,
+      synthetic: true
+    },
+    summaryBindings: bindings as MinimizedSyntheticTrialLabRouteSummaryBinding[]
+  };
+}
+
 function minimizeReviewProgress(progress: unknown): MinimizedSyntheticTrialReviewProgress | null {
   if (typeof progress !== "object" || progress === null || Array.isArray(progress)) {
     return null;
@@ -378,6 +473,22 @@ function sendCaseSummaryLookupResult(
     workspaceId: result.workspaceId,
     summaries: summaries as MinimizedSyntheticTrialCaseSummary[]
   });
+}
+
+function sendLabRouteLookupResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getLabRouteForActor"]>>
+) {
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_lab_route_store_unavailable" });
+  }
+  if (result.status !== "ready") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  const minimized = minimizeLabRouteResponse(result);
+  return minimized === null
+    ? reply.code(404).send({ error: "not_found" })
+    : reply.send(minimized);
 }
 
 function sendReviewProgressLookupResult(
@@ -993,6 +1104,32 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
           expected.revision
         )
       );
+    }
+  );
+
+  app.get(
+    LAB_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofLabDirectoryEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply.code(503).send({ error: "synthetic_trial_lab_route_store_unavailable" });
+      }
+      return sendLabRouteLookupResult(reply, await store.getLabRouteForActor(request.actor!.id));
     }
   );
 

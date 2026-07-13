@@ -22,6 +22,7 @@ const WORKSPACE_ROUTE = "/v1/caseproof/synthetic-trial-workspace";
 const INVITE_PREVIEW_ROUTE = `${WORKSPACE_ROUTE}/invite-preview`;
 const ONBOARDING_ROUTE = `${WORKSPACE_ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${WORKSPACE_ROUTE}/case-summaries`;
+const LAB_ROUTE = `${WORKSPACE_ROUTE}/lab-route`;
 const REVIEW_PROGRESS_ROUTE = `${WORKSPACE_ROUTE}/review-progress`;
 const REPORT_BACK_ROUTE = `${WORKSPACE_ROUTE}/report-back`;
 const ACTOR_A = "caseproof-rehearsal-operator-a";
@@ -29,6 +30,10 @@ const ACTOR_B = "caseproof-rehearsal-operator-b";
 const ACTOR_VIEWER = "caseproof-rehearsal-viewer";
 const WORKSPACE_A = "00000000-0000-4000-8000-0000000000a1";
 const WORKSPACE_B = "00000000-0000-4000-8000-0000000000b2";
+const LAB_ROUTE_BY_ACTOR = new Map([
+  [ACTOR_A, "00000000-0000-4000-8000-0000000000d4"],
+  [ACTOR_B, "00000000-0000-4000-8000-0000000000e5"]
+]);
 const CLONED_CASE_ID = "00000000-0000-4000-8000-0000000000c3";
 
 type TrialReportBackChoices = Readonly<
@@ -113,6 +118,7 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     clonedCasesCreated: 1;
     metadataOnlyAuditEvents: 1;
     syntheticCaseSummariesRead: 6;
+    syntheticLabRoutesRead: 3;
     packetReviewRecordsRead: 6;
     packetReviewCheckpointsCompleted: 15;
     trialReportBackFixedChoicesPersisted: 5;
@@ -124,6 +130,8 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     multiActorWorkspaceIsolation: CheckpointStatus;
     actorScopedOnboarding: CheckpointStatus;
     actorScopedCaseSummaries: CheckpointStatus;
+    actorScopedLabRoute: CheckpointStatus;
+    labRouteWriteMethodsBlocked: CheckpointStatus;
     invitePreviewClosed: CheckpointStatus;
     inviteWriteMethodsBlocked: CheckpointStatus;
     persistedPacketReview: CheckpointStatus;
@@ -140,6 +148,7 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     actorScopedTrialReportBack: CheckpointStatus;
     syntheticCaseMetadataAudit: CheckpointStatus;
     actorScopedReset: CheckpointStatus;
+    labRouteResetCleanup: CheckpointStatus;
     trialReportBackResetCleanup: CheckpointStatus;
   }>;
   readonly roleMfaPosture: Readonly<{
@@ -156,6 +165,9 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     "unexpected_http_response",
     "non_synthetic_seed_data",
     "actor_scope_isolation_failure",
+    "lab_route_scope_isolation_failure",
+    "lab_route_write_method_exposed",
+    "lab_route_reset_cleanup_failure",
     "closed_invite_action_exposed",
     "stale_review_write_accepted",
     "viewer_review_write_allowed",
@@ -277,6 +289,29 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
     };
   }
 
+  async getLabRouteForActor(actorId: string) {
+    const entry = this.entries.get(actorId);
+    const labDirectoryEntryId = LAB_ROUTE_BY_ACTOR.get(actorId);
+    if (!entry || !labDirectoryEntryId) return { status: "not_found" as const };
+    return {
+      status: "ready" as const,
+      workspaceId: entry.workspace.workspaceId,
+      labRoute: {
+        labDirectoryEntryId,
+        displayName: "Synthetic Review Lab",
+        routeMode: "manual_review" as const,
+        manualPacketAllowed: true as const,
+        seamlessExchangeEligible: false as const,
+        synthetic: true as const
+      },
+      summaryBindings: rehearsalCaseSummaries(actorId).map((summary) => ({
+        summaryId: summary.summaryId,
+        displayOrder: summary.displayOrder,
+        labDirectoryEntryId
+      }))
+    };
+  }
+
   async listReviewProgressForActor(actorId: string) {
     const entry = this.entries.get(actorId);
     if (!entry) return { status: "not_found" as const };
@@ -388,6 +423,27 @@ function rehearsalCaseSummaries(actorId: string): readonly CaseProofSyntheticTri
       readinessStatus: "reference_complete"
     }
   ];
+}
+
+function rehearsalLabRoute(actorId: string, workspaceId: string) {
+  const labDirectoryEntryId = LAB_ROUTE_BY_ACTOR.get(actorId);
+  if (!labDirectoryEntryId) throw new RehearsalFailure("lab_route_fixture");
+  return {
+    workspaceId,
+    labRoute: {
+      labDirectoryEntryId,
+      displayName: "Synthetic Review Lab",
+      routeMode: "manual_review",
+      manualPacketAllowed: true,
+      seamlessExchangeEligible: false,
+      synthetic: true
+    },
+    summaryBindings: rehearsalCaseSummaries(actorId).map((summary) => ({
+      summaryId: summary.summaryId,
+      displayOrder: summary.displayOrder,
+      labDirectoryEntryId
+    }))
+  };
 }
 
 function cloneWorkspace(workspace: CaseProofSyntheticTrialWorkspaceRecord): CaseProofSyntheticTrialWorkspaceRecord {
@@ -640,6 +696,7 @@ export async function runCaseProofSyntheticStagingRehearsal(
   const app = buildApp({
     config: testConfig({
       caseProofAccountsEnabled: true,
+      caseProofLabDirectoryEnabled: true,
       caseProofSyntheticTrialWorkspaceEnabled: true,
       caseProofSyntheticCaseSummariesEnabled: true,
       caseProofSyntheticTrialReviewProgressEnabled: true
@@ -715,6 +772,26 @@ export async function runCaseProofSyntheticStagingRehearsal(
       200,
       { workspaceId: WORKSPACE_B, summaries: rehearsalCaseSummaries(ACTOR_B) }
     );
+    expectResponse(
+      "actor_a_lab_route",
+      await app.inject({ method: "GET", url: LAB_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      200,
+      rehearsalLabRoute(ACTOR_A, WORKSPACE_A)
+    );
+    expectResponse(
+      "actor_b_lab_route_isolated",
+      await app.inject({ method: "GET", url: LAB_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      200,
+      rehearsalLabRoute(ACTOR_B, WORKSPACE_B)
+    );
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      expectResponse(
+        "lab_route_write_methods_blocked",
+        await app.inject({ method, url: LAB_ROUTE, headers: headers(ACTOR_A, "operator") }),
+        404,
+        { error: "not_found" }
+      );
+    }
 
     expectResponse(
       "actor_a_onboarding_initial",
@@ -1047,6 +1124,18 @@ export async function runCaseProofSyntheticStagingRehearsal(
       { workspaceId: WORKSPACE_B, summaries: rehearsalCaseSummaries(ACTOR_B) }
     );
     expectResponse(
+      "actor_a_lab_route_closed_after_reset",
+      await app.inject({ method: "GET", url: LAB_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      404,
+      { error: "not_found" }
+    );
+    expectResponse(
+      "actor_b_lab_route_survives_actor_a_reset",
+      await app.inject({ method: "GET", url: LAB_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      200,
+      rehearsalLabRoute(ACTOR_B, WORKSPACE_B)
+    );
+    expectResponse(
       "actor_b_packet_review_survives_actor_a_reset",
       await app.inject({ method: "GET", url: REVIEW_PROGRESS_ROUTE, headers: headers(ACTOR_B, "viewer") }),
       200,
@@ -1078,6 +1167,7 @@ export async function runCaseProofSyntheticStagingRehearsal(
         clonedCasesCreated: 1,
         metadataOnlyAuditEvents: 1,
         syntheticCaseSummariesRead: 6,
+        syntheticLabRoutesRead: 3,
         packetReviewRecordsRead: 6,
         packetReviewCheckpointsCompleted: 15,
         trialReportBackFixedChoicesPersisted: 5
@@ -1089,6 +1179,8 @@ export async function runCaseProofSyntheticStagingRehearsal(
         multiActorWorkspaceIsolation: "passed",
         actorScopedOnboarding: "passed",
         actorScopedCaseSummaries: "passed",
+        actorScopedLabRoute: "passed",
+        labRouteWriteMethodsBlocked: "passed",
         invitePreviewClosed: "passed",
         inviteWriteMethodsBlocked: "passed",
         persistedPacketReview: "passed",
@@ -1105,6 +1197,7 @@ export async function runCaseProofSyntheticStagingRehearsal(
         actorScopedTrialReportBack: "passed",
         syntheticCaseMetadataAudit: "passed",
         actorScopedReset: "passed",
+        labRouteResetCleanup: "passed",
         trialReportBackResetCleanup: "passed"
       },
       roleMfaPosture: {
@@ -1121,6 +1214,9 @@ export async function runCaseProofSyntheticStagingRehearsal(
         "unexpected_http_response",
         "non_synthetic_seed_data",
         "actor_scope_isolation_failure",
+        "lab_route_scope_isolation_failure",
+        "lab_route_write_method_exposed",
+        "lab_route_reset_cleanup_failure",
         "closed_invite_action_exposed",
         "stale_review_write_accepted",
         "viewer_review_write_allowed",

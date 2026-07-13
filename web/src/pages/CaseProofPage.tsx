@@ -51,8 +51,10 @@ import {
   mapSyntheticCaseProofTrialSummariesToPackets,
   projectSyntheticCaseProofTrialPacketEvidence,
   summarizeSyntheticCaseProofTrialPackets,
+  type CaseProofSyntheticWorkbenchPacket,
   type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
+import { projectCaseProofSyntheticTrialManualLabRoute } from "../domain/caseProofSyntheticTrialLabRoute";
 import { deriveCaseProofSyntheticTrialReviewQueue } from "../domain/caseProofSyntheticTrialReviewQueue";
 import { deriveCaseProofSyntheticTrialReportBackReadout } from "../domain/caseProofSyntheticTrialReportBackReadout";
 import { deriveCaseProofSyntheticTrialFollowUpWorklist } from "../domain/caseProofSyntheticTrialFollowUpWorklist";
@@ -103,6 +105,7 @@ import type {
   CaseProofLabDirectoryEntry,
   CaseProofSyntheticTrialInvitation,
   CaseProofSyntheticTrialCaseSummary,
+  CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
@@ -656,6 +659,8 @@ export function CaseProofPage({
   accountScopes,
   labDirectoryEntries,
   labDirectoryError,
+  syntheticTrialLabRoute,
+  syntheticTrialLabRouteError = false,
   runtimePosture,
   lastRefreshedAt,
   webBuildLabel,
@@ -672,6 +677,8 @@ export function CaseProofPage({
   accountScopes: CaseProofAccountScope[] | null;
   labDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
   labDirectoryError: boolean;
+  syntheticTrialLabRoute?: CaseProofSyntheticTrialLabRoute | null;
+  syntheticTrialLabRouteError?: boolean;
   runtimePosture?: CaseProofRuntimePostureState;
   lastRefreshedAt: string | null;
   webBuildLabel: string;
@@ -923,13 +930,47 @@ export function CaseProofPage({
     visibleSyntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
     visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
-  const selectedPacketEvidence = syntheticWorkbenchReady
-    ? projectSyntheticCaseProofTrialPacketEvidence(selectedSyntheticPacket)
-    : null;
   const selectedSyntheticPacketDisplayOrder =
     syntheticTrialPackets.findIndex(
       (packet) => packet.packetLabel === selectedSyntheticPacket.packetLabel
     ) + 1;
+  const manualLabRouteForPacket = (packet: CaseProofSyntheticWorkbenchPacket) => {
+    if (activeTrialWorkspaceId === null || actorScopedTrialCaseSummariesRuntime.status !== "ready") {
+      return null;
+    }
+    const displayOrder =
+      syntheticTrialPackets.findIndex((candidate) => candidate.packetLabel === packet.packetLabel) + 1;
+    const rawSummary =
+      actorScopedTrialCaseSummariesRuntime.summaries.find(
+        (summary) => summary.displayOrder === displayOrder
+      ) ?? null;
+    return projectCaseProofSyntheticTrialManualLabRoute(
+      activeTrialWorkspaceId,
+      rawSummary,
+      syntheticTrialLabRouteError ? null : syntheticTrialLabRoute
+    );
+  };
+  const packetForCurrentLabPresentation = (packet: CaseProofSyntheticWorkbenchPacket) => {
+    if (activeTrialWorkspaceId === null) {
+      return packet;
+    }
+    const manualLabRoute = manualLabRouteForPacket(packet);
+    return Object.freeze({
+      ...packet,
+      labLabel: manualLabRoute?.displayName ?? "Manual-review route unavailable"
+    });
+  };
+  const selectedManualLabRoute = manualLabRouteForPacket(selectedSyntheticPacket);
+  const selectedManualLabDirectoryEntryId =
+    selectedManualLabRoute &&
+    syntheticTrialLabRoute &&
+    syntheticTrialLabRoute.workspaceId === activeTrialWorkspaceId
+      ? syntheticTrialLabRoute.labRoute.labDirectoryEntryId
+      : null;
+  const selectedSyntheticPacketPresentation = packetForCurrentLabPresentation(selectedSyntheticPacket);
+  const selectedPacketEvidence = syntheticWorkbenchReady
+    ? projectSyntheticCaseProofTrialPacketEvidence(selectedSyntheticPacket)
+    : null;
   const syntheticTrialReviewQueue =
     actorScopedTrialReviewProgressRuntime.status === "ready" &&
     actorScopedTrialCaseSummariesRuntime.status === "ready" &&
@@ -1178,13 +1219,15 @@ export function CaseProofPage({
       return;
     }
 
-    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
+    setTrialWorkspaceDraft(
+      createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacketPresentation)
+    );
     setFocusWorkspaceDraftAfterPersistence(true);
     setPendingRuntimeCreateDraft(null);
   }, [
     activeTrialWorkspaceId,
     pendingRuntimeCreateDraft,
-    selectedSyntheticPacket,
+    selectedSyntheticPacketPresentation,
     syntheticWorkbenchReady,
     trialWorkspaceActorKey,
     trialWorkspaceClient
@@ -1194,7 +1237,10 @@ export function CaseProofPage({
     syntheticWorkbenchReady &&
     syntheticInvitePreview &&
     activeTrialWorkspaceId === syntheticInvitePreview.workspaceId &&
-    selectedSyntheticPacket.packetLabel === syntheticInvitePreview.packetLabel
+    selectedSyntheticPacket.packetLabel === syntheticInvitePreview.packetLabel &&
+    (activeTrialWorkspaceId === null ||
+      (selectedManualLabRoute !== null &&
+        syntheticInvitePreview.labLabel === selectedManualLabRoute.displayName))
       ? syntheticInvitePreview
       : null;
   const currentTrialInvitationRuntime: CaseProofTrialInvitationRuntimeState =
@@ -1207,10 +1253,14 @@ export function CaseProofPage({
         : trialInvitationRuntime;
   const currentTrialInvitation =
     currentTrialInvitationRuntime.status === "ready" ? currentTrialInvitationRuntime.invitation : null;
-  const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(selectedSyntheticPacket);
+  const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(
+    selectedSyntheticPacketPresentation
+  );
   const trialWorkspaceDraftMatchesSelection =
     syntheticWorkbenchReady &&
-    trialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
+    trialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel &&
+    (activeTrialWorkspaceId === null ||
+      trialWorkspaceDraft.labLabel === selectedSyntheticPacketPresentation.labLabel);
   const browserLocalDraftInScope =
     activeTrialWorkspaceId === null && fixedLocalSyntheticWorkbenchReady;
   const savedTrialWorkspaceDraft =
@@ -4368,6 +4418,15 @@ export function CaseProofPage({
     setModuleView("reference");
     setPendingModuleSectionTarget(target);
   };
+  const openSelectedPacketFromLab = () => {
+    if (!selectedManualLabRoute || !selectedPacketEvidence) {
+      return;
+    }
+    setActiveModulePhase("demo");
+    setSyntheticWorkbenchFilter("all");
+    setModuleView("guided");
+    setPendingModuleSectionTarget("caseproof-synthetic-workbench");
+  };
   const resetGuidedReview = () => {
     setGuidedReviewPacketLabel(null);
     setGuidedReviewStepIndex(0);
@@ -4402,7 +4461,9 @@ export function CaseProofPage({
     setModuleView("guided");
     setSyntheticWorkbenchFilter("all");
     setSelectedSyntheticPacketLabel(nextTrialReviewPacket.packetLabel);
-    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(nextTrialReviewPacket));
+    setTrialWorkspaceDraft(
+      createSyntheticCaseProofTrialWorkspaceDraft(packetForCurrentLabPresentation(nextTrialReviewPacket))
+    );
     setGuidedReviewPacketLabel(nextTrialReviewPacket.packetLabel);
     setGuidedReviewStepIndex(nextTrialReviewCheckpointIndex);
     setTrialWorkspacePersistenceFeedback(null);
@@ -4429,7 +4490,9 @@ export function CaseProofPage({
   const prepareTrialWorkspacePreview = () => {
     resetGuidedReview();
     setTrialWorkspacePersistenceFeedback(null);
-    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
+    setTrialWorkspaceDraft(
+      createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacketPresentation)
+    );
     setFocusWorkspaceDraftAfterPersistence(true);
   };
   const resetPreparedTrialWorkspacePreview = () => {
@@ -4598,7 +4661,9 @@ export function CaseProofPage({
     setModuleView("guided");
     setTrialWorkspacePersistenceFeedback(null);
     setFocusWorkspaceDraftAfterPersistence(false);
-    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
+    setTrialWorkspaceDraft(
+      createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacketPresentation)
+    );
     setGuidedReviewPacketLabel(selectedSyntheticPacket.packetLabel);
     setGuidedReviewStepIndex(0);
   };
@@ -4928,7 +4993,8 @@ export function CaseProofPage({
       !canManageOwnerTrialWorkspace ||
       syntheticInvitePreviewBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
-      !syntheticWorkbenchReady
+      !syntheticWorkbenchReady ||
+      !selectedManualLabRoute
     ) {
       return;
     }
@@ -4936,7 +5002,7 @@ export function CaseProofPage({
     const operationClient = trialWorkspaceClient;
     const operationActorKey = trialWorkspaceActorKey;
     const expectedWorkspaceId = currentTrialWorkspaceRuntime.workspace.workspaceId;
-    const expectedPacket = selectedSyntheticPacket;
+    const expectedPacket = selectedSyntheticPacketPresentation;
     const operationGeneration = syntheticInvitePreviewGenerationRef.current + 1;
     syntheticInvitePreviewGenerationRef.current = operationGeneration;
     setSyntheticInvitePreviewBusy(true);
@@ -4969,7 +5035,12 @@ export function CaseProofPage({
         return;
       }
       setSyntheticInvitePreview(
-        createSyntheticCaseProofTrialInvitePreview(result.preview, result.workspaceId, expectedPacket)
+        createSyntheticCaseProofTrialInvitePreview(
+          result.preview,
+          result.workspaceId,
+          expectedPacket,
+          selectedManualLabRoute.displayName
+        )
       );
       setSyntheticInvitePreviewFeedback(
         "Internal synthetic invite preview prepared for owner review. Nothing was created, provisioned, or sent."
@@ -6572,7 +6643,7 @@ export function CaseProofPage({
               <span>Trial workspace entry draft</span>
               <strong>
                 {syntheticWorkbenchReady
-                  ? selectedSyntheticPacket.labLabel
+                  ? selectedSyntheticPacketPresentation.labLabel
                   : "Workspace summaries unavailable"}
               </strong>
             </div>
@@ -7006,8 +7077,16 @@ export function CaseProofPage({
               </div>
               <div>
                 <span>Workspace lane</span>
-                <strong>{selectedSyntheticPacket.labLabel}</strong>
+                <strong>{selectedSyntheticPacketPresentation.labLabel}</strong>
               </div>
+              {activeTrialWorkspaceId ? (
+                <div>
+                  <span>Route posture</span>
+                  <strong>
+                    {selectedManualLabRoute?.postureLabel ?? "Manual-review route unavailable"}
+                  </strong>
+                </div>
+              ) : null}
               <div>
                 <span>Case type</span>
                 <strong>{selectedSyntheticPacket.caseTypeLabel}</strong>
@@ -7189,9 +7268,19 @@ export function CaseProofPage({
                           <span>Missing information</span>
                           <strong>{selectedSyntheticPacket.missingInfoLabel}</strong>
                         </div>
+                        {activeTrialWorkspaceId ? (
+                          <div>
+                            <span>Manual-review lab</span>
+                            <strong>{selectedSyntheticPacketPresentation.labLabel}</strong>
+                          </div>
+                        ) : null}
                         <div>
                           <span>Route posture</span>
-                          <strong>{selectedSyntheticPacket.exchangeDraftLabel}</strong>
+                          <strong>
+                            {activeTrialWorkspaceId
+                              ? selectedManualLabRoute?.postureLabel ?? "Manual-review route unavailable"
+                              : selectedSyntheticPacket.exchangeDraftLabel}
+                          </strong>
                         </div>
                         <div>
                           <span>Human owner</span>
@@ -9830,7 +9919,31 @@ export function CaseProofPage({
               detail="Only minimized directory metadata is shown; account identifiers stay hidden."
               tone={labDirectoryEntries?.length ? "good" : labDirectoryError ? "danger" : "neutral"}
             />
-            {labDirectoryEntries?.map((entry) => (
+            {activeTrialWorkspaceId ? (
+              <>
+                <MiniRow
+                  label="Selected packet lab"
+                  status={selectedManualLabRoute?.displayName ?? "Manual-review route unavailable"}
+                  detail={
+                    selectedManualLabRoute
+                      ? selectedManualLabRoute.detail
+                      : "The actor, workspace, selected summary, and exact lab binding could not be verified."
+                  }
+                  tone={selectedManualLabRoute ? "good" : "danger"}
+                />
+                {selectedManualLabRoute ? (
+                  <MiniRow
+                    label="Review posture"
+                    status={selectedManualLabRoute.postureLabel}
+                    detail="No route, exchange, delivery, or send action is available."
+                    tone="good"
+                  />
+                ) : null}
+              </>
+            ) : null}
+            {labDirectoryEntries
+              ?.filter((entry) => entry.id !== selectedManualLabDirectoryEntryId)
+              .map((entry) => (
               <MiniRow
                 key={entry.id}
                 label={entry.displayName}
@@ -9848,13 +9961,22 @@ export function CaseProofPage({
                 }`}
                 tone={entry.manualPacketAllowed ? "good" : "neutral"}
               />
-            ))}
+              ))}
             <MiniRow
               label="Directory safety"
               status="Read-only"
               detail="No lab onboarding, lookup, connection approval, or exchange action is available here."
             />
           </div>
+          {selectedManualLabRoute && selectedPacketEvidence ? (
+            <div className="caseproof-labs-action">
+              <button type="button" onClick={openSelectedPacketFromLab}>
+                <FolderOpen size={17} aria-hidden="true" />
+                Open selected packet
+              </button>
+              <small>Navigation only. No packet, route, exchange, or send state is changed.</small>
+            </div>
+          ) : null}
         </section>
       </section>
 
@@ -10210,6 +10332,28 @@ export function CaseProofPage({
                 tone="danger"
               />
             )}
+            {activeTrialWorkspaceId ? (
+              <>
+                <MiniRow
+                  label="Manual-review lab"
+                  status={selectedManualLabRoute?.displayName ?? "Manual-review route unavailable"}
+                  detail={
+                    selectedManualLabRoute
+                      ? selectedManualLabRoute.detail
+                      : "No lab name is inferred from the packet label, display order, or directory display name."
+                  }
+                  tone={selectedManualLabRoute ? "good" : "danger"}
+                />
+                {selectedManualLabRoute ? (
+                  <MiniRow
+                    label="Review posture"
+                    status={selectedManualLabRoute.postureLabel}
+                    detail="The packet remains a human-reviewed synthetic preview."
+                    tone="good"
+                  />
+                ) : null}
+              </>
+            ) : null}
           </div>
           <div className="caseproof-mini-list">
             {selectedPacketEvidence ? (
@@ -10314,6 +10458,28 @@ export function CaseProofPage({
             <StatusPill tone="neutral">Gated off</StatusPill>
           </div>
           <div className="caseproof-mini-list">
+            {activeTrialWorkspaceId ? (
+              <>
+                <MiniRow
+                  label="Manual-review lab"
+                  status={selectedManualLabRoute?.displayName ?? "Manual-review route unavailable"}
+                  detail={
+                    selectedManualLabRoute
+                      ? "The verified synthetic lab is visible only as a read-only route preview."
+                      : "The exact actor-scoped lab binding is unavailable, so no fallback route is shown."
+                  }
+                  tone={selectedManualLabRoute ? "good" : "danger"}
+                />
+                {selectedManualLabRoute ? (
+                  <MiniRow
+                    label="Review posture"
+                    status={selectedManualLabRoute.postureLabel}
+                    detail="No exchange or delivery action is available."
+                    tone="good"
+                  />
+                ) : null}
+              </>
+            ) : null}
             <MiniRow
               label={selectedPacketEvidence?.packetLabel ?? "Selected packet"}
               status={selectedPacketEvidence?.routeDraft.statusLabel ?? "Unavailable"}

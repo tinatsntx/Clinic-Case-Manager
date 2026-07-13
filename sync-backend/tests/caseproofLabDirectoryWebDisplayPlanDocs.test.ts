@@ -253,8 +253,10 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(flagMatches).toEqual([
       "sync-backend/src/app.ts",
       "sync-backend/src/config.ts",
+      "sync-backend/src/rehearsal/caseProofSyntheticStagingRehearsal.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts",
-      "sync-backend/src/routes/caseProofRuntimePosture.ts"
+      "sync-backend/src/routes/caseProofRuntimePosture.ts",
+      "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts"
     ]);
     expect(migrationMatches).toEqual(["sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"]);
   });

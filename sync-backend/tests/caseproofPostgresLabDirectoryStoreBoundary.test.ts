@@ -226,7 +226,7 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(storeSource).not.toMatch(/\bcreated_by_account_id\s*=\s*\$1[\s\S]{0,120}\bOR\b/iu);
   });
 
-  it("keeps the disabled lab-directory flag route-scoped and production-disabled", () => {
+  it("keeps the disabled lab-directory flag limited to approved read routes and production-disabled", () => {
     const configSource = readRepoFile("sync-backend/src/config.ts");
     const productionPreflightSource = readRepoFile("scripts/web-sync-production-preflight.mjs");
     const phiGateSource = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
@@ -237,6 +237,7 @@ describe("CaseProof Postgres lab directory store boundary", () => {
           relativePath !== "sync-backend/src/app.ts" &&
           relativePath !== "sync-backend/src/routes/caseProofLabDirectory.ts" &&
           relativePath !== "sync-backend/src/routes/caseProofRuntimePosture.ts" &&
+          relativePath !== "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts" &&
           relativePath !== "web/src/api/client.ts"
       )
       .map(readRepoFile)

@@ -203,7 +203,8 @@ describe("CaseProof lab-directory route boundary", () => {
     const syntheticOnlyFiles = new Set([
       "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
       "docker-compose.web-sync.synthetic-staging.yml",
-      "sync-backend/src/config.ts"
+      "sync-backend/src/config.ts",
+      "sync-backend/src/rehearsal/caseProofSyntheticStagingRehearsal.ts"
     ]);
     const guardedFiles = trackedFiles().filter(
       (file) =>

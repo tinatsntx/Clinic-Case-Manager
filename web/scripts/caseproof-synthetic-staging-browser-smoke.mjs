@@ -87,6 +87,7 @@ const SELF_GUIDED_EVALUATION_STEPS = [
 const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /favicon.ico",
   "403 /v1/caseproof/lab-directory",
+  "404 /v1/caseproof/synthetic-trial-workspace/lab-route",
   "404 /v1/sync/doctor-contacts",
   "404 /v1/sync/iphone-dashboard",
   "404 /v1/sync/patients",
@@ -189,7 +190,7 @@ export function buildCaseProofBrowserSmokePlan(
       "review staging and status navigation",
       "owner reset removes the participant workspace",
       "mobile operator actor-scoped workbench",
-      "mobile operator persisted reload and fail-closed summary response",
+      "mobile operator persisted reload and fail-closed summary and lab-route responses",
       "mobile viewer write denial",
       "mobile patient drilldown and linked case",
       "mobile viewer completed primary trial entry",
@@ -494,6 +495,33 @@ async function assertSyntheticLabDirectoryProof(page, stage) {
 
   await page.getByRole("button", { name: "CaseProof", exact: true }).click();
   await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
+  const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
+  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+  const labs = page.getByRole("region", { name: "CaseProof labs section", exact: true });
+  await waitForVisible(labs.getByText("Synthetic Review Lab", { exact: true }));
+  await waitForVisible(labs.getByText("Human review only", { exact: true }));
+  await labs.getByRole("button", { name: "Open selected packet", exact: true }).click();
+  const workbench = page.getByRole("region", {
+    name: "CaseProof synthetic trial workbench",
+    exact: true
+  });
+  await waitForVisible(workbench);
+  assert.equal(
+    await workbench.evaluate((element) => element === document.activeElement),
+    true,
+    "The lab-to-packet handoff did not focus the existing Trial Workbench."
+  );
+  assert.equal(
+    await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
+    "true",
+    "The lab-to-packet handoff did not return to the Trial view."
+  );
+  const selectedPacket = page.getByRole("region", {
+    name: "Selected synthetic packet detail",
+    exact: true
+  });
+  await waitForVisible(selectedPacket.getByText("Synthetic Review Lab", { exact: true }));
+  await waitForVisible(selectedPacket.getByText("Human review only", { exact: true }));
 }
 
 async function resetWorkspaceIfPresent(page) {
@@ -825,6 +853,8 @@ async function runOperatorJourney(page, stage) {
     const selectedSummary = page.getByRole("region", { name: "Selected synthetic packet detail", exact: true });
     await waitForVisible(selectedSummary.getByRole("heading", { name: "Demo bridge route review", exact: true }));
     await waitForVisible(selectedSummary.getByText("Ready for review", { exact: true }).first());
+    await waitForVisible(selectedSummary.getByText("Synthetic Review Lab", { exact: true }));
+    await waitForVisible(selectedSummary.getByText("Human review only", { exact: true }));
     await assertNoHorizontalOverflow(page);
 
     stage.value = "selected actor-scoped packet evidence drill-in";
@@ -835,6 +865,8 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(casePackets.getByText("SYN-TRIAL-002", { exact: true }).first());
     await waitForVisible(casePackets.getByText("Bridge", { exact: true }));
     await waitForVisible(casePackets.getByText("Routine", { exact: true }));
+    await waitForVisible(casePackets.getByText("Synthetic Review Lab", { exact: true }));
+    await waitForVisible(casePackets.getByText("Human review only", { exact: true }));
     const missingInfo = page.getByRole("region", { name: "CaseProof missing info section", exact: true });
     await waitForVisible(missingInfo.getByText("No missing items", { exact: true }).first());
     const exchangeDrafts = page.getByRole("region", {
@@ -842,6 +874,8 @@ async function runOperatorJourney(page, stage) {
       exact: true
     });
     await waitForVisible(exchangeDrafts.getByText("Draft preview only", { exact: true }).first());
+    await waitForVisible(exchangeDrafts.getByText("Synthetic Review Lab", { exact: true }));
+    await waitForVisible(exchangeDrafts.getByText("Human review only", { exact: true }));
     const selectedTrialReadout = page.getByRole("region", { name: "CaseProof trial readout section", exact: true });
     await waitForVisible(selectedTrialReadout.getByText("SYN-TRIAL-002", { exact: true }).first());
     await waitForVisible(selectedTrialReadout.getByText("Review the synthetic summary evidence", { exact: true }));
@@ -1399,6 +1433,8 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(detail.getByRole("heading", { name: "Demo bridge route review", exact: true }));
     await waitForVisible(detail.getByText("Bridge", { exact: true }));
     await waitForVisible(detail.getByText("Routine", { exact: true }));
+    await waitForVisible(detail.getByText("Synthetic Review Lab", { exact: true }));
+    await waitForVisible(detail.getByText("Human review only", { exact: true }));
     await assertNoHorizontalOverflow(page);
 
     stage.value = "mobile operator selected packet evidence drill-in";
@@ -1407,6 +1443,8 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(mobileCasePackets.getByText("SYN-TRIAL-002", { exact: true }).first());
     assert.equal(await mobileCasePackets.evaluate((element) => element === document.activeElement), true);
     await waitForVisible(mobileCasePackets.getByText("Bridge", { exact: true }));
+    await waitForVisible(mobileCasePackets.getByText("Synthetic Review Lab", { exact: true }));
+    await waitForVisible(mobileCasePackets.getByText("Human review only", { exact: true }));
     await waitForVisible(
       page
         .getByRole("region", { name: "CaseProof missing info section", exact: true })
@@ -1477,6 +1515,8 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(reloadedDetail.getByText("Bridge", { exact: true }));
     await waitForVisible(reloadedDetail.getByText("Routine", { exact: true }));
     await waitForVisible(reloadedDetail.getByText("Ready for review", { exact: true }).first());
+    await waitForVisible(reloadedDetail.getByText("Synthetic Review Lab", { exact: true }));
+    await waitForVisible(reloadedDetail.getByText("Human review only", { exact: true }));
     await assertNoHorizontalOverflow(page);
 
     stage.value = "mobile operator fail-closed summary response";
@@ -1545,6 +1585,72 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await openCaseProof(page, stage);
     await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
     await waitForVisible(page.getByLabel("Synthetic demo packet inbox", { exact: true }));
+
+    stage.value = "mobile operator fail-closed lab route response";
+    const labRoutePath = "**/v1/caseproof/synthetic-trial-workspace/lab-route";
+    await page.route(labRoutePath, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          workspaceId: "11111111-1111-4111-8111-111111111111",
+          labRoute: {
+            labDirectoryEntryId: "22222222-2222-4222-8222-222222222222",
+            displayName: "Synthetic Review Lab",
+            routeMode: "manual_review",
+            manualPacketAllowed: true,
+            seamlessExchangeEligible: false,
+            synthetic: true
+          },
+          summaryBindings: []
+        })
+      });
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    await openCaseProof(page, stage);
+    await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
+    const routeDeniedDetail = page.getByRole("region", {
+      name: "Selected synthetic packet detail",
+      exact: true
+    });
+    await waitForVisible(routeDeniedDetail.getByText("Manual-review route unavailable", { exact: true }).first());
+    assert.equal(
+      await page.getByText(/Synthetic Lab (Alpha|Beta|Gamma)/u).count(),
+      0,
+      "Malformed lab-route data exposed a historical fixture route."
+    );
+
+    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    const deniedLabs = page.getByRole("region", { name: "CaseProof labs section", exact: true });
+    await waitForVisible(deniedLabs.getByText("Manual-review route unavailable", { exact: true }));
+    assert.equal(
+      await deniedLabs.getByRole("button", { name: "Open selected packet", exact: true }).count(),
+      0,
+      "Malformed lab-route data left the packet handoff available."
+    );
+    const deniedCasePackets = page.getByRole("region", {
+      name: "CaseProof case packets section",
+      exact: true
+    });
+    await waitForVisible(deniedCasePackets.getByText("Manual-review route unavailable", { exact: true }));
+    const deniedExchangeDrafts = page.getByRole("region", {
+      name: "CaseProof external exchange drafts section",
+      exact: true
+    });
+    await waitForVisible(deniedExchangeDrafts.getByText("Manual-review route unavailable", { exact: true }));
+    await assertNoHorizontalOverflow(page);
+
+    await page.unroute(labRoutePath);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    await openCaseProof(page, stage);
+    await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
+        .getByText("Synthetic Review Lab", { exact: true })
+    );
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => undefined);
     if (workspaceActive) {

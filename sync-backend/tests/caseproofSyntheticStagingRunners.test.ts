@@ -318,6 +318,39 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
             membershipRole: smokeWorkspaceMembershipRoles.get(identityRole)
           }
         : null
+      }));
+  }
+  if (url.pathname.endsWith("/lab-route")) {
+    if (url.searchParams.size > 0) {
+      return Promise.resolve(json({ error: "invalid_request" }, { status: 400 }));
+    }
+    if (init.method && init.method !== "GET") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const lab = smokeLabEntry(identityRole);
+    return Promise.resolve(json({
+      workspaceId: smokeWorkspaceIds[identityRole],
+      labRoute: {
+        labDirectoryEntryId: lab.id,
+        displayName: lab.displayName,
+        routeMode: "manual_review",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: false,
+        synthetic: true
+      },
+      summaryBindings: smokeSummaryIds(identityRole).map((summaryId, index) => ({
+        summaryId,
+        displayOrder: index + 1,
+        labDirectoryEntryId: lab.id
+      }))
+    }, {
+      headers: {
+        "cache-control": "no-store, private",
+        vary: "Authorization, X-Dev-User, X-Dev-Role"
+      }
     }));
   }
   if (url.pathname.endsWith("/case-summaries")) {
@@ -537,6 +570,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("OIDC PKCE synthetic lab participant identity override");
     expect(report).toContain("synthetic-only OIDC MFA runtime posture");
     expect(report).toContain("operator one-lab manual-review route");
+    expect(report).toContain("operator summary-to-lab route binding");
     expect(report).toContain("viewer/operator/admin role matrix and metadata-only audit");
     expect(report).toContain("report-back prerequisite gate");
     expect(report).toContain("operator packet review exact 3x5 checkpoints");

@@ -14,10 +14,12 @@ const invitePreviewEndpoint = `${endpoint}/invite-preview`;
 const acceptInvitationEndpoint = "/v1/caseproof/synthetic-trial-invitations/accept";
 const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
 const caseSummariesEndpoint = `${endpoint}/case-summaries`;
+const labRouteEndpoint = `${endpoint}/lab-route`;
 const reviewProgressEndpoint = `${endpoint}/review-progress`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
+const labDirectoryEntryId = "33333333-3333-4333-8333-333333333333";
 
 const invitePreview = {
   contractVersion: 1,
@@ -80,6 +82,21 @@ const caseSummaryRecord = (displayOrder: number, extra: Record<string, unknown> 
 });
 
 const caseSummaryRecords = () => [caseSummaryRecord(1), caseSummaryRecord(2), caseSummaryRecord(3)];
+const labRouteRecord = (extra: Record<string, unknown> = {}) => ({
+  labDirectoryEntryId,
+  displayName: "Synthetic Review Lab" as const,
+  routeMode: "manual_review" as const,
+  manualPacketAllowed: true as const,
+  seamlessExchangeEligible: false as const,
+  synthetic: true as const,
+  ...extra
+});
+const labRouteSummaryBindings = () =>
+  caseSummaryRecords().map(({ summaryId, displayOrder }) => ({
+    summaryId,
+    displayOrder,
+    labDirectoryEntryId
+  }));
 const reviewProgressRecord = (displayOrder: number, extra: Record<string, unknown> = {}) => ({
   workspaceId,
   summaryId: caseSummaryRecord(displayOrder).summaryId,
@@ -147,6 +164,14 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   caseSummaryLookupResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["listCaseSummariesForActor"]>
   > = { status: "ready", workspaceId, summaries: caseSummaryRecords() as never };
+  labRouteLookupResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["getLabRouteForActor"]>
+  > = {
+    status: "ready",
+    workspaceId,
+    labRoute: labRouteRecord(),
+    summaryBindings: labRouteSummaryBindings()
+  };
   reviewProgressLookupResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["listReviewProgressForActor"]>
   > = { status: "ready", workspaceId, progress: reviewProgressRecords() as never };
@@ -225,6 +250,11 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     return this.caseSummaryLookupResult;
   }
 
+  async getLabRouteForActor(actorId: string) {
+    this.calls.push({ method: "get-lab-route", actorId });
+    return this.labRouteLookupResult;
+  }
+
   async listReviewProgressForActor(actorId: string) {
     this.calls.push({ method: "list-review-progress", actorId });
     return this.reviewProgressLookupResult;
@@ -278,7 +308,8 @@ const baseConfig = (): AppConfig & {
   ...testConfig(),
   caseProofSyntheticTrialWorkspaceEnabled: true,
   caseProofSyntheticCaseSummariesEnabled: true,
-  caseProofSyntheticTrialReviewProgressEnabled: true
+  caseProofSyntheticTrialReviewProgressEnabled: true,
+  caseProofLabDirectoryEnabled: true
 });
 
 function buildRouteApp(
@@ -308,14 +339,16 @@ afterEach(async () => {
 });
 
 describe("CaseProof synthetic trial workspace routes", () => {
-  it("registers lifecycle and onboarding routes through the application and allows the If-Match CORS header", async () => {
+  it("registers lifecycle, onboarding, and lab-route reads through the application", async () => {
     const store = new FakeStore();
     store.lookupResult = { status: "ready", workspace: workspaceRecord() };
     store.onboardingProgressLookupResult = { status: "ready", progress: onboardingProgressRecord() };
     const app = buildApp({
       config: testConfig({
         caseProofAccountsEnabled: true,
-        caseProofSyntheticTrialWorkspaceEnabled: true
+        caseProofLabDirectoryEnabled: true,
+        caseProofSyntheticTrialWorkspaceEnabled: true,
+        caseProofSyntheticCaseSummariesEnabled: true
       }),
       caseProofSyntheticTrialWorkspaceStore: store
     });
@@ -341,6 +374,18 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(onboardingProgress.statusCode).toBe(200);
     expect(onboardingProgress.json()).toEqual({ progress: onboardingProgressRecord() });
     expect(onboardingProgress.headers.etag).toBe(`"${workspaceId}:2"`);
+
+    const labRoute = await app.inject({
+      method: "GET",
+      url: labRouteEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(labRoute.statusCode).toBe(200);
+    expect(labRoute.json()).toEqual({
+      workspaceId,
+      labRoute: labRouteRecord(),
+      summaryBindings: labRouteSummaryBindings()
+    });
 
     const preflight = await app.inject({
       method: "OPTIONS",
@@ -557,6 +602,139 @@ describe("CaseProof synthetic trial workspace routes", () => {
     const unavailable = await unavailableApp.inject({ method: "GET", url: caseSummariesEndpoint, headers: authHeaders() });
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.json()).toEqual({ error: "synthetic_trial_case_summary_store_unavailable" });
+  });
+
+  it("keeps the synthetic lab route closed before auth and store access unless every read gate is enabled", async () => {
+    for (const overrides of [
+      { caseProofSyntheticTrialWorkspaceEnabled: false },
+      { caseProofSyntheticCaseSummariesEnabled: false },
+      { caseProofLabDirectoryEnabled: false }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store, { ...overrides, devAuthEnabled: false });
+      apps.push(app);
+
+      const response = await app.inject({ method: "GET", url: labRouteEndpoint });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  it("returns one minimized actor-scoped manual lab route and three stable bindings to viewer+", async () => {
+    for (const role of ["viewer", "operator", "admin"] as const) {
+      const store = new FakeStore();
+      store.labRouteLookupResult = {
+        status: "ready",
+        workspaceId,
+        labRoute: labRouteRecord({ patientIdentifier: "do-not-return" }) as never,
+        summaryBindings: labRouteSummaryBindings().map((binding) => ({
+          ...binding,
+          providerName: "do-not-return"
+        })) as never
+      };
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({
+        method: "GET",
+        url: labRouteEndpoint,
+        headers: { ...authHeaders(role), "x-caseproof-account-id": "spoofed" }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        workspaceId,
+        labRoute: labRouteRecord(),
+        summaryBindings: labRouteSummaryBindings()
+      });
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(String(response.headers.vary).split(/,\s*/u)).toEqual(
+        expect.arrayContaining(["Authorization", "X-Dev-User", "X-Dev-Role"])
+      );
+      expect(JSON.stringify(response.json())).not.toMatch(/patient|provider|actor/iu);
+      expect(store.calls).toEqual([{ method: "get-lab-route", actorId }]);
+    }
+  });
+
+  it("requires viewer authentication and rejects lab-route query or body input before store access", async () => {
+    const unauthenticatedStore = new FakeStore();
+    const unauthenticatedApp = buildRouteApp(unauthenticatedStore, { devAuthEnabled: false });
+    apps.push(unauthenticatedApp);
+    const unauthenticated = await unauthenticatedApp.inject({ method: "GET", url: labRouteEndpoint });
+    expect(unauthenticated.statusCode).toBe(401);
+    expect(unauthenticatedStore.calls).toEqual([]);
+
+    for (const request of [
+      { url: `${labRouteEndpoint}?workspaceId=${workspaceId}` },
+      {
+        url: labRouteEndpoint,
+        headers: { "content-type": "application/json", "content-length": "21" },
+        payload: JSON.stringify({ actorId: "spoofed" })
+      }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "GET",
+        url: request.url,
+        headers: { ...authHeaders(), ...request.headers },
+        payload: request.payload
+      });
+      expect(response.statusCode).toBe(400);
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  it("hides missing, ambiguous, or malformed lab-route projections and exposes no write method", async () => {
+    for (const result of [
+      { status: "not_found" },
+      { status: "ambiguous" },
+      {
+        status: "ready",
+        workspaceId,
+        labRoute: labRouteRecord(),
+        summaryBindings: [labRouteSummaryBindings()[0]]
+      },
+      {
+        status: "ready",
+        workspaceId,
+        labRoute: labRouteRecord({ seamlessExchangeEligible: true }),
+        summaryBindings: labRouteSummaryBindings()
+      }
+    ] as const) {
+      const store = new FakeStore();
+      store.labRouteLookupResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({ method: "GET", url: labRouteEndpoint, headers: authHeaders() });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+    }
+
+    const unavailableStore = new FakeStore();
+    unavailableStore.labRouteLookupResult = { status: "unavailable" };
+    const unavailableApp = buildRouteApp(unavailableStore);
+    apps.push(unavailableApp);
+    const unavailable = await unavailableApp.inject({ method: "GET", url: labRouteEndpoint, headers: authHeaders() });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.json()).toEqual({ error: "synthetic_trial_lab_route_store_unavailable" });
+
+    const missingStoreApp = buildRouteApp(undefined);
+    apps.push(missingStoreApp);
+    const missingStore = await missingStoreApp.inject({ method: "GET", url: labRouteEndpoint, headers: authHeaders() });
+    expect(missingStore.statusCode).toBe(503);
+
+    const closedStore = new FakeStore();
+    const closedApp = buildRouteApp(closedStore);
+    apps.push(closedApp);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      const response = await closedApp.inject({ method, url: labRouteEndpoint, headers: authHeaders("admin") });
+      expect(response.statusCode).toBe(404);
+    }
+    expect(closedStore.calls).toEqual([]);
   });
 
   it("returns 404 for invite preview before auth or store access when disabled", async () => {

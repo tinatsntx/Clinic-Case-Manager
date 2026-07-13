@@ -68,6 +68,33 @@ describe("CaseProof synthetic trial invite preview", () => {
     }).toThrow();
   });
 
+  it("uses a separately verified manual lab label without changing fixed local defaults", () => {
+    const preview = createSyntheticCaseProofTrialInvitePreview(
+      contract,
+      workspaceId,
+      getSyntheticCaseProofTrialPackets()[0]!,
+      "Synthetic Review Lab"
+    );
+
+    expect(preview.labLabel).toBe("Synthetic Review Lab");
+    expect(() =>
+      createSyntheticCaseProofTrialInvitePreview(
+        contract,
+        workspaceId,
+        getSyntheticCaseProofTrialPackets()[0]!,
+        " Synthetic Review Lab"
+      )
+    ).toThrow("Invalid synthetic trial manual lab label");
+    expect(() =>
+      createSyntheticCaseProofTrialInvitePreview(
+        contract,
+        workspaceId,
+        getSyntheticCaseProofTrialPackets()[0]!,
+        "Synthetic Review Lab Copy"
+      )
+    ).toThrow("Invalid synthetic trial manual lab label");
+  });
+
   it("rejects invalid contract, workspace, or non-fixed packet inputs", () => {
     expect(() =>
       createSyntheticCaseProofTrialInvitePreview(

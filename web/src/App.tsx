@@ -37,6 +37,7 @@ import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
   CaseProofRuntimePosture,
+  CaseProofSyntheticTrialLabRoute,
   CDLCaseSyncEnvelope,
   ConflictResponse,
   DoctorContactEnvelope,
@@ -233,6 +234,12 @@ function AppContent({
   const [caseProofRuntimePosture, setCaseProofRuntimePosture] = useState<
     CaseProofRuntimePosture | null | undefined
   >(undefined);
+  const [caseProofSyntheticTrialLabRoute, setCaseProofSyntheticTrialLabRoute] = useState<{
+    actorKey: string | null;
+    route: CaseProofSyntheticTrialLabRoute | null | undefined;
+    error: boolean;
+  }>(() => ({ actorKey: session?.userId ?? null, route: undefined, error: false }));
+  const caseProofReadinessGenerationRef = useRef(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -714,38 +721,89 @@ function AppContent({
   }, [apiClient, loadPatientsForSyncView, route.name]);
 
   const refreshCaseProofReadiness = useCallback(async () => {
+    const generation = caseProofReadinessGenerationRef.current + 1;
+    caseProofReadinessGenerationRef.current = generation;
+    const actorKey = session?.userId ?? null;
+    const isCurrentRequest = () => caseProofReadinessGenerationRef.current === generation;
+    setCaseProofSyntheticTrialLabRoute({ actorKey, route: undefined, error: false });
+
     const accountScopesRequest = apiClient.listCaseProofAccountScopes().then(
-      (value) => setCaseProofAccountScopes(value),
-      () => setCaseProofAccountScopes(null)
+      (value) => {
+        if (isCurrentRequest()) setCaseProofAccountScopes(value);
+      },
+      () => {
+        if (isCurrentRequest()) setCaseProofAccountScopes(null);
+      }
     );
     const labDirectoryRequest = apiClient.listCaseProofLabDirectoryEntries().then(
       (value) => {
-        setCaseProofLabDirectoryEntries(value);
-        setCaseProofLabDirectoryError(false);
+        if (isCurrentRequest()) {
+          setCaseProofLabDirectoryEntries(value);
+          setCaseProofLabDirectoryError(false);
+        }
       },
       () => {
-        setCaseProofLabDirectoryEntries(null);
-        setCaseProofLabDirectoryError(true);
+        if (isCurrentRequest()) {
+          setCaseProofLabDirectoryEntries(null);
+          setCaseProofLabDirectoryError(true);
+        }
       }
     );
     const runtimePostureRequest = apiClient.getCaseProofRuntimePosture().then(
-      (value) => setCaseProofRuntimePosture(value),
-      () => setCaseProofRuntimePosture(null)
+      (value) => {
+        if (isCurrentRequest()) setCaseProofRuntimePosture(value);
+      },
+      () => {
+        if (isCurrentRequest()) setCaseProofRuntimePosture(null);
+      }
     );
+    const syntheticTrialLabRouteRequest = apiClient.getCaseProofSyntheticTrialLabRoute
+      ? apiClient.getCaseProofSyntheticTrialLabRoute().then(
+          (value) => {
+            if (isCurrentRequest()) {
+              setCaseProofSyntheticTrialLabRoute({ actorKey, route: value, error: false });
+            }
+          },
+          () => {
+            if (isCurrentRequest()) {
+              setCaseProofSyntheticTrialLabRoute({ actorKey, route: null, error: true });
+            }
+          }
+        )
+      : Promise.resolve().then(() => {
+          if (isCurrentRequest()) {
+            setCaseProofSyntheticTrialLabRoute({ actorKey, route: null, error: false });
+          }
+        });
 
-    await Promise.all([accountScopesRequest, labDirectoryRequest, runtimePostureRequest]);
-  }, [apiClient]);
+    await Promise.all([
+      accountScopesRequest,
+      labDirectoryRequest,
+      runtimePostureRequest,
+      syntheticTrialLabRouteRequest
+    ]);
+  }, [apiClient, session?.userId]);
 
   useEffect(() => {
     if (route.name !== "settings" && route.name !== "caseproof") {
+      caseProofReadinessGenerationRef.current += 1;
       return;
     }
+    caseProofReadinessGenerationRef.current += 1;
     setCaseProofAccountScopes(null);
     setCaseProofLabDirectoryEntries(undefined);
     setCaseProofLabDirectoryError(false);
     setCaseProofRuntimePosture(undefined);
+    setCaseProofSyntheticTrialLabRoute({
+      actorKey: session?.userId ?? null,
+      route: undefined,
+      error: false
+    });
     void refreshCaseProofReadiness();
-  }, [refreshCaseProofReadiness, route.name]);
+    return () => {
+      caseProofReadinessGenerationRef.current += 1;
+    };
+  }, [refreshCaseProofReadiness, route.name, session?.userId]);
 
   async function startOidcSignIn() {
     try {
@@ -1036,6 +1094,15 @@ function AppContent({
         accountScopes={caseProofAccountScopes}
         labDirectoryEntries={caseProofLabDirectoryEntries}
         labDirectoryError={caseProofLabDirectoryError}
+        syntheticTrialLabRoute={
+          caseProofSyntheticTrialLabRoute.actorKey === (session?.userId ?? null)
+            ? caseProofSyntheticTrialLabRoute.route
+            : undefined
+        }
+        syntheticTrialLabRouteError={
+          caseProofSyntheticTrialLabRoute.actorKey === (session?.userId ?? null) &&
+          caseProofSyntheticTrialLabRoute.error
+        }
         runtimePosture={caseProofRuntimePosture}
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}

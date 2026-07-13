@@ -276,6 +276,45 @@ function caseSummaryRow(displayOrder: number, overrides: Record<string, unknown>
   };
 }
 
+function joinedLabRouteRow(
+  displayOrder: number,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  const summary = caseSummaryRow(displayOrder);
+  return {
+    workspace_count: 1,
+    membership_count: 1,
+    ...candidateRow(),
+    summary_workspace_id: summary.workspace_id,
+    summary_account_kind: summary.account_kind,
+    summary_synthetic: summary.synthetic,
+    summary_id: summary.summary_id,
+    display_order: summary.display_order,
+    summary_label: summary.summary_label,
+    case_type: summary.case_type,
+    workflow_status: summary.workflow_status,
+    priority: summary.priority,
+    readiness_status: summary.readiness_status,
+    summary_status: summary.summary_status,
+    summary_created_at: summary.created_at,
+    summary_updated_at: summary.updated_at,
+    summary_deleted_at: summary.deleted_at,
+    lab_id: syntheticLabId,
+    lab_created_by_account_id: workspaceId,
+    lab_entry_kind: "unmanaged_lab",
+    lab_display_name: "Synthetic Review Lab",
+    lab_connection_status: "active",
+    lab_caseproof_verification_status: "not_applicable",
+    lab_owning_account_id: null,
+    lab_linked_caseproof_account_id: null,
+    lab_synthetic: true,
+    lab_created_at: now,
+    lab_updated_at: now,
+    lab_deleted_at: null,
+    ...overrides
+  };
+}
+
 function joinedReviewProgressRow(
   displayOrder: number,
   overrides: Record<string, unknown> = {}
@@ -396,6 +435,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "createInvitationForOwnerActor",
       "getForActor",
       "getInvitationForOwnerActor",
+      "getLabRouteForActor",
       "getOnboardingProgressForActor",
       "getReportBackForActor",
       "listCaseSummariesForActor",
@@ -1068,6 +1108,114 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     await expect(store.listCaseSummariesForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
     await expect(store.listCaseSummariesForActor("unsafe actor")).resolves.toEqual({ status: "ambiguous" });
     expect(pool.queries).toHaveLength(4);
+  });
+
+  it("derives one exact synthetic manual lab route and three bindings in one actor-scoped read", async () => {
+    const pool = new QueueingPool([[
+      joinedLabRouteRow(1),
+      joinedLabRouteRow(2),
+      joinedLabRouteRow(3)
+    ]]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      syntheticLabRouteEnabled: true
+    });
+
+    const result = await store.getLabRouteForActor(actorId);
+
+    expect(result).toEqual({
+      status: "ready",
+      workspaceId,
+      labRoute: {
+        labDirectoryEntryId: syntheticLabId,
+        displayName: "Synthetic Review Lab",
+        routeMode: "manual_review",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: false,
+        synthetic: true
+      },
+      summaryBindings: [1, 2, 3].map((displayOrder) => ({
+        summaryId: caseSummaryRow(displayOrder).summary_id,
+        displayOrder,
+        labDirectoryEntryId: syntheticLabId
+      }))
+    });
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(actorId);
+    expect(pool.queries).toHaveLength(1);
+    expect(pool.queries[0].values).toEqual([actorId]);
+    const query = normalizedSql(pool.queries[0].text);
+    expect(query).toContain("FROM caseproof_account_memberships membership");
+    expect(query).toContain("LEFT JOIN caseproof_accounts account");
+    expect(query).toContain("LEFT JOIN caseproof_synthetic_trial_case_summaries summary");
+    expect(query).toContain("LEFT JOIN caseproof_lab_directory_entries lab");
+    expect(query).toContain("membership.user_id = $1");
+    expect(query).toContain("lab.created_by_account_id = scoped_membership.membership_account_id");
+    expect(query).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/iu);
+  });
+
+  it("does not query the lab-route projection unless both backing read capabilities are enabled", async () => {
+    for (const options of [
+      { caseSummariesEnabled: false, syntheticLabRouteEnabled: true },
+      { caseSummariesEnabled: true, syntheticLabRouteEnabled: false }
+    ]) {
+      const pool = new QueueingPool();
+      const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, options);
+      await expect(store.getLabRouteForActor(actorId)).resolves.toEqual({ status: "not_found" });
+      expect(pool.queries).toHaveLength(0);
+    }
+
+    const unsafePool = new QueueingPool();
+    const unsafeStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(unsafePool, {
+      caseSummariesEnabled: true,
+      syntheticLabRouteEnabled: true
+    });
+    await expect(unsafeStore.getLabRouteForActor("unsafe actor")).resolves.toEqual({ status: "ambiguous" });
+    expect(unsafePool.queries).toHaveLength(0);
+  });
+
+  it("fails the joined lab route closed for missing, duplicate, malformed, or cross-scope state", async () => {
+    const secondLabId = "00000000-0000-4000-8000-000000000906";
+    const pool = new QueueingPool([
+      [{ workspace_count: 0, membership_count: 0 }],
+      [joinedLabRouteRow(1, { workspace_count: 1, membership_count: 2 })],
+      [joinedLabRouteRow(1), joinedLabRouteRow(2)],
+      [1, 2, 3].map((order) => joinedLabRouteRow(order, { lab_id: null })),
+      [1, 2, 3].map((order) =>
+        joinedLabRouteRow(order, {
+          lab_created_by_account_id: "00000000-0000-4000-8000-000000000999"
+        })
+      ),
+      [1, 2, 3].flatMap((order) => [
+        joinedLabRouteRow(order),
+        joinedLabRouteRow(order, { lab_id: secondLabId })
+      ]),
+      [
+        joinedLabRouteRow(1),
+        joinedLabRouteRow(2, { summary_synthetic: false }),
+        joinedLabRouteRow(3)
+      ],
+      [1, 2, 3].map((order) => joinedLabRouteRow(order, { membership_role: "viewer" }))
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      syntheticLabRouteEnabled: true
+    });
+
+    await expect(store.getLabRouteForActor(actorId)).resolves.toEqual({ status: "not_found" });
+    for (let attempt = 0; attempt < 7; attempt += 1) {
+      await expect(store.getLabRouteForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+    }
+    expect(pool.queries).toHaveLength(8);
+
+    const unavailablePool = new QueueingPool([], () => {
+      throw new Error("synthetic lab route read unavailable");
+    });
+    const unavailableStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(unavailablePool, {
+      caseSummariesEnabled: true,
+      syntheticLabRouteEnabled: true
+    });
+    await expect(unavailableStore.getLabRouteForActor(actorId)).resolves.toEqual({ status: "unavailable" });
   });
 
   it("resets only the exact current workspace by revoking its membership and disabling its account", async () => {

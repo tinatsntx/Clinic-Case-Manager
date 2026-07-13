@@ -2907,6 +2907,28 @@ label {
   background: rgba(254, 242, 242, 0.86);
 }
 
+.caseproof-labs-action {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ccm-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.caseproof-labs-action button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.caseproof-labs-action small {
+  color: var(--ccm-secondary-text);
+  line-height: 1.4;
+}
+
 .caseproof-boundary-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -5064,6 +5086,15 @@ textarea {
   }
 
   .caseproof-workspace-review-queue-action button {
+    width: 100%;
+  }
+
+  .caseproof-labs-action {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .caseproof-labs-action button {
     width: 100%;
   }
 

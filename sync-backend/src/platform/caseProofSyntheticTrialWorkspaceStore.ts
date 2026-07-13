@@ -28,6 +28,32 @@ export type CaseProofSyntheticTrialCaseSummaryLookupResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export interface CaseProofSyntheticTrialLabRoute {
+  labDirectoryEntryId: string;
+  displayName: string;
+  routeMode: "manual_review";
+  manualPacketAllowed: true;
+  seamlessExchangeEligible: false;
+  synthetic: true;
+}
+
+export interface CaseProofSyntheticTrialLabRouteSummaryBinding {
+  summaryId: string;
+  displayOrder: number;
+  labDirectoryEntryId: string;
+}
+
+export type CaseProofSyntheticTrialLabRouteLookupResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      labRoute: CaseProofSyntheticTrialLabRoute;
+      summaryBindings: readonly CaseProofSyntheticTrialLabRouteSummaryBinding[];
+    }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export type CaseProofSyntheticTrialWorkspaceLookupResult =
   | { status: "not_found" }
   | { status: "ready"; workspace: CaseProofSyntheticTrialWorkspaceRecord }
@@ -232,6 +258,9 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
   listCaseSummariesForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialCaseSummaryLookupResult>;
+  getLabRouteForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialLabRouteLookupResult>;
   listReviewProgressForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialReviewProgressLookupResult>;

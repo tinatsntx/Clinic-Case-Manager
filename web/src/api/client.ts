@@ -13,6 +13,7 @@ import type {
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialCaseSummary,
+  CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
   CaseProofSyntheticTrialReportBack,
@@ -93,6 +94,7 @@ export interface ApiClient {
     workspaceId: string | null;
     summaries: readonly CaseProofSyntheticTrialCaseSummary[];
   }>;
+  getCaseProofSyntheticTrialLabRoute?(): Promise<CaseProofSyntheticTrialLabRoute | null>;
   getCaseProofSyntheticTrialOnboardingProgress?(): Promise<{
     available: boolean;
     progress: CaseProofSyntheticTrialOnboardingProgress | null;
@@ -448,6 +450,85 @@ function parseCaseProofSyntheticTrialCaseSummary(value: unknown): CaseProofSynth
     priority: source.priority as CaseProofSyntheticTrialCaseSummary["priority"],
     readinessStatus: source.readinessStatus as CaseProofSyntheticTrialCaseSummary["readinessStatus"]
   };
+}
+
+function parseCaseProofSyntheticTrialLabRoute(value: unknown): CaseProofSyntheticTrialLabRoute {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial lab route response");
+  }
+
+  const source = value as Record<string, unknown>;
+  const labRoute = source.labRoute;
+  const summaryBindings = source.summaryBindings;
+  const expectedKeys = ["workspaceId", "labRoute", "summaryBindings"];
+  const expectedLabRouteKeys = [
+    "labDirectoryEntryId",
+    "displayName",
+    "routeMode",
+    "manualPacketAllowed",
+    "seamlessExchangeEligible",
+    "synthetic"
+  ];
+  if (
+    Object.keys(source).length !== expectedKeys.length ||
+    !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
+    !isUuid(source.workspaceId) ||
+    typeof labRoute !== "object" ||
+    labRoute === null ||
+    Array.isArray(labRoute) ||
+    Object.keys(labRoute).length !== expectedLabRouteKeys.length ||
+    !expectedLabRouteKeys.every((key) => Object.prototype.hasOwnProperty.call(labRoute, key)) ||
+    !isUuid((labRoute as Record<string, unknown>).labDirectoryEntryId) ||
+    (labRoute as Record<string, unknown>).displayName !== "Synthetic Review Lab" ||
+    (labRoute as Record<string, unknown>).routeMode !== "manual_review" ||
+    (labRoute as Record<string, unknown>).manualPacketAllowed !== true ||
+    (labRoute as Record<string, unknown>).seamlessExchangeEligible !== false ||
+    (labRoute as Record<string, unknown>).synthetic !== true ||
+    !Array.isArray(summaryBindings) ||
+    summaryBindings.length !== 3
+  ) {
+    throw new Error("Malformed synthetic trial lab route response");
+  }
+
+  const typedLabRoute = labRoute as CaseProofSyntheticTrialLabRoute["labRoute"];
+  const parsedBindings = summaryBindings.map((binding, index) => {
+    if (typeof binding !== "object" || binding === null || Array.isArray(binding)) {
+      throw new Error("Malformed synthetic trial lab route response");
+    }
+    const typedBinding = binding as Record<string, unknown>;
+    const expectedBindingKeys = ["summaryId", "displayOrder", "labDirectoryEntryId"];
+    if (
+      Object.keys(typedBinding).length !== expectedBindingKeys.length ||
+      !expectedBindingKeys.every((key) => Object.prototype.hasOwnProperty.call(typedBinding, key)) ||
+      !isUuid(typedBinding.summaryId) ||
+      typedBinding.displayOrder !== index + 1 ||
+      typedBinding.labDirectoryEntryId !== typedLabRoute.labDirectoryEntryId
+    ) {
+      throw new Error("Malformed synthetic trial lab route response");
+    }
+    return Object.freeze({
+      summaryId: typedBinding.summaryId,
+      displayOrder: typedBinding.displayOrder as number,
+      labDirectoryEntryId: typedBinding.labDirectoryEntryId as string
+    });
+  });
+
+  if (new Set(parsedBindings.map((binding) => binding.summaryId)).size !== parsedBindings.length) {
+    throw new Error("Malformed synthetic trial lab route response");
+  }
+
+  return Object.freeze({
+    workspaceId: source.workspaceId,
+    labRoute: Object.freeze({
+      labDirectoryEntryId: typedLabRoute.labDirectoryEntryId,
+      displayName: typedLabRoute.displayName,
+      routeMode: "manual_review",
+      manualPacketAllowed: true,
+      seamlessExchangeEligible: false,
+      synthetic: true
+    }),
+    summaryBindings: Object.freeze(parsedBindings)
+  });
 }
 
 function parseCaseProofSyntheticTrialInvitePreviewContract(
@@ -1041,6 +1122,18 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
           return { available: false, workspaceId: null, summaries: [] };
+        }
+        throw error;
+      }
+    },
+    getCaseProofSyntheticTrialLabRoute: async () => {
+      try {
+        return parseCaseProofSyntheticTrialLabRoute(
+          await request<unknown>("/v1/caseproof/synthetic-trial-workspace/lab-route")
+        );
+      } catch (error) {
+        if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {
+          return null;
         }
         throw error;
       }

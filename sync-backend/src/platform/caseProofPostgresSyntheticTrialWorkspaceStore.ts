@@ -14,6 +14,9 @@ import {
 import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialCaseSummaryLookupResult,
+  CaseProofSyntheticTrialLabRoute,
+  CaseProofSyntheticTrialLabRouteLookupResult,
+  CaseProofSyntheticTrialLabRouteSummaryBinding,
   CaseProofSyntheticTrialInvitationAcceptResult,
   CaseProofSyntheticTrialInvitationCreateResult,
   CaseProofSyntheticTrialInvitationLookupResult,
@@ -892,6 +895,24 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
   }
 
+  async getLabRouteForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialLabRouteLookupResult> {
+    if (!this.options.caseSummariesEnabled || !this.options.syntheticLabRouteEnabled) {
+      return labRouteLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return labRouteLookupResult("ambiguous");
+    }
+
+    try {
+      const result = await this.client.query(syntheticLabRouteActorScopeSql(), [actorId]);
+      return mapSyntheticLabRouteLookupRows(result.rows, actorId);
+    } catch {
+      return labRouteLookupResult("unavailable");
+    }
+  }
+
   async listReviewProgressForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialReviewProgressLookupResult> {
@@ -1248,6 +1269,88 @@ function caseSummaryActorScopeSql(): string {
            AND summary.summary_status = 'active'
            AND summary.deleted_at IS NULL
           ORDER BY summary.display_order ASC NULLS LAST, summary.summary_id ASC NULLS LAST`;
+}
+
+function syntheticLabRouteActorScopeSql(): string {
+  return `WITH actor_membership_rows AS (
+            SELECT ${ACTIVE_DEMO_MEMBERSHIP_ACCOUNT_COLUMNS}
+            FROM caseproof_account_memberships membership
+            LEFT JOIN caseproof_accounts account
+              ON membership.account_id = account.id
+            WHERE membership.user_id = $1
+              AND membership.status = 'active'
+              AND membership.deleted_at IS NULL
+          ), actor_scope AS (
+            SELECT COUNT(*)::integer AS membership_count,
+                   COUNT(DISTINCT membership_account_id)::integer AS workspace_count
+            FROM actor_membership_rows
+          ), scoped_membership AS (
+            SELECT actor_membership_rows.*
+            FROM actor_membership_rows
+            CROSS JOIN actor_scope
+            WHERE actor_scope.membership_count = 1
+              AND actor_scope.workspace_count = 1
+          )
+          SELECT actor_scope.workspace_count,
+                 actor_scope.membership_count,
+                 scoped_membership.membership_id,
+                 scoped_membership.membership_account_id,
+                 scoped_membership.membership_account_kind,
+                 scoped_membership.membership_synthetic,
+                 scoped_membership.membership_user_id,
+                 scoped_membership.membership_role,
+                 scoped_membership.membership_status,
+                 scoped_membership.membership_created_at,
+                 scoped_membership.membership_updated_at,
+                 scoped_membership.membership_deleted_at,
+                 scoped_membership.account_id,
+                 scoped_membership.account_kind,
+                 scoped_membership.account_display_name,
+                 scoped_membership.account_environment,
+                 scoped_membership.account_synthetic,
+                 scoped_membership.account_status,
+                 scoped_membership.account_created_at,
+                 scoped_membership.account_updated_at,
+                 scoped_membership.account_deleted_at,
+                 summary.workspace_id AS summary_workspace_id,
+                 summary.account_kind AS summary_account_kind,
+                 summary.synthetic AS summary_synthetic,
+                 summary.summary_id,
+                 summary.display_order,
+                 summary.summary_label,
+                 summary.case_type,
+                 summary.workflow_status,
+                 summary.priority,
+                 summary.readiness_status,
+                 summary.summary_status,
+                 summary.created_at AS summary_created_at,
+                 summary.updated_at AS summary_updated_at,
+                 summary.deleted_at AS summary_deleted_at,
+                 lab.id AS lab_id,
+                 lab.created_by_account_id AS lab_created_by_account_id,
+                 lab.entry_kind AS lab_entry_kind,
+                 lab.display_name AS lab_display_name,
+                 lab.connection_status AS lab_connection_status,
+                 lab.caseproof_verification_status AS lab_caseproof_verification_status,
+                 lab.owning_account_id AS lab_owning_account_id,
+                 lab.linked_caseproof_account_id AS lab_linked_caseproof_account_id,
+                 lab.synthetic AS lab_synthetic,
+                 lab.created_at AS lab_created_at,
+                 lab.updated_at AS lab_updated_at,
+                 lab.deleted_at AS lab_deleted_at
+          FROM actor_scope
+          LEFT JOIN scoped_membership ON TRUE
+          LEFT JOIN caseproof_synthetic_trial_case_summaries summary
+            ON summary.workspace_id = scoped_membership.membership_account_id
+           AND summary.summary_status = 'active'
+           AND summary.deleted_at IS NULL
+          LEFT JOIN caseproof_lab_directory_entries lab
+            ON lab.created_by_account_id = scoped_membership.membership_account_id
+           AND lab.connection_status = 'active'
+           AND lab.deleted_at IS NULL
+          ORDER BY summary.display_order ASC NULLS LAST,
+                   summary.summary_id ASC NULLS LAST,
+                   lab.id ASC NULLS LAST`;
 }
 
 function activeDemoWorkspaceCandidatesSql(): string {
@@ -2981,6 +3084,140 @@ function caseSummaryLookupResult(
       status,
       workspaceId,
       summaries: Object.freeze(summaries.map((summary) => Object.freeze({ ...summary })))
+    });
+  }
+  return Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function mapSyntheticLabRouteLookupRows(
+  rows: readonly QueryRow[],
+  actorId: string
+): CaseProofSyntheticTrialLabRouteLookupResult {
+  const first = rows[0];
+  if (!first) {
+    return labRouteLookupResult("ambiguous");
+  }
+  const workspaceCount = Number(first.workspace_count);
+  const membershipCount = Number(first.membership_count);
+  if (workspaceCount === 0 && membershipCount === 0) {
+    return labRouteLookupResult("not_found");
+  }
+  if (
+    workspaceCount !== 1 ||
+    membershipCount !== 1 ||
+    rows.some(
+      (row) => Number(row.workspace_count) !== workspaceCount || Number(row.membership_count) !== membershipCount
+    )
+  ) {
+    return labRouteLookupResult("ambiguous");
+  }
+
+  const allowedRoles = new Set<SyntheticTrialMembershipRole>(["owner", "operator"]);
+  const accesses = rows.map((row) => mapActorWorkspaceRow(row, actorId, allowedRoles, false));
+  const access = accesses[0];
+  if (
+    !access ||
+    access.kind !== "ready" ||
+    accesses.some(
+      (candidate) =>
+        candidate.kind !== "ready" ||
+        candidate.membershipId !== access.membershipId ||
+        candidate.workspace.workspaceId !== access.workspace.workspaceId ||
+        candidate.workspace.membershipRole !== access.workspace.membershipRole
+    )
+  ) {
+    return labRouteLookupResult("ambiguous");
+  }
+
+  const workspaceId = access.workspace.workspaceId;
+  const summaries = mapCaseSummaryRows(
+    rows.map((row) => ({
+      workspace_id: row.summary_workspace_id,
+      account_kind: row.summary_account_kind,
+      synthetic: row.summary_synthetic,
+      summary_id: row.summary_id,
+      display_order: row.display_order,
+      summary_label: row.summary_label,
+      case_type: row.case_type,
+      workflow_status: row.workflow_status,
+      priority: row.priority,
+      readiness_status: row.readiness_status,
+      summary_status: row.summary_status,
+      created_at: row.summary_created_at,
+      updated_at: row.summary_updated_at,
+      deleted_at: row.summary_deleted_at
+    })),
+    workspaceId
+  );
+  if (summaries === null) {
+    return labRouteLookupResult("ambiguous");
+  }
+
+  const labRoutes = rows.map((row) => mapSyntheticLabRouteRow(row, workspaceId));
+  const labRoute = labRoutes[0];
+  if (
+    !labRoute ||
+    labRoutes.some(
+      (candidate) =>
+        candidate === null || candidate.labDirectoryEntryId !== labRoute.labDirectoryEntryId
+    )
+  ) {
+    return labRouteLookupResult("ambiguous");
+  }
+
+  const summaryBindings = summaries.map((summary) =>
+    Object.freeze({
+      summaryId: summary.summaryId,
+      displayOrder: summary.displayOrder,
+      labDirectoryEntryId: labRoute.labDirectoryEntryId
+    })
+  );
+  return labRouteLookupResult("ready", workspaceId, labRoute, summaryBindings);
+}
+
+function mapSyntheticLabRouteRow(
+  row: QueryRow,
+  workspaceId: string
+): CaseProofSyntheticTrialLabRoute | null {
+  if (
+    typeof row.lab_id !== "string" ||
+    !UUID_PATTERN.test(row.lab_id) ||
+    row.lab_created_by_account_id !== workspaceId ||
+    row.lab_entry_kind !== "unmanaged_lab" ||
+    row.lab_display_name !== SYNTHETIC_LAB_DISPLAY_NAME ||
+    row.lab_connection_status !== "active" ||
+    row.lab_caseproof_verification_status !== "not_applicable" ||
+    row.lab_owning_account_id !== null ||
+    row.lab_linked_caseproof_account_id !== null ||
+    row.lab_synthetic !== true ||
+    row.lab_deleted_at !== null ||
+    !isValidTimestamp(row.lab_created_at) ||
+    !isValidTimestamp(row.lab_updated_at)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    labDirectoryEntryId: row.lab_id,
+    displayName: SYNTHETIC_LAB_DISPLAY_NAME,
+    routeMode: "manual_review",
+    manualPacketAllowed: true,
+    seamlessExchangeEligible: false,
+    synthetic: true
+  });
+}
+
+function labRouteLookupResult(
+  status: CaseProofSyntheticTrialLabRouteLookupResult["status"],
+  workspaceId?: string,
+  labRoute?: CaseProofSyntheticTrialLabRoute,
+  summaryBindings?: readonly CaseProofSyntheticTrialLabRouteSummaryBinding[]
+): CaseProofSyntheticTrialLabRouteLookupResult {
+  if (status === "ready" && workspaceId && labRoute && summaryBindings) {
+    return Object.freeze({
+      status,
+      workspaceId,
+      labRoute: Object.freeze({ ...labRoute }),
+      summaryBindings: Object.freeze(summaryBindings.map((binding) => Object.freeze({ ...binding })))
     });
   }
   return Object.freeze({ status: status === "ready" ? "ambiguous" : status });

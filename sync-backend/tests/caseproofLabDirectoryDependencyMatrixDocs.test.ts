@@ -187,6 +187,7 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
+      "web/src/domain/caseProofSyntheticTrialLabRoute.ts",
       "web/src/pages/CaseProofPage.tsx",
       "web/src/pages/SettingsPage.tsx"
     ]);

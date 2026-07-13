@@ -62,6 +62,7 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "clonedCasesCreated",
       "metadataOnlyAuditEvents",
       "syntheticCaseSummariesRead",
+      "syntheticLabRoutesRead",
       "packetReviewRecordsRead",
       "packetReviewCheckpointsCompleted",
       "trialReportBackFixedChoicesPersisted"
@@ -73,6 +74,8 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "multiActorWorkspaceIsolation",
       "actorScopedOnboarding",
       "actorScopedCaseSummaries",
+      "actorScopedLabRoute",
+      "labRouteWriteMethodsBlocked",
       "invitePreviewClosed",
       "inviteWriteMethodsBlocked",
       "persistedPacketReview",
@@ -89,6 +92,7 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "actorScopedTrialReportBack",
       "syntheticCaseMetadataAudit",
       "actorScopedReset",
+      "labRouteResetCleanup",
       "trialReportBackResetCleanup"
     ]);
     expect(Object.keys(evidence.roleMfaPosture)).toEqual(["roleEnforcement", "mfa"]);
@@ -104,6 +108,7 @@ describe("CaseProof synthetic staging rehearsal", () => {
         clonedCasesCreated: 1,
         metadataOnlyAuditEvents: 1,
         syntheticCaseSummariesRead: 6,
+        syntheticLabRoutesRead: 3,
         packetReviewRecordsRead: 6,
         packetReviewCheckpointsCompleted: 15,
         trialReportBackFixedChoicesPersisted: 5
@@ -117,13 +122,16 @@ describe("CaseProof synthetic staging rehearsal", () => {
       supportRole: "generic_support_placeholder_not_hosted_on_call",
       rollbackPosture: "close_app_and_discard_in_memory_state"
     });
-    expect(Object.values(evidence.checkpoints)).toEqual(Array(23).fill("passed"));
+    expect(Object.values(evidence.checkpoints)).toEqual(Array(26).fill("passed"));
     expect(evidence.killCriteria).toEqual([
       "unsafe_rehearsal_environment",
       "health_check_failure",
       "unexpected_http_response",
       "non_synthetic_seed_data",
       "actor_scope_isolation_failure",
+      "lab_route_scope_isolation_failure",
+      "lab_route_write_method_exposed",
+      "lab_route_reset_cleanup_failure",
       "closed_invite_action_exposed",
       "stale_review_write_accepted",
       "viewer_review_write_allowed",

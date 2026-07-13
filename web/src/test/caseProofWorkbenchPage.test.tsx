@@ -9,6 +9,7 @@ import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialInvitation,
   CaseProofSyntheticTrialInvitePreviewContract,
+  CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReviewProgress,
@@ -94,6 +95,23 @@ const activeWorkspaceCaseSummaries: readonly CaseProofSyntheticTrialCaseSummary[
     readinessStatus: "reference_complete"
   }
 ];
+
+const activeWorkspaceLabRoute: CaseProofSyntheticTrialLabRoute = {
+  workspaceId: activeWorkspace.workspaceId,
+  labRoute: {
+    labDirectoryEntryId: "33333333-3333-4333-8333-333333333333",
+    displayName: "Synthetic Review Lab",
+    routeMode: "manual_review",
+    manualPacketAllowed: true,
+    seamlessExchangeEligible: false,
+    synthetic: true
+  },
+  summaryBindings: activeWorkspaceCaseSummaries.map((summary) => ({
+    summaryId: summary.summaryId,
+    displayOrder: summary.displayOrder,
+    labDirectoryEntryId: "33333333-3333-4333-8333-333333333333"
+  }))
+};
 
 function mockActiveWorkspaceCaseSummaryRead(workspaceId = activeWorkspace.workspaceId) {
   return vi.fn().mockResolvedValue({
@@ -195,6 +213,8 @@ type RenderCaseProofPageOptions = {
   trialWorkspaceClient?: TrialWorkspaceClient;
   trialWorkspaceActorKey?: string | null;
   canManageTrialWorkspace?: boolean;
+  syntheticTrialLabRoute?: CaseProofSyntheticTrialLabRoute | null;
+  syntheticTrialLabRouteError?: boolean;
 };
 
 function caseProofPage({
@@ -202,7 +222,9 @@ function caseProofPage({
   storage = window.localStorage,
   trialWorkspaceClient,
   trialWorkspaceActorKey = "synthetic-operator",
-  canManageTrialWorkspace = false
+  canManageTrialWorkspace = false,
+  syntheticTrialLabRoute = activeWorkspaceLabRoute,
+  syntheticTrialLabRouteError = false
 }: RenderCaseProofPageOptions = {}) {
   return (
     <CaseProofPage
@@ -211,6 +233,8 @@ function caseProofPage({
       accountScopes={accountScopes}
       labDirectoryEntries={labDirectoryEntries}
       labDirectoryError={false}
+      syntheticTrialLabRoute={syntheticTrialLabRoute}
+      syntheticTrialLabRouteError={syntheticTrialLabRouteError}
       lastRefreshedAt="2026-07-09T20:00:00.000Z"
       webBuildLabel="synthetic-build"
       onOpenSettings={vi.fn()}
@@ -952,7 +976,7 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     const simulation = screen.getByRole("region", { name: "Internal synthetic claim handoff" });
     fireEvent.click(within(simulation).getByRole("button", { name: "Prepare owner review" }));
-    expect(await within(simulation).findByText("Synthetic Lab Alpha")).toBeInTheDocument();
+    expect(await within(simulation).findByText("Synthetic Review Lab")).toBeInTheDocument();
     expect(trialWorkspaceClient.getCaseProofSyntheticTrialInvitePreview).toHaveBeenCalledTimes(1);
     expect(within(simulation).getByText("SYN-TRIAL-001")).toBeInTheDocument();
     expect(within(simulation).getByText("Internal owner review")).toBeInTheDocument();
@@ -1327,7 +1351,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       });
     });
     expect(within(simulation).getAllByText("Ready to preview")).toHaveLength(2);
-    expect(within(simulation).queryByText("Synthetic Lab Alpha")).not.toBeInTheDocument();
+    expect(within(simulation).queryByText("Synthetic Review Lab")).not.toBeInTheDocument();
     expect(within(simulation).queryByRole("button", { name: "Mark preview reviewed" })).not.toBeInTheDocument();
   });
 
@@ -1355,7 +1379,7 @@ describe("CaseProof synthetic trial workbench page", () => {
         "The active synthetic workspace changed before preview verification completed. Refresh the workspace before trying again."
       )
     ).toBeInTheDocument();
-    expect(within(simulation).queryByText("Synthetic Lab Alpha")).not.toBeInTheDocument();
+    expect(within(simulation).queryByText("Synthetic Review Lab")).not.toBeInTheDocument();
     expect(within(simulation).queryByRole("button", { name: "Mark preview reviewed" })).not.toBeInTheDocument();
   });
 
@@ -1395,7 +1419,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     expect(within(simulation).getAllByText("Ready to preview")).toHaveLength(2);
-    expect(within(simulation).queryByText("Synthetic Lab Alpha")).not.toBeInTheDocument();
+    expect(within(simulation).queryByText("Synthetic Review Lab")).not.toBeInTheDocument();
     expect(within(simulation).queryByRole("button", { name: "Mark preview reviewed" })).not.toBeInTheDocument();
   });
 
@@ -1544,6 +1568,8 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-002" }));
     const detail = within(workbench).getByRole("region", { name: "Selected synthetic packet detail" });
     expect(within(detail).getByRole("heading", { name: "Demo bridge route review" })).toBeInTheDocument();
+    expect(within(detail).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
+    expect(within(detail).getByText("Human review only", { exact: true })).toBeInTheDocument();
 
     fireEvent.click(within(detail).getByRole("button", { name: "Review packet evidence" }));
     const casePackets = screen.getByRole("region", { name: "CaseProof case packets section" });
@@ -1556,10 +1582,21 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(casePackets).getByText("Bridge", { exact: true })).toBeInTheDocument();
     expect(within(casePackets).getByText("Routine", { exact: true })).toBeInTheDocument();
     expect(within(casePackets).getAllByText("Ready for review").length).toBeGreaterThan(0);
+    expect(within(casePackets).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
+    expect(within(casePackets).getByText(/Human review only/)).toBeInTheDocument();
     expect(within(missingInfo).getAllByText("No missing items").length).toBeGreaterThan(0);
     expect(within(exchangeDrafts).getAllByText("Draft preview only").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
+    expect(within(exchangeDrafts).getByText(/Human review only/)).toBeInTheDocument();
     expect(within(trialReadout).getAllByText("SYN-TRIAL-002").length).toBeGreaterThan(0);
     expect(within(trialReadout).getByText("Review the synthetic summary evidence")).toBeInTheDocument();
+
+    const labs = screen.getByRole("region", { name: "CaseProof labs section" });
+    expect(within(labs).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
+    expect(within(labs).getByText(/Human review only/)).toBeInTheDocument();
+    fireEvent.click(within(labs).getByRole("button", { name: "Open selected packet" }));
+    expect(screen.getByRole("button", { name: "Trial" })).toHaveAttribute("aria-pressed", "true");
+    expect(workbench).toHaveFocus();
 
     fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" }));
     expect(within(casePackets).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
@@ -1580,6 +1617,38 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).not.toHaveBeenCalled();
+  });
+
+  it("fails closed across packet and lab surfaces when the active workspace route is unavailable", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      syntheticTrialLabRoute: null
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByLabelText("Synthetic demo packet inbox");
+    const detail = within(workbench).getByRole("region", { name: "Selected synthetic packet detail" });
+    const labs = screen.getByRole("region", { name: "CaseProof labs section" });
+    const casePackets = screen.getByRole("region", { name: "CaseProof case packets section" });
+    const exchangeDrafts = screen.getByRole("region", {
+      name: "CaseProof external exchange drafts section"
+    });
+
+    expect(within(detail).getAllByText("Manual-review route unavailable").length).toBeGreaterThan(0);
+    expect(within(labs).getByText("Manual-review route unavailable")).toBeInTheDocument();
+    expect(within(casePackets).getByText("Manual-review route unavailable")).toBeInTheDocument();
+    expect(within(exchangeDrafts).getByText("Manual-review route unavailable")).toBeInTheDocument();
+    expect(within(labs).queryByRole("button", { name: "Open selected packet" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Synthetic Lab Alpha|Synthetic Lab Beta|Synthetic Lab Gamma/u)).not.toBeInTheDocument();
   });
 
   it("continues valid review progress at the first missing checkpoint without writing or saving", async () => {

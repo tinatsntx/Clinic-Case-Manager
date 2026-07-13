@@ -81,6 +81,23 @@ export interface CaseProofSyntheticTrialCaseSummary {
   readinessStatus: "missing_information" | "ready_for_review" | "reference_complete";
 }
 
+export interface CaseProofSyntheticTrialLabRoute {
+  workspaceId: string;
+  labRoute: {
+    labDirectoryEntryId: string;
+    displayName: string;
+    routeMode: "manual_review";
+    manualPacketAllowed: true;
+    seamlessExchangeEligible: false;
+    synthetic: true;
+  };
+  summaryBindings: readonly {
+    summaryId: string;
+    displayOrder: number;
+    labDirectoryEntryId: string;
+  }[];
+}
+
 export interface CaseProofSyntheticTrialInvitePreviewContract {
   contractVersion: 1;
   mode: "internal_synthetic_invite_simulation";

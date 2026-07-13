@@ -4,7 +4,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
-import type { CaseProofAccountScope, CaseProofLabDirectoryEntry, CaseProofRuntimePosture, CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
+import type {
+  CaseProofAccountScope,
+  CaseProofLabDirectoryEntry,
+  CaseProofRuntimePosture,
+  CaseProofSyntheticTrialLabRoute,
+  CDLCaseSyncEnvelope,
+  DoctorContactEnvelope,
+  IPhoneDashboardSnapshot,
+  OperationalAssetEnvelope,
+  PatientEnvelope,
+  PendingReviewProjection,
+  Session,
+  TaskItemEnvelope
+} from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -79,9 +92,27 @@ const productionClosedCaseProofRuntimePosture: CaseProofRuntimePosture = {
   }
 };
 
+const syntheticTrialLabRoute: CaseProofSyntheticTrialLabRoute = {
+  workspaceId: "00000000-0000-4000-8000-00000000de00",
+  labRoute: {
+    labDirectoryEntryId: "00000000-0000-4000-8000-00000000ab01",
+    displayName: "Synthetic Review Lab",
+    routeMode: "manual_review",
+    manualPacketAllowed: true,
+    seamlessExchangeEligible: false,
+    synthetic: true
+  },
+  summaryBindings: [1, 2, 3].map((displayOrder) => ({
+    summaryId: `00000000-0000-4000-8000-${String(displayOrder).padStart(12, "0")}`,
+    displayOrder,
+    labDirectoryEntryId: "00000000-0000-4000-8000-00000000ab01"
+  }))
+};
+
 const caseProofPreviewBoundaryApiMethods = [
   "listCaseProofAccountScopes",
   "listCaseProofLabDirectoryEntries",
+  "getCaseProofSyntheticTrialLabRoute",
   "listCases",
   "getCase",
   "createCase",
@@ -263,6 +294,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     listOperationalAssets: vi.fn().mockResolvedValue(null),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
+    getCaseProofSyntheticTrialLabRoute: vi.fn().mockResolvedValue(null),
     getCaseProofRuntimePosture: vi.fn().mockResolvedValue(localCaseProofRuntimePosture),
     getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
     createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
@@ -932,6 +964,103 @@ describe("Clinic Case Manager web app", () => {
     await expect(client.listCaseProofLabDirectoryEntries()).rejects.toMatchObject({ status: 503 });
   });
 
+  it("reads the exact actor-scoped synthetic trial lab route without query parameters or a body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve(JSON.stringify(syntheticTrialLabRoute))
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.getCaseProofSyntheticTrialLabRoute!()).resolves.toEqual(syntheticTrialLabRoute);
+
+    const requestedUrl = fetchMock.mock.calls[0][0] as string;
+    const requestInit = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(requestedUrl).toBe(
+      "https://backend.synthetic.invalid/v1/caseproof/synthetic-trial-workspace/lab-route"
+    );
+    expect(requestedUrl).not.toContain("?");
+    expect(requestInit.method).toBeUndefined();
+    expect(requestInit.body).toBeUndefined();
+  });
+
+  it.each([403, 404, 409])(
+    "treats synthetic trial lab route status %s as unavailable",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status,
+          text: () => Promise.resolve(JSON.stringify({ error: "not_available" }))
+        })
+      );
+      const client = createApiClient({
+        baseUrl: "https://backend.synthetic.invalid",
+        devAuthEnabled: true,
+        authMode: "token",
+        getSession: () => operatorSession
+      });
+
+      await expect(client.getCaseProofSyntheticTrialLabRoute!()).resolves.toBeNull();
+    }
+  );
+
+  it("rejects extra, reordered, duplicated, or non-manual synthetic trial lab route data", async () => {
+    const malformedResponses = [
+      { ...syntheticTrialLabRoute, owningAccountId: "do-not-accept" },
+      {
+        ...syntheticTrialLabRoute,
+        summaryBindings: [
+          syntheticTrialLabRoute.summaryBindings[1],
+          syntheticTrialLabRoute.summaryBindings[0],
+          syntheticTrialLabRoute.summaryBindings[2]
+        ]
+      },
+      {
+        ...syntheticTrialLabRoute,
+        summaryBindings: [
+          syntheticTrialLabRoute.summaryBindings[0],
+          syntheticTrialLabRoute.summaryBindings[0],
+          syntheticTrialLabRoute.summaryBindings[2]
+        ]
+      },
+      {
+        ...syntheticTrialLabRoute,
+        labRoute: { ...syntheticTrialLabRoute.labRoute, seamlessExchangeEligible: true }
+      },
+      {
+        ...syntheticTrialLabRoute,
+        labRoute: { ...syntheticTrialLabRoute.labRoute, displayName: "Synthetic Review Lab Copy" }
+      }
+    ];
+
+    for (const malformedResponse of malformedResponses) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          text: () => Promise.resolve(JSON.stringify(malformedResponse))
+        })
+      );
+      const client = createApiClient({
+        baseUrl: "https://backend.synthetic.invalid",
+        devAuthEnabled: true,
+        authMode: "token",
+        getSession: () => operatorSession
+      });
+
+      await expect(client.getCaseProofSyntheticTrialLabRoute!()).rejects.toThrow(
+        "Malformed synthetic trial lab route response"
+      );
+    }
+  });
+
   it("renders the dashboard from backend data", async () => {
     const api = makeApi();
 
@@ -1427,6 +1556,93 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(3));
     expect(within(readiness).getByText("No scopes")).toBeInTheDocument();
     expect(within(caseSummaries).getByText("Workspace required")).toBeInTheDocument();
+  });
+
+  it("ignores stale overlapping CaseProof readiness results after navigation starts a newer request", async () => {
+    const routeResolvers: Array<(value: CaseProofSyntheticTrialLabRoute | null) => void> = [];
+    const getCaseProofSyntheticTrialLabRoute = vi.fn(
+      () =>
+        new Promise<CaseProofSyntheticTrialLabRoute | null>((resolve) => {
+          routeResolvers.push(resolve);
+        })
+    );
+    const api = makeApi({
+      getCaseProofSyntheticTrialLabRoute,
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: {
+          workspaceId: syntheticTrialLabRoute.workspaceId,
+          accountKind: "demo",
+          environment: "demo",
+          synthetic: true,
+          membershipRole: "owner"
+        }
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: syntheticTrialLabRoute.workspaceId,
+        summaries: [
+          {
+            summaryId: syntheticTrialLabRoute.summaryBindings[0]!.summaryId,
+            displayOrder: 1,
+            summaryLabel: "Demo crown readiness review",
+            caseType: "Crown",
+            workflowStatus: "needs_review",
+            priority: "urgent",
+            readinessStatus: "missing_information"
+          },
+          {
+            summaryId: syntheticTrialLabRoute.summaryBindings[1]!.summaryId,
+            displayOrder: 2,
+            summaryLabel: "Demo bridge route review",
+            caseType: "Bridge",
+            workflowStatus: "ready",
+            priority: "routine",
+            readinessStatus: "ready_for_review"
+          },
+          {
+            summaryId: syntheticTrialLabRoute.summaryBindings[2]!.summaryId,
+            displayOrder: 3,
+            summaryLabel: "Completed demo reference",
+            caseType: "Night guard",
+            workflowStatus: "completed",
+            priority: "routine",
+            readinessStatus: "reference_complete"
+          }
+        ]
+      })
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    const primaryNavigation = screen.getByRole("navigation", { name: "Primary" });
+    await userEvent.click(within(primaryNavigation).getByRole("button", { name: "CaseProof" }));
+    await waitFor(() => expect(getCaseProofSyntheticTrialLabRoute).toHaveBeenCalledTimes(1));
+    await userEvent.click(within(primaryNavigation).getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(getCaseProofSyntheticTrialLabRoute).toHaveBeenCalledTimes(2));
+    await userEvent.click(within(primaryNavigation).getByRole("button", { name: "CaseProof" }));
+    await waitFor(() => expect(getCaseProofSyntheticTrialLabRoute).toHaveBeenCalledTimes(3));
+
+    await act(async () => {
+      routeResolvers[2]!(syntheticTrialLabRoute);
+      await Promise.resolve();
+    });
+    const workbench = await screen.findByRole("region", { name: "CaseProof synthetic trial workbench" });
+    const detail = await within(workbench).findByRole("region", { name: "Selected synthetic packet detail" });
+    expect(await within(detail).findByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
+
+    const staleRoute = {
+      ...syntheticTrialLabRoute,
+      labRoute: { ...syntheticTrialLabRoute.labRoute, displayName: "Stale Synthetic Lab" }
+    };
+    await act(async () => {
+      routeResolvers[0]!(staleRoute);
+      routeResolvers[1]!(staleRoute);
+      await Promise.resolve();
+    });
+
+    expect(within(detail).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByText("Stale Synthetic Lab")).not.toBeInTheDocument();
   });
 
   it("opens the CaseProof module tab as a visible safeguarded surface", async () => {
@@ -9511,6 +9727,7 @@ describe("Clinic Case Manager web app", () => {
     expect(apiCallCountsFor(api)).toEqual({
       listCaseProofAccountScopes: 1,
       listCaseProofLabDirectoryEntries: 1,
+      getCaseProofSyntheticTrialLabRoute: 1,
       listCases: 1,
       getCase: 0,
       createCase: 0,

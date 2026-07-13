@@ -7742,33 +7742,59 @@ export function CaseProofPage({
                     </StatusPill>
                   </div>
                   {trialFollowUpWorklist.items.length > 0 ? (
-                    <div
-                      className="caseproof-trial-follow-up-worklist-items"
-                      role="list"
-                      aria-label="Saved trial follow-up items"
-                    >
-                      {trialFollowUpWorklist.items.map((item) => (
-                        <div className="caseproof-trial-follow-up-worklist-item" role="listitem" key={item.key}>
-                          <div>
-                            <span>{item.choiceLabel}</span>
-                            <strong>{item.label}</strong>
-                            <p>{item.detail}</p>
-                            <small>{item.packetLabel}</small>
+                    <>
+                      <div
+                        className="caseproof-trial-follow-up-worklist-items"
+                        role="list"
+                        aria-label="Saved trial follow-up items"
+                      >
+                        {trialFollowUpWorklist.items.map((item) => (
+                          <div className="caseproof-trial-follow-up-worklist-item" role="listitem" key={item.key}>
+                            <div>
+                              <span>{item.choiceLabel}</span>
+                              <strong>{item.label}</strong>
+                              <p>{item.detail}</p>
+                              <small>{item.packetLabel}</small>
+                            </div>
+                            <button type="button" onClick={() => openTrialFollowUpWorkItem(item.key)}>
+                              <ChevronRight size={17} />
+                              {item.actionLabel}
+                            </button>
                           </div>
-                          <button type="button" onClick={() => openTrialFollowUpWorkItem(item.key)}>
-                            <ChevronRight size={17} />
-                            {item.actionLabel}
-                          </button>
+                        ))}
+                      </div>
+                      <div className="caseproof-report-back-readout-action">
+                        <div>
+                          <span>Next safe question</span>
+                          <strong>{persistedReportBackReadout.nextSafeQuestion}</strong>
+                          <p>{persistedReportBackReadout.statusDetail}</p>
                         </div>
-                      ))}
-                    </div>
+                      </div>
+                    </>
                   ) : (
-                    <div className="caseproof-trial-follow-up-worklist-empty">
-                      <strong>No open follow-up items</strong>
-                      <span>
-                        All five saved evaluator categories are clear. This does not grant approval or start staging.
-                      </span>
-                    </div>
+                    <>
+                      <div className="caseproof-trial-follow-up-worklist-empty">
+                        <strong>No open follow-up items</strong>
+                        <span>
+                          All five saved evaluator categories are clear. This does not grant approval or start staging.
+                        </span>
+                      </div>
+                      <div className="caseproof-report-back-readout-action">
+                        <div>
+                          <span>Next safe question</span>
+                          <strong>{persistedReportBackReadout.nextSafeQuestion}</strong>
+                          <p>{persistedReportBackReadout.statusDetail}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={openTrialReadinessQuestionsFromReportBack}
+                        >
+                          <Compass size={17} />
+                          Open Trial Readiness Questions
+                        </button>
+                      </div>
+                    </>
                   )}
                   <small>
                     Navigation only. Opening an item changes no saved report-back choice, review checkpoint, approval,
@@ -7776,27 +7802,6 @@ export function CaseProofPage({
                   </small>
                 </div>
               ) : null}
-              <div className="caseproof-report-back-readout-action">
-                <div>
-                  <span>Next safe question</span>
-                  <strong>{persistedReportBackReadout.nextSafeQuestion}</strong>
-                  <p>{persistedReportBackReadout.statusDetail}</p>
-                </div>
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={
-                    persistedReportBackReadout.persisted
-                      ? openTrialReadinessQuestionsFromReportBack
-                      : openTrialReportBackFromReadout
-                  }
-                >
-                  {persistedReportBackReadout.persisted ? <Compass size={17} /> : <ClipboardCheck size={17} />}
-                  {persistedReportBackReadout.persisted
-                    ? "Open Trial Readiness Questions"
-                    : "Open Report-Back Checklist"}
-                </button>
-              </div>
               <small>
                 Read-only synthesis of the verified server record. The checklist remains the only write surface; no
                 free text, acceptance, decision, signoff, staging request, or approval is captured here.

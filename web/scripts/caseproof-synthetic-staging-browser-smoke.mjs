@@ -849,6 +849,15 @@ async function runOperatorJourney(page, stage) {
       5,
       "Saved report-back did not produce the exact five bounded follow-up items."
     );
+    const synthesisContinuation = reportBackSynthesis.getByRole("button", {
+      name: "Open Trial Readiness Questions",
+      exact: true
+    });
+    assert.equal(
+      await synthesisContinuation.count(),
+      0,
+      "Open saved follow-up items left the trial-readiness continuation available."
+    );
     const desktopViewport = page.viewportSize();
     assert.ok(desktopViewport, "Browser viewport was unavailable before narrow synthesis proof.");
     stage.value = "persisted trial report-back synthesis at 320px";
@@ -892,10 +901,47 @@ async function runOperatorJourney(page, stage) {
       await waitForVisible(followUpWorklist);
       await waitForFocused(trialReadoutSection);
     }
-    const synthesisContinuation = reportBackSynthesis.getByRole("button", {
-      name: "Open Trial Readiness Questions",
+
+    stage.value = "resolve saved trial follow-up choices at 320px";
+    const editableReportBack = await openTrialReportBack(page);
+    for (const [prompt] of reportBackChoices) {
+      await editableReportBack
+        .getByRole("group", { name: prompt, exact: true })
+        .getByRole("radio", { name: "Clear", exact: true })
+        .click();
+    }
+    const saveAllClearReportBack = editableReportBack.getByRole("button", {
+      name: "Save report-back",
       exact: true
     });
+    await (await waitForEnabled(saveAllClearReportBack)).click();
+    await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
+    await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
+    assert.equal(
+      await followUpWorklist.getByRole("list", { name: "Saved trial follow-up items", exact: true }).count(),
+      0,
+      "All-clear saved feedback retained an open follow-up list."
+    );
+    await assertNoHorizontalOverflow(page, reportBackSynthesis);
+    await assertNoHorizontalOverflow(page, followUpWorklist);
+
+    stage.value = "persisted all-clear trial readiness reload at 320px";
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    await openCaseProof(page, stage);
+    await openTrialReportBack(page);
+    await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
+    await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
+    assert.equal(
+      await followUpWorklist.getByRole("list", { name: "Saved trial follow-up items", exact: true }).count(),
+      0,
+      "Reloaded all-clear saved feedback retained an open follow-up list."
+    );
+    await assertNoHorizontalOverflow(page);
+    await assertNoHorizontalOverflow(page, reportBackSynthesis);
+    await assertNoHorizontalOverflow(page, followUpWorklist);
+
+    stage.value = "saved all-clear trial readiness continuation at 320px";
     await waitForVisible(synthesisContinuation);
     await synthesisContinuation.click();
     const readinessQuestions = page.getByRole("region", {
@@ -903,11 +949,7 @@ async function runOperatorJourney(page, stage) {
       exact: true
     });
     await waitForVisible(readinessQuestions);
-    assert.equal(
-      await readinessQuestions.evaluate((element) => element === document.activeElement),
-      true,
-      "Saved report-back synthesis did not continue to Trial Readiness Questions."
-    );
+    await waitForFocused(readinessQuestions);
     await assertNoHorizontalOverflow(page);
     await page.setViewportSize(desktopViewport);
     await assertNoHorizontalOverflow(page);

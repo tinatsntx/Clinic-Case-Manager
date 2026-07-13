@@ -3216,6 +3216,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(synthesis).getByText("Not saved")).toBeInTheDocument();
     expect(within(synthesisCategories).getAllByText("Unanswered")).toHaveLength(5);
     expect(screen.queryByRole("region", { name: "Saved trial follow-up worklist" })).not.toBeInTheDocument();
+    expect(within(synthesis).queryByRole("button", { name: "Open Trial Readiness Questions" })).not.toBeInTheDocument();
 
     const saveButton = within(region).getByRole("button", { name: "Save report-back" });
     fireEvent.click(saveButton);
@@ -3243,10 +3244,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const savedWorklist = within(synthesis).getByRole("region", { name: "Saved trial follow-up worklist" });
     expect(within(savedWorklist).getByText("4 open items")).toBeInTheDocument();
     expect(within(savedWorklist).getAllByRole("listitem")).toHaveLength(4);
-    fireEvent.click(within(synthesis).getByRole("button", { name: "Open Trial Readiness Questions" }));
-    await waitFor(() =>
-      expect(screen.getByRole("region", { name: "CaseProof trial readiness questions" })).toHaveFocus()
-    );
+    expect(within(synthesis).queryByRole("button", { name: "Open Trial Readiness Questions" })).not.toBeInTheDocument();
 
     view.unmount();
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
@@ -3314,6 +3312,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const synthesis = screen.getByRole("region", { name: "Saved trial report-back synthesis" });
     expect(within(synthesis).getByText("Feedback synthesis unavailable")).toBeInTheDocument();
     expect(within(synthesis).queryByRole("list", { name: "Saved report-back categories" })).not.toBeInTheDocument();
+    expect(within(synthesis).queryByRole("button", { name: "Open Trial Readiness Questions" })).not.toBeInTheDocument();
     expect(within(synthesis).queryByRole("button")).not.toBeInTheDocument();
     expect(saveReportBack).not.toHaveBeenCalled();
   });
@@ -3597,7 +3596,57 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).toBeDisabled();
     const viewerSynthesis = await screen.findByRole("region", { name: "Saved trial report-back synthesis" });
     expect(within(viewerSynthesis).getByText("1 of 5 saved")).toBeInTheDocument();
-    expect(within(viewerSynthesis).getByRole("button", { name: "Open Trial Readiness Questions" })).toBeEnabled();
+    expect(within(viewerSynthesis).queryByRole("button", { name: "Open Trial Readiness Questions" })).not.toBeInTheDocument();
     expect(within(viewerSynthesis).queryByRole("button", { name: /Save/u })).not.toBeInTheDocument();
+  });
+
+  it("shows the readiness continuation only for a saved all-clear worklist and focuses its target for viewers", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      getCaseProofSyntheticTrialReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        reportBack: reportBack(
+          {
+            workflowClarity: "clear",
+            packetEvidenceClarity: "clear",
+            missingInformationClarity: "clear",
+            routeOwnerClarity: "clear",
+            trialReadoutClarity: "clear"
+          },
+          1
+        )
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
+    const synthesis = await screen.findByRole("region", { name: "Saved trial report-back synthesis" });
+    const worklist = within(synthesis).getByRole("region", { name: "Saved trial follow-up worklist" });
+    expect(within(worklist).getByText("All clear")).toBeInTheDocument();
+    expect(within(worklist).getByText("No open follow-up items")).toBeInTheDocument();
+
+    const readiness = screen.getByRole("region", { name: "CaseProof trial readiness questions" });
+    const continuation = within(worklist).getByRole("button", { name: "Open Trial Readiness Questions" });
+    expect(continuation).toBeEnabled();
+    fireEvent.click(continuation);
+    await waitFor(() => expect(readiness).toHaveFocus());
   });
 });

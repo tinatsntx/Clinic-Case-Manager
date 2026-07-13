@@ -66,6 +66,14 @@ const activeWorkspaceCaseSummaries: readonly CaseProofSyntheticTrialCaseSummary[
   }
 ];
 
+function mockActiveWorkspaceCaseSummaryRead(workspaceId = activeWorkspace.workspaceId) {
+  return vi.fn().mockResolvedValue({
+    available: true,
+    workspaceId,
+    summaries: activeWorkspaceCaseSummaries
+  });
+}
+
 const invitePreviewContract: CaseProofSyntheticTrialInvitePreviewContract = {
   contractVersion: 1,
   mode: "internal_synthetic_invite_simulation",
@@ -176,6 +184,7 @@ describe("CaseProof synthetic trial workbench page", () => {
         workspace: null
       }),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace, created: true }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(workspace.workspaceId),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined)
     };
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
@@ -197,6 +206,7 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     fireEvent.click(within(runtime).getByRole("button", { name: "Continue workspace" }));
     expect(screen.getByRole("region", { name: "Guided synthetic packet review" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Actor-scoped workspace");
 
     fireEvent.click(within(runtime).getByRole("button", { name: "Reset workspace" }));
     await waitFor(() =>
@@ -211,7 +221,8 @@ describe("CaseProof synthetic trial workbench page", () => {
         "Backend synthetic workspace reset. Its demo account and owner membership are inactive; any browser-local demo draft was left unchanged."
       )
     ).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Guided synthetic packet review" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Fixed local demo");
   });
 
   it("restores backend truth after a reset conflict", async () => {
@@ -290,9 +301,154 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(runtime).queryByText("Workspace active")).not.toBeInTheDocument();
   });
 
+  it("closes workspace controls and the local inbox during lookup failure or actor transition", async () => {
+    let resolveActorBWorkspace:
+      | ((value: { available: true; workspace: CaseProofSyntheticTrialWorkspace | null }) => void)
+      | null = null;
+    const actorAClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const actorBClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveActorBWorkspace = resolve;
+          })
+      ),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const view = renderCaseProofPage({
+      trialWorkspaceClient: actorAClient,
+      trialWorkspaceActorKey: "actor-a",
+      canManageTrialWorkspace: true
+    });
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    expect(await within(runtime).findByText("Workspace active")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Synthetic demo packet inbox")).toBeInTheDocument();
+
+    view.rerender(
+      caseProofPage({
+        trialWorkspaceClient: actorBClient,
+        trialWorkspaceActorKey: "actor-b",
+        canManageTrialWorkspace: true
+      })
+    );
+
+    expect(within(runtime).getByText("Checking workspace")).toBeInTheDocument();
+    expect(within(runtime).queryByRole("button", { name: "Continue workspace" })).not.toBeInTheDocument();
+    expect(within(runtime).queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument();
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(within(demoEntry).getByRole("heading", { name: "Demo temporarily unavailable" })).toBeInTheDocument();
+    expect(within(demoEntry).getByRole("button", { name: "Demo unavailable" })).toBeDisabled();
+    expect(within(demoEntry).queryByText(/Step \d of 5 open/u)).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveActorBWorkspace?.({ available: true, workspace: null });
+    });
+    expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+    expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Fixed local demo");
+
+    const failingClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockRejectedValue(new Error("offline")),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    view.rerender(
+      caseProofPage({
+        trialWorkspaceClient: failingClient,
+        trialWorkspaceActorKey: "actor-c",
+        canManageTrialWorkspace: true
+      })
+    );
+    expect(await within(runtime).findByText("Status unavailable")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Demo packet inbox closed")).toBeInTheDocument();
+  });
+
+  it("does not carry runtime-create draft intent into a different actor workspace", async () => {
+    let resolveActorASummaries:
+      | ((value: {
+          available: boolean;
+          workspaceId: string | null;
+          summaries: readonly CaseProofSyntheticTrialCaseSummary[];
+        }) => void)
+      | null = null;
+    const actorBWorkspace: CaseProofSyntheticTrialWorkspace = {
+      ...activeWorkspace,
+      workspaceId: "22222222-2222-4222-8222-222222222222"
+    };
+    const actorAClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveActorASummaries = resolve;
+          })
+      ),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        workspace: activeWorkspace,
+        created: true
+      }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const actorBClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: actorBWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(
+        actorBWorkspace.workspaceId
+      ),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const view = renderCaseProofPage({
+      trialWorkspaceClient: actorAClient,
+      trialWorkspaceActorKey: "actor-a",
+      canManageTrialWorkspace: true
+    });
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    fireEvent.click(await within(runtime).findByRole("button", { name: "Create synthetic workspace" }));
+    expect(await within(runtime).findByText("Workspace active")).toBeInTheDocument();
+
+    view.rerender(
+      caseProofPage({
+        trialWorkspaceClient: actorBClient,
+        trialWorkspaceActorKey: "actor-b",
+        canManageTrialWorkspace: true
+      })
+    );
+    expect(await within(runtime).findByText("Workspace active")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Synthetic demo packet inbox")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Prepared synthetic workspace entry preview" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Entry preview not prepared")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveActorASummaries?.({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        summaries: activeWorkspaceCaseSummaries
+      });
+    });
+    expect(
+      screen.queryByRole("region", { name: "Prepared synthetic workspace entry preview" })
+    ).not.toBeInTheDocument();
+  });
+
   it("shows an empty saved onboarding checklist for an active synthetic workspace", async () => {
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
@@ -315,6 +471,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const savedProgress = onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1);
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialOnboardingProgress: vi
@@ -447,6 +604,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     let resolveActorAProgress: ((value: { available: boolean; progress: CaseProofSyntheticTrialOnboardingProgress }) => void) | null = null;
     const actorAClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockImplementation(
@@ -570,6 +728,7 @@ describe("CaseProof synthetic trial workbench page", () => {
   it("prepares, reviews, and resets an internal synthetic invite preview without delivery state", async () => {
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialInvitePreview: vi.fn().mockResolvedValue({
@@ -650,6 +809,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       | null = null;
     const actorAClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialInvitePreview: vi.fn().mockImplementation(
@@ -660,6 +820,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     };
     const actorBClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: replacementWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(
+        replacementWorkspace.workspaceId
+      ),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: replacementWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialInvitePreview: vi.fn()
@@ -695,6 +858,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const replacementWorkspaceId = "55555555-5555-4555-8555-555555555555";
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialInvitePreview: vi.fn().mockResolvedValue({
@@ -723,6 +887,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       | null = null;
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ workspace: activeWorkspace, created: false }),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined),
       getCaseProofSyntheticTrialInvitePreview: vi.fn().mockImplementation(
@@ -771,21 +936,22 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(needsInfoFilter);
     expect(needsInfoFilter).toHaveFocus();
     expect(within(inbox).getAllByRole("button")).toHaveLength(1);
-    expect(within(inbox).queryByRole("button", { name: "Open SYN-TRIAL-001" })).not.toBeInTheDocument();
-    expect(within(detail).getByRole("heading", { name: "SYN-TRIAL-002" })).toBeInTheDocument();
-    expect(within(detail).getByText("Finish note needs detail")).toBeInTheDocument();
-    expect(within(detail).getByText("Blocked by missing information")).toBeInTheDocument();
-    expect(within(detail).getByText("Clinic follow-up needed")).toBeInTheDocument();
+    expect(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" })).toBeInTheDocument();
+    expect(within(inbox).queryByRole("button", { name: "Open SYN-TRIAL-002" })).not.toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { name: "Demo crown readiness review" })).toBeInTheDocument();
+    expect(within(detail).getByText("Readiness detail needs review")).toBeInTheDocument();
+    expect(within(detail).getByText("Waiting for missing information")).toBeInTheDocument();
+    expect(within(detail).getByText("Trial reviewer follow-up")).toBeInTheDocument();
     const needsInformationJourney = within(detail).getByLabelText("Selected packet journey");
     expect(within(needsInformationJourney).getAllByRole("listitem")).toHaveLength(5);
     expect(within(needsInformationJourney).getByText("Current step")).toBeInTheDocument();
 
-    fireEvent.click(within(filters).getByRole("button", { name: "Blocked 1" }));
+    fireEvent.click(within(filters).getByRole("button", { name: "Reference 1" }));
     expect(within(inbox).getAllByRole("button")).toHaveLength(1);
-    expect(within(detail).getByRole("heading", { name: "SYN-TRIAL-003" })).toBeInTheDocument();
-    expect(within(detail).getByText("Blocked by route gate")).toBeInTheDocument();
-    expect(within(detail).getByText("Owner route review")).toBeInTheDocument();
-    expect(within(detail).getByText("Owner review")).toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { name: "Completed demo reference" })).toBeInTheDocument();
+    expect(within(detail).getByText("Reference only; no route action")).toBeInTheDocument();
+    expect(within(detail).getByText("Completed synthetic reference")).toBeInTheDocument();
+    expect(within(detail).getAllByText("Reference complete").length).toBeGreaterThan(0);
 
     fireEvent.click(within(filters).getByRole("button", { name: "All 3" }));
     expect(within(inbox).getAllByRole("button")).toHaveLength(3);
@@ -881,6 +1047,7 @@ describe("CaseProof synthetic trial workbench page", () => {
         available: true,
         workspace: activeWorkspace
       }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn(),
       resetCaseProofSyntheticTrialWorkspace: vi.fn()
     };
@@ -1004,7 +1171,8 @@ describe("CaseProof synthetic trial workbench page", () => {
     await within(runtime).findByText("Workspace active");
     const caseSummaries = screen.getByRole("region", { name: "Workspace case summaries" });
     expect(await within(caseSummaries).findByText("3 isolated summaries")).toBeInTheDocument();
-    expect(within(caseSummaries).getByText("1. Demo crown readiness review")).toBeInTheDocument();
+    const inbox = screen.getByLabelText("Synthetic demo packet inbox");
+    expect(within(inbox).getByText("Demo crown readiness review")).toBeInTheDocument();
     fireEvent.click(within(runtime).getByRole("button", { name: "Start staging rehearsal" }));
     const rehearsal = screen.getByRole("region", {
       name: "CaseProof controlled staging demo readiness surface"
@@ -1019,11 +1187,14 @@ describe("CaseProof synthetic trial workbench page", () => {
         canManageTrialWorkspace: true
       })
     );
-    expect(within(caseSummaries).queryByText("1. Demo crown readiness review")).not.toBeInTheDocument();
-    expect(within(caseSummaries).getByText("Workspace required")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument()
+    );
+    expect(await within(caseSummaries).findByText("Summaries unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Demo packet inbox closed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start staging rehearsal" })).not.toBeInTheDocument();
     await within(screen.getByLabelText("Synthetic workspace runtime")).findByText("Workspace active");
-    expect(within(rehearsal).getByText("Ready")).toBeInTheDocument();
+    expect(within(rehearsal).getByText("Summaries unavailable")).toBeInTheDocument();
     expect(within(rehearsal).getByText("0 of 4 complete")).toBeInTheDocument();
     expect(within(rehearsal).getAllByRole("checkbox")[0]).not.toBeChecked();
   });
@@ -1094,8 +1265,50 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     const caseSummaries = screen.getByRole("region", { name: "Workspace case summaries" });
     await within(screen.getByLabelText("Synthetic workspace runtime")).findByText("Workspace active");
-    expect(within(caseSummaries).queryByText("1. Demo crown readiness review")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument()
+    );
+    expect(await within(caseSummaries).findByText("Summaries unavailable")).toBeInTheDocument();
     expect(actorBClient.getCaseProofSyntheticTrialCaseSummaries).toHaveBeenCalled();
+  });
+
+  it("closes the active workspace inbox when scoped summary integrity fails", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        summaries: [
+          activeWorkspaceCaseSummaries[0]!,
+          { ...activeWorkspaceCaseSummaries[1]!, summaryId: activeWorkspaceCaseSummaries[0]!.summaryId },
+          activeWorkspaceCaseSummaries[2]!
+        ]
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const summaryStatus = screen.getByRole("region", { name: "Workspace case summaries" });
+    expect(await within(summaryStatus).findByText("Summary integrity failed")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Demo packet inbox closed")).toBeInTheDocument();
+    expect(screen.getByText("Workspace workflow unavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start staging rehearsal" })).not.toBeInTheDocument();
+    const invite = screen.getByRole("region", { name: "Internal synthetic invite simulation" });
+    expect(within(invite).getAllByText("Summaries unavailable").length).toBeGreaterThan(0);
+    expect(within(invite).queryByRole("button", { name: "Prepare internal preview" })).not.toBeInTheDocument();
+    const staging = screen.getByRole("region", {
+      name: "CaseProof controlled staging demo readiness surface"
+    });
+    expect(within(staging).getByText("Summaries unavailable")).toBeInTheDocument();
+    const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(within(demoEntry).getByRole("button", { name: "Demo unavailable" })).toBeDisabled();
+    expect(document.body.textContent).not.toContain(activeWorkspaceCaseSummaries[0]!.summaryId);
   });
 
   it("defaults to one focused trial run, starts in one action, and keeps the catalogue secondary", () => {
@@ -1129,11 +1342,11 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     const readout = within(guidedReview).getByRole("region", { name: "Synthetic trial terminal readout" });
     expect(within(readout).getByRole("heading", { name: "Synthetic Trial Readout" })).toBeInTheDocument();
-    expect(within(readout).getAllByText("Ready for review")).toHaveLength(2);
-    expect(within(readout).getByText("No missing items")).toBeInTheDocument();
-    expect(within(readout).getByText("Draft preview only")).toBeInTheDocument();
-    expect(within(readout).getByText("Pending human review")).toBeInTheDocument();
-    expect(within(readout).getByText("Review packet evidence")).toBeInTheDocument();
+    expect(within(readout).getAllByText("Needs information")).toHaveLength(2);
+    expect(within(readout).getByText("Readiness detail needs review")).toBeInTheDocument();
+    expect(within(readout).getByText("Waiting for missing information")).toBeInTheDocument();
+    expect(within(readout).getByText("Trial reviewer follow-up")).toBeInTheDocument();
+    expect(within(readout).getByText("Review the missing-information cue")).toBeInTheDocument();
     expect(within(guidedReview).getByRole("button", { name: "Open reference readout" })).toBeInTheDocument();
 
     expect(storageWrite).not.toHaveBeenCalled();
@@ -1147,7 +1360,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(screen.getByRole("region", { name: "CaseProof module sections" })).toBeInTheDocument();
   });
 
-  it("carries a route-blocked synthetic packet through the same terminal readout", () => {
+  it("carries a completed synthetic reference through the same terminal readout", () => {
     renderCaseProofPage({ referenceView: false });
     const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
@@ -1160,11 +1373,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     }
 
     const readout = within(guidedReview).getByRole("region", { name: "Synthetic trial terminal readout" });
-    expect(within(readout).getAllByText("Route blocked")).toHaveLength(2);
+    expect(within(readout).getAllByText("Reference complete")).toHaveLength(2);
     expect(within(readout).getByText("No missing items")).toBeInTheDocument();
-    expect(within(readout).getByText("Blocked by route gate")).toBeInTheDocument();
-    expect(within(readout).getByText("Owner route review")).toBeInTheDocument();
-    expect(within(readout).getByText("Review lab-directory and route gates")).toBeInTheDocument();
+    expect(within(readout).getByText("Reference only; no route action")).toBeInTheDocument();
+    expect(within(readout).getByText("Completed synthetic reference")).toBeInTheDocument();
+    expect(within(readout).getByText("Use as a read-only reference")).toBeInTheDocument();
   });
 
   it("prepares a workspace entry preview and runs a focus-safe demo without side effects", () => {
@@ -1236,7 +1449,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       })
     ).toHaveFocus();
     expect(within(guidedReview).getByRole("progressbar")).toHaveValue(2);
-    expect(within(guidedReview).getByText("4 of 4 required items present")).toBeInTheDocument();
+    expect(within(guidedReview).getByText("3 of 4 required items present")).toBeInTheDocument();
 
     fireEvent.click(within(guidedReview).getByRole("button", { name: "Open guided step 4: Route draft" }));
     expect(
@@ -1278,11 +1491,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     expect(terminalReadout).toHaveFocus();
     expect(within(terminalReadout).getByRole("heading", { name: "Synthetic Trial Readout" })).toBeInTheDocument();
-    expect(within(terminalReadout).getAllByText("Needs information")).toHaveLength(2);
-    expect(within(terminalReadout).getByText("Finish note needs detail")).toBeInTheDocument();
-    expect(within(terminalReadout).getByText("Blocked by missing information")).toBeInTheDocument();
-    expect(within(terminalReadout).getByText("Clinic follow-up needed")).toBeInTheDocument();
-    expect(within(terminalReadout).getByText("Review missing-information draft")).toBeInTheDocument();
+    expect(within(terminalReadout).getAllByText("Ready for review")).toHaveLength(2);
+    expect(within(terminalReadout).getByText("No missing items")).toBeInTheDocument();
+    expect(within(terminalReadout).getByText("Draft preview only")).toBeInTheDocument();
+    expect(within(terminalReadout).getByText("Pending human review")).toBeInTheDocument();
+    expect(within(terminalReadout).getByText("Review the synthetic summary evidence")).toBeInTheDocument();
     expect(
       within(restartedReview).getByText(
         "Demo progress is session-only; no invite, packet, route, approval, or review decision is created."
@@ -1711,6 +1924,53 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(xhrOpen).not.toHaveBeenCalled();
     expect(openWindow).not.toHaveBeenCalled();
     expect(workbench.querySelector("a,input,select,textarea,form")).toBeNull();
+  });
+
+  it("keeps a browser-local saved checkpoint out of an actor-scoped workspace", async () => {
+    window.localStorage.setItem(
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 2,
+        packetLabel: "SYN-TRIAL-002",
+        savedAt: "2026-07-12T12:00:00.000Z",
+        guidedStepIndex: 3
+      })
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+
+    renderCaseProofPage({
+      persistenceEnabled: true,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByLabelText("Synthetic demo packet inbox");
+    const workspacePreview = within(workbench).getByRole("region", {
+      name: "Synthetic trial workspace draft"
+    });
+    expect(
+      within(workspacePreview).getByText(
+        "Browser-local draft progress is isolated to the fixed local demo and is not applied to an actor-scoped workspace."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workspacePreview).queryByRole("region", { name: "Saved synthetic trial workspace draft" })
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    const prepared = within(workspacePreview).getByRole("region", {
+      name: "Prepared synthetic workspace entry preview"
+    });
+    expect(within(prepared).queryByRole("button", { name: "Save draft locally" })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY)).not.toBeNull();
   });
 
   it("continues a saved guided demo after reload and keeps final-step state non-operative", () => {

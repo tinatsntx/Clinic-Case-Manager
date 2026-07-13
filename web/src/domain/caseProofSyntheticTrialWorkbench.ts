@@ -1,9 +1,11 @@
+import type { CaseProofSyntheticTrialCaseSummary } from "../types";
+
 export type CaseProofSyntheticWorkbenchTone = "good" | "warn" | "neutral";
 export type CaseProofSyntheticWorkbenchFilter =
   | "all"
   | "ready"
   | "needs_information"
-  | "route_blocked";
+  | "reference_complete";
 export type CaseProofSyntheticWorkbenchJourneyStepStatus = CaseProofSyntheticWorkbenchTone;
 
 export interface CaseProofSyntheticWorkbenchJourneyStep {
@@ -30,9 +32,11 @@ export interface CaseProofSyntheticWorkbenchRequirement {
 
 export interface CaseProofSyntheticWorkbenchPacket {
   readonly packetLabel: string;
+  readonly summaryLabel: string;
   readonly clinicLabel: string;
   readonly labLabel: string;
   readonly caseTypeLabel: string;
+  readonly priorityLabel: string;
   readonly stageLabel: string;
   readonly readinessLabel: string;
   readonly tone: CaseProofSyntheticWorkbenchTone;
@@ -48,74 +52,116 @@ export interface CaseProofSyntheticWorkbenchSummary {
   readonly total: number;
   readonly readyForReview: number;
   readonly needsInformation: number;
-  readonly routeBlocked: number;
+  readonly referenceComplete: number;
 }
 
 const syntheticPackets: readonly CaseProofSyntheticWorkbenchPacket[] = Object.freeze([
   freezePacket({
     packetLabel: "SYN-TRIAL-001",
+    summaryLabel: "Demo crown readiness review",
     clinicLabel: "Synthetic Clinic A",
     labLabel: "Synthetic Lab Alpha",
-    caseTypeLabel: "Alignment check",
-    stageLabel: "Intake complete",
+    caseTypeLabel: "Crown",
+    priorityLabel: "Urgent",
+    stageLabel: "Needs review",
+    readinessLabel: "Needs information",
+    tone: "warn",
+    missingInfoLabel: "Readiness detail needs review",
+    exchangeDraftLabel: "Waiting for missing information",
+    humanReviewLabel: "Trial reviewer follow-up",
+    nextAction: "Review the missing-information cue",
+    journey: journeySteps("needs_information"),
+    requirements: [
+      requirement("scope", "Synthetic scope", "Workspace-scoped synthetic summary", "Present", "good"),
+      requirement("case-type", "Case type", "Crown demo category", "Present", "good"),
+      requirement("workflow", "Workflow status", "Needs review", "Present", "good"),
+      requirement("readiness", "Readiness detail", "Human detail review required", "Needs review", "warn")
+    ]
+  }),
+  freezePacket({
+    packetLabel: "SYN-TRIAL-002",
+    summaryLabel: "Demo bridge route review",
+    clinicLabel: "Synthetic Clinic B",
+    labLabel: "Synthetic Lab Beta",
+    caseTypeLabel: "Bridge",
+    priorityLabel: "Routine",
+    stageLabel: "Ready",
     readinessLabel: "Ready for review",
     tone: "good",
     missingInfoLabel: "No missing items",
     exchangeDraftLabel: "Draft preview only",
     humanReviewLabel: "Pending human review",
-    nextAction: "Review packet evidence",
+    nextAction: "Review the synthetic summary evidence",
     journey: journeySteps("ready"),
     requirements: [
-      requirement("scope", "Scope card", "Synthetic scope card attached", "Present", "good"),
-      requirement("finish", "Finish note", "Synthetic finish note attached", "Present", "good"),
-      requirement("timeline", "Timeline note", "Synthetic timeline note attached", "Present", "good"),
-      requirement("handoff", "Handoff note", "Synthetic handoff note attached", "Present", "good")
-    ]
-  }),
-  freezePacket({
-    packetLabel: "SYN-TRIAL-002",
-    clinicLabel: "Synthetic Clinic B",
-    labLabel: "Synthetic Lab Beta",
-    caseTypeLabel: "Estimate check",
-    stageLabel: "Waiting on details",
-    readinessLabel: "Needs information",
-    tone: "warn",
-    missingInfoLabel: "Finish note needs detail",
-    exchangeDraftLabel: "Blocked by missing information",
-    humanReviewLabel: "Clinic follow-up needed",
-    nextAction: "Review missing-information draft",
-    journey: journeySteps("needs_information"),
-    requirements: [
-      requirement("scope", "Scope card", "Synthetic scope card attached", "Present", "good"),
-      requirement("finish", "Finish note", "Synthetic finish note awaiting detail", "Missing detail", "warn"),
-      requirement("timeline", "Timeline note", "Synthetic timeline note attached", "Present", "good"),
-      requirement("handoff", "Handoff note", "Synthetic handoff note attached", "Present", "good")
+      requirement("scope", "Synthetic scope", "Workspace-scoped synthetic summary", "Present", "good"),
+      requirement("case-type", "Case type", "Bridge demo category", "Present", "good"),
+      requirement("workflow", "Workflow status", "Ready", "Present", "good"),
+      requirement("readiness", "Readiness detail", "Ready for human review", "Present", "good")
     ]
   }),
   freezePacket({
     packetLabel: "SYN-TRIAL-003",
+    summaryLabel: "Completed demo reference",
     clinicLabel: "Synthetic Clinic C",
     labLabel: "Synthetic Lab Gamma",
-    caseTypeLabel: "Exception check",
-    stageLabel: "Route paused",
-    readinessLabel: "Route blocked",
+    caseTypeLabel: "Night guard",
+    priorityLabel: "Routine",
+    stageLabel: "Completed",
+    readinessLabel: "Reference complete",
     tone: "neutral",
     missingInfoLabel: "No missing items",
-    exchangeDraftLabel: "Blocked by route gate",
-    humanReviewLabel: "Owner route review",
-    nextAction: "Review lab-directory and route gates",
-    journey: journeySteps("route_blocked"),
+    exchangeDraftLabel: "Reference only; no route action",
+    humanReviewLabel: "Completed synthetic reference",
+    nextAction: "Use as a read-only reference",
+    journey: journeySteps("reference_complete"),
     requirements: [
-      requirement("scope", "Scope card", "Synthetic scope card attached", "Present", "good"),
-      requirement("finish", "Finish note", "Synthetic finish note attached", "Present", "good"),
-      requirement("timeline", "Timeline note", "Synthetic timeline note attached", "Present", "good"),
-      requirement("handoff", "Handoff note", "Synthetic handoff note attached", "Present", "good")
+      requirement("scope", "Synthetic scope", "Workspace-scoped synthetic summary", "Present", "good"),
+      requirement("case-type", "Case type", "Night guard demo category", "Present", "good"),
+      requirement("workflow", "Workflow status", "Completed", "Present", "good"),
+      requirement("readiness", "Readiness detail", "Completed synthetic reference", "Present", "good")
     ]
   })
 ]);
 
 export function getSyntheticCaseProofTrialPackets(): readonly CaseProofSyntheticWorkbenchPacket[] {
   return Object.freeze(syntheticPackets.map((packet) => freezePacket(copyPacket(packet))));
+}
+
+export function mapSyntheticCaseProofTrialSummariesToPackets(
+  summaries: readonly CaseProofSyntheticTrialCaseSummary[]
+): readonly CaseProofSyntheticWorkbenchPacket[] {
+  if (summaries.length !== syntheticPackets.length) {
+    return Object.freeze([]);
+  }
+
+  const ordered = [...summaries].sort((left, right) => left.displayOrder - right.displayOrder);
+  const summaryIds = new Set<string>();
+  const packets: CaseProofSyntheticWorkbenchPacket[] = [];
+
+  for (const [index, summary] of ordered.entries()) {
+    const expectedDisplayOrder = index + 1;
+    if (
+      summary.displayOrder !== expectedDisplayOrder ||
+      !isBoundedText(summary.summaryId, 128) ||
+      summaryIds.has(summary.summaryId) ||
+      !isBoundedText(summary.summaryLabel, 120) ||
+      !isBoundedText(summary.caseType, 80) ||
+      !["needs_review", "ready", "completed"].includes(summary.workflowStatus) ||
+      !["routine", "urgent", "rush"].includes(summary.priority) ||
+      !["missing_information", "ready_for_review", "reference_complete"].includes(
+        summary.readinessStatus
+      ) ||
+      !isConsistentSummaryStatus(summary)
+    ) {
+      return Object.freeze([]);
+    }
+
+    summaryIds.add(summary.summaryId);
+    packets.push(packetFromSummary(summary, syntheticPackets[index]!));
+  }
+
+  return Object.freeze(packets.map((packet) => freezePacket(packet)));
 }
 
 export function filterSyntheticCaseProofTrialPackets(
@@ -134,7 +180,7 @@ export function filterSyntheticCaseProofTrialPackets(
             return packet.readinessLabel === "Needs information";
           }
 
-          return packet.readinessLabel === "Route blocked";
+          return packet.readinessLabel === "Reference complete";
         });
 
   return Object.freeze(filtered.map((packet) => freezePacket(copyPacket(packet))));
@@ -183,7 +229,7 @@ export function getSyntheticCaseProofGuidedReviewSteps(
         ? "Draft route evidence is visible for review."
         : packet.readinessLabel === "Needs information"
           ? "Route review waits for the missing-information follow-up."
-          : "Route status remains blocked for owner review."
+          : "This completed reference remains read-only with no route action."
     ),
     guidedReviewStep(
       packet,
@@ -202,7 +248,7 @@ export function summarizeSyntheticCaseProofTrialPackets(
     total: packets.length,
     readyForReview: 0,
     needsInformation: 0,
-    routeBlocked: 0
+    referenceComplete: 0
   };
 
   for (const packet of packets) {
@@ -210,12 +256,104 @@ export function summarizeSyntheticCaseProofTrialPackets(
       summary.readyForReview += 1;
     } else if (packet.readinessLabel === "Needs information") {
       summary.needsInformation += 1;
-    } else if (packet.readinessLabel === "Route blocked") {
-      summary.routeBlocked += 1;
+    } else if (packet.readinessLabel === "Reference complete") {
+      summary.referenceComplete += 1;
     }
   }
 
   return Object.freeze(summary);
+}
+
+function packetFromSummary(
+  summary: CaseProofSyntheticTrialCaseSummary,
+  template: CaseProofSyntheticWorkbenchPacket
+): CaseProofSyntheticWorkbenchPacket {
+  const workflowLabel =
+    summary.workflowStatus === "needs_review"
+      ? "Needs review"
+      : summary.workflowStatus === "ready"
+        ? "Ready"
+        : "Completed";
+  const priorityLabel =
+    summary.priority === "rush" ? "Rush" : summary.priority === "urgent" ? "Urgent" : "Routine";
+  const sharedRequirements: readonly CaseProofSyntheticWorkbenchRequirement[] = [
+    requirement("scope", "Synthetic scope", "Workspace-scoped synthetic summary", "Present", "good"),
+    requirement("case-type", "Case type", `${summary.caseType} demo category`, "Present", "good"),
+    requirement("workflow", "Workflow status", workflowLabel, "Present", "good")
+  ];
+
+  if (summary.readinessStatus === "missing_information") {
+    return {
+      ...template,
+      summaryLabel: summary.summaryLabel,
+      caseTypeLabel: summary.caseType,
+      priorityLabel,
+      stageLabel: workflowLabel,
+      readinessLabel: "Needs information",
+      tone: "warn",
+      missingInfoLabel: "Readiness detail needs review",
+      exchangeDraftLabel: "Waiting for missing information",
+      humanReviewLabel: "Trial reviewer follow-up",
+      nextAction: "Review the missing-information cue",
+      journey: journeySteps("needs_information"),
+      requirements: [
+        ...sharedRequirements,
+        requirement("readiness", "Readiness detail", "Human detail review required", "Needs review", "warn")
+      ]
+    };
+  }
+
+  if (summary.readinessStatus === "ready_for_review") {
+    return {
+      ...template,
+      summaryLabel: summary.summaryLabel,
+      caseTypeLabel: summary.caseType,
+      priorityLabel,
+      stageLabel: workflowLabel,
+      readinessLabel: "Ready for review",
+      tone: "good",
+      missingInfoLabel: "No missing items",
+      exchangeDraftLabel: "Draft preview only",
+      humanReviewLabel: "Pending human review",
+      nextAction: "Review the synthetic summary evidence",
+      journey: journeySteps("ready"),
+      requirements: [
+        ...sharedRequirements,
+        requirement("readiness", "Readiness detail", "Ready for human review", "Present", "good")
+      ]
+    };
+  }
+
+  return {
+    ...template,
+    summaryLabel: summary.summaryLabel,
+    caseTypeLabel: summary.caseType,
+    priorityLabel,
+    stageLabel: workflowLabel,
+    readinessLabel: "Reference complete",
+    tone: "neutral",
+    missingInfoLabel: "No missing items",
+    exchangeDraftLabel: "Reference only; no route action",
+    humanReviewLabel: "Completed synthetic reference",
+    nextAction: "Use as a read-only reference",
+    journey: journeySteps("reference_complete"),
+    requirements: [
+      ...sharedRequirements,
+      requirement("readiness", "Readiness detail", "Completed synthetic reference", "Present", "good")
+    ]
+  };
+}
+
+function isBoundedText(value: unknown, maximumLength: number): value is string {
+  return typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= maximumLength;
+}
+
+function isConsistentSummaryStatus(summary: CaseProofSyntheticTrialCaseSummary): boolean {
+  return (
+    (summary.workflowStatus === "needs_review" && summary.readinessStatus === "missing_information") ||
+    (summary.workflowStatus === "ready" && summary.readinessStatus === "ready_for_review") ||
+    (summary.workflowStatus === "completed" && summary.readinessStatus === "reference_complete")
+  );
 }
 
 function requirement(
@@ -261,8 +399,8 @@ function journeySteps(
     journeyStep("intake", "Intake", "Complete", "good"),
     journeyStep("evidence", "Packet evidence", "Complete", "good"),
     journeyStep("missing", "Missing information", "Clear", "good"),
-    journeyStep("route", "Route draft", "Blocked", "warn"),
-    journeyStep("review", "Human review", "Owner review", "warn")
+    journeyStep("route", "Route draft", "Not applicable", "neutral"),
+    journeyStep("review", "Human review", "Reference complete", "neutral")
   ]);
 }
 

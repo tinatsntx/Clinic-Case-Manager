@@ -1409,10 +1409,12 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workbench).getByRole("button", { name: "Reset workspace" })).toBeInTheDocument();
     const caseSummaries = within(workbench).getByRole("region", { name: "Workspace case summaries" });
     expect(await within(caseSummaries).findByText("3 isolated summaries")).toBeInTheDocument();
-    expect(within(caseSummaries).getByText("1. Demo crown readiness review")).toBeInTheDocument();
-    expect(within(caseSummaries).getByText("2. Demo bridge route review")).toBeInTheDocument();
-    expect(within(caseSummaries).getByText("3. Completed demo reference")).toBeInTheDocument();
-    expect(caseSummaries.textContent).not.toMatch(/SYNTHETIC,|doctor case|raw-row|do-not-return/i);
+    const inbox = within(workbench).getByLabelText("Synthetic demo packet inbox");
+    expect(within(inbox).getByText("Demo crown readiness review")).toBeInTheDocument();
+    expect(within(inbox).getByText("Demo bridge route review")).toBeInTheDocument();
+    expect(within(inbox).getByText("Completed demo reference")).toBeInTheDocument();
+    expect(inbox).toHaveTextContent("Actor-scoped workspace");
+    expect(inbox.textContent).not.toMatch(/SYNTHETIC,|doctor case|raw-row|do-not-return/i);
     expect(api.getCaseProofSyntheticTrialCaseSummaries).toHaveBeenCalledTimes(1);
 
     await userEvent.click(within(workbench).getByRole("button", { name: "Reset workspace" }));
@@ -1511,9 +1513,11 @@ describe("Clinic Case Manager web app", () => {
     const selectedPacketDetail = within(workbench).getByRole("region", {
       name: "Selected synthetic packet detail"
     });
-    expect(within(selectedPacketDetail).getByRole("heading", { name: "SYN-TRIAL-001" })).toBeInTheDocument();
-    expect(within(selectedPacketDetail).getByText("Pending human review")).toBeInTheDocument();
-    expect(within(selectedPacketDetail).getByText("Review packet evidence")).toBeInTheDocument();
+    expect(
+      within(selectedPacketDetail).getByRole("heading", { name: "Demo crown readiness review" })
+    ).toBeInTheDocument();
+    expect(within(selectedPacketDetail).getByText("Trial reviewer follow-up")).toBeInTheDocument();
+    expect(within(selectedPacketDetail).getByText("Review the missing-information cue")).toBeInTheDocument();
     const selectedPacketJourney = within(selectedPacketDetail).getByLabelText("Selected packet journey");
     expect(within(selectedPacketJourney).getByRole("heading", { name: "Packet journey" })).toBeInTheDocument();
     expect(within(selectedPacketJourney).getAllByRole("listitem")).toHaveLength(5);

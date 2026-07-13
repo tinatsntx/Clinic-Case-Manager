@@ -221,9 +221,15 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       .mockResolvedValueOnce(response(200, {
         workspaceId: workspace.workspaceId,
         summaries: [caseSummaries[1], caseSummaries[0], caseSummaries[2]]
+      }))
+      .mockResolvedValueOnce(response(200, {
+        workspaceId: workspace.workspaceId,
+        summaries: caseSummaries.map((summary, index) =>
+          index === 1 ? { ...summary, workflowStatus: "completed" } : summary
+        )
       }));
 
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       await expect(makeClient().getCaseProofSyntheticTrialCaseSummaries!()).rejects.toThrow(
         "Malformed synthetic trial case summary response"
       );

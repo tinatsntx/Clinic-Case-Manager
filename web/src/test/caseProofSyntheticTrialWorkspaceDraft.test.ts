@@ -18,9 +18,9 @@ describe("CaseProof synthetic trial workspace draft", () => {
       "SYN-TRIAL-003"
     ]);
     expect(drafts.map((draft) => draft.readinessLabel)).toEqual([
-      "Ready for review",
       "Needs information",
-      "Route blocked"
+      "Ready for review",
+      "Reference complete"
     ]);
     expect(drafts.every((draft) => draft.phase === "preview_ready")).toBe(true);
     expect(drafts.every((draft) => draft.checklist.length === 4)).toBe(true);

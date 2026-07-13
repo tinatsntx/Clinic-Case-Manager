@@ -3,6 +3,7 @@ import {
   filterSyntheticCaseProofTrialPackets,
   getSyntheticCaseProofGuidedReviewSteps,
   getSyntheticCaseProofTrialPackets,
+  mapSyntheticCaseProofTrialSummariesToPackets,
   summarizeSyntheticCaseProofTrialPackets
 } from "../domain/caseProofSyntheticTrialWorkbench";
 
@@ -15,14 +16,14 @@ describe("CaseProof synthetic trial workbench", () => {
       total: 3,
       readyForReview: 1,
       needsInformation: 1,
-      routeBlocked: 1
+      referenceComplete: 1
     });
     expect(packets.map((packet) => packet.readinessLabel)).toEqual([
-      "Ready for review",
       "Needs information",
-      "Route blocked"
+      "Ready for review",
+      "Reference complete"
     ]);
-    expect(packets.map((packet) => packet.tone)).toEqual(["good", "warn", "neutral"]);
+    expect(packets.map((packet) => packet.tone)).toEqual(["warn", "good", "neutral"]);
     expect(packets.map((packet) => packet.packetLabel)).toEqual([
       "SYN-TRIAL-001",
       "SYN-TRIAL-002",
@@ -34,9 +35,9 @@ describe("CaseProof synthetic trial workbench", () => {
       ["Intake", "Packet evidence", "Missing information", "Route draft", "Human review"]
     ]);
     expect(packets.map((packet) => packet.journey.map((step) => step.tone))).toEqual([
-      ["good", "good", "good", "neutral", "warn"],
       ["good", "warn", "warn", "neutral", "neutral"],
-      ["good", "good", "good", "warn", "warn"]
+      ["good", "good", "good", "neutral", "warn"],
+      ["good", "good", "good", "neutral", "neutral"]
     ]);
     expect(packets.every((packet) => packet.requirements.length === 4)).toBe(true);
     expect(packets.every((packet) => packet.journey.length === 5)).toBe(true);
@@ -76,17 +77,17 @@ describe("CaseProof synthetic trial workbench", () => {
     const all = filterSyntheticCaseProofTrialPackets(source, "all");
     const ready = filterSyntheticCaseProofTrialPackets(source, "ready");
     const needsInformation = filterSyntheticCaseProofTrialPackets(source, "needs_information");
-    const routeBlocked = filterSyntheticCaseProofTrialPackets(source, "route_blocked");
+    const referenceComplete = filterSyntheticCaseProofTrialPackets(source, "reference_complete");
 
     expect(all).toHaveLength(3);
-    expect(ready.map((packet) => packet.packetLabel)).toEqual(["SYN-TRIAL-001"]);
-    expect(needsInformation.map((packet) => packet.packetLabel)).toEqual(["SYN-TRIAL-002"]);
-    expect(routeBlocked.map((packet) => packet.packetLabel)).toEqual(["SYN-TRIAL-003"]);
+    expect(ready.map((packet) => packet.packetLabel)).toEqual(["SYN-TRIAL-002"]);
+    expect(needsInformation.map((packet) => packet.packetLabel)).toEqual(["SYN-TRIAL-001"]);
+    expect(referenceComplete.map((packet) => packet.packetLabel)).toEqual(["SYN-TRIAL-003"]);
     expect(Object.isFrozen(all)).toBe(true);
     expect(Object.isFrozen(ready)).toBe(true);
     expect(Object.isFrozen(needsInformation)).toBe(true);
-    expect(Object.isFrozen(routeBlocked)).toBe(true);
-    expect(ready[0]).not.toBe(source[0]);
+    expect(Object.isFrozen(referenceComplete)).toBe(true);
+    expect(ready[0]).not.toBe(source[1]);
     expect(JSON.stringify(source)).toBe(sourceSnapshot);
   });
 
@@ -99,11 +100,13 @@ describe("CaseProof synthetic trial workbench", () => {
       ["Intake", "Packet evidence", "Missing information", "Route draft", "Human review"],
       ["Intake", "Packet evidence", "Missing information", "Route draft", "Human review"]
     ]);
-    expect(guidedReviews[0]?.[1]?.evidenceLabel).toBe("4 of 4 required items present");
-    expect(guidedReviews[1]?.[1]?.evidenceLabel).toBe("3 of 4 required items present");
-    expect(guidedReviews[1]?.[2]?.evidenceLabel).toBe("Finish note needs detail");
-    expect(guidedReviews[2]?.[3]?.outcomeLabel).toBe("Route status remains blocked for owner review.");
-    expect(guidedReviews[0]?.[4]?.outcomeLabel).toBe("Review packet evidence");
+    expect(guidedReviews[0]?.[1]?.evidenceLabel).toBe("3 of 4 required items present");
+    expect(guidedReviews[1]?.[1]?.evidenceLabel).toBe("4 of 4 required items present");
+    expect(guidedReviews[0]?.[2]?.evidenceLabel).toBe("Readiness detail needs review");
+    expect(guidedReviews[2]?.[3]?.outcomeLabel).toBe(
+      "This completed reference remains read-only with no route action."
+    );
+    expect(guidedReviews[1]?.[4]?.outcomeLabel).toBe("Review the synthetic summary evidence");
 
     for (const steps of guidedReviews) {
       expect(steps).toHaveLength(5);
@@ -122,6 +125,103 @@ describe("CaseProof synthetic trial workbench", () => {
     expect(serialized).not.toMatch(
       /patient|\bphi\b|\bsend\b|\bupload\b|\bAI\b|openai|production|real account|token|email|public link|persistence/i
     );
+  });
+
+  it("maps the exact actor-scoped summary contract into the workbench without exposing row IDs", () => {
+    const packets = mapSyntheticCaseProofTrialSummariesToPackets([
+      {
+        summaryId: "hidden-summary-a",
+        displayOrder: 1,
+        summaryLabel: "Scoped crown review",
+        caseType: "Crown",
+        workflowStatus: "needs_review",
+        priority: "urgent",
+        readinessStatus: "missing_information"
+      },
+      {
+        summaryId: "hidden-summary-b",
+        displayOrder: 2,
+        summaryLabel: "Scoped bridge review",
+        caseType: "Bridge",
+        workflowStatus: "ready",
+        priority: "rush",
+        readinessStatus: "ready_for_review"
+      },
+      {
+        summaryId: "hidden-summary-c",
+        displayOrder: 3,
+        summaryLabel: "Scoped completed reference",
+        caseType: "Night guard",
+        workflowStatus: "completed",
+        priority: "routine",
+        readinessStatus: "reference_complete"
+      }
+    ]);
+
+    expect(packets.map((packet) => packet.summaryLabel)).toEqual([
+      "Scoped crown review",
+      "Scoped bridge review",
+      "Scoped completed reference"
+    ]);
+    expect(packets.map((packet) => packet.priorityLabel)).toEqual(["Urgent", "Rush", "Routine"]);
+    expect(JSON.stringify(packets)).not.toContain("hidden-summary");
+    expect(Object.isFrozen(packets)).toBe(true);
+    expect(Object.isFrozen(packets[0])).toBe(true);
+  });
+
+  it("fails closed on partial, duplicate, or out-of-contract scoped summaries", () => {
+    const valid = [
+      {
+        summaryId: "one",
+        displayOrder: 1,
+        summaryLabel: "One",
+        caseType: "Crown",
+        workflowStatus: "needs_review" as const,
+        priority: "urgent" as const,
+        readinessStatus: "missing_information" as const
+      },
+      {
+        summaryId: "two",
+        displayOrder: 2,
+        summaryLabel: "Two",
+        caseType: "Bridge",
+        workflowStatus: "ready" as const,
+        priority: "routine" as const,
+        readinessStatus: "ready_for_review" as const
+      },
+      {
+        summaryId: "three",
+        displayOrder: 3,
+        summaryLabel: "Three",
+        caseType: "Night guard",
+        workflowStatus: "completed" as const,
+        priority: "routine" as const,
+        readinessStatus: "reference_complete" as const
+      }
+    ];
+
+    expect(mapSyntheticCaseProofTrialSummariesToPackets(valid.slice(0, 2))).toEqual([]);
+    expect(
+      mapSyntheticCaseProofTrialSummariesToPackets([
+        valid[0]!,
+        { ...valid[1]!, summaryId: "one" },
+        valid[2]!
+      ])
+    ).toEqual([]);
+    expect(
+      mapSyntheticCaseProofTrialSummariesToPackets([
+        valid[0]!,
+        { ...valid[1]!, displayOrder: 3 },
+        valid[2]!
+      ])
+    ).toEqual([]);
+    expect(
+      mapSyntheticCaseProofTrialSummariesToPackets([
+        valid[0]!,
+        { ...valid[1]!, workflowStatus: "completed" },
+        valid[2]!
+      ])
+    ).toEqual([]);
   });
 
   it("uses unmistakably synthetic labels and avoids patient, PHI, send, upload, AI, or production language", () => {

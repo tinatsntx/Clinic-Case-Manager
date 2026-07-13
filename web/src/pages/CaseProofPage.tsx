@@ -47,6 +47,7 @@ import {
   filterSyntheticCaseProofTrialPackets,
   getSyntheticCaseProofGuidedReviewSteps,
   getSyntheticCaseProofTrialPackets,
+  mapSyntheticCaseProofTrialSummariesToPackets,
   summarizeSyntheticCaseProofTrialPackets,
   type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
@@ -548,9 +549,8 @@ export function CaseProofPage({
   const humanReviewPreview = getSyntheticCaseProofHumanReviewPreview();
   const humanReviewSummary = summarizeCaseProofHumanReviewPreview(humanReviewPreview);
   const missingInfoRequirements = humanReviewPreview.requirements.filter((item) => item.status === "missing");
-  const syntheticTrialPackets = getSyntheticCaseProofTrialPackets();
-  const firstSyntheticTrialPacket = syntheticTrialPackets[0]!;
-  const syntheticTrialPacketSummary = summarizeSyntheticCaseProofTrialPackets(syntheticTrialPackets);
+  const fallbackSyntheticTrialPackets = getSyntheticCaseProofTrialPackets();
+  const firstSyntheticTrialPacket = fallbackSyntheticTrialPackets[0]!;
   const [trialWorkspacePersistence, setTrialWorkspacePersistence] =
     useState<CaseProofSyntheticTrialWorkspaceDraftPersistenceState>(() =>
       loadSyntheticCaseProofTrialWorkspaceDraft({
@@ -561,7 +561,9 @@ export function CaseProofPage({
   const initialSavedDraftRecord =
     trialWorkspacePersistence.status === "saved" ? trialWorkspacePersistence.record : null;
   const initialSavedPacket = initialSavedDraftRecord
-    ? syntheticTrialPackets.find((packet) => packet.packetLabel === initialSavedDraftRecord.packetLabel)
+    ? fallbackSyntheticTrialPackets.find(
+        (packet) => packet.packetLabel === initialSavedDraftRecord.packetLabel
+      )
     : undefined;
   const [selectedSyntheticPacketLabel, setSelectedSyntheticPacketLabel] = useState(
     initialSavedPacket?.packetLabel ?? firstSyntheticTrialPacket.packetLabel
@@ -574,6 +576,11 @@ export function CaseProofPage({
     );
   const [focusWorkspacePrepareAfterReset, setFocusWorkspacePrepareAfterReset] = useState(false);
   const [focusWorkspaceDraftAfterPersistence, setFocusWorkspaceDraftAfterPersistence] = useState(false);
+  const [pendingRuntimeCreateDraft, setPendingRuntimeCreateDraft] = useState<{
+    client: CaseProofTrialWorkspaceClient;
+    actorKey: string | null;
+    workspaceId: string;
+  } | null>(null);
   const [trialWorkspacePersistenceFeedback, setTrialWorkspacePersistenceFeedback] = useState<string | null>(
     null
   );
@@ -619,17 +626,25 @@ export function CaseProofPage({
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
   canManageTrialWorkspaceRef.current = canManageTrialWorkspace;
-  const onboardingWorkspaceIdRef = useRef<string | null>(
-    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
-  );
-  onboardingWorkspaceIdRef.current =
-    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null;
+  const trialWorkspaceRuntimeMatchesCurrentScope =
+    trialWorkspaceRuntimeScope.client === trialWorkspaceClient &&
+    trialWorkspaceRuntimeScope.actorKey === trialWorkspaceActorKey;
+  const currentTrialWorkspaceRuntime: CaseProofTrialWorkspaceRuntimeState =
+    trialWorkspaceRuntimeMatchesCurrentScope
+      ? trialWorkspaceRuntime
+      : { status: "loading", workspace: null };
+  const activeTrialWorkspaceId =
+    currentTrialWorkspaceRuntime.status === "ready"
+      ? currentTrialWorkspaceRuntime.workspace.workspaceId
+      : null;
+  const onboardingWorkspaceIdRef = useRef<string | null>(activeTrialWorkspaceId);
+  onboardingWorkspaceIdRef.current = activeTrialWorkspaceId;
   const currentOnboardingProgressRuntime: CaseProofOnboardingProgressRuntimeState =
     onboardingProgressScope.client !== trialWorkspaceClient ||
     onboardingProgressScope.actorKey !== trialWorkspaceActorKey ||
     (onboardingProgressRuntime.status === "ready" &&
-      (trialWorkspaceRuntime.status !== "ready" ||
-        onboardingProgressRuntime.progress.workspaceId !== trialWorkspaceRuntime.workspace.workspaceId))
+      (currentTrialWorkspaceRuntime.status !== "ready" ||
+        onboardingProgressRuntime.progress.workspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId))
       ? { status: "loading", progress: null }
       : onboardingProgressRuntime;
   const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
@@ -658,6 +673,29 @@ export function CaseProofPage({
     section.scrollIntoView?.({ behavior: "smooth", block: "start" });
     setPendingModuleSectionTarget(null);
   }, [activeModulePhase, moduleView, pendingModuleSectionTarget]);
+  const actorScopedTrialCaseSummariesRuntime: CaseProofTrialCaseSummaryRuntimeState =
+    trialCaseSummariesRuntime.status === "ready" &&
+    (trialCaseSummariesRuntime.actorKey !== trialWorkspaceActorKey ||
+      activeTrialWorkspaceId === null ||
+      trialCaseSummariesRuntime.workspaceId !== activeTrialWorkspaceId)
+      ? { status: "loading", workspaceId: null, summaries: [] }
+      : trialCaseSummariesRuntime;
+  const actorScopedSyntheticTrialPackets =
+    actorScopedTrialCaseSummariesRuntime.status === "ready"
+      ? mapSyntheticCaseProofTrialSummariesToPackets(actorScopedTrialCaseSummariesRuntime.summaries)
+      : Object.freeze([]);
+  const fixedLocalSyntheticWorkbenchReady =
+    !trialWorkspaceClient ||
+    (trialWorkspaceRuntimeMatchesCurrentScope &&
+      (currentTrialWorkspaceRuntime.status === "empty" ||
+        currentTrialWorkspaceRuntime.status === "unavailable"));
+  const syntheticWorkbenchReady = activeTrialWorkspaceId
+    ? actorScopedSyntheticTrialPackets.length === 3
+    : fixedLocalSyntheticWorkbenchReady;
+  const syntheticTrialPackets =
+    activeTrialWorkspaceId === null || actorScopedSyntheticTrialPackets.length !== 3
+      ? fallbackSyntheticTrialPackets
+      : actorScopedSyntheticTrialPackets;
   const visibleSyntheticTrialPackets = filterSyntheticCaseProofTrialPackets(
     syntheticTrialPackets,
     syntheticWorkbenchFilter
@@ -666,15 +704,11 @@ export function CaseProofPage({
     visibleSyntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
     visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
-  const trialWorkspaceRuntimeMatchesCurrentScope =
-    trialWorkspaceRuntimeScope.client === trialWorkspaceClient &&
-    trialWorkspaceRuntimeScope.actorKey === trialWorkspaceActorKey;
-  const activeTrialWorkspaceId =
-    trialWorkspaceRuntimeMatchesCurrentScope && trialWorkspaceRuntime.status === "ready"
-      ? trialWorkspaceRuntime.workspace.workspaceId
-      : null;
+  const syntheticTrialPacketSummary = summarizeSyntheticCaseProofTrialPackets(
+    syntheticWorkbenchReady ? syntheticTrialPackets : []
+  );
   const syntheticStagingRehearsalScope =
-    activeTrialWorkspaceId && trialWorkspaceActorKey
+    activeTrialWorkspaceId && trialWorkspaceActorKey && syntheticWorkbenchReady
       ? {
           actorKey: trialWorkspaceActorKey,
           workspaceId: activeTrialWorkspaceId,
@@ -691,9 +725,11 @@ export function CaseProofPage({
         : null
       : null;
   const syntheticStagingRehearsalEnabled =
-    canManageTrialWorkspace && syntheticStagingRehearsalScope !== null;
+    canManageTrialWorkspace && syntheticWorkbenchReady && syntheticStagingRehearsalScope !== null;
   const syntheticStagingRehearsalStatus = !canManageTrialWorkspace
     ? "View only"
+    : activeTrialWorkspaceId && !syntheticWorkbenchReady
+      ? "Summaries unavailable"
     : !syntheticStagingRehearsalScope
       ? "Workspace required"
       : currentSyntheticStagingRehearsal?.status === "complete"
@@ -702,14 +738,62 @@ export function CaseProofPage({
           ? "In progress"
           : "Ready";
   const syntheticStagingRehearsalTone: CaseProofTone =
-    !canManageTrialWorkspace || !syntheticStagingRehearsalScope
+    activeTrialWorkspaceId && !syntheticWorkbenchReady
+      ? "danger"
+      : !canManageTrialWorkspace || !syntheticStagingRehearsalScope
       ? "warn"
       : currentSyntheticStagingRehearsal?.status === "complete"
         ? "good"
         : "neutral";
   const selectedSyntheticPacketLabelRef = useRef(selectedSyntheticPacket.packetLabel);
   selectedSyntheticPacketLabelRef.current = selectedSyntheticPacket.packetLabel;
+  const syntheticWorkbenchScopeKey = activeTrialWorkspaceId
+    ? `${trialWorkspaceActorKey ?? "anonymous"}:${activeTrialWorkspaceId}`
+    : "fixed-local-demo";
+  const syntheticWorkbenchScopeKeyRef = useRef(syntheticWorkbenchScopeKey);
+  useEffect(() => {
+    if (syntheticWorkbenchScopeKeyRef.current === syntheticWorkbenchScopeKey) {
+      return;
+    }
+
+    syntheticWorkbenchScopeKeyRef.current = syntheticWorkbenchScopeKey;
+    setSyntheticWorkbenchFilter("all");
+    setSelectedSyntheticPacketLabel(firstSyntheticTrialPacket.packetLabel);
+    setTrialWorkspaceDraft(null);
+    setGuidedReviewPacketLabel(null);
+    setGuidedReviewStepIndex(0);
+    setTrialWorkspacePersistenceFeedback(null);
+  }, [firstSyntheticTrialPacket.packetLabel, syntheticWorkbenchScopeKey]);
+  useEffect(() => {
+    if (!pendingRuntimeCreateDraft) {
+      return;
+    }
+
+    const pendingScopeMatches =
+      pendingRuntimeCreateDraft.client === trialWorkspaceClient &&
+      pendingRuntimeCreateDraft.actorKey === trialWorkspaceActorKey &&
+      pendingRuntimeCreateDraft.workspaceId === activeTrialWorkspaceId;
+    if (!pendingScopeMatches) {
+      setPendingRuntimeCreateDraft(null);
+      return;
+    }
+    if (!syntheticWorkbenchReady) {
+      return;
+    }
+
+    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacket));
+    setFocusWorkspaceDraftAfterPersistence(true);
+    setPendingRuntimeCreateDraft(null);
+  }, [
+    activeTrialWorkspaceId,
+    pendingRuntimeCreateDraft,
+    selectedSyntheticPacket,
+    syntheticWorkbenchReady,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
   const currentSyntheticInvitePreview =
+    syntheticWorkbenchReady &&
     syntheticInvitePreview &&
     activeTrialWorkspaceId === syntheticInvitePreview.workspaceId &&
     selectedSyntheticPacket.packetLabel === syntheticInvitePreview.packetLabel
@@ -717,9 +801,14 @@ export function CaseProofPage({
       : null;
   const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(selectedSyntheticPacket);
   const trialWorkspaceDraftMatchesSelection =
+    syntheticWorkbenchReady &&
     trialWorkspaceDraft?.packetLabel === selectedSyntheticPacket.packetLabel;
+  const browserLocalDraftInScope =
+    activeTrialWorkspaceId === null && fixedLocalSyntheticWorkbenchReady;
   const savedTrialWorkspaceDraft =
-    trialWorkspacePersistence.status === "saved" ? trialWorkspacePersistence.record : null;
+    browserLocalDraftInScope && trialWorkspacePersistence.status === "saved"
+      ? trialWorkspacePersistence.record
+      : null;
   const savedTrialWorkspacePacket = savedTrialWorkspaceDraft
     ? syntheticTrialPackets.find(
         (packet) => packet.packetLabel === savedTrialWorkspaceDraft.packetLabel
@@ -755,12 +844,24 @@ export function CaseProofPage({
     { id: "all", label: "All", count: syntheticTrialPacketSummary.total },
     { id: "ready", label: "Ready", count: syntheticTrialPacketSummary.readyForReview },
     { id: "needs_information", label: "Needs info", count: syntheticTrialPacketSummary.needsInformation },
-    { id: "route_blocked", label: "Blocked", count: syntheticTrialPacketSummary.routeBlocked }
+    {
+      id: "reference_complete",
+      label: "Reference",
+      count: syntheticTrialPacketSummary.referenceComplete
+    }
   ];
   useEffect(() => {
     setTrialWorkspaceRuntimeBusy(false);
     setOnboardingProgressBusy(false);
     setOnboardingProgressFeedback(null);
+    if (
+      trialWorkspaceRuntimeScope.client !== trialWorkspaceClient ||
+      trialWorkspaceRuntimeScope.actorKey !== trialWorkspaceActorKey
+    ) {
+      setTrialWorkspaceDraft(null);
+      setGuidedReviewPacketLabel(null);
+      setGuidedReviewStepIndex(0);
+    }
     setTrialWorkspaceRuntimeScope({ client: trialWorkspaceClient, actorKey: trialWorkspaceActorKey });
     setOnboardingProgressScope({ client: trialWorkspaceClient, actorKey: trialWorkspaceActorKey });
     if (!trialWorkspaceClient) {
@@ -802,12 +903,12 @@ export function CaseProofPage({
   }, [trialWorkspaceActorKey, trialWorkspaceClient]);
   useEffect(() => {
     const activeWorkspace =
-      trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace : null;
+      currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
     const loadProgress = trialWorkspaceClient?.getCaseProofSyntheticTrialOnboardingProgress;
     if (!activeWorkspace) {
       setOnboardingProgressBusy(false);
       setOnboardingProgressRuntime(
-        trialWorkspaceRuntime.status === "unavailable"
+        currentTrialWorkspaceRuntime.status === "unavailable"
           ? { status: "unavailable", progress: null }
           : { status: "no_workspace", progress: null }
       );
@@ -855,19 +956,23 @@ export function CaseProofPage({
   }, [
     trialWorkspaceActorKey,
     trialWorkspaceClient,
-    trialWorkspaceRuntime.status,
-    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
+    currentTrialWorkspaceRuntime.status,
+    activeTrialWorkspaceId
   ]);
   useEffect(() => {
     const activeWorkspace =
-      trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace : null;
+      currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
     const loadSummaries = trialWorkspaceClient?.getCaseProofSyntheticTrialCaseSummaries;
     if (!activeWorkspace) {
-      setTrialCaseSummariesRuntime(
-        trialWorkspaceRuntime.status === "unavailable"
-          ? { status: "unavailable", workspaceId: null, summaries: [] }
-          : { status: "no_workspace", workspaceId: null, summaries: [] }
-      );
+      const status =
+        currentTrialWorkspaceRuntime.status === "unavailable"
+          ? "unavailable"
+          : currentTrialWorkspaceRuntime.status === "loading"
+            ? "loading"
+            : currentTrialWorkspaceRuntime.status === "error"
+              ? "error"
+              : "no_workspace";
+      setTrialCaseSummariesRuntime({ status, workspaceId: null, summaries: [] });
       return;
     }
     if (!loadSummaries) {
@@ -910,8 +1015,8 @@ export function CaseProofPage({
   }, [
     trialWorkspaceActorKey,
     trialWorkspaceClient,
-    trialWorkspaceRuntime.status,
-    trialWorkspaceRuntime.status === "ready" ? trialWorkspaceRuntime.workspace.workspaceId : null
+    currentTrialWorkspaceRuntime.status,
+    activeTrialWorkspaceId
   ]);
   useEffect(() => {
     syntheticInvitePreviewGenerationRef.current += 1;
@@ -1010,7 +1115,7 @@ export function CaseProofPage({
     signals.find((signal) => signal.label === "Lab directory") ??
     labDirectoryStatus({ labDirectoryEntries, labDirectoryError });
   const trialWorkspaceCapabilitySignal: CaseProofSignal = (() => {
-    switch (trialWorkspaceRuntime.status) {
+    switch (currentTrialWorkspaceRuntime.status) {
       case "ready":
         return {
           label: "Synthetic workspace",
@@ -2008,6 +2113,20 @@ export function CaseProofPage({
               tone: "warn",
               detail: "Create or restore the actor-owned synthetic workspace before preparing the internal preview."
             }
+          : !canManageTrialWorkspace
+            ? {
+                label: "Internal invite simulation",
+                status: "View only",
+                tone: "neutral",
+                detail: "Operator or admin access is required to open and mark the session-only owner review."
+              }
+          : !syntheticWorkbenchReady
+            ? {
+                label: "Internal invite simulation",
+                status: "Summaries unavailable",
+                tone: "danger",
+                detail: "The actor-scoped summary contract must be verified before an internal preview can open."
+              }
           : !trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview
             ? {
                 label: "Internal invite simulation",
@@ -2015,14 +2134,7 @@ export function CaseProofPage({
                 tone: "neutral",
                 detail: "This environment does not expose the read-only internal preview contract."
               }
-            : !canManageTrialWorkspace
-              ? {
-                  label: "Internal invite simulation",
-                  status: "View only",
-                  tone: "neutral",
-                  detail: "Operator or admin access is required to open and mark the session-only owner review."
-                }
-              : {
+            : {
                   label: "Internal invite simulation",
                   status: "Ready to preview",
                   tone: "good",
@@ -3727,6 +3839,9 @@ export function CaseProofPage({
     openModuleSection("caseproof-workflow-boundaries");
   };
   const openDemoFromEntryCue = () => {
+    if (!syntheticWorkbenchReady) {
+      return;
+    }
     setModuleView("guided");
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
@@ -3782,14 +3897,15 @@ export function CaseProofPage({
       !loadInvitePreview ||
       !canManageTrialWorkspace ||
       syntheticInvitePreviewBusy ||
-      trialWorkspaceRuntime.status !== "ready"
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      !syntheticWorkbenchReady
     ) {
       return;
     }
 
     const operationClient = trialWorkspaceClient;
     const operationActorKey = trialWorkspaceActorKey;
-    const expectedWorkspaceId = trialWorkspaceRuntime.workspace.workspaceId;
+    const expectedWorkspaceId = currentTrialWorkspaceRuntime.workspace.workspaceId;
     const expectedPacket = selectedSyntheticPacket;
     const operationGeneration = syntheticInvitePreviewGenerationRef.current + 1;
     syntheticInvitePreviewGenerationRef.current = operationGeneration;
@@ -3881,7 +3997,12 @@ export function CaseProofPage({
     setFocusInvitePreviewPrepareAfterReset(true);
   };
   const createSyntheticTrialWorkspace = async () => {
-    if (!trialWorkspaceClient || !canManageTrialWorkspace || trialWorkspaceRuntimeBusy) {
+    if (
+      !trialWorkspaceClient ||
+      !canManageTrialWorkspace ||
+      !trialWorkspaceRuntimeMatchesCurrentScope ||
+      trialWorkspaceRuntimeBusy
+    ) {
       return;
     }
 
@@ -3900,10 +4021,15 @@ export function CaseProofPage({
           ? "Synthetic workspace and three read-only case summaries created for this signed-in user. No clinic case, invite, upload, route, or send was created."
           : "Existing synthetic workspace restored for this signed-in user. No duplicate workspace was created."
       );
-      prepareTrialWorkspacePreview();
+      setPendingRuntimeCreateDraft({
+        client: operationClient,
+        actorKey: operationActorKey,
+        workspaceId: result.workspace.workspaceId
+      });
       await onRefreshReadiness?.();
     } catch {
       if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setPendingRuntimeCreateDraft(null);
         setTrialWorkspaceRuntimeFeedback("Synthetic workspace could not be created. No changes were made.");
       }
     } finally {
@@ -3913,7 +4039,7 @@ export function CaseProofPage({
     }
   };
   const continueSyntheticTrialWorkspace = () => {
-    if (trialWorkspaceRuntime.status !== "ready") {
+    if (currentTrialWorkspaceRuntime.status !== "ready" || !syntheticWorkbenchReady) {
       return;
     }
     openDemoFromEntryCue();
@@ -3922,7 +4048,7 @@ export function CaseProofPage({
     if (
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
-      trialWorkspaceRuntime.status !== "ready" ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
       trialWorkspaceRuntimeBusy
     ) {
       return;
@@ -3930,7 +4056,7 @@ export function CaseProofPage({
 
     const operationClient = trialWorkspaceClient;
     const operationActorKey = trialWorkspaceActorKey;
-    const expectedWorkspaceId = trialWorkspaceRuntime.workspace.workspaceId;
+    const expectedWorkspaceId = currentTrialWorkspaceRuntime.workspace.workspaceId;
     setTrialWorkspaceRuntimeBusy(true);
     setTrialWorkspaceRuntimeFeedback(null);
     try {
@@ -3938,7 +4064,9 @@ export function CaseProofPage({
       if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         return;
       }
+      resetTrialWorkspaceFlow();
       setTrialWorkspaceRuntime({ status: "empty", workspace: null });
+      setPendingRuntimeCreateDraft(null);
       setOnboardingProgressRuntime({ status: "no_workspace", progress: null });
       setOnboardingProgressFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
@@ -3955,8 +4083,12 @@ export function CaseProofPage({
           return;
         }
         if (!refreshed.available) {
+          resetTrialWorkspaceFlow();
           setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
         } else {
+          if (!refreshed.workspace) {
+            resetTrialWorkspaceFlow();
+          }
           setTrialWorkspaceRuntime(
             refreshed.workspace
               ? { status: "ready", workspace: refreshed.workspace }
@@ -3988,7 +4120,7 @@ export function CaseProofPage({
       !canManageTrialWorkspace ||
       onboardingProgressBusy ||
       currentOnboardingProgressRuntime.status !== "ready" ||
-      trialWorkspaceRuntime.status !== "ready" ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
       !saveProgress ||
       !loadProgress
     ) {
@@ -3999,7 +4131,7 @@ export function CaseProofPage({
     const operationActorKey = trialWorkspaceActorKey;
     const expectedProgress = currentOnboardingProgressRuntime.progress;
     const expectedWorkspaceId = expectedProgress.workspaceId;
-    if (expectedWorkspaceId !== trialWorkspaceRuntime.workspace.workspaceId) {
+    if (expectedWorkspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId) {
       return;
     }
     const nextCompletedStepIds = CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((id) =>
@@ -4032,6 +4164,7 @@ export function CaseProofPage({
           return;
         }
         if (!refreshedWorkspace.available) {
+          resetTrialWorkspaceFlow();
           setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
           setOnboardingProgressRuntime({ status: "unavailable", progress: null });
           setOnboardingProgressFeedback(
@@ -4040,6 +4173,7 @@ export function CaseProofPage({
           return;
         }
         if (!refreshedWorkspace.workspace) {
+          resetTrialWorkspaceFlow();
           setTrialWorkspaceRuntime({ status: "empty", workspace: null });
           setOnboardingProgressRuntime({ status: "no_workspace", progress: null });
           setOnboardingProgressFeedback(
@@ -4117,7 +4251,9 @@ export function CaseProofPage({
     : trialWorkspacePersistence.status === "unavailable"
       ? "Session only | Save unavailable"
       : "Read-only | Not saved";
-  const defaultPersistenceMessage = !syntheticDraftPersistenceAllowed
+  const defaultPersistenceMessage = !browserLocalDraftInScope
+    ? "Browser-local draft progress is isolated to the fixed local demo and is not applied to an actor-scoped workspace."
+    : !syntheticDraftPersistenceAllowed
     ? "Local draft saving is disabled in this build."
     : trialWorkspacePersistence.status === "saved" && !savedTrialWorkspaceDraftMatchesSelection
       ? `A saved draft exists for ${trialWorkspacePersistence.record.packetLabel}. This preset has not replaced it.`
@@ -4138,7 +4274,7 @@ export function CaseProofPage({
     detail: string;
     tone: CaseProofTone;
   } = (() => {
-    switch (trialWorkspaceRuntime.status) {
+    switch (currentTrialWorkspaceRuntime.status) {
       case "loading":
         return {
           status: "Checking workspace",
@@ -4173,14 +4309,18 @@ export function CaseProofPage({
         };
     }
   })();
-  const actorScopedTrialCaseSummariesRuntime: CaseProofTrialCaseSummaryRuntimeState =
-    trialCaseSummariesRuntime.status === "ready" &&
-    (trialCaseSummariesRuntime.actorKey !== trialWorkspaceActorKey ||
-      trialWorkspaceRuntime.status !== "ready" ||
-      trialCaseSummariesRuntime.workspaceId !== trialWorkspaceRuntime.workspace.workspaceId)
-      ? { status: "loading", workspaceId: null, summaries: [] }
-      : trialCaseSummariesRuntime;
   const trialCaseSummaryStatus: { label: string; detail: string; tone: CaseProofTone } = (() => {
+    if (
+      actorScopedTrialCaseSummariesRuntime.status === "ready" &&
+      actorScopedSyntheticTrialPackets.length !== 3
+    ) {
+      return {
+        label: "Summary integrity failed",
+        detail: "The scoped rows did not map to the exact synthetic workbench contract.",
+        tone: "danger"
+      };
+    }
+
     switch (actorScopedTrialCaseSummariesRuntime.status) {
       case "ready":
         return {
@@ -4215,7 +4355,9 @@ export function CaseProofPage({
     }
   })();
   const canSavePreparedTrialWorkspaceDraft =
-    syntheticDraftPersistenceAllowed && trialWorkspacePersistence.status !== "unavailable";
+    browserLocalDraftInScope &&
+    syntheticDraftPersistenceAllowed &&
+    trialWorkspacePersistence.status !== "unavailable";
   const guidedReviewLaunchLabel = guidedReviewActive
     ? "Restart guided demo"
     : savedGuidedReviewStepIndex === null
@@ -4244,6 +4386,16 @@ export function CaseProofPage({
     readonly packetLabel: string;
     readonly tone: CaseProofTone;
   } = (() => {
+    if (!syntheticWorkbenchReady) {
+      return {
+        title: "Demo temporarily unavailable",
+        detail: "The current actor and workspace summaries must be verified before the guided demo can open.",
+        progressLabel: "Waiting for verification",
+        actionLabel: "Demo unavailable",
+        packetLabel: "Unavailable",
+        tone: "danger"
+      };
+    }
     if (guidedReviewActive) {
       return {
         title: "Guided demo in progress",
@@ -4414,7 +4566,7 @@ export function CaseProofPage({
         </div>
         <div className="caseproof-demo-entry-action">
           <StatusPill tone={demoEntry.tone}>{demoEntry.progressLabel}</StatusPill>
-          <button type="button" onClick={openDemoFromEntryCue}>
+          <button type="button" onClick={openDemoFromEntryCue} disabled={!syntheticWorkbenchReady}>
             <Play size={17} />
             {demoEntry.actionLabel}
           </button>
@@ -4434,7 +4586,7 @@ export function CaseProofPage({
           </div>
         </div>
         <small>
-          {demoEntryStorageLabel}. {trialWorkspaceRuntime.status === "ready"
+          {demoEntryStorageLabel}. {currentTrialWorkspaceRuntime.status === "ready"
             ? "The synthetic demo account, owner membership, and isolated read-only case summaries are active; no clinic case, invite, route, approval, or send state is created."
             : "No clinic case, invite, route, approval, or send state is created."}
         </small>
@@ -4470,9 +4622,9 @@ export function CaseProofPage({
           <article className="metric-card metric-card--warn">
             <span>Next setup action</span>
             <strong>
-              {trialWorkspaceRuntime.status === "ready"
+              {currentTrialWorkspaceRuntime.status === "ready"
                 ? "Continue synthetic trial"
-                : trialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace
+                : currentTrialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace
                   ? "Create synthetic workspace"
                   : "Review workspace status"}
             </strong>
@@ -4505,8 +4657,8 @@ export function CaseProofPage({
             <strong>{syntheticTrialPacketSummary.needsInformation}</strong>
           </article>
           <article>
-            <span>Route blocked</span>
-            <strong>{syntheticTrialPacketSummary.routeBlocked}</strong>
+            <span>Reference complete</span>
+            <strong>{syntheticTrialPacketSummary.referenceComplete}</strong>
           </article>
           <article>
             <span>Runtime posture</span>
@@ -4521,6 +4673,7 @@ export function CaseProofPage({
               type="button"
               className={filter.id === syntheticWorkbenchFilter ? "is-active" : ""}
               aria-pressed={filter.id === syntheticWorkbenchFilter}
+              disabled={!syntheticWorkbenchReady}
               onClick={() => selectSyntheticWorkbenchFilter(filter.id)}
             >
               <span>{filter.label}</span>
@@ -4534,7 +4687,11 @@ export function CaseProofPage({
             <FlaskConical size={19} />
             <div>
               <span>Trial workspace entry draft</span>
-              <strong>{selectedSyntheticPacket.labLabel}</strong>
+              <strong>
+                {syntheticWorkbenchReady
+                  ? selectedSyntheticPacket.labLabel
+                  : "Workspace summaries unavailable"}
+              </strong>
             </div>
             <StatusPill tone={trialWorkspaceDraftStatusTone}>
               {trialWorkspaceDraftStatus}
@@ -4543,11 +4700,11 @@ export function CaseProofPage({
           <div className="caseproof-workspace-preview-facts">
             <div>
               <span>Selected preset</span>
-              <strong>{selectedSyntheticPacket.packetLabel}</strong>
+              <strong>{syntheticWorkbenchReady ? selectedSyntheticPacket.packetLabel : "Unavailable"}</strong>
             </div>
             <div>
               <span>Scenario</span>
-              <strong>{selectedSyntheticPacket.readinessLabel}</strong>
+              <strong>{syntheticWorkbenchReady ? selectedSyntheticPacket.readinessLabel : "Fail closed"}</strong>
             </div>
             <div>
               <span>Data</span>
@@ -4569,7 +4726,7 @@ export function CaseProofPage({
               <small>{trialWorkspaceRuntimeFeedback ?? trialWorkspaceRuntimeSummary.detail}</small>
             </div>
             <div className="caseproof-workspace-runtime-actions">
-              {trialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace ? (
+              {currentTrialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace ? (
                 <button
                   type="button"
                   onClick={() => void createSyntheticTrialWorkspace()}
@@ -4579,7 +4736,7 @@ export function CaseProofPage({
                   {trialWorkspaceRuntimeBusy ? "Creating workspace" : "Create synthetic workspace"}
                 </button>
               ) : null}
-              {trialWorkspaceRuntime.status === "ready" ? (
+              {currentTrialWorkspaceRuntime.status === "ready" ? (
                 <button
                   type="button"
                   onClick={continueSyntheticTrialWorkspace}
@@ -4595,7 +4752,7 @@ export function CaseProofPage({
                   Start staging rehearsal
                 </button>
               ) : null}
-              {trialWorkspaceRuntime.status === "ready" ? (
+              {currentTrialWorkspaceRuntime.status === "ready" && syntheticWorkbenchReady ? (
                 <button
                   type="button"
                   onClick={openInternalInvitePreview}
@@ -4605,7 +4762,7 @@ export function CaseProofPage({
                   Invite preview
                 </button>
               ) : null}
-              {trialWorkspaceRuntime.status === "ready" && canManageTrialWorkspace ? (
+              {currentTrialWorkspaceRuntime.status === "ready" && canManageTrialWorkspace ? (
                 <button
                   type="button"
                   className="caseproof-workspace-remove-button"
@@ -4627,27 +4784,16 @@ export function CaseProofPage({
               </div>
               <StatusPill tone={trialCaseSummaryStatus.tone}>Read only</StatusPill>
             </div>
-            <p>{trialCaseSummaryStatus.detail}</p>
-            {actorScopedTrialCaseSummariesRuntime.status === "ready" ? (
-              <div className="caseproof-workspace-draft-checklist" role="list" aria-label="Isolated synthetic case summaries">
-                {actorScopedTrialCaseSummariesRuntime.summaries.map((summary) => (
-                  <div
-                    key={summary.summaryId}
-                    className={`caseproof-workspace-draft-checklist-item--${
-                      summary.readinessStatus === "missing_information" ? "warn" : "good"
-                    }`}
-                    role="listitem"
-                  >
-                    <span>{`${summary.displayOrder}. ${summary.summaryLabel}`}</span>
-                    <strong>{`${summary.caseType} | ${summary.workflowStatus.replaceAll("_", " ")} | ${summary.priority}`}</strong>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+            <p>
+              {trialCaseSummaryStatus.detail}
+              {actorScopedTrialCaseSummariesRuntime.status === "ready"
+                ? " These verified rows drive the inbox and guided review below."
+                : " The workbench stays closed until the active scope is verified."}
+            </p>
             <small>No patient, provider, lab-routing, attachment, OCR, AI, or raw case payload is stored or returned here.</small>
           </section>
 
-          {trialWorkspaceDraftMatchesSelection && trialWorkspaceDraft ? (
+          {syntheticWorkbenchReady && trialWorkspaceDraftMatchesSelection && trialWorkspaceDraft ? (
             <section
               ref={trialWorkspaceDraftRef}
               className={`caseproof-workspace-draft-ready${
@@ -4743,7 +4889,7 @@ export function CaseProofPage({
                 )}
               </div>
             </section>
-          ) : (
+          ) : syntheticWorkbenchReady ? (
             <div className="caseproof-workspace-draft-empty">
               <div>
                 <strong>
@@ -4782,6 +4928,15 @@ export function CaseProofPage({
                 ) : null}
               </div>
             </div>
+          ) : (
+            <div className="caseproof-workspace-draft-empty" role="status">
+              <div>
+                <strong>Workspace workflow unavailable</strong>
+                <span>
+                  The active actor and workspace summaries could not be verified. No fallback packet is opened.
+                </span>
+              </div>
+            </div>
           )}
 
           <div
@@ -4794,7 +4949,7 @@ export function CaseProofPage({
             <span>{visiblePersistenceMessage}</span>
           </div>
           <small>
-            {trialWorkspaceRuntime.status === "ready"
+            {currentTrialWorkspaceRuntime.status === "ready"
               ? "The backend stores only a synthetic demo account and owner membership. No invite, case, upload, route, or delivery state is created."
               : "No backend workspace, account, membership, invite, or delivery state is created."}
             {syntheticDraftPersistenceAllowed
@@ -4803,6 +4958,7 @@ export function CaseProofPage({
           </small>
         </section>
 
+        {syntheticWorkbenchReady ? (
         <div className="caseproof-workbench-layout">
           <div className="caseproof-workbench-inbox" aria-label="Synthetic demo packet inbox">
             <div className="caseproof-workbench-label">
@@ -4810,7 +4966,7 @@ export function CaseProofPage({
                 <FlaskConical size={18} />
                 <h3>Demo packet inbox</h3>
               </div>
-              <span>Synthetic only</span>
+              <span>{activeTrialWorkspaceId ? "Actor-scoped workspace" : "Fixed local demo"}</span>
             </div>
             <div className="caseproof-worklist">
               {visibleSyntheticTrialPackets.map((packet) => {
@@ -4825,11 +4981,11 @@ export function CaseProofPage({
                     onClick={() => selectSyntheticTrialPacket(packet.packetLabel)}
                   >
                     <span className="caseproof-worklist-title">
-                      <strong>{packet.packetLabel}</strong>
+                      <strong>{packet.summaryLabel}</strong>
                       <StatusPill tone={packet.tone}>{packet.readinessLabel}</StatusPill>
                     </span>
-                    <span>{`${packet.clinicLabel} to ${packet.labLabel}`}</span>
-                    <small>{`${packet.caseTypeLabel} | ${packet.stageLabel}`}</small>
+                    <span>{`${packet.packetLabel} | ${packet.caseTypeLabel}`}</span>
+                    <small>{`${packet.priorityLabel} priority | ${packet.stageLabel}`}</small>
                     <ChevronRight size={18} aria-hidden="true" />
                   </button>
                 );
@@ -4843,24 +4999,28 @@ export function CaseProofPage({
           >
             <div className="caseproof-workbench-detail-heading">
               <div>
-                <span>Selected packet</span>
-                <h3>{selectedSyntheticPacket.packetLabel}</h3>
+                <span>{`Selected workspace summary | ${selectedSyntheticPacket.packetLabel}`}</span>
+                <h3>{selectedSyntheticPacket.summaryLabel}</h3>
               </div>
               <StatusPill tone={selectedSyntheticPacket.tone}>{selectedSyntheticPacket.readinessLabel}</StatusPill>
             </div>
 
             <div className="caseproof-workbench-facts">
               <div>
-                <span>Clinic</span>
+                <span>Synthetic source</span>
                 <strong>{selectedSyntheticPacket.clinicLabel}</strong>
               </div>
               <div>
-                <span>Lab</span>
+                <span>Workspace lane</span>
                 <strong>{selectedSyntheticPacket.labLabel}</strong>
               </div>
               <div>
                 <span>Case type</span>
                 <strong>{selectedSyntheticPacket.caseTypeLabel}</strong>
+              </div>
+              <div>
+                <span>Priority</span>
+                <strong>{selectedSyntheticPacket.priorityLabel}</strong>
               </div>
               <div>
                 <span>Packet stage</span>
@@ -4962,6 +5122,18 @@ export function CaseProofPage({
                         </StatusPill>
                       </div>
                       <div className="caseproof-trial-terminal-readout-facts">
+                        <div>
+                          <span>Workspace summary</span>
+                          <strong>{selectedSyntheticPacket.summaryLabel}</strong>
+                        </div>
+                        <div>
+                          <span>Case type</span>
+                          <strong>{selectedSyntheticPacket.caseTypeLabel}</strong>
+                        </div>
+                        <div>
+                          <span>Priority</span>
+                          <strong>{selectedSyntheticPacket.priorityLabel}</strong>
+                        </div>
                         <div>
                           <span>Packet readiness</span>
                           <strong>{selectedSyntheticPacket.readinessLabel}</strong>
@@ -5072,6 +5244,16 @@ export function CaseProofPage({
             </div>
           </section>
         </div>
+        ) : (
+          <div className="caseproof-workspace-draft-empty" role="status" aria-live="polite">
+            <div>
+              <strong>Demo packet inbox closed</strong>
+              <span>
+                The active workspace summaries are loading, unavailable, or invalid. The workbench does not substitute local presets.
+              </span>
+            </div>
+          </div>
+        )}
       </section>
 
       <div className="caseproof-reference-library" hidden={moduleView === "guided"}>
@@ -5673,6 +5855,7 @@ export function CaseProofPage({
                   <span>{invitePreviewSummary.detail}</span>
                 </div>
                 {activeTrialWorkspaceId &&
+                syntheticWorkbenchReady &&
                 canManageTrialWorkspace &&
                 trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview ? (
                   <button
@@ -6565,6 +6748,8 @@ export function CaseProofPage({
           <p className="caseproof-staging-rehearsal-status" role="status" aria-live="polite">
             {!canManageTrialWorkspace
               ? "View only. Operators or admins can start a browser-session walkthrough."
+              : activeTrialWorkspaceId && !syntheticWorkbenchReady
+                ? "Summaries unavailable. Verify the actor-scoped synthetic summary contract before rehearsal."
               : !syntheticStagingRehearsalScope
                 ? "Workspace required. Start from an active actor-owned synthetic workspace."
                 : currentSyntheticStagingRehearsal?.status === "complete"
@@ -7820,7 +8005,7 @@ export function CaseProofPage({
         </div>
         <div className="caseproof-boundary-list" role="list">
           {[
-            trialWorkspaceRuntime.status === "ready" || trialWorkspaceRuntime.status === "empty"
+            currentTrialWorkspaceRuntime.status === "ready" || currentTrialWorkspaceRuntime.status === "empty"
               ? "Only synthetic workspace create/reset can write; no case, packet, route, exchange, staging, or production write is available."
               : "No case, packet, route, exchange, staging, or production write is available.",
             "No sending, dispatch, lab exchange, uploads, storage, or public links.",

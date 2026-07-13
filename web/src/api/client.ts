@@ -333,6 +333,11 @@ function parseCaseProofSyntheticTrialCaseSummary(value: unknown): CaseProofSynth
     !["routine", "urgent", "rush"].includes(String(source.priority)) ||
     !["missing_information", "ready_for_review", "reference_complete"].includes(
       String(source.readinessStatus)
+    ) ||
+    !(
+      (source.workflowStatus === "needs_review" && source.readinessStatus === "missing_information") ||
+      (source.workflowStatus === "ready" && source.readinessStatus === "ready_for_review") ||
+      (source.workflowStatus === "completed" && source.readinessStatus === "reference_complete")
     )
   ) {
     throw new Error("Malformed synthetic trial case summary response");

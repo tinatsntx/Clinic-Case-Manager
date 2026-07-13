@@ -10,7 +10,7 @@ describe("web sync CI synthetic staging log privacy gate", () => {
     const start = workflow.indexOf("Start isolated CaseProof synthetic staging");
     const initialApiSmoke = workflow.indexOf("Smoke persisted CaseProof trial with OIDC and MFA");
     const initialLogs = workflow.indexOf("Capture initial synthetic staging logs");
-    const monitor = workflow.indexOf("Monitor CaseProof runtime posture and kill criteria");
+    const controlledPilot = workflow.indexOf("Rehearse CaseProof controlled-pilot safety gates");
     const webInstall = workflow.indexOf("Install locked web dependencies");
     const browserInstall = workflow.indexOf("Install managed Chromium with OS dependencies");
     const browserRun = workflow.indexOf("Rehearse CaseProof synthetic staging in a browser");
@@ -19,8 +19,8 @@ describe("web sync CI synthetic staging log privacy gate", () => {
 
     expect(start).toBeGreaterThanOrEqual(0);
     expect(initialLogs).toBeGreaterThan(start);
-    expect(monitor).toBeGreaterThan(initialLogs);
-    expect(initialApiSmoke).toBeGreaterThan(monitor);
+    expect(controlledPilot).toBeGreaterThan(initialLogs);
+    expect(initialApiSmoke).toBeGreaterThan(controlledPilot);
     expect(webInstall).toBeGreaterThan(initialApiSmoke);
     expect(browserInstall).toBeGreaterThan(webInstall);
     expect(browserRun).toBeGreaterThan(browserInstall);
@@ -29,16 +29,16 @@ describe("web sync CI synthetic staging log privacy gate", () => {
     expect(workflow).toContain("working-directory: web\n        run: npm ci");
     expect(workflow).toContain("working-directory: web\n        run: npx playwright install --with-deps chromium");
     expect(workflow).toContain("working-directory: web\n        run: npm run smoke:caseproof-synthetic-staging");
-    expect(workflow).toContain("run: node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local");
+    expect(workflow).toContain("run: node scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs");
     expect(workflow).toContain("CASEPROOF_SYNTHETIC_STAGING_LABEL: ccm-caseproof-synthetic-staging");
     expect(workflow).toContain('"deploy/**"');
     expect(workflow).toContain("- name: Capture initial synthetic staging logs\n        if: always()");
 
-    const monitorBlock = workflow.slice(monitor, initialApiSmoke);
+    const controlledPilotBlock = workflow.slice(controlledPilot, initialApiSmoke);
     const initialSmokeBlock = workflow.slice(initialApiSmoke, webInstall);
-    const killGuardedBlock = workflow.slice(monitor, reviewLogs);
-    expect(monitorBlock).not.toContain("continue-on-error");
-    expect(monitorBlock).not.toContain("if: always()");
+    const killGuardedBlock = workflow.slice(controlledPilot, reviewLogs);
+    expect(controlledPilotBlock).not.toContain("continue-on-error");
+    expect(controlledPilotBlock).not.toContain("if: always()");
     expect(initialSmokeBlock).not.toContain("if: always()");
     expect(killGuardedBlock).not.toContain("continue-on-error");
     expect(killGuardedBlock).not.toContain("if: always()");

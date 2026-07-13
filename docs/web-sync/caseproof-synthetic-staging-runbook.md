@@ -17,6 +17,8 @@ Status: repeatable local and GitHub Actions staging for synthetic data only. Thi
 
 The backend refuses the master flag if its database, OIDC, audience, client, redirect, JWKS, or web origin differs from this exact local stack identity. The stack explicitly disables iPhone imports/sync, lab work-log imports/sync, synced patient/task/asset surfaces, backend export, external CaseProof exchange, AI extraction, and production behavior.
 
+Lifecycle subprocesses are bounded to ten minutes, their combined forwarded output is capped at 512 KiB, and each post-start health request plus body read is bounded to five seconds. A failed or unhealthy `up`/`reset` attempts the exact scoped `down --volumes --remove-orphans` cleanup before returning, and CI still retains its always-on teardown.
+
 ## Prerequisites
 
 - Docker Desktop or another Docker engine with Compose v2.
@@ -52,6 +54,28 @@ node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local
 ```
 
 The monitor obtains a synthetic viewer OIDC token, makes GET-only application checks, and requires exact synthetic-only runtime posture. `CONTINUE` means the five monitor checks passed for this isolated run. `KILL` means stop new trial activity and follow the support/rollback boundary in `docs/web-sync/caseproof-runtime-monitoring-and-kill-criteria.md`; the monitor itself does not change flags, stop services, reset data, roll back, alert, notify, or approve resume.
+
+## Controlled-Pilot Rehearsal
+
+With the exact stack running, execute the synthetic controlled-pilot gate:
+
+```powershell
+node scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs
+```
+
+The runner first verifies the exact running service set, Compose-resolved container, labels, named volume, pinned Postgres image digest, database, and user. It then creates only the fixed `caseproof_synthetic_upgrade_rehearsal` database inside that isolated container. It:
+
+- applies migrations 001-017 and proves no CaseProof tables exist in that baseline;
+- applies the current CaseProof-era migrations and verifies the exact empty CaseProof tables plus fixed catalog fingerprints for column types/nullability/defaults, constraint definitions, index definitions, the migration-021 altered column, and table ownership;
+- replays every migration to prove the upgrade remains idempotent;
+- injects a failed migration transaction, requires the exact deliberate PostgreSQL error marker, and proves neither its marker table nor schema damage survives;
+- removes the temporary database in its finalizer;
+- injects deterministic in-process backend-health, viewer-auth, and runtime-posture responses and requires their exact fixed `KILL` reasons;
+- runs the healthy exact-local monitor last and requires `CONTINUE`.
+
+The real migration runner executes every ordered SQL file in its own transaction and issues `ROLLBACK` before stopping on failure. The rehearsal uses the same per-file transaction boundary. Five checks use the live isolated database, three checks inject bounded monitor responses without mutating the stack, and the final monitor uses the live web/backend/OIDC path.
+
+The result remains `BLOCKED` after all nine checks pass because hosted synthetic staging, named support ownership, and production/PHI owner approval are external gates. The command never targets another Compose project, service, volume, user, or database; emits no URL, token, identity, row, payload, or raw log; and does not deploy, enable production, enter PHI, send, upload, exchange, or call AI.
 
 ## Smoke
 
@@ -159,7 +183,7 @@ Remove-Item Env:CASEPROOF_SYNTHETIC_STAGING_LABEL
 
 ## CI Evidence
 
-The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, startup log capture, the metadata-only runtime monitor, API smoke, the direct browser rehearsal, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
+The `synthetic-staging` job in `.github/workflows/web-sync-ci.yml` runs config, start, startup log capture, the controlled-pilot migration and monitor-fault rehearsal, API smoke, the direct browser rehearsal, destructive backup/rollback, restored-runtime smoke, reset, reset smoke, fail-closed privacy-safe log review, and always-on scoped teardown. Its evidence is ephemeral GitHub Actions staging, not a durable hosted environment or recoverable backup store.
 
 Published monitor proof: commit `1ed34820d6903e93bde220e6f2bf9e36b92e4d25`, exact-SHA Web Sync CI run `29211782666`. All six jobs passed, including monitor `CONTINUE`, browser rehearsal, destructive rollback, restored/reset smoke, privacy-safe log review, security scan, and teardown.
 

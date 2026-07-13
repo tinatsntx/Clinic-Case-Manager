@@ -4,20 +4,50 @@ import path from "node:path";
 import { Pool } from "pg";
 import { loadConfig } from "../config";
 
-export async function runMigrations(databaseUrl: string): Promise<void> {
-  const pool = new Pool({ connectionString: databaseUrl });
-  const migrationsDir = path.join(__dirname, "migrations");
+interface MigrationClient {
+  query(sql: string): Promise<unknown>;
+  release(): void;
+}
+
+interface MigrationPool {
+  connect(): Promise<MigrationClient>;
+  end(): Promise<void>;
+}
+
+interface MigrationRunnerOptions {
+  migrationsDir?: string;
+  createPool?: (databaseUrl: string) => MigrationPool;
+}
+
+export async function runMigrations(
+  databaseUrl: string,
+  options: MigrationRunnerOptions = {}
+): Promise<void> {
+  const pool = options.createPool?.(databaseUrl) ?? new Pool({ connectionString: databaseUrl });
+  const migrationsDir = options.migrationsDir ?? path.join(__dirname, "migrations");
   const files = fs
     .readdirSync(migrationsDir)
     .filter((file) => file.endsWith(".sql"))
     .sort();
 
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
-    await pool.query(sql);
+  let client: MigrationClient | undefined;
+  try {
+    client = await pool.connect();
+    for (const file of files) {
+      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
+      await client.query("BEGIN");
+      try {
+        await client.query(sql);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      }
+    }
+  } finally {
+    client?.release();
+    await pool.end();
   }
-
-  await pool.end();
 }
 
 if (require.main === module) {

@@ -112,8 +112,8 @@ jobs:
         shell: bash
         run: docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml logs --no-color > "$RUNNER_TEMP/caseproof-synthetic-staging-initial.log"
 
-      - name: Monitor CaseProof runtime posture and kill criteria
-        run: node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local
+      - name: Rehearse CaseProof controlled-pilot safety gates
+        run: node scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs
 
       - name: Smoke persisted CaseProof trial with OIDC and MFA
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke

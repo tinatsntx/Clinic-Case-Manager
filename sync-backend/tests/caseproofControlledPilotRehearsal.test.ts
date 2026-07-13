@@ -1,0 +1,427 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+
+type MigrationModule = typeof import("../../scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs");
+type RehearsalModule = typeof import("../../scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs");
+
+const safeEnv = {
+  CASEPROOF_SYNTHETIC_STAGING_LABEL: "ccm-caseproof-synthetic-staging"
+};
+
+async function loadMigration(): Promise<MigrationModule> {
+  return import("../../scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs") as Promise<MigrationModule>;
+}
+
+async function loadRehearsal(): Promise<RehearsalModule> {
+  return import("../../scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs") as Promise<RehearsalModule>;
+}
+
+function trackedMigrationFiles(): string[] {
+  return readdirSync(resolve(process.cwd(), "src/db/migrations"));
+}
+
+const caseProofTables = [
+  "caseproof_account_memberships",
+  "caseproof_accounts",
+  "caseproof_external_exchange_drafts",
+  "caseproof_lab_directory_entries",
+  "caseproof_synthetic_trial_case_summaries",
+  "caseproof_synthetic_trial_onboarding_progress"
+];
+
+const catalogOutputs = {
+  columns: "columns-definition",
+  constraints: "constraints-definition",
+  indexes: "indexes-definition",
+  altered: "altered-definition",
+  owners: "owners-definition"
+};
+
+const catalogFingerprints = Object.fromEntries(
+  Object.entries(catalogOutputs).map(([name, value]) => [
+    name,
+    createHash("sha256").update(value).digest("hex")
+  ])
+);
+
+function upgradeSqlSources(): string[] {
+  return trackedMigrationFiles()
+    .filter((fileName) => Number(fileName.slice(0, 3)) >= 18)
+    .sort()
+    .map((fileName) => readFileSync(resolve(process.cwd(), "src/db/migrations", fileName), "utf8"));
+}
+
+function successfulMigrationExecutor(contract: {
+  columnKeys: readonly string[];
+  constraintNames: readonly string[];
+  indexNames: readonly string[];
+  alteredColumnKeys: readonly string[];
+}) {
+  const calls: Array<{ args: string[]; input: string }> = [];
+  const executor = vi.fn(async (args: string[], input = "") => {
+    calls.push({ args, input });
+    if (args[0] === "compose" && args.includes("--services")) {
+      return {
+        code: 0,
+        stdout: [
+          "caseproof-synthetic-staging-backend",
+          "caseproof-synthetic-staging-postgres",
+          "caseproof-synthetic-staging-web"
+        ].join("\n"),
+        stderr: ""
+      };
+    }
+    if (args[0] === "compose" && args.includes("-q")) {
+      return { code: 0, stdout: "0123456789abcdef0123456789abcdef\n", stderr: "" };
+    }
+    if (args[0] === "inspect") {
+      if (args[2]?.includes(".Mounts")) {
+        return {
+          code: 0,
+          stdout:
+            "ccm-caseproof-synthetic-staging_ccm-caseproof-synthetic-staging-postgres-data\n",
+          stderr: ""
+        };
+      }
+      if (args[2] === "{{.Config.Image}}") {
+        return {
+          code: 0,
+          stdout:
+            "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777\n",
+          stderr: ""
+        };
+      }
+      return {
+        code: 0,
+        stdout:
+          "ccm-caseproof-synthetic-staging|caseproof-synthetic-staging-postgres\n",
+        stderr: ""
+      };
+    }
+    if (input.includes("caseproof_rehearsal_expected_failure")) {
+      return {
+        code: 3,
+        stdout: "",
+        stderr: "ERROR: caseproof_rehearsal_expected_failure"
+      };
+    }
+    if (input.includes("to_regclass('public.caseproof_rehearsal_partial_marker')")) {
+      return { code: 0, stdout: "absent\n", stderr: "" };
+    }
+    if (input.includes("string_agg(table_name")) {
+      return { code: 0, stdout: `${caseProofTables.join(",")}\n`, stderr: "" };
+    }
+    if (input.includes("SELECT 'caseproof_account_memberships:'")) {
+      return {
+        code: 0,
+        stdout: `${caseProofTables.map((table) => `${table}:0`).join("\n")}\n`,
+        stderr: ""
+      };
+    }
+    if (input.includes("current_database() || '|' || current_user")) {
+      return {
+        code: 0,
+        stdout: "caseproof_synthetic_staging|caseproof_synthetic_staging\n",
+        stderr: ""
+      };
+    }
+    if (input.includes("data_type") && input.includes("table_name LIKE 'caseproof_%'")) {
+      return { code: 0, stdout: `${catalogOutputs.columns}\n`, stderr: "" };
+    }
+    if (input.includes("pg_get_constraintdef")) {
+      return { code: 0, stdout: `${catalogOutputs.constraints}\n`, stderr: "" };
+    }
+    if (input.includes("indexdef")) {
+      return { code: 0, stdout: `${catalogOutputs.indexes}\n`, stderr: "" };
+    }
+    if (input.includes("data_type") && input.includes("cdl_partial_return_records")) {
+      return { code: 0, stdout: `${catalogOutputs.altered}\n`, stderr: "" };
+    }
+    if (input.includes("pg_get_userbyid")) {
+      return { code: 0, stdout: `${catalogOutputs.owners}\n`, stderr: "" };
+    }
+    if (input.includes("FROM pg_constraint WHERE conname IN")) {
+      return { code: 0, stdout: `${contract.constraintNames.join("\n")}\n`, stderr: "" };
+    }
+    if (input.includes("FROM pg_indexes")) {
+      return { code: 0, stdout: `${contract.indexNames.join("\n")}\n`, stderr: "" };
+    }
+    if (input.includes("table_name || '.' || column_name") && input.includes(" IN (")) {
+      return { code: 0, stdout: `${contract.alteredColumnKeys.join("\n")}\n`, stderr: "" };
+    }
+    if (input.includes("table_name || '.' || column_name")) {
+      return { code: 0, stdout: `${contract.columnKeys.join("\n")}\n`, stderr: "" };
+    }
+    if (input.includes("table_name LIKE 'caseproof_%'")) {
+      return { code: 0, stdout: "0\n", stderr: "" };
+    }
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  return { calls, executor };
+}
+
+function healthyBaseFetch(input: URL | RequestInfo, init: RequestInit = {}) {
+  const url = new URL(String(input));
+  if (url.pathname === "/health") {
+    return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+  }
+  if (url.pathname === "/v1/me") {
+    const authorization = new Headers(init.headers).get("Authorization");
+    const invalidAuthorization = ["Bearer", ["invalid", "caseproof", "monitor", "token"].join("-")].join(" ");
+    const status = authorization === invalidAuthorization ? 401 : 200;
+    return Promise.resolve(new Response(JSON.stringify({ authMode: "oidc", role: "viewer" }), { status }));
+  }
+  if (url.pathname === "/v1/internal/caseproof/runtime-posture") {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({ actions: { sendingAvailable: false } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+  }
+  return Promise.resolve(new Response("<!doctype html>", { status: 200 }));
+}
+
+describe("CaseProof synthetic controlled-pilot rehearsal", () => {
+  it("classifies a pre-CaseProof baseline and the complete ordered upgrade", async () => {
+    const {
+      buildSyntheticMigrationUpgradePlan,
+      caseProofSchemaContractFromMigrationSql,
+      validateSyntheticMigrationUpgradeEnv
+    } =
+      await loadMigration();
+    const plan = buildSyntheticMigrationUpgradePlan(trackedMigrationFiles());
+
+    expect(validateSyntheticMigrationUpgradeEnv(safeEnv)).toEqual({ ok: true, failures: [] });
+    expect(validateSyntheticMigrationUpgradeEnv({
+      ...safeEnv,
+      NODE_ENV: "production"
+    }).ok).toBe(false);
+    expect(plan.ok).toBe(true);
+    expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
+    expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
+    expect(plan.migrations.upgrade.slice(0, 6)).toEqual([
+      "018_caseproof_accounts.sql",
+      "019_caseproof_lab_directory.sql",
+      "020_caseproof_external_exchange_drafts.sql",
+      "021_cdl_partial_return_records.sql",
+      "022_caseproof_synthetic_trial_onboarding_progress.sql",
+      "023_caseproof_synthetic_trial_case_summaries.sql"
+    ]);
+    expect(plan.checks).toEqual([
+      "pre_caseproof_baseline",
+      "caseproof_upgrade",
+      "idempotent_replay",
+      "failed_migration_rollback",
+      "rehearsal_cleanup"
+    ]);
+    expect(
+      caseProofSchemaContractFromMigrationSql([
+        "CREATE TABLE IF NOT EXISTS caseproof_zeta (id integer);",
+        "create table if not exists caseproof_alpha (id integer);"
+      ]).tableNames
+    ).toEqual(["caseproof_alpha", "caseproof_zeta"]);
+  });
+
+  it("rehearses baseline, upgrade, replay, failed-transaction rollback, and cleanup", async () => {
+    const { caseProofSchemaContractFromMigrationSql, runSyntheticMigrationUpgradeRehearsal } =
+      await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    const { calls, executor } = successfulMigrationExecutor(contract);
+    const result = await runSyntheticMigrationUpgradeRehearsal({
+      executor,
+      fileNames: trackedMigrationFiles(),
+      schemaFingerprints: catalogFingerprints
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      checks: [
+        "pre_caseproof_baseline",
+        "caseproof_upgrade",
+        "idempotent_replay",
+        "failed_migration_rollback",
+        "rehearsal_cleanup"
+      ],
+      failure: null
+    });
+    expect(calls[0]?.args).toContain("--services");
+    expect(calls.some((call) => call.args[0] === "inspect" && call.args[2]?.includes(".Mounts"))).toBe(true);
+    expect(calls.some((call) => call.input.includes("CREATE DATABASE caseproof_synthetic_upgrade_rehearsal"))).toBe(true);
+    expect(calls.some((call) => call.input.includes("caseproof_rehearsal_expected_failure"))).toBe(true);
+    expect(calls.at(-1)?.input).toContain("DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal");
+  });
+
+  it("fails closed for a wrong container identity before creating a rehearsal database", async () => {
+    const { runSyntheticMigrationUpgradeRehearsal } = await loadMigration();
+    const executor = vi.fn(async (args: string[], input = "") => {
+      if (args[0] === "compose" && args.includes("--services")) {
+        return {
+          code: 0,
+          stdout: [
+            "caseproof-synthetic-staging-backend",
+            "caseproof-synthetic-staging-postgres",
+            "caseproof-synthetic-staging-web"
+          ].join("\n"),
+          stderr: ""
+        };
+      }
+      if (args[0] === "compose" && args.includes("-q")) {
+        return { code: 0, stdout: "0123456789abcdef0123456789abcdef\n", stderr: "" };
+      }
+      if (args[0] === "inspect") {
+        return { code: 0, stdout: "wrong-project|postgres\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: input };
+    });
+    const result = await runSyntheticMigrationUpgradeRehearsal({
+      executor,
+      fileNames: trackedMigrationFiles(),
+      schemaFingerprints: catalogFingerprints
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      checks: [],
+      failure: "unsafe_synthetic_migration_container"
+    });
+    expect(executor).toHaveBeenCalledTimes(3);
+  });
+
+  it("drops the temporary database after a post-create migration failure", async () => {
+    const { caseProofSchemaContractFromMigrationSql, runSyntheticMigrationUpgradeRehearsal } =
+      await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    const { calls, executor: healthyExecutor } = successfulMigrationExecutor(contract);
+    let databaseCreated = false;
+    const executor = vi.fn(async (args: string[], input = "") => {
+      if (input.includes("CREATE DATABASE caseproof_synthetic_upgrade_rehearsal")) {
+        databaseCreated = true;
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      if (databaseCreated && input.startsWith("BEGIN;") && !input.includes("DROP DATABASE")) {
+        return { code: 3, stdout: "", stderr: "expected migration failure" };
+      }
+      return healthyExecutor(args, input);
+    });
+
+    const result = await runSyntheticMigrationUpgradeRehearsal({
+      executor,
+      fileNames: trackedMigrationFiles(),
+      schemaFingerprints: catalogFingerprints
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      checks: ["rehearsal_cleanup"],
+      failure: "synthetic_migration_command_failed"
+    });
+    expect(executor.mock.calls.at(-1)?.[1]).toContain(
+      "DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal"
+    );
+  });
+
+  it("does not count an unrelated command failure as the intentional rollback proof", async () => {
+    const { caseProofSchemaContractFromMigrationSql, runSyntheticMigrationUpgradeRehearsal } =
+      await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    const { executor: healthyExecutor } = successfulMigrationExecutor(contract);
+    const executor = vi.fn(async (args: string[], input = "") => {
+      if (input.includes("caseproof_rehearsal_expected_failure")) {
+        return { code: 125, stdout: "", stderr: "container transport failed" };
+      }
+      return healthyExecutor(args, input);
+    });
+
+    const result = await runSyntheticMigrationUpgradeRehearsal({
+      executor,
+      fileNames: trackedMigrationFiles(),
+      schemaFingerprints: catalogFingerprints
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      checks: [
+        "pre_caseproof_baseline",
+        "caseproof_upgrade",
+        "idempotent_replay",
+        "rehearsal_cleanup"
+      ],
+      failure: "synthetic_migration_unexpected_failure"
+    });
+  });
+
+  it("proves exact deterministic KILL reasons and a healthy final monitor", async () => {
+    const { formatControlledPilotRehearsalResult, runControlledPilotRehearsal } =
+      await loadRehearsal();
+    const migrationRunner = vi.fn(async () => ({
+      ok: true,
+      checks: [
+        "pre_caseproof_baseline",
+        "caseproof_upgrade",
+        "idempotent_replay",
+        "failed_migration_rollback",
+        "rehearsal_cleanup"
+      ],
+      failure: null
+    }));
+    const monitorRunner = vi.fn(async (_plan: unknown, fetchImpl: typeof fetch) => {
+      const health = await fetchImpl("http://localhost:8789/health");
+      if (health.status === 503) {
+        return { ok: false, decision: "KILL", checks: [], killReasons: ["backend_unhealthy"] };
+      }
+      const me = await fetchImpl("http://localhost:8789/v1/me", {
+        headers: { Authorization: "Bearer viewer" }
+      });
+      if (me.status === 401) {
+        return { ok: false, decision: "KILL", checks: [], killReasons: ["authentication_failed"] };
+      }
+      const posture = await fetchImpl("http://localhost:8789/v1/internal/caseproof/runtime-posture");
+      const body = (await posture.json()) as { actions?: { sendingAvailable?: boolean } };
+      if (body.actions?.sendingAvailable) {
+        return { ok: false, decision: "KILL", checks: [], killReasons: ["runtime_posture_drift"] };
+      }
+      return { ok: true, decision: "CONTINUE", checks: [], killReasons: [] };
+    });
+
+    const result = await runControlledPilotRehearsal({
+      baseEnv: safeEnv,
+      fetchImpl: healthyBaseFetch,
+      migrationRunner,
+      monitorRunner
+    });
+    const output = formatControlledPilotRehearsalResult(result);
+
+    expect(result.ok).toBe(true);
+    expect(result.decision).toBe("BLOCKED");
+    expect(result.checks).toHaveLength(9);
+    expect(monitorRunner).toHaveBeenCalledTimes(4);
+    expect(output).toContain("PASS: CaseProof controlled-pilot synthetic rehearsal passed.");
+    expect(output).toContain("- pilot decision: BLOCKED");
+    expect(output).not.toMatch(/https?:|synthetic-viewer-token|authorization|database URL/iu);
+  });
+
+  it("reports a minimized blocked result when migration proof fails", async () => {
+    const { formatControlledPilotRehearsalResult, runControlledPilotRehearsal } =
+      await loadRehearsal();
+    const result = await runControlledPilotRehearsal({
+      baseEnv: safeEnv,
+      migrationRunner: async () => ({
+        ok: false,
+        checks: ["pre_caseproof_baseline"],
+        failure: "migration_rehearsal_failed"
+      })
+    });
+    const output = formatControlledPilotRehearsalResult(result);
+
+    expect(result).toMatchObject({
+      ok: false,
+      decision: "BLOCKED",
+      failure: "migration_rehearsal_failed"
+    });
+    expect(output).toContain("FAIL: CaseProof controlled-pilot synthetic rehearsal failed.");
+    expect(output).not.toMatch(/https?:|token|identity|payload|raw log/iu);
+  });
+});

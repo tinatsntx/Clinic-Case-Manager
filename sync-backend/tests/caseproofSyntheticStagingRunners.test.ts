@@ -201,7 +201,14 @@ describe("CaseProof synthetic staging runners", () => {
   });
 
   it("uses the exact compose project and only removes its isolated volumes", async () => {
-    const { buildComposeArgs, buildLifecycleCommandPlan } = await loadLifecycle();
+    const {
+      buildComposeArgs,
+      buildLifecycleCommandPlan,
+      LIFECYCLE_COMMAND_TIMEOUT_MS,
+      LIFECYCLE_HEALTH_REQUEST_TIMEOUT_MS,
+      LIFECYCLE_OUTPUT_LIMIT_BYTES,
+      waitForSyntheticHealth
+    } = await loadLifecycle();
     const down = buildComposeArgs("down");
     const reset = buildLifecycleCommandPlan("reset");
     const rollback = buildLifecycleCommandPlan("rollback");
@@ -215,6 +222,40 @@ describe("CaseProof synthetic staging runners", () => {
     expect(rollback[0].args).toEqual([
       expect.stringContaining("web-sync-caseproof-synthetic-staging-rollback.mjs")
     ]);
+    expect(LIFECYCLE_COMMAND_TIMEOUT_MS).toBe(10 * 60 * 1000);
+    expect(LIFECYCLE_HEALTH_REQUEST_TIMEOUT_MS).toBe(5_000);
+    expect(LIFECYCLE_OUTPUT_LIMIT_BYTES).toBe(512 * 1024);
+
+    const neverSettles = () => new Promise(() => undefined);
+    await expect(waitForSyntheticHealth(neverSettles, 1, 0, 5)).rejects.toThrow(
+      "Synthetic staging backend health did not become ready."
+    );
+    const stalledBody = () =>
+      Promise.resolve(
+        new Response(new ReadableStream({ start: () => undefined }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        })
+      );
+    await expect(waitForSyntheticHealth(stalledBody, 1, 0, 5)).rejects.toThrow(
+      "Synthetic staging backend health did not become ready."
+    );
+  });
+
+  it("cleans the exact isolated project when startup fails", async () => {
+    const { main } = await loadLifecycle();
+    const calls: string[][] = [];
+    const run = async (_executable: string, args: string[]) => {
+      calls.push(args);
+      return calls.length === 1 ? 1 : 0;
+    };
+
+    expect(await main(["up"], safeEnv(), run)).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual(expect.arrayContaining(["up", "--build", "--wait"]));
+    expect(calls[1]).toEqual(
+      expect.arrayContaining(["down", "--volumes", "--remove-orphans"])
+    );
   });
 
   it("binds the isolated web and API ports to host loopback only", () => {

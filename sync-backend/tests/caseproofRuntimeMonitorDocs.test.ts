@@ -34,13 +34,14 @@ describe("CaseProof runtime monitor docs and wiring", () => {
     });
   });
 
-  it("wires the exact-local monitor before mutating smoke and keeps M3 open", () => {
+  it("wires the exact-local monitor through the controlled-pilot rehearsal before mutating smoke", () => {
     const workflow = readRepoFile(".github/workflows/web-sync-ci.yml");
     const runbook = readRepoFile("docs/web-sync/caseproof-synthetic-staging-runbook.md");
+    const controller = readRepoFile("scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs");
     const packageJson = JSON.parse(readRepoFile("sync-backend/package.json")) as {
       scripts?: Record<string, string>;
     };
-    const monitor = workflow.indexOf("Monitor CaseProof runtime posture and kill criteria");
+    const monitor = workflow.indexOf("Rehearse CaseProof controlled-pilot safety gates");
     const smoke = workflow.indexOf("Smoke persisted CaseProof trial with OIDC and MFA");
 
     expect(packageJson.scripts?.["caseproof:runtime-monitor"]).toBe(
@@ -48,6 +49,8 @@ describe("CaseProof runtime monitor docs and wiring", () => {
     );
     expect(monitor).toBeGreaterThanOrEqual(0);
     expect(smoke).toBeGreaterThan(monitor);
+    expect(controller).toContain('from "./web-sync-caseproof-runtime-monitor.mjs"');
+    expect(controller).toContain('buildCaseProofMonitorPlan(inputEnv, "exact_local")');
     expect(runbook).toContain("node scripts/web-sync-caseproof-runtime-monitor.mjs --exact-local");
     expect(runbook).toContain("authorized execution and recurring scheduling");
     expect(runbook).toContain("predates the runtime-monitor step");

@@ -1,0 +1,596 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const SYNTHETIC_MIGRATION_REHEARSAL_CONTAINER =
+  "ccm-caseproof-synthetic-staging-postgres";
+export const SYNTHETIC_MIGRATION_REHEARSAL_DATABASE =
+  "caseproof_synthetic_upgrade_rehearsal";
+export const SYNTHETIC_MIGRATION_REHEARSAL_USER = "caseproof_synthetic_staging";
+export const CASEPROOF_MIGRATION_START = 18;
+
+const COMPOSE_PROJECT = "ccm-caseproof-synthetic-staging";
+const COMPOSE_SERVICE = "caseproof-synthetic-staging-postgres";
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-staging.yml");
+const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
+const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
+const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23]);
+const REQUIRED_SERVICES = Object.freeze([
+  "caseproof-synthetic-staging-backend",
+  "caseproof-synthetic-staging-postgres",
+  "caseproof-synthetic-staging-web"
+]);
+const EXPECTED_VOLUME =
+  "ccm-caseproof-synthetic-staging_ccm-caseproof-synthetic-staging-postgres-data";
+const EXPECTED_POSTGRES_IMAGE =
+  "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
+const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
+  columns: "d3714f2acbdcf55dbf3f13af1d6ed4e5e8108a25d3d69a66b100ec91ded9933a",
+  constraints: "f791b60cab1748b7a0bf61190427504d9aa49875de5c6fa1c0808a79e5bc4c01",
+  indexes: "32666e70a9871b14fd63c12d5add27e1f0f48fca95eea379d6fb611f8690da98",
+  altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
+  owners: "fbdfb0f86353f83ac9cbb333b1b3dc1199a16043852b1107b74c465cb3eaccd7"
+});
+const REQUIRED_TABLE_PARTS = Object.freeze([
+  Object.freeze(["account", "memberships"]),
+  Object.freeze(["accounts"]),
+  Object.freeze(["external", "exchange", "drafts"]),
+  Object.freeze(["lab", "directory", "entries"]),
+  Object.freeze(["synthetic", "trial", "case", "summaries"]),
+  Object.freeze(["synthetic", "trial", "onboarding", "progress"])
+]);
+const FIXED_CHECKS = Object.freeze([
+  "pre_caseproof_baseline",
+  "caseproof_upgrade",
+  "idempotent_replay",
+  "failed_migration_rollback",
+  "rehearsal_cleanup"
+]);
+const MAX_CAPTURE_BYTES = 64 * 1024;
+const COMMAND_TIMEOUT_MS = 120_000;
+const SAFE_FAILURE_CODES = new Set([
+  "synthetic_migration_command_failed",
+  "synthetic_migration_failure_not_detected",
+  "synthetic_migration_unexpected_failure",
+  "unsafe_synthetic_migration_services",
+  "unsafe_synthetic_migration_container_id",
+  "unsafe_synthetic_migration_container",
+  "unsafe_synthetic_migration_volume",
+  "unsafe_synthetic_migration_image",
+  "unsafe_synthetic_migration_database_identity",
+  "caseproof_upgrade_table_contract_changed",
+  "caseproof_upgrade_schema_contract_incomplete",
+  "pre_caseproof_baseline_contaminated",
+  "unsafe_schema_contract_value",
+  "caseproof_upgrade_schema_mismatch",
+  "caseproof_upgrade_not_empty",
+  "caseproof_upgrade_column_mismatch",
+  "caseproof_upgrade_constraint_mismatch",
+  "caseproof_upgrade_index_mismatch",
+  "caseproof_upgrade_altered_column_mismatch",
+  "caseproof_upgrade_catalog_fingerprint_mismatch",
+  "failed_migration_left_partial_schema"
+]);
+
+function trim(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function migrationNumber(fileName) {
+  const match = MIGRATION_FILE_PATTERN.exec(fileName);
+  return match ? Number(match[1]) : null;
+}
+
+export function validateSyntheticMigrationUpgradeEnv(inputEnv = process.env) {
+  const failures = [];
+  if (trim(inputEnv.CASEPROOF_SYNTHETIC_STAGING_LABEL) !== COMPOSE_PROJECT) {
+    failures.push("synthetic_staging_label");
+  }
+  if (trim(inputEnv.NODE_ENV).toLowerCase() === "production") {
+    failures.push("production_environment");
+  }
+  const projectOverride = trim(inputEnv.COMPOSE_PROJECT_NAME);
+  if (projectOverride && projectOverride !== COMPOSE_PROJECT) {
+    failures.push("compose_project");
+  }
+  return Object.freeze({ ok: failures.length === 0, failures: Object.freeze(failures) });
+}
+
+export function classifySyntheticMigrationFiles(fileNames) {
+  const sqlFiles = [...fileNames].filter((fileName) => fileName.endsWith(".sql"));
+  const invalid = sqlFiles.filter((fileName) => !MIGRATION_FILE_PATTERN.test(fileName)).sort();
+  const migrations = sqlFiles.filter((fileName) => MIGRATION_FILE_PATTERN.test(fileName)).sort();
+  const baseline = migrations.filter((fileName) => migrationNumber(fileName) < CASEPROOF_MIGRATION_START);
+  const upgrade = migrations.filter((fileName) => migrationNumber(fileName) >= CASEPROOF_MIGRATION_START);
+  const upgradeNumbers = new Set(upgrade.map(migrationNumber));
+  const missing = REQUIRED_CASEPROOF_MIGRATION_NUMBERS.filter(
+    (number) => !upgradeNumbers.has(number)
+  );
+  return Object.freeze({
+    ok: baseline.length > 0 && upgrade.length > 0 && missing.length === 0 && invalid.length === 0,
+    baseline: Object.freeze(baseline),
+    upgrade: Object.freeze(upgrade),
+    all: Object.freeze(migrations),
+    missing: Object.freeze(missing),
+    invalid: Object.freeze(invalid)
+  });
+}
+
+export function buildSyntheticMigrationUpgradePlan(fileNames) {
+  const migrations = classifySyntheticMigrationFiles(fileNames);
+  return Object.freeze({
+    ok: migrations.ok,
+    migrationCounts: Object.freeze({
+      baseline: migrations.baseline.length,
+      upgrade: migrations.upgrade.length,
+      total: migrations.all.length
+    }),
+    checks: FIXED_CHECKS,
+    migrations
+  });
+}
+
+async function listMigrationFiles() {
+  return (await readdir(MIGRATIONS_DIR)).filter((entry) => entry.endsWith(".sql"));
+}
+
+function composeArgs(args) {
+  return ["compose", "--project-name", COMPOSE_PROJECT, "--file", COMPOSE_FILE, ...args];
+}
+
+function psqlArgs(containerId, database = "postgres") {
+  return [
+    "exec",
+    "-i",
+    containerId,
+    "psql",
+    "--username",
+    SYNTHETIC_MIGRATION_REHEARSAL_USER,
+    "--dbname",
+    database,
+    "--no-psqlrc",
+    "--set",
+    "ON_ERROR_STOP=1",
+    "--tuples-only",
+    "--no-align",
+    "--quiet"
+  ];
+}
+
+export function runDockerCommand(args, input = "", timeoutMs = COMMAND_TIMEOUT_MS) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn("docker", args, {
+      cwd: REPO_ROOT,
+      shell: false,
+      stdio: ["pipe", "pipe", "pipe"]
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      child.kill();
+      if (!settled) {
+        settled = true;
+        reject(new Error("docker_command_timeout"));
+      }
+    }, timeoutMs);
+
+    const capture = (current, chunk) => `${current}${chunk.toString("utf8")}`.slice(-MAX_CAPTURE_BYTES);
+    child.stdout.on("data", (chunk) => {
+      stdout = capture(stdout, chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr = capture(stderr, chunk);
+    });
+    child.once("error", () => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(new Error("docker_command_failed"));
+      }
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        resolvePromise({ code: code ?? 1, stdout, stderr });
+      }
+    });
+    child.stdin.end(input);
+  });
+}
+
+async function requireSuccessful(executor, args, input = "") {
+  const result = await executor(args, input);
+  if (result.code !== 0) throw new Error("synthetic_migration_command_failed");
+  return result.stdout.trim();
+}
+
+async function requireExpectedFailure(executor, args, input, expectedMarker) {
+  const result = await executor(args, input);
+  if (result.code === 0) throw new Error("synthetic_migration_failure_not_detected");
+  if (!result.stderr.includes(expectedMarker)) {
+    throw new Error("synthetic_migration_unexpected_failure");
+  }
+}
+
+async function assertContainerIdentity(executor) {
+  const services = (
+    await requireSuccessful(executor, composeArgs(["ps", "--status", "running", "--services"]))
+  ).split(/\r?\n/u).filter(Boolean).sort();
+  if (services.join("|") !== [...REQUIRED_SERVICES].sort().join("|")) {
+    throw new Error("unsafe_synthetic_migration_services");
+  }
+
+  const containerId = await requireSuccessful(
+    executor,
+    composeArgs(["ps", "-q", COMPOSE_SERVICE])
+  );
+  if (!/^[a-f0-9]{12,64}$/u.test(containerId)) {
+    throw new Error("unsafe_synthetic_migration_container_id");
+  }
+
+  const format = [
+    "{{ index .Config.Labels \"com.docker.compose.project\" }}",
+    "{{ index .Config.Labels \"com.docker.compose.service\" }}"
+  ].join("|");
+  const identity = await requireSuccessful(executor, [
+    "inspect",
+    "--format",
+    format,
+    containerId
+  ]);
+  if (identity !== `${COMPOSE_PROJECT}|${COMPOSE_SERVICE}`) {
+    throw new Error("unsafe_synthetic_migration_container");
+  }
+
+  const volume = await requireSuccessful(executor, [
+    "inspect",
+    "--format",
+    '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}',
+    containerId
+  ]);
+  if (volume !== EXPECTED_VOLUME) throw new Error("unsafe_synthetic_migration_volume");
+
+  const image = await requireSuccessful(executor, [
+    "inspect",
+    "--format",
+    "{{.Config.Image}}",
+    containerId
+  ]);
+  if (image !== EXPECTED_POSTGRES_IMAGE) throw new Error("unsafe_synthetic_migration_image");
+
+  const databaseIdentity = await executeSql(
+    executor,
+    containerId,
+    "caseproof_synthetic_staging",
+    "SELECT current_database() || '|' || current_user;"
+  );
+  if (databaseIdentity !== "caseproof_synthetic_staging|caseproof_synthetic_staging") {
+    throw new Error("unsafe_synthetic_migration_database_identity");
+  }
+  return containerId;
+}
+
+async function executeSql(executor, containerId, database, sql) {
+  return requireSuccessful(executor, psqlArgs(containerId, database), sql);
+}
+
+export function transactionalMigrationSql(sql) {
+  return `BEGIN;\n${sql.trim()}\nCOMMIT;\n`;
+}
+
+async function executeMigrationFiles(executor, containerId, database, fileNames) {
+  for (const fileName of fileNames) {
+    const sql = await readFile(resolve(MIGRATIONS_DIR, fileName), "utf8");
+    await executeSql(executor, containerId, database, transactionalMigrationSql(sql));
+  }
+}
+
+export function caseProofSchemaContractFromMigrationSql(sqlSources) {
+  const tableNames = new Set();
+  const columnKeys = new Set();
+  const constraintNames = new Set();
+  const indexNames = new Set();
+  const alteredColumnKeys = new Set();
+  const tablePattern = /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(caseproof_[a-z0-9_]+)/giu;
+  const constraintPattern = /\bCONSTRAINT\s+(?!IF\b)([a-z][a-z0-9_]+)/giu;
+  const indexPattern = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]+)/giu;
+  const alterColumnPattern = /ALTER\s+TABLE\s+([a-z][a-z0-9_]*)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]*)/giu;
+  const nonColumnKeywords = new Set(["constraint", "primary", "unique", "check", "foreign"]);
+  for (const source of sqlSources) {
+    for (const match of source.matchAll(tablePattern)) tableNames.add(match[1].toLowerCase());
+    for (const match of source.matchAll(constraintPattern)) constraintNames.add(match[1].toLowerCase());
+    for (const match of source.matchAll(indexPattern)) indexNames.add(match[1].toLowerCase());
+    for (const match of source.matchAll(alterColumnPattern)) {
+      alteredColumnKeys.add(`${match[1].toLowerCase()}.${match[2].toLowerCase()}`);
+    }
+
+    let currentTable = null;
+    for (const line of source.split(/\r?\n/u)) {
+      const tableMatch = /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(caseproof_[a-z0-9_]+)/iu.exec(line);
+      if (tableMatch) {
+        currentTable = tableMatch[1].toLowerCase();
+        continue;
+      }
+      if (currentTable && /^\);\s*$/u.test(line)) {
+        currentTable = null;
+        continue;
+      }
+      if (!currentTable) continue;
+      const columnMatch = /^\s{2}([a-z][a-z0-9_]*)\s+([a-z][a-z0-9_]*(?:\([^)]*\))?)/iu.exec(line);
+      if (columnMatch && !nonColumnKeywords.has(columnMatch[1].toLowerCase())) {
+        columnKeys.add(`${currentTable}.${columnMatch[1].toLowerCase()}`);
+      }
+    }
+  }
+  return Object.freeze({
+    tableNames: Object.freeze([...tableNames].sort()),
+    columnKeys: Object.freeze([...columnKeys].sort()),
+    constraintNames: Object.freeze([...constraintNames].sort()),
+    indexNames: Object.freeze([...indexNames].sort()),
+    alteredColumnKeys: Object.freeze([...alteredColumnKeys].sort())
+  });
+}
+
+function requiredCaseProofTableNames() {
+  return REQUIRED_TABLE_PARTS.map((parts) => `caseproof_${parts.join("_")}`).sort();
+}
+
+async function expectedCaseProofSchema(upgradeFiles) {
+  const sources = await Promise.all(
+    upgradeFiles.map((fileName) => readFile(resolve(MIGRATIONS_DIR, fileName), "utf8"))
+  );
+  const contract = caseProofSchemaContractFromMigrationSql(sources);
+  if (contract.tableNames.join("|") !== requiredCaseProofTableNames().join("|")) {
+    throw new Error("caseproof_upgrade_table_contract_changed");
+  }
+  if (
+    contract.columnKeys.length === 0 ||
+    contract.constraintNames.length === 0 ||
+    contract.indexNames.length === 0 ||
+    contract.alteredColumnKeys.length === 0
+  ) {
+    throw new Error("caseproof_upgrade_schema_contract_incomplete");
+  }
+  return contract;
+}
+
+function recreateDatabaseSql() {
+  return [
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${SYNTHETIC_MIGRATION_REHEARSAL_DATABASE}' AND pid <> pg_backend_pid();`,
+    `DROP DATABASE IF EXISTS ${SYNTHETIC_MIGRATION_REHEARSAL_DATABASE};`,
+    `CREATE DATABASE ${SYNTHETIC_MIGRATION_REHEARSAL_DATABASE};`
+  ].join("\n");
+}
+
+function dropDatabaseSql() {
+  return [
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${SYNTHETIC_MIGRATION_REHEARSAL_DATABASE}' AND pid <> pg_backend_pid();`,
+    `DROP DATABASE IF EXISTS ${SYNTHETIC_MIGRATION_REHEARSAL_DATABASE};`
+  ].join("\n");
+}
+
+async function assertNoCaseProofTables(executor, containerId) {
+  const count = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'caseproof_%';"
+  );
+  if (count !== "0") throw new Error("pre_caseproof_baseline_contaminated");
+}
+
+function sqlValues(values) {
+  if (!values.every((value) => /^[a-z0-9_.]+$/u.test(value))) {
+    throw new Error("unsafe_schema_contract_value");
+  }
+  return values.map((value) => `'${value}'`).join(",");
+}
+
+function schemaFingerprint(value) {
+  return createHash("sha256").update(value.trim()).digest("hex");
+}
+
+function assertSchemaFingerprint(name, value, expectedFingerprints) {
+  if (schemaFingerprint(value) !== expectedFingerprints[name]) {
+    throw new Error("caseproof_upgrade_catalog_fingerprint_mismatch");
+  }
+}
+
+async function assertCaseProofSchema(
+  executor,
+  containerId,
+  expectedSchema,
+  expectedFingerprints
+) {
+  const names = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT COALESCE(string_agg(table_name, ',' ORDER BY table_name), '') FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'caseproof_%';"
+  );
+  if (names !== expectedSchema.tableNames.join(",")) {
+    throw new Error("caseproof_upgrade_schema_mismatch");
+  }
+
+  const rowCounts = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    expectedSchema.tableNames.map(
+      (tableName) => `SELECT '${tableName}:' || count(*) FROM ${tableName};`
+    ).join("\n")
+  );
+  const expectedCounts = expectedSchema.tableNames.map((tableName) => `${tableName}:0`).join("\n");
+  if (rowCounts !== expectedCounts) throw new Error("caseproof_upgrade_not_empty");
+
+  const columns = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'caseproof_%' ORDER BY table_name, ordinal_position;"
+  );
+  if (columns.split(/\r?\n/u).filter(Boolean).sort().join("|") !== expectedSchema.columnKeys.join("|")) {
+    throw new Error("caseproof_upgrade_column_mismatch");
+  }
+  const columnDefinitions = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT table_name || '|' || column_name || '|' || data_type || '|' || is_nullable || '|' || COALESCE(column_default, '') FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'caseproof_%' ORDER BY table_name, ordinal_position;"
+  );
+  assertSchemaFingerprint("columns", columnDefinitions, expectedFingerprints);
+
+  const constraints = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `SELECT conname FROM pg_constraint WHERE conname IN (${sqlValues(expectedSchema.constraintNames)}) ORDER BY conname;`
+  );
+  if (constraints.split(/\r?\n/u).filter(Boolean).join("|") !== expectedSchema.constraintNames.join("|")) {
+    throw new Error("caseproof_upgrade_constraint_mismatch");
+  }
+  const constraintDefinitions = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT c.relname || '|' || p.conname || '|' || p.contype::text || '|' || pg_get_constraintdef(p.oid, true) FROM pg_constraint p JOIN pg_class c ON c.oid = p.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND (c.relname LIKE 'caseproof_%' OR (c.relname = 'cdl_cases' AND p.conname = 'cdl_cases_status_check')) ORDER BY c.relname, p.conname;"
+  );
+  assertSchemaFingerprint("constraints", constraintDefinitions, expectedFingerprints);
+
+  const indexes = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN (${sqlValues(expectedSchema.indexNames)}) ORDER BY indexname;`
+  );
+  if (indexes.split(/\r?\n/u).filter(Boolean).join("|") !== expectedSchema.indexNames.join("|")) {
+    throw new Error("caseproof_upgrade_index_mismatch");
+  }
+  const indexDefinitions = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT tablename || '|' || indexname || '|' || indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename LIKE 'caseproof_%' ORDER BY tablename, indexname;"
+  );
+  assertSchemaFingerprint("indexes", indexDefinitions, expectedFingerprints);
+
+  const alteredColumns = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) IN (${sqlValues(expectedSchema.alteredColumnKeys)}) ORDER BY table_name, column_name;`
+  );
+  if (alteredColumns.split(/\r?\n/u).filter(Boolean).join("|") !== expectedSchema.alteredColumnKeys.join("|")) {
+    throw new Error("caseproof_upgrade_altered_column_mismatch");
+  }
+  const alteredDefinition = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT table_name || '|' || column_name || '|' || data_type || '|' || is_nullable || '|' || COALESCE(column_default, '') FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cdl_cases' AND column_name = 'cdl_partial_return_records';"
+  );
+  assertSchemaFingerprint("altered", alteredDefinition, expectedFingerprints);
+
+  const owners = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT c.relname || '|' || pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'caseproof_%' ORDER BY c.relname;"
+  );
+  assertSchemaFingerprint("owners", owners, expectedFingerprints);
+}
+
+async function assertFailedMigrationRollsBack(
+  executor,
+  containerId,
+  expectedSchema,
+  expectedFingerprints
+) {
+  const expectedMarker = "caseproof_rehearsal_expected_failure";
+  const failedSql = transactionalMigrationSql([
+    "CREATE TABLE caseproof_rehearsal_partial_marker (id integer PRIMARY KEY);",
+    `DO $$ BEGIN RAISE EXCEPTION '${expectedMarker}'; END $$;`
+  ].join("\n"));
+  await requireExpectedFailure(
+    executor,
+    psqlArgs(containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE),
+    failedSql,
+    expectedMarker
+  );
+  const marker = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "SELECT COALESCE(to_regclass('public.caseproof_rehearsal_partial_marker')::text, 'absent');"
+  );
+  if (marker !== "absent") throw new Error("failed_migration_left_partial_schema");
+  await assertCaseProofSchema(
+    executor,
+    containerId,
+    expectedSchema,
+    expectedFingerprints
+  );
+}
+
+export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
+  const executor = options.executor ?? runDockerCommand;
+  const fileNames = options.fileNames ?? (await listMigrationFiles());
+  const expectedFingerprints = options.schemaFingerprints ?? EXPECTED_SCHEMA_FINGERPRINTS;
+  const plan = buildSyntheticMigrationUpgradePlan(fileNames);
+  if (!plan.ok) {
+    return Object.freeze({ ok: false, checks: Object.freeze([]), failure: "migration_plan_invalid" });
+  }
+
+  const checks = [];
+  let cleanupRequired = false;
+  let containerId = null;
+  let failure = null;
+  try {
+    const expectedSchema = await expectedCaseProofSchema(plan.migrations.upgrade);
+    containerId = await assertContainerIdentity(executor);
+    cleanupRequired = true;
+    await executeSql(executor, containerId, "postgres", recreateDatabaseSql());
+
+    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.baseline);
+    await assertNoCaseProofTables(executor, containerId);
+    checks.push("pre_caseproof_baseline");
+
+    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.upgrade);
+    await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
+    checks.push("caseproof_upgrade");
+
+    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.all);
+    await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
+    checks.push("idempotent_replay");
+
+    await assertFailedMigrationRollsBack(
+      executor,
+      containerId,
+      expectedSchema,
+      expectedFingerprints
+    );
+    checks.push("failed_migration_rollback");
+  } catch (error) {
+    failure =
+      error instanceof Error && SAFE_FAILURE_CODES.has(error.message)
+        ? error.message
+        : "migration_rehearsal_failed";
+  } finally {
+    if (cleanupRequired && containerId) {
+      const cleanup = await executor(psqlArgs(containerId, "postgres"), dropDatabaseSql()).catch(() => ({ code: 1 }));
+      if (cleanup.code === 0) checks.push("rehearsal_cleanup");
+    }
+  }
+
+  const ok = failure === null && FIXED_CHECKS.every((check) => checks.includes(check));
+  return Object.freeze({
+    ok,
+    checks: Object.freeze([...checks]),
+    failure: ok ? null : (failure ?? "migration_cleanup_failed")
+  });
+}

@@ -12,6 +12,10 @@ export const COMPOSE_PROJECT_NAME = "ccm-caseproof-synthetic-staging";
 export const COMPOSE_FILE_NAME = "docker-compose.web-sync.synthetic-staging.yml";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, COMPOSE_FILE_NAME);
+export const LIFECYCLE_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
+export const LIFECYCLE_HEALTH_REQUEST_TIMEOUT_MS = 5_000;
+export const LIFECYCLE_OUTPUT_LIMIT_BYTES = 512 * 1024;
+const FORCE_KILL_DELAY_MS = 5_000;
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -56,20 +60,90 @@ export function buildLifecycleCommandPlan(command) {
 
 export function runProcess(executable, args, options = {}) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(executable, args, { cwd: REPO_ROOT, stdio: "inherit", shell: false, ...options });
-    child.on("error", reject);
-    child.on("exit", (code) => resolvePromise(code ?? 1));
+    const {
+      timeoutMs = LIFECYCLE_COMMAND_TIMEOUT_MS,
+      stdio: _ignoredStdio,
+      ...spawnOptions
+    } = options;
+    const child = spawn(executable, args, {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: false,
+      ...spawnOptions
+    });
+    let timedOut = false;
+    let forceKillTimer;
+    let outputBytes = 0;
+    let outputTruncated = false;
+    const forward = (stream, chunk) => {
+      if (outputBytes >= LIFECYCLE_OUTPUT_LIMIT_BYTES) {
+        if (!outputTruncated) {
+          outputTruncated = true;
+          stream.write("Synthetic staging lifecycle output truncated.\n");
+        }
+        return;
+      }
+      const remaining = LIFECYCLE_OUTPUT_LIMIT_BYTES - outputBytes;
+      const bounded = chunk.subarray(0, remaining);
+      outputBytes += bounded.byteLength;
+      stream.write(bounded);
+      if (bounded.byteLength < chunk.byteLength && !outputTruncated) {
+        outputTruncated = true;
+        stream.write("\nSynthetic staging lifecycle output truncated.\n");
+      }
+    };
+    child.stdout.on("data", (chunk) => forward(process.stdout, chunk));
+    child.stderr.on("data", (chunk) => forward(process.stderr, chunk));
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+      forceKillTimer = setTimeout(() => child.kill("SIGKILL"), FORCE_KILL_DELAY_MS);
+    }, timeoutMs);
+    child.on("error", (error) => {
+      clearTimeout(timeout);
+      clearTimeout(forceKillTimer);
+      if (timedOut) resolvePromise(124);
+      else reject(error);
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timeout);
+      clearTimeout(forceKillTimer);
+      resolvePromise(timedOut ? 124 : (code ?? 1));
+    });
   });
 }
 
-export async function waitForSyntheticHealth(fetchImpl = globalThis.fetch, attempts = 30, delayMs = 1000) {
+export async function waitForSyntheticHealth(
+  fetchImpl = globalThis.fetch,
+  attempts = 30,
+  delayMs = 1000,
+  requestTimeoutMs = LIFECYCLE_HEALTH_REQUEST_TIMEOUT_MS
+) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = new AbortController();
+    let timer;
     try {
-      const response = await fetchImpl(`${SYNTHETIC_STAGING_BACKEND_URL}/health`, { headers: { Accept: "application/json" } });
-      const body = await response.json();
+      const request = (async () => {
+        const response = await fetchImpl(`${SYNTHETIC_STAGING_BACKEND_URL}/health`, {
+          headers: { Accept: "application/json" },
+          signal: controller.signal
+        });
+        return { response, body: await response.json() };
+      })();
+      const { response, body } = await Promise.race([
+        request,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error("synthetic_health_timeout"));
+          }, requestTimeoutMs);
+        })
+      ]);
       if (response.status === 200 && body?.ok === true) return;
     } catch {
       // Compose startup races are expected while the isolated database migrates.
+    } finally {
+      clearTimeout(timer);
     }
     await new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
   }
@@ -92,11 +166,29 @@ export async function main(argv = process.argv.slice(2), baseEnv = process.env, 
     return 2;
   }
 
+  const runOptions = {
+    env: { ...baseEnv, CASEPROOF_SYNTHETIC_STAGING_LABEL: SYNTHETIC_STAGING_LABEL },
+    timeoutMs: LIFECYCLE_COMMAND_TIMEOUT_MS
+  };
+  const cleanupFailedStart = async () => {
+    if (!["up", "reset"].includes(command)) return;
+    await run("docker", buildComposeArgs("down"), runOptions).catch(() => 1);
+  };
   const steps = buildLifecycleCommandPlan(command);
   for (const step of steps) {
-    const code = await run(step.executable, step.args, { env: { ...baseEnv, CASEPROOF_SYNTHETIC_STAGING_LABEL: SYNTHETIC_STAGING_LABEL } });
-    if (code !== 0) return code;
-    if (step.executable === "docker" && step.args.includes("up")) await waitForSyntheticHealth(fetchImpl);
+    const code = await run(step.executable, step.args, runOptions);
+    if (code !== 0) {
+      await cleanupFailedStart();
+      return code;
+    }
+    if (step.executable === "docker" && step.args.includes("up")) {
+      try {
+        await waitForSyntheticHealth(fetchImpl);
+      } catch {
+        await cleanupFailedStart();
+        return 1;
+      }
+    }
   }
   return 0;
 }

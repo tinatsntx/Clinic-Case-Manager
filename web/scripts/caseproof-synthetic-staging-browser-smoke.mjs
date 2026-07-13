@@ -500,21 +500,37 @@ async function assertSyntheticLabDirectoryProof(page, stage) {
   const labs = page.getByRole("region", { name: "CaseProof labs section", exact: true });
   await waitForVisible(labs.getByText("Synthetic Review Lab", { exact: true }));
   await waitForVisible(labs.getByText("Human review only", { exact: true }));
-  await labs.getByRole("button", { name: "Open selected packet", exact: true }).click();
+  await labs.getByRole("button", { name: "Start selected packet review", exact: true }).click();
   const workbench = page.getByRole("region", {
     name: "CaseProof synthetic trial workbench",
     exact: true
   });
   await waitForVisible(workbench);
+  const guidedReview = workbench.getByRole("region", {
+    name: "Guided synthetic packet review",
+    exact: true
+  });
+  await waitForVisible(guidedReview);
+  const intakeHeading = guidedReview.getByRole("heading", {
+    name: "Confirm the synthetic clinic, lab, case type, and intake stage.",
+    exact: true
+  });
   assert.equal(
-    await workbench.evaluate((element) => element === document.activeElement),
+    await intakeHeading.evaluate((element) => element === document.activeElement),
     true,
-    "The lab-to-packet handoff did not focus the existing Trial Workbench."
+    "The lab review session did not focus the selected packet's first unfinished checkpoint."
+  );
+  assert.equal(
+    await guidedReview
+      .getByRole("button", { name: "Open guided step 1: Intake", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+    "The lab review session did not open the selected packet at intake."
   );
   assert.equal(
     await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
     "true",
-    "The lab-to-packet handoff did not return to the Trial view."
+    "The lab review session did not return to the Trial view."
   );
   const selectedPacket = page.getByRole("region", {
     name: "Selected synthetic packet detail",
@@ -1625,7 +1641,11 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     const deniedLabs = page.getByRole("region", { name: "CaseProof labs section", exact: true });
     await waitForVisible(deniedLabs.getByText("Manual-review route unavailable", { exact: true }));
     assert.equal(
-      await deniedLabs.getByRole("button", { name: "Open selected packet", exact: true }).count(),
+      await deniedLabs
+        .getByRole("button", {
+          name: /^(?:(?:Start|Continue|View) selected packet review|Review selected packet record)$/u
+        })
+        .count(),
       0,
       "Malformed lab-route data left the packet handoff available."
     );

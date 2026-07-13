@@ -1298,10 +1298,25 @@ export function CaseProofPage({
     : null;
   const selectedCompletedReviewCheckpointIds =
     selectedActorScopedReviewProgress?.completedCheckpointIds ?? [];
+  const selectedFirstUnrecordedCheckpointIndex =
+    CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.findIndex(
+      (checkpointId) => !selectedCompletedReviewCheckpointIds.includes(checkpointId)
+    );
+  const selectedPacketReviewStepIndex =
+    selectedFirstUnrecordedCheckpointIndex === -1
+      ? CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length - 1
+      : selectedFirstUnrecordedCheckpointIndex;
   const selectedReviewCheckpointComplete = activeReviewCheckpointId
     ? selectedCompletedReviewCheckpointIds.includes(activeReviewCheckpointId)
     : false;
   const selectedReviewCheckpointCount = selectedCompletedReviewCheckpointIds.length;
+  const selectedPacketReviewActionLabel = !canManageTrialWorkspace
+    ? "View selected packet review"
+    : selectedReviewCheckpointCount === 0
+      ? "Start selected packet review"
+      : selectedReviewCheckpointCount === CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length
+        ? "Review selected packet record"
+        : "Continue selected packet review";
   const nextTrialReviewPacket = syntheticTrialReviewQueue?.firstIncompletePacketDisplayOrder
     ? syntheticTrialPackets[syntheticTrialReviewQueue.firstIncompletePacketDisplayOrder - 1] ?? null
     : null;
@@ -4418,14 +4433,25 @@ export function CaseProofPage({
     setModuleView("reference");
     setPendingModuleSectionTarget(target);
   };
-  const openSelectedPacketFromLab = () => {
-    if (!selectedManualLabRoute || !selectedPacketEvidence) {
+  const openSelectedPacketReviewFromLab = () => {
+    if (
+      !selectedManualLabRoute ||
+      !selectedPacketEvidence ||
+      !selectedActorScopedReviewProgress ||
+      trialReviewProgressBusy
+    ) {
       return;
     }
     setActiveModulePhase("demo");
     setSyntheticWorkbenchFilter("all");
     setModuleView("guided");
-    setPendingModuleSectionTarget("caseproof-synthetic-workbench");
+    setTrialWorkspaceDraft(
+      createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacketPresentation)
+    );
+    setGuidedReviewPacketLabel(selectedSyntheticPacket.packetLabel);
+    setGuidedReviewStepIndex(selectedPacketReviewStepIndex);
+    setTrialWorkspacePersistenceFeedback(null);
+    setTrialReviewProgressFeedback(null);
   };
   const resetGuidedReview = () => {
     setGuidedReviewPacketLabel(null);
@@ -9968,13 +9994,19 @@ export function CaseProofPage({
               detail="No lab onboarding, lookup, connection approval, or exchange action is available here."
             />
           </div>
-          {selectedManualLabRoute && selectedPacketEvidence ? (
+          {selectedManualLabRoute && selectedPacketEvidence && selectedActorScopedReviewProgress ? (
             <div className="caseproof-labs-action">
-              <button type="button" onClick={openSelectedPacketFromLab}>
+              <button
+                type="button"
+                disabled={trialReviewProgressBusy}
+                onClick={openSelectedPacketReviewFromLab}
+              >
                 <FolderOpen size={17} aria-hidden="true" />
-                Open selected packet
+                {selectedPacketReviewActionLabel}
               </button>
-              <small>Navigation only. No packet, route, exchange, or send state is changed.</small>
+              <small>
+                {`${selectedReviewCheckpointCount} of 5 fixed checkpoints recorded. Opening the review changes no packet, route, exchange, or send state.`}
+              </small>
             </div>
           ) : null}
         </section>

@@ -1557,6 +1557,10 @@ describe("CaseProof synthetic trial workbench page", () => {
         workspace: activeWorkspace
       }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({ 2: ["intake", "evidence"] })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn(),
       createCaseProofSyntheticTrialWorkspace: vi.fn(),
       resetCaseProofSyntheticTrialWorkspace: vi.fn(),
       saveCaseProofSyntheticTrialOnboardingProgress: vi.fn()
@@ -1594,11 +1598,24 @@ describe("CaseProof synthetic trial workbench page", () => {
     const labs = screen.getByRole("region", { name: "CaseProof labs section" });
     expect(within(labs).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
     expect(within(labs).getByText(/Human review only/)).toBeInTheDocument();
-    fireEvent.click(within(labs).getByRole("button", { name: "Open selected packet" }));
-    expect(screen.getByRole("button", { name: "Trial" })).toHaveAttribute("aria-pressed", "true");
-    expect(workbench).toHaveFocus();
+    fireEvent.click(
+      await within(labs).findByRole("button", { name: /selected packet (review|record)/u })
+    );
+    const guidedReview = within(workbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    expect(
+      within(guidedReview).getByRole("heading", { name: "Check whether a human follow-up is needed." })
+    ).toHaveFocus();
+    expect(
+      within(guidedReview).getByRole("button", { name: "Open guided step 3: Missing information" })
+    ).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" }));
+    fireEvent.click(
+      within(within(workbench).getByLabelText("Synthetic demo packet inbox")).getByRole("button", {
+        name: "Open SYN-TRIAL-001"
+      })
+    );
     expect(within(casePackets).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
     expect(within(casePackets).getByText("Crown", { exact: true })).toBeInTheDocument();
     expect(within(missingInfo).getAllByText("Readiness detail needs review").length).toBeGreaterThan(0);
@@ -1617,6 +1634,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).not.toHaveBeenCalled();
+    expect(trialWorkspaceClient.saveCaseProofSyntheticTrialReviewProgress).not.toHaveBeenCalled();
   });
 
   it("fails closed across packet and lab surfaces when the active workspace route is unavailable", async () => {
@@ -1626,6 +1644,7 @@ describe("CaseProof synthetic trial workbench page", () => {
         workspace: activeWorkspace
       }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(),
       createCaseProofSyntheticTrialWorkspace: vi.fn(),
       resetCaseProofSyntheticTrialWorkspace: vi.fn()
     };
@@ -1647,8 +1666,67 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(labs).getByText("Manual-review route unavailable")).toBeInTheDocument();
     expect(within(casePackets).getByText("Manual-review route unavailable")).toBeInTheDocument();
     expect(within(exchangeDrafts).getByText("Manual-review route unavailable")).toBeInTheDocument();
-    expect(within(labs).queryByRole("button", { name: "Open selected packet" })).not.toBeInTheDocument();
+    expect(
+      within(labs).queryByRole("button", { name: /selected packet (review|record)/u })
+    ).not.toBeInTheDocument();
     expect(screen.queryByText(/Synthetic Lab Alpha|Synthetic Lab Beta|Synthetic Lab Gamma/u)).not.toBeInTheDocument();
+  });
+
+  it("hides the lab review action and fallback when actor-scoped review progress is unavailable", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: vi.fn().mockResolvedValue({
+        available: false,
+        workspaceId: null,
+        progress: []
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Review progress unavailable");
+    const labs = screen.getByRole("region", { name: "CaseProof labs section" });
+    expect(within(labs).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
+    expect(
+      within(labs).queryByRole("button", { name: /selected packet (review|record)/u })
+    ).not.toBeInTheDocument();
+    expect(within(labs).queryByText(/Opening the review changes no packet/u)).not.toBeInTheDocument();
+  });
+
+  it("lets a viewer enter the selected packet review without enabling checkpoint writes", async () => {
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({ 1: ["intake"] })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
+
+    const labs = screen.getByRole("region", { name: "CaseProof labs section" });
+    fireEvent.click(await within(labs).findByRole("button", { name: "View selected packet review" }));
+
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    expect(
+      within(guidedReview).getByRole("heading", { name: "Compare every required item before moving to route posture." })
+    ).toHaveFocus();
+    expect(
+      within(guidedReview).getByRole("checkbox", { name: "Record packet evidence as reviewed" })
+    ).toBeDisabled();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
   });
 
   it("continues valid review progress at the first missing checkpoint without writing or saving", async () => {

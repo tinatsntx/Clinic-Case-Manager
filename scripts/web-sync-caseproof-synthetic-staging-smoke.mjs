@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import {
+  createPinnedCaseProofFetch,
+  loadApprovedCaseProofTargets,
+  validateApprovedHostedSyntheticTarget
+} from "./caseproof-hosted-synthetic-target.mjs";
 import { syntheticSmokeCase } from "./web-sync-production-smoke.mjs";
 
 export const SYNTHETIC_STAGING_LABEL = "ccm-caseproof-synthetic-staging";
@@ -25,6 +30,23 @@ const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
 const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
+export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
+  "POST /synthetic-oidc/token",
+  "POST /v1/cdl-cases",
+  "PUT /v1/cdl-cases/:uuid",
+  "DELETE /v1/cdl-cases/:uuid",
+  `POST ${WORKSPACE_PATH}`,
+  `DELETE ${WORKSPACE_PATH}`,
+  `PUT ${ONBOARDING_PATH}`,
+  `PUT ${REVIEW_PROGRESS_PATH}/:uuid`,
+  `PUT ${REPORT_BACK_PATH}`,
+  `POST ${INVITE_PREVIEW_PATH}`,
+  `PUT ${INVITE_PREVIEW_PATH}`,
+  `PATCH ${INVITE_PREVIEW_PATH}`,
+  `DELETE ${INVITE_PREVIEW_PATH}`,
+  `POST ${INVITATION_PATH}`,
+  `POST ${INVITATION_ACCEPT_PATH}`
+]);
 const REPORT_BACK_CHOICES = {
   workflowClarity: "clear",
   packetEvidenceClarity: "needs_follow_up",
@@ -40,6 +62,8 @@ const PARTICIPANT_REPORT_BACK_CHOICES = {
   trialReadoutClarity: "clear"
 };
 const INVITATION_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const SYNTHETIC_STAGING_PROFILES = new Set(["exact_local", "hosted_synthetic"]);
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -63,11 +87,21 @@ function parseExactUrl(name, raw, expected, failures) {
   }
 }
 
-export function validateSyntheticStagingEnv(inputEnv = process.env) {
+export function validateSyntheticStagingEnv(
+  inputEnv = process.env,
+  approvedTargets = { contractVersion: 1, targets: [] }
+) {
   const env = { ...inputEnv };
   const failures = [];
   const label = trim(env.CASEPROOF_SYNTHETIC_STAGING_LABEL);
-  if (label !== SYNTHETIC_STAGING_LABEL || PRODUCTION_LIKE.test(label)) {
+  const profile = trim(env.CASEPROOF_SYNTHETIC_STAGING_PROFILE).toLowerCase() || "exact_local";
+  if (!SYNTHETIC_STAGING_PROFILES.has(profile)) {
+    failures.push({
+      name: "CASEPROOF_SYNTHETIC_STAGING_PROFILE",
+      action: "Use exact_local or the separately approved hosted_synthetic profile."
+    });
+  }
+  if (profile === "exact_local" && (label !== SYNTHETIC_STAGING_LABEL || PRODUCTION_LIKE.test(label))) {
     failures.push({
       name: "CASEPROOF_SYNTHETIC_STAGING_LABEL",
       action: `Set CASEPROOF_SYNTHETIC_STAGING_LABEL exactly to ${SYNTHETIC_STAGING_LABEL}.`
@@ -77,9 +111,46 @@ export function validateSyntheticStagingEnv(inputEnv = process.env) {
     failures.push({ name: "NODE_ENV", action: "This runner refuses NODE_ENV=production." });
   }
 
-  const webUrl = parseExactUrl("SMOKE_WEB_URL", env.SMOKE_WEB_URL, SYNTHETIC_STAGING_WEB_URL, failures);
-  const backendUrl = parseExactUrl("SMOKE_BACKEND_URL", env.SMOKE_BACKEND_URL, SYNTHETIC_STAGING_BACKEND_URL, failures);
-  const issuer = parseExactUrl("SMOKE_OIDC_ISSUER", env.SMOKE_OIDC_ISSUER, SYNTHETIC_STAGING_ISSUER, failures);
+  let webUrl;
+  let backendUrl;
+  let issuer;
+  if (profile === "hosted_synthetic") {
+    const hosted = validateApprovedHostedSyntheticTarget(
+      {
+        hostedApproved: trim(env.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED).toLowerCase() === "true",
+        environmentLabel: label,
+        webOrigin: env.SMOKE_WEB_URL,
+        backendOrigin: env.SMOKE_BACKEND_URL
+      },
+      approvedTargets,
+      {
+        hostedApproved: "CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED",
+        environmentLabel: "CASEPROOF_SYNTHETIC_STAGING_LABEL",
+        webOrigin: "SMOKE_WEB_URL",
+        backendOrigin: "SMOKE_BACKEND_URL",
+        targetSeparation: "CASEPROOF_SYNTHETIC_STAGING_TARGET_SEPARATION",
+        approvedTargets: "CASEPROOF_SYNTHETIC_STAGING_APPROVED_TARGETS"
+      }
+    );
+    failures.push(...hosted.failures);
+    webUrl = hosted.webUrl;
+    backendUrl = hosted.backendUrl;
+    const expectedIssuer = backendUrl ? `${backendUrl.origin}/synthetic-oidc` : "";
+    const suppliedIssuer = trim(env.SMOKE_OIDC_ISSUER);
+    try {
+      issuer = new URL(suppliedIssuer);
+      if (issuer.toString().replace(/\/$/u, "") !== expectedIssuer) {
+        failures.push({ name: "SMOKE_OIDC_ISSUER", action: "Use the approved hosted backend synthetic OIDC issuer." });
+      }
+    } catch {
+      failures.push({ name: "SMOKE_OIDC_ISSUER", action: "Use the approved hosted backend synthetic OIDC issuer." });
+      issuer = undefined;
+    }
+  } else {
+    webUrl = parseExactUrl("SMOKE_WEB_URL", env.SMOKE_WEB_URL, SYNTHETIC_STAGING_WEB_URL, failures);
+    backendUrl = parseExactUrl("SMOKE_BACKEND_URL", env.SMOKE_BACKEND_URL, SYNTHETIC_STAGING_BACKEND_URL, failures);
+    issuer = parseExactUrl("SMOKE_OIDC_ISSUER", env.SMOKE_OIDC_ISSUER, SYNTHETIC_STAGING_ISSUER, failures);
+  }
   const clientId = trim(env.SMOKE_OIDC_CLIENT_ID) || SYNTHETIC_STAGING_CLIENT_ID;
   const audience = trim(env.SMOKE_OIDC_AUDIENCE) || SYNTHETIC_STAGING_AUDIENCE;
   if (clientId !== SYNTHETIC_STAGING_CLIENT_ID || PRODUCTION_LIKE.test(clientId)) {
@@ -93,6 +164,7 @@ export function validateSyntheticStagingEnv(inputEnv = process.env) {
     ok: failures.length === 0,
     failures,
     env,
+    mode: profile,
     label,
     webUrl,
     backendUrl,
@@ -102,8 +174,11 @@ export function validateSyntheticStagingEnv(inputEnv = process.env) {
   };
 }
 
-export function buildSyntheticStagingSmokePlan(inputEnv = process.env) {
-  const validation = validateSyntheticStagingEnv(inputEnv);
+export function buildSyntheticStagingSmokePlan(
+  inputEnv = process.env,
+  approvedTargets = { contractVersion: 1, targets: [] }
+) {
+  const validation = validateSyntheticStagingEnv(inputEnv, approvedTargets);
   return {
     ...validation,
     checks: [
@@ -190,6 +265,11 @@ function expectOneOfStatuses(result, expected, label) {
 
 function requireCondition(condition, message) {
   if (!condition) throw safeError(message);
+}
+
+function requireUuid(value, message) {
+  requireCondition(typeof value === "string" && UUID_PATTERN.test(value), message);
+  return value;
 }
 
 function cloneJson(value) {
@@ -410,8 +490,10 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       body: JSON.stringify(fixture)
     });
     expectStatus(created, 201, "Operator synthetic case create");
-    smokeCaseId = created.json?.sync?.stableId;
-    requireCondition(typeof smokeCaseId === "string", "Operator case create did not return a stable identifier.");
+    smokeCaseId = requireUuid(
+      created.json?.sync?.stableId,
+      "Operator case create did not return a UUID stable identifier."
+    );
 
     const updatePayload = cloneJson(created.json);
     updatePayload.record.needsReview = !updatePayload.record.needsReview;
@@ -469,9 +551,11 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   await check("operator workspace and onboarding", async () => {
     requireCondition(Boolean(operatorToken), "Operator token was unavailable.");
     const created = await authenticatedRequest(fetchImpl, plan, operatorToken, WORKSPACE_PATH, { method: "POST" });
-    workspaceId = created.json?.workspace?.workspaceId;
+    workspaceId = requireUuid(
+      created.json?.workspace?.workspaceId,
+      "Operator workspace create did not return a UUID workspace."
+    );
     expectOneOfStatuses(created, [200, 201], "Operator workspace create");
-    requireCondition(typeof workspaceId === "string", "Operator workspace create did not return a workspace.");
 
     const current = await authenticatedRequest(fetchImpl, plan, operatorToken, ONBOARDING_PATH);
     expectStatus(current, 200, "Operator onboarding read");
@@ -501,7 +585,9 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       result.json.summaries.every((summary, index) => summary?.displayOrder === index + 1),
       "Case summaries were not in the expected deterministic order."
     );
-    operatorSummaryIds = result.json.summaries.map((summary) => summary.summaryId);
+    operatorSummaryIds = result.json.summaries.map((summary) =>
+      requireUuid(summary?.summaryId, "Case summaries included a non-UUID identifier.")
+    );
     requireCondition(
       operatorSummaryIds.length === 3 && new Set(operatorSummaryIds).size === 3,
       "Operator case summary identifiers were not unique."
@@ -702,11 +788,13 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       headers: { "If-Match": `"${workspaceId}"` }
     });
     expectStatus(created, 201, "Owner invitation creation");
-    invitationId = created.json?.invitation?.invitationId;
+    invitationId = requireUuid(
+      created.json?.invitation?.invitationId,
+      "Owner invitation creation did not return a UUID invitation."
+    );
     invitationClaimCode = created.json?.claimCode;
     requireCondition(
-      typeof invitationId === "string" &&
-        INVITATION_CLAIM_CODE_PATTERN.test(String(invitationClaimCode)) &&
+      INVITATION_CLAIM_CODE_PATTERN.test(String(invitationClaimCode)) &&
         created.json?.invitation?.workspaceId === workspaceId &&
         created.json?.invitation?.status === "pending" &&
         created.json?.invitation?.participantRole === "operator" &&
@@ -858,6 +946,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       "Participant packet review did not begin as three independent empty records."
     );
     for (const entry of review.json.progress) {
+      requireUuid(entry?.summaryId, "Participant packet review included a non-UUID summary identifier.");
       const saved = await authenticatedRequest(
         fetchImpl,
         plan,
@@ -954,9 +1043,12 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       method: "POST"
     });
     expectOneOfStatuses(adminCreate, [200, 201], "Admin independent workspace create");
-    const adminWorkspaceId = adminCreate.json?.workspace?.workspaceId;
+    const adminWorkspaceId = requireUuid(
+      adminCreate.json?.workspace?.workspaceId,
+      "Admin workspace create did not return a UUID workspace."
+    );
     requireCondition(
-      typeof adminWorkspaceId === "string" && adminWorkspaceId !== workspaceId,
+      adminWorkspaceId !== workspaceId,
       "Admin workspace was not independent from the operator workspace."
     );
     const adminOwnedSummaries = await authenticatedRequest(
@@ -1175,9 +1267,35 @@ export function formatSyntheticStagingSmokeResult(result) {
   return `${lines.join("\n")}\n`;
 }
 
-export async function main(baseEnv = process.env, fetchImpl = globalThis.fetch) {
-  const plan = buildSyntheticStagingSmokePlan(baseEnv);
-  const result = await runSyntheticStagingSmoke(plan, fetchImpl);
+export async function main(baseEnv = process.env, fetchImpl = globalThis.fetch, approvedTargetsOverride) {
+  const profile = trim(baseEnv.CASEPROOF_SYNTHETIC_STAGING_PROFILE).toLowerCase() || "exact_local";
+  let approvedTargets = approvedTargetsOverride ?? { contractVersion: 1, targets: [] };
+  if (profile === "hosted_synthetic" && !approvedTargetsOverride) {
+    try {
+      approvedTargets = await loadApprovedCaseProofTargets();
+    } catch {
+      approvedTargets = { contractVersion: 0, targets: [] };
+    }
+  }
+  const plan = buildSyntheticStagingSmokePlan(baseEnv, approvedTargets);
+  let rehearsalFetch = fetchImpl;
+  if (plan.ok && plan.mode === "hosted_synthetic" && fetchImpl === globalThis.fetch) {
+    try {
+      rehearsalFetch = await createPinnedCaseProofFetch(plan, {
+        allowedMutations: SYNTHETIC_STAGING_HOSTED_MUTATIONS
+      });
+    } catch {
+      process.stdout.write(
+        formatSyntheticStagingSmokeResult({
+          ok: false,
+          checks: [],
+          failures: ["CASEPROOF_SYNTHETIC_STAGING_RESOLVED_TARGETS"]
+        })
+      );
+      return 2;
+    }
+  }
+  const result = await runSyntheticStagingSmoke(plan, rehearsalFetch);
   process.stdout.write(formatSyntheticStagingSmokeResult(result));
   return result.ok ? 0 : 1;
 }

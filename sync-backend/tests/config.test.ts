@@ -27,6 +27,32 @@ function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
   };
 }
 
+function hostedDatabaseUrl(
+  hostname = "caseproof-synthetic-staging-db.example.invalid",
+  options: { password?: boolean; query?: boolean } = {}
+): string {
+  const url = new URL(`postgresql://${hostname}:5432/caseproof_synthetic_staging`);
+  url.username = "caseproof_synthetic_staging";
+  if (options.password !== false) url.password = ["synthetic", "test", "password"].join("-");
+  if (options.query) url.searchParams.set("sslmode", "require");
+  return url.toString();
+}
+
+function hostedSyntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return syntheticStagingEnv({
+    DATABASE_URL: hostedDatabaseUrl(),
+    CORS_ORIGIN: "https://caseproof-synthetic-staging-web.example.invalid",
+    OIDC_ISSUER: "https://caseproof-synthetic-staging-api.example.invalid/synthetic-oidc",
+    OIDC_JWKS_URL: "https://caseproof-synthetic-staging-api.example.invalid/synthetic-oidc/jwks",
+    SYNTHETIC_OIDC_REDIRECT_URI:
+      "https://caseproof-synthetic-staging-web.example.invalid/auth/callback",
+    CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
+    CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "true",
+    CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED: "true",
+    ...overrides
+  });
+}
+
 describe("app config", () => {
   it("defaults the CaseProof accounts runtime flag to disabled", () => {
     expect(loadConfig({}).caseProofAccountsEnabled).toBe(false);
@@ -43,6 +69,8 @@ describe("app config", () => {
     expect(testConfig().caseProofSyntheticTrialReviewProgressEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticStagingEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticStagingEnabled).toBe(false);
+    expect(loadConfig({}).caseProofSyntheticStagingProfile).toBe("exact_local");
+    expect(testConfig().caseProofSyntheticStagingProfile).toBe("exact_local");
   });
 
   it("parses the CaseProof accounts runtime flag without enabling runtime behavior", () => {
@@ -176,6 +204,56 @@ describe("app config", () => {
       caseProofExternalExchangeEnabled: false,
       aiExtractEnabled: false
     });
+  });
+
+  it("accepts the approved hosted synthetic-staging profile", () => {
+    const config = loadConfig(hostedSyntheticStagingEnv());
+
+    expect(config.caseProofSyntheticStagingProfile).toBe("hosted_synthetic");
+    expect(config.databaseUrl).toContain("caseproof_synthetic_staging");
+  });
+
+  it.each([
+    ["an unknown profile", { CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted" }],
+    ["the hosted profile without the master gate", { CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic", CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false" }]
+  ])("rejects %s", (_label, overrides) => {
+    expect(() => loadConfig(overrides)).toThrow(/CASEPROOF_SYNTHETIC_STAGING_PROFILE/i);
+  });
+
+  it.each([
+    ["hosted approval", { CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "false" }],
+    [
+      "database isolation confirmation",
+      { CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED: "false" }
+    ]
+  ])("rejects hosted synthetic staging without %s", (_label, overrides) => {
+    expect(() => loadConfig(hostedSyntheticStagingEnv(overrides))).toThrow(/requires CASEPROOF_/i);
+  });
+
+  it.each([
+    ["a missing database password", hostedDatabaseUrl(undefined, { password: false })],
+    ["a production-looking database host", hostedDatabaseUrl("caseproof-prod-db.example.invalid")],
+    ["a production database identity", hostedDatabaseUrl("api.cliniccasemanager.app")],
+    ["a connection query", hostedDatabaseUrl(undefined, { query: true })]
+  ])("rejects hosted synthetic staging with %s", (_label, databaseUrl) => {
+    const failure = () => loadConfig(hostedSyntheticStagingEnv({ DATABASE_URL: databaseUrl }));
+    expect(failure).toThrow(/isolated hosted synthetic staging database/i);
+    expect(failure).not.toThrow(/synthetic-test-password|example\.invalid/i);
+  });
+
+  it.each([
+    ["a non-HTTPS web origin", { CORS_ORIGIN: "http://caseproof-synthetic-staging-web.example.invalid" }],
+    ["matching backend and web hosts", { CORS_ORIGIN: "https://caseproof-synthetic-staging-api.example.invalid" }],
+    ["a production-looking backend host", { OIDC_ISSUER: "https://caseproof-prod-api.example.invalid/synthetic-oidc" }],
+    ["a known production web host", { CORS_ORIGIN: "https://www.cliniccasemanager.app" }],
+    ["a local web host", { CORS_ORIGIN: "https://caseproof-synthetic-staging-web.local" }],
+    ["a web host without staging", { CORS_ORIGIN: "https://caseproof-synthetic-web.example.invalid" }],
+    ["an issuer query", { OIDC_ISSUER: "https://caseproof-synthetic-staging-api.example.invalid/synthetic-oidc?next=1" }],
+    ["a redirect mismatch", { SYNTHETIC_OIDC_REDIRECT_URI: "https://caseproof-synthetic-staging-web.example.invalid/other" }]
+  ])("rejects hosted synthetic staging with %s", (_label, overrides) => {
+    expect(() => loadConfig(hostedSyntheticStagingEnv(overrides))).toThrow(
+      /isolated hosted synthetic staging OIDC and web identity/i
+    );
   });
 
   it("always rejects the synthetic-staging master flag in production", () => {

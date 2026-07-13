@@ -3,6 +3,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import {
+  buildPinnedChromiumHostResolverRules,
+  loadApprovedCaseProofTargets
+} from "../../scripts/caseproof-hosted-synthetic-target.mjs";
+import {
   SYNTHETIC_STAGING_BACKEND_URL,
   SYNTHETIC_STAGING_WEB_URL,
   validateSyntheticStagingEnv
@@ -102,11 +106,18 @@ const ALLOWED_BROWSER_MUTATIONS = new Set([
 ]);
 const ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/review-progress\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+let activeWebOrigin = SYNTHETIC_STAGING_WEB_URL;
+let activeBackendOrigin = SYNTHETIC_STAGING_BACKEND_URL;
+
+function useBrowserSmokeTarget(plan) {
+  activeWebOrigin = plan.webUrl.origin;
+  activeBackendOrigin = plan.backendUrl.origin;
+}
 
 function isAllowedBrowserUrl(value) {
   const url = new URL(value);
   if (["about:", "blob:", "data:"].includes(url.protocol)) return true;
-  return url.origin === SYNTHETIC_STAGING_WEB_URL || url.origin === SYNTHETIC_STAGING_BACKEND_URL;
+  return url.origin === activeWebOrigin || url.origin === activeBackendOrigin;
 }
 
 function isBrowserMutation(request) {
@@ -116,7 +127,7 @@ function isBrowserMutation(request) {
 function isAllowedBrowserMutation(request) {
   if (!isBrowserMutation(request)) return true;
   const url = new URL(request.url());
-  if (url.origin !== SYNTHETIC_STAGING_BACKEND_URL) return false;
+  if (url.origin !== activeBackendOrigin) return false;
   const signature = `${request.method()} ${url.pathname}`;
   return ALLOWED_BROWSER_MUTATIONS.has(signature) || ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature);
 }
@@ -149,11 +160,14 @@ function classifyBrowserFailure(error) {
   return "browser checkpoint failed";
 }
 
-export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
-  const validation = validateSyntheticStagingEnv(inputEnv);
+export function buildCaseProofBrowserSmokePlan(
+  inputEnv = process.env,
+  approvedTargets = { contractVersion: 1, targets: [] }
+) {
+  const validation = validateSyntheticStagingEnv(inputEnv, approvedTargets);
   return {
     ...validation,
-    allowedOrigins: [SYNTHETIC_STAGING_WEB_URL, SYNTHETIC_STAGING_BACKEND_URL],
+    allowedOrigins: [validation.webUrl?.origin, validation.backendUrl?.origin].filter(Boolean),
     checks: [
       "operator synthetic OIDC browser sign-in",
       "dashboard patient drilldown and linked case",
@@ -179,7 +193,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "mobile viewer write denial",
       "mobile patient drilldown and linked case",
       "mobile viewer completed primary trial entry",
-      "loopback-only browser network",
+      "approved-target-only browser network",
       "exact synthetic lifecycle mutation allowlist and one-time claim privacy"
     ]
   };
@@ -304,20 +318,20 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
 }
 
 async function signIn(page, role, identityRole) {
-  await page.goto(SYNTHETIC_STAGING_WEB_URL, { waitUntil: "domcontentloaded" });
+  await page.goto(activeWebOrigin, { waitUntil: "domcontentloaded" });
   await (await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }))).click();
   const roleLink = await waitForVisible(page.getByRole("link", { name: `Sign in as ${role}`, exact: true }));
   if (identityRole) {
     const href = await roleLink.getAttribute("href");
     assert.ok(href, "Synthetic OIDC role link did not expose an OIDC URL.");
-    const sameActorUrl = new URL(href, SYNTHETIC_STAGING_BACKEND_URL);
+    const sameActorUrl = new URL(href, activeBackendOrigin);
     sameActorUrl.searchParams.set("identity_role", identityRole);
     await page.goto(sameActorUrl.toString(), { waitUntil: "domcontentloaded" });
   } else {
     await roleLink.click();
   }
   await page.waitForURL(
-    (url) => url.origin === SYNTHETIC_STAGING_WEB_URL && url.pathname === "/",
+    (url) => url.origin === activeWebOrigin && url.pathname === "/",
     { timeout: ACTION_TIMEOUT_MS }
   );
   await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
@@ -1984,7 +1998,8 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
   const context = await browser.newContext({
     viewport,
     colorScheme: "light",
-    reducedMotion: "reduce"
+    reducedMotion: "reduce",
+    serviceWorkers: "block"
   });
   let blockedRequests = 0;
   let blockedMutations = 0;
@@ -2029,7 +2044,7 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
     });
     const journeyResult = await journey(page, stage);
     stage.value = "browser safety assertions";
-    assert.equal(blockedRequests, 0, "Browser attempted a request outside the isolated loopback stack.");
+    assert.equal(blockedRequests, 0, "Browser attempted a request outside the approved synthetic target.");
     assert.equal(blockedMutations, 0, "Browser attempted a mutation outside the synthetic lifecycle allowlist.");
     assert.equal(clientErrors, 0, "Browser received an unexpected client error response.");
     assert.equal(consoleErrors, 0, "Browser console emitted an error.");
@@ -2041,16 +2056,37 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
   }
 }
 
-export async function runCaseProofBrowserSmoke(inputEnv = process.env, browserType = chromium) {
-  const plan = buildCaseProofBrowserSmokePlan(inputEnv);
+export async function runCaseProofBrowserSmoke(
+  inputEnv = process.env,
+  browserType = chromium,
+  options = {}
+) {
+  const profile = String(inputEnv.CASEPROOF_SYNTHETIC_STAGING_PROFILE ?? "exact_local").trim().toLowerCase();
+  let approvedTargets = options.approvedTargets ?? { contractVersion: 1, targets: [] };
+  if (profile === "hosted_synthetic" && !options.approvedTargets) {
+    try {
+      approvedTargets = await loadApprovedCaseProofTargets();
+    } catch {
+      approvedTargets = { contractVersion: 0, targets: [] };
+    }
+  }
+  const plan = buildCaseProofBrowserSmokePlan(inputEnv, approvedTargets);
   if (!plan.ok) {
     return browserResult(false, [], plan.failures.map((failure) => failure.name));
   }
+  useBrowserSmokeTarget(plan);
 
   let browser;
   const stage = { value: "browser launch" };
   try {
-    browser = await browserType.launch({ headless: true });
+    const launchOptions = { headless: true };
+    if (plan.mode === "hosted_synthetic") {
+      stage.value = "hosted target DNS pinning";
+      const resolverRules = await buildPinnedChromiumHostResolverRules(plan, options.resolver ?? {});
+      launchOptions.args = [`--host-resolver-rules=${resolverRules}`];
+      stage.value = "browser launch";
+    }
+    browser = await browserType.launch(launchOptions);
     const claimCode = await runGuardedJourney(browser, { width: 1440, height: 900 }, runOperatorJourney, stage);
     requireSyntheticTrialClaimCode(claimCode, "Owner manual claim code was unavailable for participant browser proof.");
     await runGuardedJourney(

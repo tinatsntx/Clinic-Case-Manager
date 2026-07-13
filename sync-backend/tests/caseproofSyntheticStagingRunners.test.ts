@@ -599,7 +599,8 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("validateSyntheticStagingEnv");
     expect(runner).toContain("SYNTHETIC_STAGING_WEB_URL");
     expect(runner).toContain("SYNTHETIC_STAGING_BACKEND_URL");
-    expect(runner).toContain('browserType.launch({ headless: true })');
+    expect(runner).toContain("buildPinnedChromiumHostResolverRules");
+    expect(runner).toContain("browserType.launch(launchOptions)");
     expect(runner).toContain('signIn(page, "operator")');
     expect(runner).toContain('signIn(page, "viewer", "operator")');
     expect(runner).toContain('sameActorUrl.searchParams.set("identity_role", identityRole)');
@@ -632,7 +633,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Self-guided evaluation changed browser history.");
     expect(runner).toContain("Self-guided evaluation changed browser storage.");
     expect(runner).toContain("Internal synthetic claim handoff");
-    expect(runner).toContain("Browser attempted a request outside the isolated loopback stack.");
+    expect(runner).toContain("Browser attempted a request outside the approved synthetic target.");
     expect(runner).toContain("Browser received an unexpected client error response.");
     expect(runner).toContain("Browser console emitted an error.");
     expect(runner).toContain("isExpectedBrowserResourceConsoleError");

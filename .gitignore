@@ -1,4 +1,5 @@
 # Node proxy local artifacts
+node_modules/
 ai-proxy/node_modules/
 ai-proxy/.env
 

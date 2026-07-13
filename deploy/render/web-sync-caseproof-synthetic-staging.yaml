@@ -1,0 +1,189 @@
+# Dormant Render Blueprint for the CaseProof synthetic-only hosted staging trial stack.
+# Synthetic-only: no PHI, no production, no sending, no uploads, no public sharing, no AI.
+# This file makes no deployment or vendor calls. Deployment requires an explicit protected action.
+# All non-secret API, OIDC, redirect, CORS, and CSP values are pinned to the fixed service-name origins.
+# If Render cannot assign those names, revise and re-review every origin plus the empty target allowlist
+# as one unit before deployment; a partial or mismatched configuration must fail closed.
+# The reviewed web/backend origin pair remains absent from the committed runtime allowlist until then.
+# Public ingress is also deny-all. Before deployment, replace each service ipAllowList with the same
+# explicitly approved CIDRs on a Render plan that supports inbound IP rules, then re-run review/tests.
+
+databases:
+  - name: caseproof-synthetic-staging-postgres
+    databaseName: caseproof_synthetic_staging
+    user: caseproof_synthetic_staging
+    plan: free
+    ipAllowList: []
+
+services:
+  - type: web
+    name: caseproof-synthetic-staging-backend
+    runtime: docker
+    rootDir: sync-backend
+    plan: free
+    autoDeploy: false
+    healthCheckPath: /health
+    ipAllowList: []
+    envVars:
+      - key: NODE_ENV
+        value: staging
+      - key: PORT
+        value: "8788"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: caseproof-synthetic-staging-postgres
+          property: connectionString
+      - key: DEV_AUTH_ENABLED
+        value: "false"
+      - key: AUTH_MODE
+        value: oidc
+      - key: CORS_ORIGIN
+        value: https://caseproof-synthetic-staging-web.onrender.com
+      - key: OIDC_ISSUER
+        value: https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc
+      - key: OIDC_AUDIENCE
+        value: ccm-caseproof-synthetic-staging-api
+      - key: OIDC_JWKS_URL
+        value: https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc/jwks
+      - key: OIDC_USER_ID_CLAIM
+        value: sub
+      - key: OIDC_EMAIL_CLAIM
+        value: email
+      - key: OIDC_ROLE_CLAIM
+        value: ccm_role
+      - key: OIDC_MFA_CLAIM
+        value: amr
+      - key: OIDC_REQUIRED_MFA_VALUE
+        value: mfa
+      - key: OIDC_AUTH_DIAGNOSTICS_ENABLED
+        value: "false"
+      - key: SYNTHETIC_OIDC_IDP_ENABLED
+        value: "true"
+      - key: SYNTHETIC_OIDC_CLIENT_ID
+        value: ccm-caseproof-synthetic-staging-web
+      - key: SYNTHETIC_OIDC_REDIRECT_URI
+        value: https://caseproof-synthetic-staging-web.onrender.com/auth/callback
+      - key: CASEPROOF_SYNTHETIC_STAGING_PROFILE
+        value: hosted_synthetic
+      - key: CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED
+        value: "true"
+      - key: CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED
+        value: "true"
+      - key: RUN_MIGRATIONS_ON_START
+        value: "true"
+      - key: SEED_SYNTHETIC_DATA
+        value: "true"
+      - key: CASEPROOF_ACCOUNTS_ENABLED
+        value: "true"
+      - key: CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED
+        value: "true"
+      - key: CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED
+        value: "true"
+      - key: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED
+        value: "true"
+      - key: CASEPROOF_SYNTHETIC_STAGING_ENABLED
+        value: "true"
+      - key: IPHONE_BACKUP_IMPORT_ENABLED
+        value: "false"
+      - key: IPHONE_IMPORT_SESSION_ENABLED
+        value: "false"
+      - key: IPHONE_BIDIRECTIONAL_SYNC_ENABLED
+        value: "false"
+      - key: LAB_WORKLOG_SYNC_ENABLED
+        value: "false"
+      - key: LAB_WORKLOG_IMPORT_ENABLED
+        value: "false"
+      - key: LAB_WORKLOG_IMPORT_SESSION_ENABLED
+        value: "false"
+      - key: EXECUTIVE_REPORT_API_ENABLED
+        value: "false"
+      - key: BACKEND_EXPORT_ENABLED
+        value: "false"
+      - key: DOCTOR_CONTACT_SYNC_ENABLED
+        value: "false"
+      - key: PENDING_REVIEW_SYNC_ENABLED
+        value: "false"
+      - key: PATIENT_SYNC_ENABLED
+        value: "false"
+      - key: TASK_ITEM_SYNC_ENABLED
+        value: "false"
+      - key: OPERATIONAL_ASSET_SYNC_ENABLED
+        value: "false"
+      - key: CASEPROOF_LAB_DIRECTORY_ENABLED
+        value: "false"
+      - key: CASEPROOF_EXTERNAL_EXCHANGE_ENABLED
+        value: "false"
+      - key: AI_EXTRACT_ENABLED
+        value: "false"
+      - key: LOG_LEVEL
+        value: warn
+      - key: REQUEST_BODY_LIMIT_BYTES
+        value: "5242880"
+
+  - type: web
+    name: caseproof-synthetic-staging-web
+    runtime: static
+    rootDir: web
+    plan: free
+    autoDeploy: false
+    ipAllowList: []
+    buildCommand: npm ci && VITE_BUILD_COMMIT=$(git rev-parse --short=8 HEAD 2>/dev/null || echo local) npm run build
+    staticPublishPath: dist
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: >-
+          default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://caseproof-synthetic-staging-backend.onrender.com; frame-src 'none'; manifest-src 'self'; worker-src 'self'
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), fullscreen=(self)
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - path: /
+        name: Cache-Control
+        value: no-store
+      - path: /index.html
+        name: Cache-Control
+        value: no-store
+      - path: /auth/*
+        name: Cache-Control
+        value: no-store
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /version.json
+        name: Cache-Control
+        value: no-store
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: VITE_API_BASE_URL
+        value: https://caseproof-synthetic-staging-backend.onrender.com
+      - key: VITE_DEV_AUTH_ENABLED
+        value: "false"
+      - key: VITE_AUTH_MODE
+        value: oidc
+      - key: VITE_OIDC_AUTHORITY
+        value: https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc
+      - key: VITE_OIDC_CLIENT_ID
+        value: ccm-caseproof-synthetic-staging-web
+      - key: VITE_OIDC_REDIRECT_URI
+        value: https://caseproof-synthetic-staging-web.onrender.com/auth/callback
+      - key: VITE_OIDC_SCOPE
+        value: openid profile email
+      - key: VITE_OIDC_AUDIENCE
+        value: ccm-caseproof-synthetic-staging-api

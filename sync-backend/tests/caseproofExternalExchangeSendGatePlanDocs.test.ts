@@ -162,6 +162,7 @@ describe("CaseProof external exchange and send gate planning docs", () => {
         /caseProofExternalExchangeSendGate|CASEPROOF_EXTERNAL_EXCHANGE_ENABLED|caseproof_exchange_deliveries|caseproof_status_events|externalExchangeDispatchAllowed|labAcceptanceWriteAllowed|sendDispatchAllowed|missingInfoSendAllowed/u
       )
     ).toEqual([
+      "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
       "deploy/render/web-sync-phi-production.yaml",
       "deploy/render/web-sync-prod-rehearsal.yaml",
       "deploy/render/web-sync-render.yaml",
@@ -204,6 +205,7 @@ describe("CaseProof external exchange and send gate planning docs", () => {
         /CASEPROOF_.*=true|CASEPROOF_.*EXCHANGE|caseProofExternalExchange|caseproof_exchange|caseproof_send|caseproof_delivery|caseproof_status_event|caseproof_lab_acceptance|labAcceptanceWriteAllowed|sendDispatchAllowed|missingInfoSendAllowed|externalExchangeDispatchAllowed|caseProof.*Autosend|caseProof.*PublicLink.*Exchange|caseProof.*Attachment.*Exchange|caseProof.*Ai.*Exchange/iu
       )
     ).toEqual([
+      "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
       "deploy/render/web-sync-phi-production.yaml",
       "deploy/render/web-sync-prod-rehearsal.yaml",
       "deploy/render/web-sync-render.yaml",

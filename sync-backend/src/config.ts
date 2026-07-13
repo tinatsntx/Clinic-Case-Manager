@@ -1,6 +1,7 @@
 import { roles, type Role } from "./types";
 
 export type AuthMode = "token" | "oidc";
+export type CaseProofSyntheticStagingProfile = "exact_local" | "hosted_synthetic";
 
 export interface AppConfig {
   nodeEnv: string;
@@ -58,6 +59,7 @@ export interface AppConfig {
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
   caseProofSyntheticStagingEnabled: boolean;
+  caseProofSyntheticStagingProfile: CaseProofSyntheticStagingProfile;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -115,6 +117,18 @@ function intEnv(value: string | undefined, defaultValue: number): number {
   return Number.isFinite(parsed) ? parsed : defaultValue;
 }
 
+function caseProofSyntheticStagingProfileEnv(
+  value: string | undefined
+): CaseProofSyntheticStagingProfile {
+  const candidate = value?.trim() || "exact_local";
+  if (candidate === "exact_local" || candidate === "hosted_synthetic") {
+    return candidate;
+  }
+  throw new Error(
+    "CASEPROOF_SYNTHETIC_STAGING_PROFILE must be either exact_local or hosted_synthetic."
+  );
+}
+
 const syntheticStagingIdentity = {
   databaseHost: "caseproof-synthetic-staging-postgres",
   databaseName: "caseproof_synthetic_staging",
@@ -126,6 +140,66 @@ const syntheticStagingIdentity = {
   oidcRedirectUri: "http://localhost:5174/auth/callback",
   corsOrigin: "http://localhost:5174"
 } as const;
+
+const knownProductionHostnames = [
+  "api.cliniccasemanager.app",
+  "www.cliniccasemanager.app",
+  "cliniccasemanager.app",
+  "clinic-case-manager-sync-backend.onrender.com",
+  "clinic-case-manager-sync-backend-prod.onrender.com",
+  "clinic-case-manager-sync-backend-prod-rehearsal.onrender.com",
+  "clinic-case-manager-sync-backend-phi.onrender.com",
+  "clinic-case-manager-web-prod-rehearsal.onrender.com",
+  "clinic-case-manager-web-phi-production.onrender.com"
+] as const;
+
+function isKnownProductionHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return knownProductionHostnames.some(
+    (knownHostname) =>
+      normalized === knownHostname || normalized.endsWith(`.${knownHostname}`)
+  );
+}
+
+function hasProductionLookingHostLabel(hostname: string): boolean {
+  return hostname.toLowerCase().split(".").some((label) => /(^|-)(prod|production)(-|$)/.test(label));
+}
+
+function hasSyntheticStagingHostLabels(hostname: string): boolean {
+  const labels = hostname.toLowerCase().split(/[.-]/);
+  return labels.includes("synthetic") && labels.includes("staging");
+}
+
+function isLoopbackOrLocalHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    normalized === "localhost" ||
+    normalized === "::1" ||
+    normalized.endsWith(".localhost") ||
+    normalized.endsWith(".local")
+  ) {
+    return true;
+  }
+  if (
+    /^127\./.test(normalized) ||
+    /^10\./.test(normalized) ||
+    /^192\.168\./.test(normalized) ||
+    /^169\.254\./.test(normalized) ||
+    /^(fc|fd|fe80):/.test(normalized)
+  ) {
+    return true;
+  }
+  const private172 = normalized.match(/^172\.(\d{1,3})\./);
+  return Boolean(private172 && Number(private172[1]) >= 16 && Number(private172[1]) <= 31);
+}
+
+function isSafeHostedSyntheticHostname(hostname: string): boolean {
+  return (
+    hostname !== "" &&
+    !hasProductionLookingHostLabel(hostname) &&
+    !isKnownProductionHostname(hostname)
+  );
+}
 
 function requireIsolatedSyntheticStagingDatabase(databaseUrl: string | undefined): void {
   try {
@@ -167,6 +241,80 @@ function requireLocalSyntheticStagingIdentity(input: {
   if (!matches) {
     throw new Error(
       "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires the isolated localhost synthetic OIDC and web identity."
+    );
+  }
+}
+
+function requireHostedSyntheticStagingDatabase(databaseUrl: string | undefined): void {
+  try {
+    const url = new URL(databaseUrl ?? "");
+    const isolated =
+      (url.protocol === "postgres:" || url.protocol === "postgresql:") &&
+      isSafeHostedSyntheticHostname(url.hostname) &&
+      url.username === syntheticStagingIdentity.databaseUser &&
+      url.password !== "" &&
+      url.pathname === `/${syntheticStagingIdentity.databaseName}` &&
+      url.search === "" &&
+      url.hash === "";
+    if (!isolated) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires an isolated hosted synthetic staging database."
+    );
+  }
+}
+
+function hostedOrigin(value: string | undefined): URL | undefined {
+  try {
+    const url = new URL(value ?? "");
+    const isOrigin =
+      url.protocol === "https:" &&
+      url.username === "" &&
+      url.password === "" &&
+      url.pathname === "/" &&
+      url.search === "" &&
+      url.hash === "" &&
+      isSafeHostedSyntheticHostname(url.hostname) &&
+      !isLoopbackOrLocalHostname(url.hostname) &&
+      hasSyntheticStagingHostLabels(url.hostname);
+    return isOrigin ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function requireHostedSyntheticStagingIdentity(input: {
+  corsOrigin: string;
+  oidcIssuer?: string;
+  oidcAudience?: string;
+  oidcJwksUrl?: string;
+  syntheticOidcClientId: string;
+  syntheticOidcRedirectUri?: string;
+}): void {
+  const webOrigin = hostedOrigin(input.corsOrigin);
+  const issuerUrl = (() => {
+    try {
+      return new URL(input.oidcIssuer ?? "");
+    } catch {
+      return undefined;
+    }
+  })();
+  const backendOrigin = issuerUrl && hostedOrigin(issuerUrl.origin);
+  const matches =
+    webOrigin !== undefined &&
+    backendOrigin !== undefined &&
+    backendOrigin.hostname !== webOrigin.hostname &&
+    input.corsOrigin === webOrigin.origin &&
+    input.oidcIssuer === `${backendOrigin.origin}/synthetic-oidc` &&
+    input.oidcAudience === syntheticStagingIdentity.oidcAudience &&
+    input.oidcJwksUrl === `${backendOrigin.origin}/synthetic-oidc/jwks` &&
+    input.syntheticOidcClientId === syntheticStagingIdentity.oidcClientId &&
+    input.syntheticOidcRedirectUri === `${webOrigin.origin}/auth/callback`;
+  if (!matches) {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires isolated hosted synthetic staging OIDC and web identity."
     );
   }
 }
@@ -230,12 +378,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     false
   );
   const caseProofSyntheticStagingEnabled = boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED, false);
+  const caseProofSyntheticStagingProfile = caseProofSyntheticStagingProfileEnv(
+    env.CASEPROOF_SYNTHETIC_STAGING_PROFILE
+  );
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
 
   if (caseProofSyntheticStagingEnabled && nodeEnv === "production") {
     throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED must be false in production.");
+  }
+
+  if (
+    caseProofSyntheticStagingProfile === "hosted_synthetic" &&
+    !caseProofSyntheticStagingEnabled
+  ) {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires CASEPROOF_SYNTHETIC_STAGING_ENABLED=true."
+    );
   }
 
   if (caseProofSyntheticStagingEnabled) {
@@ -277,15 +437,37 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!seedSyntheticData) {
       throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires SEED_SYNTHETIC_DATA=true.");
     }
-    requireIsolatedSyntheticStagingDatabase(databaseUrl);
-    requireLocalSyntheticStagingIdentity({
-      corsOrigin,
-      oidcIssuer,
-      oidcAudience,
-      oidcJwksUrl,
-      syntheticOidcClientId,
-      syntheticOidcRedirectUri
-    });
+    if (caseProofSyntheticStagingProfile === "hosted_synthetic") {
+      if (!boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED, false)) {
+        throw new Error(
+          "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED=true."
+        );
+      }
+      if (!boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED, false)) {
+        throw new Error(
+          "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED=true."
+        );
+      }
+      requireHostedSyntheticStagingDatabase(databaseUrl);
+      requireHostedSyntheticStagingIdentity({
+        corsOrigin,
+        oidcIssuer,
+        oidcAudience,
+        oidcJwksUrl,
+        syntheticOidcClientId,
+        syntheticOidcRedirectUri
+      });
+    } else {
+      requireIsolatedSyntheticStagingDatabase(databaseUrl);
+      requireLocalSyntheticStagingIdentity({
+        corsOrigin,
+        oidcIssuer,
+        oidcAudience,
+        oidcJwksUrl,
+        syntheticOidcClientId,
+        syntheticOidcRedirectUri
+      });
+    }
 
     const enabledRiskyRuntimeFeatures = [
       ["IPHONE_BACKUP_IMPORT_ENABLED", iphoneBackupImportEnabled],
@@ -459,6 +641,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticCaseSummariesEnabled,
     caseProofSyntheticTrialReviewProgressEnabled,
     caseProofSyntheticStagingEnabled,
+    caseProofSyntheticStagingProfile,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken
@@ -514,6 +697,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticCaseSummariesEnabled: false,
     caseProofSyntheticTrialReviewProgressEnabled: false,
     caseProofSyntheticStagingEnabled: false,
+    caseProofSyntheticStagingProfile: "exact_local",
     aiExtractEnabled: false,
     ...overrides
   };

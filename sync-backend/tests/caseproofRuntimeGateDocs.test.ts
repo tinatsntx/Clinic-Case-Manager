@@ -43,6 +43,12 @@ const implementedFlags = [
   "CASEPROOF_SYNTHETIC_STAGING_ENABLED"
 ];
 
+const hostedSyntheticStagingControls = [
+  "CASEPROOF_SYNTHETIC_STAGING_PROFILE",
+  "CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED",
+  "CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED"
+];
+
 const plannedFlags = [
   "CASEPROOF_CASE_PACKETS_ENABLED",
   "CASEPROOF_ROUTING_ENABLED",
@@ -82,6 +88,7 @@ const implementedCaseProofRuntimeFlagFiles = [
   "sync-backend/.env.example",
   "scripts/web-sync-production-preflight.mjs",
   "scripts/web-sync-phi-production-gate.mjs",
+  "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
   "deploy/render/web-sync-phi-production.yaml",
   "deploy/render/web-sync-prod-rehearsal.yaml",
   "deploy/render/web-sync-render.yaml"
@@ -644,7 +651,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");
   });
 
-  it("defines only the approved CaseProof runtime flags as required-false", () => {
+  it("defines only the approved CaseProof runtime flags and hosted synthetic controls", () => {
     const flagFiles = [
       ...runtimeFlagFiles,
       ...filesInDirectory("deploy/render", ".yaml"),
@@ -659,7 +666,15 @@ describe("CaseProof runtime gate planning docs", () => {
 
     for (const relativePath of filesDefiningCaseProofFlags) {
       const flags = Array.from(new Set(readRepoFile(relativePath).match(/\bCASEPROOF_[A-Z0-9_]+\b/gu) ?? []));
-      expect(flags.sort(), relativePath).toEqual([...implementedFlags].sort());
+      const hasHostedSyntheticControls = [
+        "sync-backend/src/config.ts",
+        "sync-backend/.env.example",
+        "deploy/render/web-sync-caseproof-synthetic-staging.yaml"
+      ].includes(relativePath);
+      const expected = hasHostedSyntheticControls
+        ? [...implementedFlags, ...hostedSyntheticStagingControls]
+        : implementedFlags;
+      expect(flags.sort(), relativePath).toEqual([...expected].sort());
     }
 
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");

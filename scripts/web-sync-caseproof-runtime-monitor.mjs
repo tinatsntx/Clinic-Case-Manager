@@ -1,10 +1,13 @@
-import { readFile } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import {
+  loadApprovedCaseProofTargets,
+  validateApprovedHostedSyntheticTarget
+} from "./caseproof-hosted-synthetic-target.mjs";
 import { loadEnvFile, mergeSmokeEnv } from "./web-sync-production-smoke.mjs";
 import {
   acquireSyntheticOidcToken,
@@ -15,14 +18,10 @@ import {
 } from "./web-sync-caseproof-synthetic-staging-smoke.mjs";
 
 const MODES = new Set(["exact_local", "hosted_synthetic"]);
-const PRODUCTION_LIKE = /(?:^|[-.])(prod|production)(?:[-.]|$)|cliniccasemanager\.app/iu;
 const MAX_JSON_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SETUP_TIMEOUT_MS = 10_000;
 const INVALID_MONITOR_TOKEN = ["invalid", "caseproof", "monitor", "token"].join("-");
-const APPROVED_TARGETS_PATH = fileURLToPath(
-  new URL("../deploy/caseproof-runtime-monitor-approved-targets.json", import.meta.url)
-);
 const CHECKS = [
   "web_root",
   "backend_health",
@@ -37,40 +36,6 @@ function trim(value) {
 
 function pushFailure(failures, condition, name) {
   if (condition) failures.push({ name });
-}
-
-function parseBaseUrl(name, raw, failures) {
-  const value = trim(raw);
-  if (!value) {
-    failures.push({ name });
-    return undefined;
-  }
-  try {
-    const url = new URL(value);
-    const basePath = url.pathname === "" || url.pathname === "/";
-    if (url.username || url.password || url.search || url.hash || !basePath) failures.push({ name });
-    return url;
-  } catch {
-    failures.push({ name });
-    return undefined;
-  }
-}
-
-function isSyntheticStagingName(value) {
-  const normalized = trim(value).toLowerCase();
-  return normalized.includes("synthetic") && normalized.includes("staging") && !PRODUCTION_LIKE.test(normalized);
-}
-
-function isPrivateOrLoopbackHost(hostname) {
-  const host = trim(hostname).toLowerCase().replace(/^\[|\]$/gu, "");
-  if (["localhost", "::1"].includes(host) || host.endsWith(".localhost") || host.endsWith(".local")) {
-    return true;
-  }
-  if (/^127\./u.test(host) || /^10\./u.test(host) || /^192\.168\./u.test(host) || /^169\.254\./u.test(host)) {
-    return true;
-  }
-  const match = host.match(/^172\.(\d{1,3})\./u);
-  return Boolean(match && Number(match[1]) >= 16 && Number(match[1]) <= 31);
 }
 
 export function isPublicMonitorAddress(address) {
@@ -96,30 +61,8 @@ export function isPublicMonitorAddress(address) {
   return false;
 }
 
-function hostedTargetIsSafe(url) {
-  return Boolean(
-    url &&
-      url.protocol === "https:" &&
-      isSyntheticStagingName(url.hostname) &&
-      !isPrivateOrLoopbackHost(url.hostname)
-  );
-}
-
-function approvedTargetMatches(approvedTargets, environmentLabel, webUrl, backendUrl) {
-  if (approvedTargets?.contractVersion !== 1 || !Array.isArray(approvedTargets.targets)) return false;
-  const matches = approvedTargets.targets.filter(
-    (target) =>
-      target &&
-      Object.keys(target).length === 3 &&
-      target.environmentLabel === environmentLabel &&
-      target.webOrigin === webUrl?.origin &&
-      target.backendOrigin === backendUrl?.origin
-  );
-  return matches.length === 1;
-}
-
-export async function loadApprovedCaseProofMonitorTargets(path = APPROVED_TARGETS_PATH) {
-  return JSON.parse(await readFile(path, "utf8"));
+export async function loadApprovedCaseProofMonitorTargets(path) {
+  return loadApprovedCaseProofTargets(path);
 }
 
 export function validateCaseProofMonitorEnv(
@@ -147,39 +90,36 @@ export function validateCaseProofMonitorEnv(
     };
   }
 
-  const webUrl = parseBaseUrl("CASEPROOF_MONITOR_WEB_URL", env.CASEPROOF_MONITOR_WEB_URL, failures);
-  const backendUrl = parseBaseUrl(
-    "CASEPROOF_MONITOR_BACKEND_URL",
-    env.CASEPROOF_MONITOR_BACKEND_URL,
-    failures
-  );
   const environmentLabel = trim(env.CASEPROOF_MONITOR_ENVIRONMENT_LABEL);
   const authToken = trim(env.CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN);
   const hostedApproved = trim(env.CASEPROOF_MONITOR_HOSTED_APPROVED).toLowerCase() === "true";
-
-  pushFailure(failures, !hostedApproved, "CASEPROOF_MONITOR_HOSTED_APPROVED");
-  pushFailure(failures, !isSyntheticStagingName(environmentLabel), "CASEPROOF_MONITOR_ENVIRONMENT_LABEL");
-  pushFailure(failures, !hostedTargetIsSafe(webUrl), "CASEPROOF_MONITOR_WEB_URL");
-  pushFailure(failures, !hostedTargetIsSafe(backendUrl), "CASEPROOF_MONITOR_BACKEND_URL");
-  pushFailure(
-    failures,
-    Boolean(webUrl && backendUrl && webUrl.hostname === backendUrl.hostname),
-    "CASEPROOF_MONITOR_TARGET_SEPARATION"
+  const hosted = validateApprovedHostedSyntheticTarget(
+    {
+      hostedApproved,
+      environmentLabel,
+      webOrigin: env.CASEPROOF_MONITOR_WEB_URL,
+      backendOrigin: env.CASEPROOF_MONITOR_BACKEND_URL
+    },
+    approvedTargets,
+    {
+      hostedApproved: "CASEPROOF_MONITOR_HOSTED_APPROVED",
+      environmentLabel: "CASEPROOF_MONITOR_ENVIRONMENT_LABEL",
+      webOrigin: "CASEPROOF_MONITOR_WEB_URL",
+      backendOrigin: "CASEPROOF_MONITOR_BACKEND_URL",
+      targetSeparation: "CASEPROOF_MONITOR_TARGET_SEPARATION",
+      approvedTargets: "CASEPROOF_MONITOR_APPROVED_TARGETS"
+    }
   );
+  failures.push(...hosted.failures);
   pushFailure(failures, !authToken, "CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN");
-  pushFailure(
-    failures,
-    !approvedTargetMatches(approvedTargets, environmentLabel, webUrl, backendUrl),
-    "CASEPROOF_MONITOR_APPROVED_TARGETS"
-  );
 
   return {
     ok: failures.length === 0,
     failures,
     mode,
     env,
-    webUrl,
-    backendUrl,
+    webUrl: hosted.webUrl,
+    backendUrl: hosted.backendUrl,
     localOidcPlan: undefined,
     authToken
   };

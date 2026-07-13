@@ -6,6 +6,7 @@ const onboardingProgressPath = `${path}/onboarding-progress`;
 const invitePreviewPath = `${path}/invite-preview`;
 const caseSummariesPath = `${path}/case-summaries`;
 const reviewProgressPath = `${path}/review-progress`;
+const reportBackPath = `${path}/report-back`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -75,6 +76,16 @@ const reviewProgress = caseSummaries.map((summary, index) => ({
     index === 0 ? (["intake", "evidence"] as const) : ([] as const),
   revision: index === 0 ? 2 : 0
 }));
+
+const reportBack = {
+  workspaceId: workspace.workspaceId,
+  workflowClarity: "clear",
+  packetEvidenceClarity: "unanswered",
+  missingInformationClarity: "needs_follow_up",
+  routeOwnerClarity: "unanswered",
+  trialReadoutClarity: "clear",
+  revision: 2
+} as const;
 
 function response(status: number, body: unknown) {
   return {
@@ -315,6 +326,62 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     await expect(makeClient().getCaseProofSyntheticTrialOnboardingProgress!()).rejects.toThrow(
       "Malformed synthetic trial onboarding progress response"
     );
+  });
+
+  it("gets minimized report-back choices and returns unavailable for a 404", async () => {
+    fetchMock.mockResolvedValueOnce(response(200, { reportBack: { ...reportBack, actorId: "hidden" } }));
+    await expect(makeClient().getCaseProofSyntheticTrialReportBack!()).resolves.toEqual({
+      available: true,
+      reportBack
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(reportBackPath, expect.objectContaining({ credentials: "omit" }));
+
+    fetchMock.mockResolvedValueOnce(response(404, { error: "not_found" }));
+    await expect(makeClient().getCaseProofSyntheticTrialReportBack!()).resolves.toEqual({
+      available: false,
+      reportBack: null
+    });
+  });
+
+  it("saves exact fixed report-back choices with the expected revision ETag", async () => {
+    const choices = {
+      workflowClarity: "needs_follow_up",
+      packetEvidenceClarity: "clear",
+      missingInformationClarity: "unanswered",
+      routeOwnerClarity: "clear",
+      trialReadoutClarity: "clear"
+    } as const;
+    fetchMock.mockResolvedValue(response(200, { reportBack: { ...reportBack, ...choices, revision: 3 } }));
+
+    await expect(makeClient().saveCaseProofSyntheticTrialReportBack!(choices, reportBack)).resolves.toEqual({
+      ...reportBack,
+      ...choices,
+      revision: 3
+    });
+    expect(fetchMock).toHaveBeenCalledWith(reportBackPath, expect.objectContaining({ method: "PUT" }));
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBe(JSON.stringify(choices));
+    expect((request.headers as Headers).get("If-Match")).toBe('"11111111-1111-4111-8111-111111111111:2"');
+  });
+
+  it("rejects malformed report-back records and invalid fixed-choice saves", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { reportBack: { ...reportBack, routeOwnerClarity: undefined } }))
+      .mockResolvedValueOnce(response(200, { reportBack: { ...reportBack, routeOwnerClarity: "approved" } }));
+
+    await expect(makeClient().getCaseProofSyntheticTrialReportBack!()).rejects.toThrow(
+      "Malformed synthetic trial report-back response"
+    );
+    await expect(makeClient().getCaseProofSyntheticTrialReportBack!()).rejects.toThrow(
+      "Malformed synthetic trial report-back response"
+    );
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialReportBack!(
+        { ...reportBack, workspaceId: "unsafe", revision: 0 } as never,
+        reportBack
+      )
+    ).rejects.toThrow("Invalid synthetic trial report-back request");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("gets exact actor-scoped packet review progress and returns unavailable for 404", async () => {

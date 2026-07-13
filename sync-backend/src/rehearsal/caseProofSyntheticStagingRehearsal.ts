@@ -4,10 +4,13 @@ import { MemoryCaseStore } from "../db/memoryStore";
 import { syntheticSeedCases } from "../db/seedData";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   type CaseProofSyntheticTrialCaseSummary,
   type CaseProofSyntheticTrialOnboardingProgress,
   type CaseProofSyntheticTrialOnboardingStepId,
+  type CaseProofSyntheticTrialReportBack,
+  type CaseProofSyntheticTrialReportBackChoice,
   type CaseProofSyntheticTrialReviewCheckpointId,
   type CaseProofSyntheticTrialReviewProgress,
   type CaseProofSyntheticTrialWorkspaceRecord,
@@ -20,12 +23,33 @@ const INVITE_PREVIEW_ROUTE = `${WORKSPACE_ROUTE}/invite-preview`;
 const ONBOARDING_ROUTE = `${WORKSPACE_ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${WORKSPACE_ROUTE}/case-summaries`;
 const REVIEW_PROGRESS_ROUTE = `${WORKSPACE_ROUTE}/review-progress`;
+const REPORT_BACK_ROUTE = `${WORKSPACE_ROUTE}/report-back`;
 const ACTOR_A = "caseproof-rehearsal-operator-a";
 const ACTOR_B = "caseproof-rehearsal-operator-b";
 const ACTOR_VIEWER = "caseproof-rehearsal-viewer";
 const WORKSPACE_A = "00000000-0000-4000-8000-0000000000a1";
 const WORKSPACE_B = "00000000-0000-4000-8000-0000000000b2";
 const CLONED_CASE_ID = "00000000-0000-4000-8000-0000000000c3";
+
+type TrialReportBackChoices = Readonly<
+  Omit<CaseProofSyntheticTrialReportBack, "workspaceId" | "revision">
+>;
+
+const UNANSWERED_REPORT_BACK_CHOICES = Object.freeze({
+  workflowClarity: "unanswered",
+  packetEvidenceClarity: "unanswered",
+  missingInformationClarity: "unanswered",
+  routeOwnerClarity: "unanswered",
+  trialReadoutClarity: "unanswered"
+} satisfies TrialReportBackChoices);
+
+const REHEARSAL_REPORT_BACK_CHOICES = Object.freeze({
+  workflowClarity: "clear",
+  packetEvidenceClarity: "needs_follow_up",
+  missingInformationClarity: "clear",
+  routeOwnerClarity: "needs_follow_up",
+  trialReadoutClarity: "clear"
+} satisfies TrialReportBackChoices);
 
 const INVITE_PREVIEW = Object.freeze({
   contractVersion: 1,
@@ -90,7 +114,8 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     metadataOnlyAuditEvents: 1;
     syntheticCaseSummariesRead: 6;
     packetReviewRecordsRead: 6;
-    packetReviewCheckpointsCompleted: 2;
+    packetReviewCheckpointsCompleted: 15;
+    trialReportBackFixedChoicesPersisted: 5;
   }>;
   readonly checkpoints: Readonly<{
     health: CheckpointStatus;
@@ -105,8 +130,17 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     stalePacketReviewWriteRejected: CheckpointStatus;
     viewerPacketReviewWriteDenied: CheckpointStatus;
     actorScopedPacketReview: CheckpointStatus;
+    trialReportBackPrerequisiteFailure: CheckpointStatus;
+    exactTrialCompletion: CheckpointStatus;
+    defaultTrialReportBack: CheckpointStatus;
+    operatorTrialReportBackPersisted: CheckpointStatus;
+    staleTrialReportBackWriteRejected: CheckpointStatus;
+    viewerTrialReportBackReadPersisted: CheckpointStatus;
+    viewerTrialReportBackWriteDenied: CheckpointStatus;
+    actorScopedTrialReportBack: CheckpointStatus;
     syntheticCaseMetadataAudit: CheckpointStatus;
     actorScopedReset: CheckpointStatus;
+    trialReportBackResetCleanup: CheckpointStatus;
   }>;
   readonly roleMfaPosture: Readonly<{
     roleEnforcement: "dev_header_role_denial_passed";
@@ -127,6 +161,15 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     "viewer_review_write_allowed",
     "review_scope_isolation_failure",
     "review_reset_cleanup_failure",
+    "report_back_prerequisite_bypassed",
+    "inexact_trial_completion_accepted",
+    "non_fixed_report_back_choice_accepted",
+    "report_back_default_mismatch",
+    "report_back_persistence_failure",
+    "stale_report_back_write_accepted",
+    "viewer_report_back_write_allowed",
+    "report_back_scope_isolation_failure",
+    "report_back_reset_cleanup_failure",
     "audit_value_exposure",
     "backup_restore_mismatch",
     "support_ownership_unavailable"
@@ -144,6 +187,7 @@ type WorkspaceEntry = {
   workspace: CaseProofSyntheticTrialWorkspaceRecord;
   progress: CaseProofSyntheticTrialOnboardingProgress;
   reviewProgress: CaseProofSyntheticTrialReviewProgress[];
+  reportBack: CaseProofSyntheticTrialReportBack;
 };
 
 class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
@@ -181,7 +225,8 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
         displayOrder: summary.displayOrder,
         completedCheckpointIds: [],
         revision: 0
-      }))
+      })),
+      reportBack: trialReportBack(workspaceId, UNANSWERED_REPORT_BACK_CHOICES, 0)
     });
     return { status: "created" as const, workspace: cloneWorkspace(workspace) };
   }
@@ -274,6 +319,42 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
     entry.reviewProgress[index] = saved;
     return { status: "saved" as const, progress: cloneReviewProgress(saved) };
   }
+
+  async getReportBackForActor(actorId: string) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    if (!reportBackPrerequisitesComplete(entry)) return { status: "prerequisite_required" as const };
+    return { status: "ready" as const, reportBack: cloneReportBack(entry.reportBack) };
+  }
+
+  async saveReportBackForActor(
+    actorId: string,
+    choices: Readonly<{
+      workflowClarity: string;
+      packetEvidenceClarity: string;
+      missingInformationClarity: string;
+      routeOwnerClarity: string;
+      trialReadoutClarity: string;
+    }>,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    if (entry.workspace.workspaceId !== expectedWorkspaceId) return { status: "stale" as const };
+
+    const canonicalChoices = canonicalReportBackChoices(choices);
+    if (!canonicalChoices) return { status: "ambiguous" as const };
+    if (!reportBackPrerequisitesComplete(entry)) return { status: "prerequisite_required" as const };
+    if (entry.reportBack.revision !== expectedRevision) return { status: "stale" as const };
+
+    entry.reportBack = trialReportBack(
+      entry.workspace.workspaceId,
+      canonicalChoices,
+      entry.reportBack.revision + 1
+    );
+    return { status: "saved" as const, reportBack: cloneReportBack(entry.reportBack) };
+  }
 }
 
 function rehearsalCaseSummaries(actorId: string): readonly CaseProofSyntheticTrialCaseSummary[] {
@@ -321,6 +402,62 @@ function cloneReviewProgress(
   progress: CaseProofSyntheticTrialReviewProgress
 ): CaseProofSyntheticTrialReviewProgress {
   return { ...progress, completedCheckpointIds: [...progress.completedCheckpointIds] };
+}
+
+function cloneReportBack(reportBack: CaseProofSyntheticTrialReportBack): CaseProofSyntheticTrialReportBack {
+  return { ...reportBack };
+}
+
+function exactSelection(values: readonly string[], expected: readonly string[]): boolean {
+  return (
+    values.length === expected.length &&
+    new Set(values).size === expected.length &&
+    expected.every((value) => values.includes(value))
+  );
+}
+
+function reportBackPrerequisitesComplete(entry: WorkspaceEntry): boolean {
+  return (
+    exactSelection(entry.progress.completedStepIds, CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS) &&
+    entry.reviewProgress.length === 3 &&
+    entry.reviewProgress.every((progress) =>
+      exactSelection(progress.completedCheckpointIds, CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS)
+    )
+  );
+}
+
+function canonicalReportBackChoices(
+  choices: Readonly<{
+    workflowClarity: string;
+    packetEvidenceClarity: string;
+    missingInformationClarity: string;
+    routeOwnerClarity: string;
+    trialReadoutClarity: string;
+  }>
+): TrialReportBackChoices | null {
+  const values = [
+    choices.workflowClarity,
+    choices.packetEvidenceClarity,
+    choices.missingInformationClarity,
+    choices.routeOwnerClarity,
+    choices.trialReadoutClarity
+  ];
+  if (
+    !values.every((value) =>
+      CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES.includes(
+        value as CaseProofSyntheticTrialReportBackChoice
+      )
+    )
+  ) {
+    return null;
+  }
+  return {
+    workflowClarity: choices.workflowClarity as CaseProofSyntheticTrialReportBackChoice,
+    packetEvidenceClarity: choices.packetEvidenceClarity as CaseProofSyntheticTrialReportBackChoice,
+    missingInformationClarity: choices.missingInformationClarity as CaseProofSyntheticTrialReportBackChoice,
+    routeOwnerClarity: choices.routeOwnerClarity as CaseProofSyntheticTrialReportBackChoice,
+    trialReadoutClarity: choices.trialReadoutClarity as CaseProofSyntheticTrialReportBackChoice
+  };
 }
 
 function isCanonicalStepSelection(stepIds: readonly string[]): boolean {
@@ -388,6 +525,14 @@ function expectResponse(
   if (!jsonEqual(body, expectedBody)) throw new RehearsalFailure(checkpoint);
 }
 
+function expectEtag(
+  checkpoint: string,
+  response: { headers: Record<string, number | string | string[] | undefined> },
+  expectedEtag: string
+): void {
+  if (response.headers.etag !== expectedEtag) throw new RehearsalFailure(checkpoint);
+}
+
 function parsedResponse(checkpoint: string, response: { statusCode: number; body: string }, expectedStatus: number): unknown {
   if (response.statusCode !== expectedStatus) throw new RehearsalFailure(checkpoint);
   try {
@@ -423,6 +568,14 @@ function reviewProgress(
     completedCheckpointIds,
     revision
   };
+}
+
+function trialReportBack(
+  workspaceId: string,
+  choices: TrialReportBackChoices,
+  revision: number
+): CaseProofSyntheticTrialReportBack {
+  return { workspaceId, ...choices, revision };
 }
 
 function headers(actorId: string, role: "viewer" | "operator") {
@@ -586,6 +739,12 @@ export async function runCaseProofSyntheticStagingRehearsal(
       200,
       { progress: progress(WORKSPACE_B, [], 0) }
     );
+    expectResponse(
+      "trial_report_back_prerequisite_failure",
+      await app.inject({ method: "GET", url: REPORT_BACK_ROUTE, headers: headers(ACTOR_A, "operator") }),
+      409,
+      { error: "report_back_prerequisite_required" }
+    );
 
     const actorAReviewSummary = reviewProgress(ACTOR_A, 1, [], 0);
     expectResponse(
@@ -626,11 +785,11 @@ export async function runCaseProofSyntheticStagingRehearsal(
           "if-match": `"${WORKSPACE_A}:${actorAReviewSummary.summaryId}:0"`,
           "content-type": "application/json"
         },
-        payload: JSON.stringify({ completedCheckpointIds: ["intake", "evidence"] })
+        payload: JSON.stringify({ completedCheckpointIds: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS })
       }),
       200,
       {
-        progress: reviewProgress(ACTOR_A, 1, ["intake", "evidence"], 1)
+        progress: reviewProgress(ACTOR_A, 1, CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS, 1)
       }
     );
     expectResponse(
@@ -643,11 +802,36 @@ export async function runCaseProofSyntheticStagingRehearsal(
           "if-match": `"${WORKSPACE_A}:${actorAReviewSummary.summaryId}:0"`,
           "content-type": "application/json"
         },
-        payload: JSON.stringify({ completedCheckpointIds: ["intake", "evidence", "missing"] })
+        payload: JSON.stringify({ completedCheckpointIds: ["intake", "evidence", "missing", "route"] })
       }),
       412,
       { error: "precondition_failed" }
     );
+    for (const displayOrder of [2, 3] as const) {
+      const current = reviewProgress(ACTOR_A, displayOrder, [], 0);
+      expectResponse(
+        "actor_a_packet_review_exact_completion",
+        await app.inject({
+          method: "PUT",
+          url: `${REVIEW_PROGRESS_ROUTE}/${current.summaryId}`,
+          headers: {
+            ...headers(ACTOR_A, "operator"),
+            "if-match": `"${WORKSPACE_A}:${current.summaryId}:0"`,
+            "content-type": "application/json"
+          },
+          payload: JSON.stringify({ completedCheckpointIds: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS })
+        }),
+        200,
+        {
+          progress: reviewProgress(
+            ACTOR_A,
+            displayOrder,
+            CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+            1
+          )
+        }
+      );
+    }
     expectResponse(
       "actor_a_packet_review_persisted",
       await app.inject({ method: "GET", url: REVIEW_PROGRESS_ROUTE, headers: headers(ACTOR_A, "viewer") }),
@@ -655,9 +839,9 @@ export async function runCaseProofSyntheticStagingRehearsal(
       {
         workspaceId: WORKSPACE_A,
         progress: [
-          reviewProgress(ACTOR_A, 1, ["intake", "evidence"], 1),
-          reviewProgress(ACTOR_A, 2, [], 0),
-          reviewProgress(ACTOR_A, 3, [], 0)
+          reviewProgress(ACTOR_A, 1, CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS, 1),
+          reviewProgress(ACTOR_A, 2, CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS, 1),
+          reviewProgress(ACTOR_A, 3, CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS, 1)
         ]
       }
     );
@@ -673,6 +857,99 @@ export async function runCaseProofSyntheticStagingRehearsal(
           reviewProgress(ACTOR_B, 3, [], 0)
         ]
       }
+    );
+
+    const defaultReportBackResponse = await app.inject({
+      method: "GET",
+      url: REPORT_BACK_ROUTE,
+      headers: headers(ACTOR_A, "operator")
+    });
+    expectResponse("default_trial_report_back", defaultReportBackResponse, 200, {
+      reportBack: trialReportBack(WORKSPACE_A, UNANSWERED_REPORT_BACK_CHOICES, 0)
+    });
+    expectEtag("default_trial_report_back_etag", defaultReportBackResponse, `"${WORKSPACE_A}:0"`);
+
+    const savedReportBackResponse = await app.inject({
+      method: "PUT",
+      url: REPORT_BACK_ROUTE,
+      headers: {
+        ...headers(ACTOR_A, "operator"),
+        "if-match": `"${WORKSPACE_A}:0"`,
+        "content-type": "application/json"
+      },
+      payload: JSON.stringify(REHEARSAL_REPORT_BACK_CHOICES)
+    });
+    expectResponse("operator_trial_report_back_persisted", savedReportBackResponse, 200, {
+      reportBack: trialReportBack(WORKSPACE_A, REHEARSAL_REPORT_BACK_CHOICES, 1)
+    });
+    expectEtag("operator_trial_report_back_etag", savedReportBackResponse, `"${WORKSPACE_A}:1"`);
+
+    expectResponse(
+      "stale_trial_report_back_write_rejected",
+      await app.inject({
+        method: "PUT",
+        url: REPORT_BACK_ROUTE,
+        headers: {
+          ...headers(ACTOR_A, "operator"),
+          "if-match": `"${WORKSPACE_A}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({
+          ...REHEARSAL_REPORT_BACK_CHOICES,
+          trialReadoutClarity: "needs_follow_up"
+        } satisfies TrialReportBackChoices)
+      }),
+      412,
+      { error: "precondition_failed" }
+    );
+
+    const viewerReportBackResponse = await app.inject({
+      method: "GET",
+      url: REPORT_BACK_ROUTE,
+      headers: headers(ACTOR_A, "viewer")
+    });
+    expectResponse("viewer_trial_report_back_read_persisted", viewerReportBackResponse, 200, {
+      reportBack: trialReportBack(WORKSPACE_A, REHEARSAL_REPORT_BACK_CHOICES, 1)
+    });
+    expectEtag("viewer_trial_report_back_etag", viewerReportBackResponse, `"${WORKSPACE_A}:1"`);
+    expectResponse(
+      "viewer_trial_report_back_write_denied",
+      await app.inject({
+        method: "PUT",
+        url: REPORT_BACK_ROUTE,
+        headers: {
+          ...headers(ACTOR_A, "viewer"),
+          "if-match": `"${WORKSPACE_A}:1"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({
+          ...REHEARSAL_REPORT_BACK_CHOICES,
+          workflowClarity: "needs_follow_up"
+        } satisfies TrialReportBackChoices)
+      }),
+      403,
+      { error: "insufficient_role" }
+    );
+    expectResponse(
+      "actor_b_report_back_isolated",
+      await app.inject({ method: "GET", url: REPORT_BACK_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      409,
+      { error: "report_back_prerequisite_required" }
+    );
+    expectResponse(
+      "actor_b_cross_actor_report_back_write_rejected",
+      await app.inject({
+        method: "PUT",
+        url: REPORT_BACK_ROUTE,
+        headers: {
+          ...headers(ACTOR_B, "operator"),
+          "if-match": `"${WORKSPACE_A}:1"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify(REHEARSAL_REPORT_BACK_CHOICES)
+      }),
+      412,
+      { error: "precondition_failed" }
     );
 
     expectResponse(
@@ -746,6 +1023,12 @@ export async function runCaseProofSyntheticStagingRehearsal(
       { error: "not_found" }
     );
     expectResponse(
+      "actor_a_reset_report_back_empty",
+      await app.inject({ method: "GET", url: REPORT_BACK_ROUTE, headers: headers(ACTOR_A, "viewer") }),
+      404,
+      { error: "not_found" }
+    );
+    expectResponse(
       "actor_b_survives_actor_a_reset",
       await app.inject({ method: "GET", url: ONBOARDING_ROUTE, headers: headers(ACTOR_B, "viewer") }),
       200,
@@ -776,6 +1059,12 @@ export async function runCaseProofSyntheticStagingRehearsal(
         ]
       }
     );
+    expectResponse(
+      "actor_b_report_back_scope_survives_actor_a_reset",
+      await app.inject({ method: "GET", url: REPORT_BACK_ROUTE, headers: headers(ACTOR_B, "viewer") }),
+      409,
+      { error: "report_back_prerequisite_required" }
+    );
 
     return freezeEvidence({
       status: "passed",
@@ -790,7 +1079,8 @@ export async function runCaseProofSyntheticStagingRehearsal(
         metadataOnlyAuditEvents: 1,
         syntheticCaseSummariesRead: 6,
         packetReviewRecordsRead: 6,
-        packetReviewCheckpointsCompleted: 2
+        packetReviewCheckpointsCompleted: 15,
+        trialReportBackFixedChoicesPersisted: 5
       },
       checkpoints: {
         health: "passed",
@@ -805,8 +1095,17 @@ export async function runCaseProofSyntheticStagingRehearsal(
         stalePacketReviewWriteRejected: "passed",
         viewerPacketReviewWriteDenied: "passed",
         actorScopedPacketReview: "passed",
+        trialReportBackPrerequisiteFailure: "passed",
+        exactTrialCompletion: "passed",
+        defaultTrialReportBack: "passed",
+        operatorTrialReportBackPersisted: "passed",
+        staleTrialReportBackWriteRejected: "passed",
+        viewerTrialReportBackReadPersisted: "passed",
+        viewerTrialReportBackWriteDenied: "passed",
+        actorScopedTrialReportBack: "passed",
         syntheticCaseMetadataAudit: "passed",
-        actorScopedReset: "passed"
+        actorScopedReset: "passed",
+        trialReportBackResetCleanup: "passed"
       },
       roleMfaPosture: {
         roleEnforcement: "dev_header_role_denial_passed",
@@ -827,6 +1126,15 @@ export async function runCaseProofSyntheticStagingRehearsal(
         "viewer_review_write_allowed",
         "review_scope_isolation_failure",
         "review_reset_cleanup_failure",
+        "report_back_prerequisite_bypassed",
+        "inexact_trial_completion_accepted",
+        "non_fixed_report_back_choice_accepted",
+        "report_back_default_mismatch",
+        "report_back_persistence_failure",
+        "stale_report_back_write_accepted",
+        "viewer_report_back_write_allowed",
+        "report_back_scope_isolation_failure",
+        "report_back_reset_cleanup_failure",
         "audit_value_exposure",
         "backup_restore_mismatch",
         "support_ownership_unavailable"

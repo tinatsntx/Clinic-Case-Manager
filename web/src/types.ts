@@ -103,6 +103,30 @@ export interface CaseProofSyntheticTrialOnboardingProgress {
   revision: number;
 }
 
+export const CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES = [
+  "unanswered",
+  "clear",
+  "needs_follow_up"
+] as const;
+
+export type CaseProofSyntheticTrialReportBackChoice =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES)[number];
+
+export interface CaseProofSyntheticTrialReportBack {
+  workspaceId: string;
+  workflowClarity: CaseProofSyntheticTrialReportBackChoice;
+  packetEvidenceClarity: CaseProofSyntheticTrialReportBackChoice;
+  missingInformationClarity: CaseProofSyntheticTrialReportBackChoice;
+  routeOwnerClarity: CaseProofSyntheticTrialReportBackChoice;
+  trialReadoutClarity: CaseProofSyntheticTrialReportBackChoice;
+  revision: number;
+}
+
+export type CaseProofSyntheticTrialReportBackChoices = Omit<
+  CaseProofSyntheticTrialReportBack,
+  "workspaceId" | "revision"
+>;
+
 export const CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS = [
   "intake",
   "evidence",

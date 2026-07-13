@@ -1425,7 +1425,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseSummaries).getByText("Workspace required")).toBeInTheDocument();
   });
 
-  it("opens the CaseProof module tab as a read-only visible surface", async () => {
+  it("opens the CaseProof module tab as a visible safeguarded surface", async () => {
     const scopes = [
       {
         accountId: "acct-synthetic-clinic",
@@ -3003,29 +3003,32 @@ describe("Clinic Case Manager web app", () => {
     expect(
       within(trialReportBackChecklist).getByRole("heading", { name: "Trial Report-Back Checklist" })
     ).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Workflow clarity")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Report back")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Packet evidence")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Missing-info clarity")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Route blockers")).toBeInTheDocument();
+    for (const prompt of [
+      "Synthetic workflow entry",
+      "Packet evidence",
+      "Missing-information cue",
+      "Route and owner posture",
+      "Trial readout"
+    ]) {
+      const group = within(trialReportBackChecklist).getByRole("group", { name: prompt });
+      expect(within(group).getByRole("radio", { name: "Unanswered" })).toBeChecked();
+      expect(within(group).getByRole("radio", { name: "Clear" })).toBeDisabled();
+      expect(within(group).getByRole("radio", { name: "Needs follow-up" })).toBeDisabled();
+    }
+    expect(within(trialReportBackChecklist).getAllByRole("radio")).toHaveLength(15);
+    expect(within(trialReportBackChecklist).getByText("0 of 5 answered")).toBeInTheDocument();
     expect(
-      within(trialReportBackChecklist).getByRole("heading", { name: "Report-Back Boundaries" })
+      within(trialReportBackChecklist).getByText(
+        "Save remains locked until exact onboarding 4 of 4 and review 15 of 15 are recorded."
+      )
     ).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Report state")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Not saved")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Owner follow-up")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Outside app")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Trial approval")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Not granted")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Data boundary")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).getByText("Synthetic only")).toBeInTheDocument();
-    expect(within(trialReportBackChecklist).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(trialReportBackChecklist).getByRole("button", { name: "Save report-back" })).toBeDisabled();
+    expect(within(trialReportBackChecklist).getByText(/Synthetic only\. No free text/u)).toBeInTheDocument();
     expect(within(trialReportBackChecklist).queryByRole("link")).not.toBeInTheDocument();
     expect(within(trialReportBackChecklist).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(trialReportBackChecklist).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(trialReportBackChecklist).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(trialReportBackChecklist).queryByRole("combobox")).not.toBeInTheDocument();
-    expect(trialReportBackChecklist.querySelector("a,button,input,select,textarea,form")).toBeNull();
+    expect(trialReportBackChecklist.querySelector('input:not([type="radio"]),select,textarea,a')).toBeNull();
 
     const reportBackToReadiness = within(workflow).getByRole("region", {
       name: "Trial Report-Back to readiness questions handoff"
@@ -3380,14 +3383,19 @@ describe("Clinic Case Manager web app", () => {
     for (const checkbox of readOnlyCheckboxes) {
       expect(checkbox).toBeDisabled();
     }
-    expect(within(mainSurface).queryByRole("radio")).not.toBeInTheDocument();
+    const reportBackRadios = within(mainSurface).getAllByRole("radio");
+    expect(reportBackRadios).toHaveLength(15);
+    for (const radio of reportBackRadios) {
+      expect(radio).toBeDisabled();
+    }
     expect(within(mainSurface).queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(summary).getByRole("button", { name: "Open setup details" })).toBeInTheDocument();
     expect(within(inbox).getAllByRole("button")).toHaveLength(3);
     expect(within(journeyStages).getAllByRole("button")).toHaveLength(5);
+    expect(within(mainSurface).getByRole("button", { name: "Save report-back" })).toBeDisabled();
     expect(
       within(mainSurface).queryByRole("button", {
-        name: /save|send|upload|approve|start staging|start pilot|enable production/i
+        name: /send|upload|approve|start staging|start pilot|enable production/i
       })
     ).not.toBeInTheDocument();
     expect(storageSet.mock.calls.some(([key, value]) => /caseproof|account|lab|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);

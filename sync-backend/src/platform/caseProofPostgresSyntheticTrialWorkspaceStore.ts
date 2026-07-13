@@ -7,6 +7,7 @@ import {
 import {
   CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
 } from "./caseProofSyntheticTrialWorkspaceStore";
 import type {
@@ -16,6 +17,10 @@ import type {
   CaseProofSyntheticTrialOnboardingProgressLookupResult,
   CaseProofSyntheticTrialOnboardingProgressSaveResult,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialReportBack,
+  CaseProofSyntheticTrialReportBackChoice,
+  CaseProofSyntheticTrialReportBackLookupResult,
+  CaseProofSyntheticTrialReportBackSaveResult,
   CaseProofSyntheticTrialReviewCheckpointId,
   CaseProofSyntheticTrialReviewProgress,
   CaseProofSyntheticTrialReviewProgressLookupResult,
@@ -49,6 +54,7 @@ type CaseProofSyntheticTrialWorkspaceStoreClient =
 
 const DEMO_ACCOUNT_DISPLAY_NAME = "CaseProof Trial Workspace";
 const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
+const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const CASE_SUMMARY_COLUMNS = [
   "workspace_id",
@@ -119,6 +125,21 @@ const REVIEW_PROGRESS_COLUMNS = [
   "missing_information_reviewed",
   "route_posture_reviewed",
   "human_ownership_reviewed",
+  "created_at",
+  "updated_at"
+].join(", ");
+const REPORT_BACK_COLUMNS = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "user_id",
+  "schema_version",
+  "revision",
+  "workflow_clarity",
+  "packet_evidence_clarity",
+  "missing_information_clarity",
+  "route_owner_clarity",
+  "trial_readout_clarity",
   "created_at",
   "updated_at"
 ].join(", ");
@@ -277,6 +298,27 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
       if (lookup.workspace.workspaceId !== expectedWorkspaceId) {
         return rollbackTransaction(resetResult("stale"));
+      }
+
+      const reportBackTableRows = await transactionClient.query(reportBackTablePresenceSql());
+      const reportBackTablePresent = mapReportBackTablePresence(reportBackTableRows.rows);
+      if (reportBackTablePresent === null) {
+        return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      if (reportBackTablePresent) {
+        const removedReportBack = await transactionClient.query(
+          `DELETE FROM caseproof_synthetic_trial_report_back
+           WHERE workspace_id = $1
+             AND user_id = $2
+             AND account_kind = 'demo'
+             AND synthetic = TRUE
+           RETURNING workspace_id`,
+          [lookup.workspace.workspaceId, actorId]
+        );
+        if (removedReportBack.rows.length > 1) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       const removedOnboarding = await transactionClient.query(
@@ -616,6 +658,131 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         : commitTransaction(reviewProgressSaveResult("saved", savedProgress));
     }, reviewProgressSaveResult("unavailable"));
   }
+
+  async getReportBackForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialReportBackLookupResult> {
+    if (!this.options.caseSummariesEnabled || !this.options.reviewProgressEnabled) {
+      return reportBackLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return reportBackLookupResult("ambiguous");
+    }
+
+    try {
+      const candidates = await this.client.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const lookup = lookupFromRows(candidates.rows, actorId);
+      if (lookup.status !== "ready") {
+        return reportBackLookupResult(lookup.status);
+      }
+
+      const prerequisites = mapReportBackPrerequisitesRows(
+        (await this.client.query(reportBackPrerequisitesSql(), [lookup.workspace.workspaceId, actorId])).rows
+      );
+      if (prerequisites === null) {
+        return reportBackLookupResult("ambiguous");
+      }
+      if (!prerequisites) {
+        return reportBackLookupResult("prerequisite_required");
+      }
+
+      const reportBack = mapReportBackRows(
+        (await this.client.query(reportBackSelectSql(), [lookup.workspace.workspaceId, actorId])).rows,
+        lookup.workspace.workspaceId,
+        actorId
+      );
+      return reportBack === null
+        ? reportBackLookupResult("ambiguous")
+        : reportBackLookupResult("ready", reportBack);
+    } catch {
+      return reportBackLookupResult("unavailable");
+    }
+  }
+
+  async saveReportBackForActor(
+    actorId: string,
+    choices: Readonly<{
+      workflowClarity: string;
+      packetEvidenceClarity: string;
+      missingInformationClarity: string;
+      routeOwnerClarity: string;
+      trialReadoutClarity: string;
+    }>,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ): Promise<CaseProofSyntheticTrialReportBackSaveResult> {
+    if (!this.options.caseSummariesEnabled || !this.options.reviewProgressEnabled) {
+      return reportBackSaveResult("not_found");
+    }
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isValidExpectedRevision(expectedRevision)
+    ) {
+      return reportBackSaveResult("ambiguous");
+    }
+    const canonicalChoices = canonicalReportBackChoices(choices);
+    if (canonicalChoices === null) {
+      return reportBackSaveResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const lookup = lookupFromRows(candidates.rows, actorId);
+      if (lookup.status !== "ready") {
+        return rollbackTransaction(reportBackSaveResult(lookup.status));
+      }
+      if (lookup.workspace.workspaceId !== expectedWorkspaceId) {
+        return rollbackTransaction(reportBackSaveResult("stale"));
+      }
+
+      const prerequisites = mapReportBackPrerequisitesRows(
+        (await transactionClient.query(reportBackPrerequisitesSql(), [lookup.workspace.workspaceId, actorId])).rows
+      );
+      if (prerequisites === null) {
+        return rollbackTransaction(reportBackSaveResult("ambiguous"));
+      }
+      if (!prerequisites) {
+        return rollbackTransaction(reportBackSaveResult("prerequisite_required"));
+      }
+
+      const existing = mapReportBackRows(
+        (await transactionClient.query(reportBackSelectSql(), [lookup.workspace.workspaceId, actorId])).rows,
+        lookup.workspace.workspaceId,
+        actorId
+      );
+      if (existing === null) {
+        return rollbackTransaction(reportBackSaveResult("ambiguous"));
+      }
+      if (existing.revision !== expectedRevision) {
+        return rollbackTransaction(reportBackSaveResult("stale"));
+      }
+
+      const saved = mapSavedReportBackRows(
+        (
+          await transactionClient.query(
+            expectedRevision === 0 ? reportBackInsertSql() : reportBackUpdateSql(),
+            expectedRevision === 0
+              ? reportBackValues(lookup.workspace.workspaceId, actorId, canonicalChoices)
+              : reportBackUpdateValues(
+                  lookup.workspace.workspaceId,
+                  actorId,
+                  expectedRevision,
+                  canonicalChoices
+                )
+          )
+        ).rows,
+        lookup.workspace.workspaceId,
+        actorId,
+        expectedRevision + 1
+      );
+      return saved === null
+        ? rollbackTransaction(reportBackSaveResult(expectedRevision === 0 ? "ambiguous" : "stale"))
+        : commitTransaction(reportBackSaveResult("saved", saved));
+    }, reportBackSaveResult("unavailable"));
+  }
 }
 
 async function ensureCaseSummaries(
@@ -904,6 +1071,106 @@ function reviewProgressTablePresenceSql(): string {
   return `SELECT to_regclass('public.${REVIEW_PROGRESS_TABLE}') IS NOT NULL AS table_exists`;
 }
 
+function reportBackTablePresenceSql(): string {
+  return `SELECT to_regclass('public.${REPORT_BACK_TABLE}') IS NOT NULL AS table_exists`;
+}
+
+function reportBackPrerequisitesSql(): string {
+  return `WITH active_summaries AS (
+            SELECT summary_id, display_order
+            FROM caseproof_synthetic_trial_case_summaries
+            WHERE workspace_id = $1
+              AND account_kind = 'demo'
+              AND synthetic = TRUE
+              AND summary_status = 'active'
+              AND deleted_at IS NULL
+          ), onboarding AS (
+            SELECT review_demo_workflow,
+                   inspect_packet_readiness,
+                   review_closed_actions,
+                   identify_next_safe_action
+            FROM caseproof_synthetic_trial_onboarding_progress
+            WHERE workspace_id = $1
+              AND user_id = $2
+              AND account_kind = 'demo'
+              AND synthetic = TRUE
+              AND schema_version = 1
+          ), review AS (
+            SELECT progress.summary_id,
+                   progress.intake_reviewed,
+                   progress.evidence_reviewed,
+                   progress.missing_information_reviewed,
+                   progress.route_posture_reviewed,
+                   progress.human_ownership_reviewed
+            FROM caseproof_synthetic_trial_review_progress progress
+            INNER JOIN active_summaries summary
+              ON summary.summary_id = progress.summary_id
+            WHERE progress.workspace_id = $1
+              AND progress.user_id = $2
+              AND progress.account_kind = 'demo'
+              AND progress.synthetic = TRUE
+              AND progress.schema_version = 1
+          )
+          SELECT (SELECT COUNT(*)::integer FROM active_summaries) AS summary_count,
+                 (SELECT COUNT(DISTINCT display_order)::integer FROM active_summaries) AS summary_order_count,
+                 (SELECT MIN(display_order)::integer FROM active_summaries) AS minimum_display_order,
+                 (SELECT MAX(display_order)::integer FROM active_summaries) AS maximum_display_order,
+                 (SELECT COUNT(*)::integer FROM onboarding) AS onboarding_count,
+                 COALESCE((SELECT bool_and(review_demo_workflow AND inspect_packet_readiness AND review_closed_actions AND identify_next_safe_action) FROM onboarding), FALSE) AS onboarding_complete,
+                 (SELECT COUNT(*)::integer FROM review) AS review_count,
+                 (SELECT COUNT(DISTINCT summary_id)::integer FROM review) AS review_summary_count,
+                 COALESCE((SELECT bool_and(intake_reviewed AND evidence_reviewed AND missing_information_reviewed AND route_posture_reviewed AND human_ownership_reviewed) FROM review), FALSE) AS review_complete`;
+}
+
+function reportBackSelectSql(): string {
+  return `SELECT ${REPORT_BACK_COLUMNS}
+          FROM caseproof_synthetic_trial_report_back
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY workspace_id ASC, user_id ASC`;
+}
+
+function reportBackInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_report_back (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            schema_version,
+            revision,
+            workflow_clarity,
+            packet_evidence_clarity,
+            missing_information_clarity,
+            route_owner_clarity,
+            trial_readout_clarity,
+            created_at,
+            updated_at
+          ) VALUES (
+            $1, 'demo', TRUE, $2, 1, 1, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          RETURNING ${REPORT_BACK_COLUMNS}`;
+}
+
+function reportBackUpdateSql(): string {
+  return `UPDATE caseproof_synthetic_trial_report_back
+          SET revision = revision + 1,
+              workflow_clarity = $4,
+              packet_evidence_clarity = $5,
+              missing_information_clarity = $6,
+              route_owner_clarity = $7,
+              trial_readout_clarity = $8,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND revision = $3
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+            AND schema_version = 1
+          RETURNING ${REPORT_BACK_COLUMNS}`;
+}
+
 function reviewProgressInsertSql(): string {
   return `INSERT INTO caseproof_synthetic_trial_review_progress (
             workspace_id,
@@ -977,6 +1244,52 @@ function reviewCheckpointColumns(
   return CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.map((checkpointId) =>
     completed.has(checkpointId)
   ) as [boolean, boolean, boolean, boolean, boolean];
+}
+
+function reportBackValues(
+  workspaceId: string,
+  actorId: string,
+  choices: Readonly<{
+    workflowClarity: CaseProofSyntheticTrialReportBackChoice;
+    packetEvidenceClarity: CaseProofSyntheticTrialReportBackChoice;
+    missingInformationClarity: CaseProofSyntheticTrialReportBackChoice;
+    routeOwnerClarity: CaseProofSyntheticTrialReportBackChoice;
+    trialReadoutClarity: CaseProofSyntheticTrialReportBackChoice;
+  }>
+): unknown[] {
+  return [
+    workspaceId,
+    actorId,
+    choices.workflowClarity,
+    choices.packetEvidenceClarity,
+    choices.missingInformationClarity,
+    choices.routeOwnerClarity,
+    choices.trialReadoutClarity
+  ];
+}
+
+function reportBackUpdateValues(
+  workspaceId: string,
+  actorId: string,
+  expectedRevision: number,
+  choices: Readonly<{
+    workflowClarity: CaseProofSyntheticTrialReportBackChoice;
+    packetEvidenceClarity: CaseProofSyntheticTrialReportBackChoice;
+    missingInformationClarity: CaseProofSyntheticTrialReportBackChoice;
+    routeOwnerClarity: CaseProofSyntheticTrialReportBackChoice;
+    trialReadoutClarity: CaseProofSyntheticTrialReportBackChoice;
+  }>
+): unknown[] {
+  return [
+    workspaceId,
+    actorId,
+    expectedRevision,
+    choices.workflowClarity,
+    choices.packetEvidenceClarity,
+    choices.missingInformationClarity,
+    choices.routeOwnerClarity,
+    choices.trialReadoutClarity
+  ];
 }
 
 function onboardingProgressValues(
@@ -1168,6 +1481,152 @@ function mapReviewProgressTablePresence(rows: readonly QueryRow[]): boolean | nu
     return null;
   }
   return rows[0].table_exists;
+}
+
+function mapReportBackTablePresence(rows: readonly QueryRow[]): boolean | null {
+  return mapReviewProgressTablePresence(rows);
+}
+
+function mapReportBackPrerequisitesRows(rows: readonly QueryRow[]): boolean | null {
+  if (rows.length !== 1) {
+    return null;
+  }
+  const row = rows[0];
+  const countValues = [
+    row.summary_count,
+    row.summary_order_count,
+    row.onboarding_count,
+    row.review_count,
+    row.review_summary_count
+  ];
+  if (
+    !countValues.every((value) => typeof value === "number" && Number.isSafeInteger(value)) ||
+    typeof row.onboarding_complete !== "boolean" ||
+    typeof row.review_complete !== "boolean" ||
+    ![row.minimum_display_order, row.maximum_display_order].every(
+      (value) => value === null || (typeof value === "number" && Number.isSafeInteger(value))
+    )
+  ) {
+    return null;
+  }
+  return (
+    row.summary_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    row.summary_order_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    row.minimum_display_order === 1 &&
+    row.maximum_display_order === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    row.onboarding_count === 1 &&
+    row.onboarding_complete === true &&
+    row.review_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    row.review_summary_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    row.review_complete === true
+  );
+}
+
+function mapReportBackRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string
+): CaseProofSyntheticTrialReportBack | null {
+  if (rows.length === 0) {
+    return reportBack(workspaceId, unansweredReportBackChoices(), 0);
+  }
+  return rows.length === 1 ? mapReportBackRow(rows[0], workspaceId, actorId) : null;
+}
+
+function mapSavedReportBackRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  expectedRevision: number
+): CaseProofSyntheticTrialReportBack | null {
+  const mapped = rows.length === 1 ? mapReportBackRow(rows[0], workspaceId, actorId) : null;
+  return mapped !== null && mapped.revision === expectedRevision ? mapped : null;
+}
+
+function mapReportBackRow(
+  row: QueryRow,
+  workspaceId: string,
+  actorId: string
+): CaseProofSyntheticTrialReportBack | null {
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.user_id !== actorId ||
+    row.schema_version !== 1 ||
+    !isStoredRevision(row.revision) ||
+    !isTimestamp(row.created_at) ||
+    !isTimestamp(row.updated_at)
+  ) {
+    return null;
+  }
+  const choices = canonicalReportBackChoices({
+    workflowClarity: row.workflow_clarity,
+    packetEvidenceClarity: row.packet_evidence_clarity,
+    missingInformationClarity: row.missing_information_clarity,
+    routeOwnerClarity: row.route_owner_clarity,
+    trialReadoutClarity: row.trial_readout_clarity
+  });
+  return choices === null ? null : reportBack(workspaceId, choices, row.revision);
+}
+
+function canonicalReportBackChoices(
+  choices: Readonly<{
+    workflowClarity: unknown;
+    packetEvidenceClarity: unknown;
+    missingInformationClarity: unknown;
+    routeOwnerClarity: unknown;
+    trialReadoutClarity: unknown;
+  }>
+): Readonly<{
+  workflowClarity: CaseProofSyntheticTrialReportBackChoice;
+  packetEvidenceClarity: CaseProofSyntheticTrialReportBackChoice;
+  missingInformationClarity: CaseProofSyntheticTrialReportBackChoice;
+  routeOwnerClarity: CaseProofSyntheticTrialReportBackChoice;
+  trialReadoutClarity: CaseProofSyntheticTrialReportBackChoice;
+}> | null {
+  const values = Object.values(choices);
+  if (
+    values.length !== 5 ||
+    !values.every((value) =>
+      CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES.includes(
+        value as CaseProofSyntheticTrialReportBackChoice
+      )
+    )
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    workflowClarity: choices.workflowClarity as CaseProofSyntheticTrialReportBackChoice,
+    packetEvidenceClarity: choices.packetEvidenceClarity as CaseProofSyntheticTrialReportBackChoice,
+    missingInformationClarity: choices.missingInformationClarity as CaseProofSyntheticTrialReportBackChoice,
+    routeOwnerClarity: choices.routeOwnerClarity as CaseProofSyntheticTrialReportBackChoice,
+    trialReadoutClarity: choices.trialReadoutClarity as CaseProofSyntheticTrialReportBackChoice
+  });
+}
+
+function unansweredReportBackChoices() {
+  return Object.freeze({
+    workflowClarity: "unanswered" as const,
+    packetEvidenceClarity: "unanswered" as const,
+    missingInformationClarity: "unanswered" as const,
+    routeOwnerClarity: "unanswered" as const,
+    trialReadoutClarity: "unanswered" as const
+  });
+}
+
+function reportBack(
+  workspaceId: string,
+  choices: Readonly<{
+    workflowClarity: CaseProofSyntheticTrialReportBackChoice;
+    packetEvidenceClarity: CaseProofSyntheticTrialReportBackChoice;
+    missingInformationClarity: CaseProofSyntheticTrialReportBackChoice;
+    routeOwnerClarity: CaseProofSyntheticTrialReportBackChoice;
+    trialReadoutClarity: CaseProofSyntheticTrialReportBackChoice;
+  }>,
+  revision: number
+): CaseProofSyntheticTrialReportBack {
+  return Object.freeze({ workspaceId, ...choices, revision });
 }
 
 function mapJoinedReviewProgressRow(
@@ -1653,6 +2112,38 @@ function reviewProgressSaveResult(
           progress.displayOrder,
           progress.completedCheckpointIds,
           progress.revision
+        )
+      })
+    : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
+}
+
+function reportBackLookupResult(
+  status: CaseProofSyntheticTrialReportBackLookupResult["status"],
+  currentReportBack?: CaseProofSyntheticTrialReportBack
+): CaseProofSyntheticTrialReportBackLookupResult {
+  return status === "ready" && currentReportBack !== undefined
+    ? Object.freeze({
+        status,
+        reportBack: reportBack(
+          currentReportBack.workspaceId,
+          currentReportBack,
+          currentReportBack.revision
+        )
+      })
+    : Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function reportBackSaveResult(
+  status: CaseProofSyntheticTrialReportBackSaveResult["status"],
+  currentReportBack?: CaseProofSyntheticTrialReportBack
+): CaseProofSyntheticTrialReportBackSaveResult {
+  return status === "saved" && currentReportBack !== undefined
+    ? Object.freeze({
+        status,
+        reportBack: reportBack(
+          currentReportBack.workspaceId,
+          currentReportBack,
+          currentReportBack.revision
         )
       })
     : Object.freeze({ status: status === "saved" ? "ambiguous" : status });

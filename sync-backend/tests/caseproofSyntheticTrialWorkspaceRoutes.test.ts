@@ -12,6 +12,7 @@ const invitePreviewEndpoint = `${endpoint}/invite-preview`;
 const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
 const caseSummariesEndpoint = `${endpoint}/case-summaries`;
 const reviewProgressEndpoint = `${endpoint}/review-progress`;
+const reportBackEndpoint = `${endpoint}/report-back`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 
 const invitePreview = {
@@ -76,6 +77,16 @@ const reviewProgressRecords = () => [
   reviewProgressRecord(2),
   reviewProgressRecord(3)
 ];
+const reportBackRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  workflowClarity: "unanswered" as const,
+  packetEvidenceClarity: "clear" as const,
+  missingInformationClarity: "needs_follow_up" as const,
+  routeOwnerClarity: "clear" as const,
+  trialReadoutClarity: "unanswered" as const,
+  revision: 2,
+  ...extra
+});
 
 class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   readonly calls: Array<{
@@ -86,6 +97,7 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     completedStepIds?: string[];
     summaryId?: string;
     completedCheckpointIds?: string[];
+    choices?: Record<string, string>;
   }> = [];
   lookupResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>> = { status: "not_found" };
   createResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["createForActor"]>> = {
@@ -108,6 +120,12 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   reviewProgressSaveResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveReviewProgressForActor"]>
   > = { status: "saved", progress: reviewProgressRecord(1, { revision: 3 }) as never };
+  reportBackLookupResult: NonNullable<
+    Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getReportBackForActor"]>>>
+  > = { status: "ready", reportBack: reportBackRecord() as never };
+  reportBackSaveResult: NonNullable<
+    Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveReportBackForActor"]>>>
+  > = { status: "saved", reportBack: reportBackRecord({ revision: 3 }) as never };
 
   async getForActor(actorId: string) {
     this.calls.push({ method: "get", actorId });
@@ -171,6 +189,27 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
       expectedRevision
     });
     return this.reviewProgressSaveResult;
+  }
+
+  async getReportBackForActor(actorId: string) {
+    this.calls.push({ method: "get-report-back", actorId });
+    return this.reportBackLookupResult;
+  }
+
+  async saveReportBackForActor(
+    actorId: string,
+    choices: {
+      workflowClarity: string;
+      packetEvidenceClarity: string;
+      missingInformationClarity: string;
+      routeOwnerClarity: string;
+      trialReadoutClarity: string;
+    },
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({ method: "save-report-back", actorId, choices, expectedWorkspaceId, expectedRevision });
+    return this.reportBackSaveResult;
   }
 }
 
@@ -257,6 +296,100 @@ describe("CaseProof synthetic trial workspace routes", () => {
     });
     expect(preflight.statusCode).toBe(204);
     expect(preflight.headers["access-control-allow-headers"]).toContain("If-Match");
+  });
+
+  it("reads and saves only fixed report-back choices for the authenticated actor", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const read = await app.inject({
+      method: "GET",
+      url: reportBackEndpoint,
+      headers: { ...authHeaders("viewer"), "x-caseproof-actor-id": "spoofed" }
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual({ reportBack: reportBackRecord() });
+    expect(read.headers.etag).toBe(`"${workspaceId}:2"`);
+    expect(read.headers["cache-control"]).toBe("no-store, private");
+
+    const choices = {
+      workflowClarity: "clear",
+      packetEvidenceClarity: "clear",
+      missingInformationClarity: "needs_follow_up",
+      routeOwnerClarity: "unanswered",
+      trialReadoutClarity: "clear"
+    };
+    const saved = await app.inject({
+      method: "PUT",
+      url: reportBackEndpoint,
+      headers: {
+        ...authHeaders("admin"),
+        "content-type": "application/json",
+        "if-match": `"${workspaceId}:2"`
+      },
+      payload: choices
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ reportBack: reportBackRecord({ revision: 3 }) });
+    expect(saved.headers.etag).toBe(`"${workspaceId}:3"`);
+    expect(store.calls).toEqual([
+      { method: "get-report-back", actorId },
+      {
+        method: "save-report-back",
+        actorId,
+        choices,
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 2
+      }
+    ]);
+  });
+
+  it("rejects report-back free text, missing or malformed preconditions, and incomplete gates", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+    const choices = {
+      workflowClarity: "clear",
+      packetEvidenceClarity: "clear",
+      missingInformationClarity: "clear",
+      routeOwnerClarity: "clear",
+      trialReadoutClarity: "clear"
+    };
+
+    const viewerWrite = await app.inject({ method: "PUT", url: reportBackEndpoint, headers: authHeaders("viewer") });
+    expect(viewerWrite.statusCode).toBe(403);
+
+    const missingPrecondition = await app.inject({
+      method: "PUT",
+      url: reportBackEndpoint,
+      headers: { ...authHeaders("operator"), "content-type": "application/json" },
+      payload: choices
+    });
+    expect(missingPrecondition.statusCode).toBe(428);
+
+    const malformed = await app.inject({
+      method: "PUT",
+      url: reportBackEndpoint,
+      headers: { ...authHeaders("operator"), "content-type": "application/json", "if-match": `"${workspaceId}:2"` },
+      payload: { ...choices, note: "not permitted" }
+    });
+    expect(malformed.statusCode).toBe(400);
+
+    store.reportBackLookupResult = { status: "prerequisite_required" };
+    const incomplete = await app.inject({ method: "GET", url: reportBackEndpoint, headers: authHeaders() });
+    expect(incomplete.statusCode).toBe(409);
+    expect(incomplete.json()).toEqual({ error: "report_back_prerequisite_required" });
+
+    store.reportBackSaveResult = { status: "stale" };
+    const stale = await app.inject({
+      method: "PUT",
+      url: reportBackEndpoint,
+      headers: { ...authHeaders("operator"), "content-type": "application/json", "if-match": `"${workspaceId}:2"` },
+      payload: choices
+    });
+    expect(stale.statusCode).toBe(412);
+    expect(store.calls.map((call) => call.method)).toEqual(["get-report-back", "save-report-back"]);
   });
 
   it("returns 404 before auth or store access when disabled", async () => {

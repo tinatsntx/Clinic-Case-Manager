@@ -38,6 +38,18 @@ function textParam(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function optionalSyntheticIdentityRole(
+  params: Record<string, unknown>
+): { ok: true; role?: Role } | { ok: false } {
+  if (!Object.hasOwn(params, "identity_role")) {
+    return { ok: true };
+  }
+  const role = textParam(params.identity_role);
+  return role && roles.includes(role as Role)
+    ? { ok: true, role: role as Role }
+    : { ok: false };
+}
+
 function htmlEscape(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -111,6 +123,7 @@ function validateAuthorizeQuery(config: AppConfig, query: unknown): { ok: true; 
   const scope = textParam(params.scope) ?? "";
   const state = textParam(params.state);
   const nonce = textParam(params.nonce);
+  const identityRole = optionalSyntheticIdentityRole(params);
 
   if (!clientId || !redirectUri || !responseType) {
     return { ok: false, error: "invalid_request" };
@@ -130,6 +143,9 @@ function validateAuthorizeQuery(config: AppConfig, query: unknown): { ok: true; 
   if (!codeChallenge || codeChallengeMethod !== "S256") {
     return { ok: false, error: "invalid_pkce" };
   }
+  if (!identityRole.ok) {
+    return { ok: false, error: "invalid_identity_role" };
+  }
 
   return {
     ok: true,
@@ -141,7 +157,8 @@ function validateAuthorizeQuery(config: AppConfig, query: unknown): { ok: true; 
       code_challenge_method: codeChallengeMethod,
       scope,
       ...(state ? { state } : {}),
-      ...(nonce ? { nonce } : {})
+      ...(nonce ? { nonce } : {}),
+      ...(identityRole.role ? { identity_role: identityRole.role } : {})
     }
   };
 }
@@ -267,7 +284,8 @@ export function registerSyntheticOidcIdpRoutes(app: FastifyInstance, config: App
     if (!roles.includes(role as Role)) {
       return reject(reply, "invalid_role");
     }
-    const identity = syntheticIdentity(role as Role);
+    const identityRole = (validated.params.identity_role as Role | undefined) ?? (role as Role);
+    const identity = syntheticIdentity(identityRole);
     const code = randomUUID();
     syntheticCodes.set(code, {
       clientId: validated.params.client_id,

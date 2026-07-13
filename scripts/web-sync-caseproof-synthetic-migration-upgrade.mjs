@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-staging.yml");
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
-const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24]);
+const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24, 25]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
   "caseproof-synthetic-staging-postgres",
@@ -28,11 +28,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "030ee099195d76bf870938e3170d2adc56eee5808dce1bd39eba2cc0ff4a18a7",
-  constraints: "55c5dd745d062b16caa096e8c43f664e24a6b899d47e6f73abbed254b96b5501",
-  indexes: "139b53a0fd302d7721d90a8e7c2b91be4982ae75a8fbbae2411a82b7c6e442ae",
+  columns: "a31ff07716a5d706f9746cd688afc8ea1680b4ec706cdb0a7ef4a624b6efe55d",
+  constraints: "09911e14ae9723cf6e5f2725f6cc4dbea391fb5b4fa1b58968e8f66105e5c14a",
+  indexes: "f159fa7817ae73990b39812fa837451e498efd2fd9a6e26141dce5a68a102c9a",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "eede97e1f2cdfc3aeee6a892b43d3db34e5c3f17ea3c796d5d912c0b31a8413d"
+  owners: "eaaae87a7e77d07d5ce73e402a3b7a29f303d70682710770fee4db1c8fc009bf"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),
@@ -41,6 +41,7 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["lab", "directory", "entries"]),
   Object.freeze(["synthetic", "trial", "case", "summaries"]),
   Object.freeze(["synthetic", "trial", "onboarding", "progress"]),
+  Object.freeze(["synthetic", "trial", "report", "back"]),
   Object.freeze(["synthetic", "trial", "review", "progress"])
 ]);
 const FIXED_CHECKS = Object.freeze([

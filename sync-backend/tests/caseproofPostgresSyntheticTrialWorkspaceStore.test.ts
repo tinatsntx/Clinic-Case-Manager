@@ -261,6 +261,40 @@ function savedReviewProgressRow(
   };
 }
 
+function reportBackPrerequisitesRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    summary_count: 3,
+    summary_order_count: 3,
+    minimum_display_order: 1,
+    maximum_display_order: 3,
+    onboarding_count: 1,
+    onboarding_complete: true,
+    review_count: 3,
+    review_summary_count: 3,
+    review_complete: true,
+    ...overrides
+  };
+}
+
+function reportBackRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    user_id: actorId,
+    schema_version: 1,
+    revision: 1,
+    workflow_clarity: "clear",
+    packet_evidence_clarity: "unanswered",
+    missing_information_clarity: "needs_follow_up",
+    route_owner_clarity: "clear",
+    trial_readout_clarity: "unanswered",
+    created_at: now,
+    updated_at: now,
+    ...overrides
+  };
+}
+
 function normalizedSql(sql: string): string {
   return sql.replace(/\s+/gu, " ").trim();
 }
@@ -272,10 +306,12 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "createForActor",
       "getForActor",
       "getOnboardingProgressForActor",
+      "getReportBackForActor",
       "listCaseSummariesForActor",
       "listReviewProgressForActor",
       "resetForActor",
       "saveOnboardingProgressForActor",
+      "saveReportBackForActor",
       "saveReviewProgressForActor"
     ]);
   });
@@ -576,6 +612,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [{ table_exists: false }],
       [],
       [{ table_exists: false }],
       [{ id: membershipId }],
@@ -587,25 +624,25 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
 
     expect(normalizedSql(pool.queries[1].text)).toBe("SELECT pg_advisory_xact_lock(hashtext($1::text))");
-    expect(normalizedSql(pool.queries[3].text)).toContain(
+    expect(normalizedSql(pool.queries[4].text)).toContain(
       "DELETE FROM caseproof_synthetic_trial_onboarding_progress"
     );
-    expect(normalizedSql(pool.queries[4].text)).toContain("to_regclass");
-    const membershipUpdate = normalizedSql(pool.queries[5].text);
+    expect(normalizedSql(pool.queries[5].text)).toContain("to_regclass");
+    const membershipUpdate = normalizedSql(pool.queries[6].text);
     expect(membershipUpdate).toContain("UPDATE caseproof_account_memberships");
     expect(membershipUpdate).toContain("SET status = 'revoked'");
     expect(membershipUpdate).toContain("WHERE id = $1");
     expect(membershipUpdate).toContain("AND account_id = $2");
     expect(membershipUpdate).toContain("AND user_id = $3");
-    expect(pool.queries[5].values).toEqual([membershipId, workspaceId, actorId]);
-    const accountUpdate = normalizedSql(pool.queries[6].text);
+    expect(pool.queries[6].values).toEqual([membershipId, workspaceId, actorId]);
+    const accountUpdate = normalizedSql(pool.queries[7].text);
     expect(accountUpdate).toContain("UPDATE caseproof_accounts");
     expect(accountUpdate).toContain("SET status = 'disabled'");
     expect(accountUpdate).toContain("WHERE id = $1");
     expect(accountUpdate).toContain("AND kind = 'demo'");
     expect(accountUpdate).toContain("AND environment = 'demo'");
     expect(accountUpdate).toContain("AND synthetic = TRUE");
-    expect(normalizedSql(pool.queries[7].text)).toBe("COMMIT");
+    expect(normalizedSql(pool.queries[8].text)).toBe("COMMIT");
   });
 
   it("retires exactly three active summaries during a summary-enabled reset", async () => {
@@ -616,6 +653,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [{ table_exists: false }],
       [],
       [{ table_exists: false }],
       summaryRows,
@@ -628,12 +666,12 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
-    const summaryUpdate = normalizedSql(pool.queries[5].text);
+    const summaryUpdate = normalizedSql(pool.queries[6].text);
     expect(summaryUpdate).toContain("UPDATE caseproof_synthetic_trial_case_summaries");
     expect(summaryUpdate).toContain("SET summary_status = 'revoked'");
     expect(summaryUpdate).toContain("deleted_at = CURRENT_TIMESTAMP");
-    expect(pool.queries[5].values).toEqual([workspaceId]);
-    expect(normalizedSql(pool.queries[8].text)).toBe("COMMIT");
+    expect(pool.queries[6].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[9].text)).toBe("COMMIT");
   });
 
   it("removes onboarding and packet-review progress even when the review runtime flag is disabled", async () => {
@@ -647,7 +685,9 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [{ table_exists: true }],
       [{ workspace_id: workspaceId }],
+      [],
       [{ table_exists: true }],
       reviewRows,
       summaryRows,
@@ -660,17 +700,21 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
-    expect(normalizedSql(pool.queries[3].text)).toContain(
+    expect(normalizedSql(pool.queries[4].text)).toContain(
+      "DELETE FROM caseproof_synthetic_trial_report_back"
+    );
+    expect(pool.queries[4].values).toEqual([workspaceId, actorId]);
+    expect(normalizedSql(pool.queries[5].text)).toContain(
       "DELETE FROM caseproof_synthetic_trial_onboarding_progress"
     );
-    expect(normalizedSql(pool.queries[5].text)).toContain(
+    expect(normalizedSql(pool.queries[7].text)).toContain(
       "DELETE FROM caseproof_synthetic_trial_review_progress"
     );
-    expect(pool.queries[5].values).toEqual([workspaceId, actorId]);
-    expect(normalizedSql(pool.queries[6].text)).toContain(
+    expect(pool.queries[7].values).toEqual([workspaceId, actorId]);
+    expect(normalizedSql(pool.queries[8].text)).toContain(
       "UPDATE caseproof_synthetic_trial_case_summaries"
     );
-    expect(normalizedSql(pool.queries[9].text)).toBe("COMMIT");
+    expect(normalizedSql(pool.queries[11].text)).toBe("COMMIT");
   });
 
   it("returns stale, not found, or ambiguous without mutating and rolls back failed connected transactions", async () => {
@@ -691,6 +735,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [{ table_exists: false }],
       [],
       [{ table_exists: false }]
     ]);
@@ -1077,5 +1122,77 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       )
     ).resolves.toEqual({ status: "ambiguous" });
     expect(normalizedSql(partialSummaryPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("defaults absent report-back rows only after exact onboarding and review gates, then saves by revision", async () => {
+    const options = { caseSummariesEnabled: true, reviewProgressEnabled: true };
+    const absentPool = new QueueingPool([[candidateRow()], [reportBackPrerequisitesRow()], []]);
+    const absentStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(absentPool, options);
+    await expect(absentStore.getReportBackForActor(actorId)).resolves.toEqual({
+      status: "ready",
+      reportBack: {
+        workspaceId,
+        workflowClarity: "unanswered",
+        packetEvidenceClarity: "unanswered",
+        missingInformationClarity: "unanswered",
+        routeOwnerClarity: "unanswered",
+        trialReadoutClarity: "unanswered",
+        revision: 0
+      }
+    });
+
+    const choices = {
+      workflowClarity: "clear",
+      packetEvidenceClarity: "needs_follow_up",
+      missingInformationClarity: "clear",
+      routeOwnerClarity: "unanswered",
+      trialReadoutClarity: "clear"
+    } as const;
+    const savePool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [reportBackPrerequisitesRow()],
+      [reportBackRow()],
+      [reportBackRow({
+        revision: 2,
+        workflow_clarity: choices.workflowClarity,
+        packet_evidence_clarity: choices.packetEvidenceClarity,
+        missing_information_clarity: choices.missingInformationClarity,
+        route_owner_clarity: choices.routeOwnerClarity,
+        trial_readout_clarity: choices.trialReadoutClarity
+      })],
+      []
+    ]);
+    const saveStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(savePool, options);
+    await expect(saveStore.saveReportBackForActor(actorId, choices, workspaceId, 1)).resolves.toMatchObject({
+      status: "saved",
+      reportBack: { workspaceId, ...choices, revision: 2 }
+    });
+    expect(normalizedSql(savePool.queries[5].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_report_back"
+    );
+    expect(savePool.queries[5].values).toEqual([workspaceId, actorId, 1, ...Object.values(choices)]);
+    expect(normalizedSql(savePool.queries[6].text)).toBe("COMMIT");
+  });
+
+  it("fails closed when report-back prerequisites are incomplete or its stored row is malformed", async () => {
+    const options = { caseSummariesEnabled: true, reviewProgressEnabled: true };
+    const incompletePool = new QueueingPool([
+      [candidateRow()],
+      [reportBackPrerequisitesRow({ onboarding_complete: false })]
+    ]);
+    const incompleteStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(incompletePool, options);
+    await expect(incompleteStore.getReportBackForActor(actorId)).resolves.toEqual({
+      status: "prerequisite_required"
+    });
+
+    const malformedPool = new QueueingPool([
+      [candidateRow()],
+      [reportBackPrerequisitesRow()],
+      [reportBackRow({ workflow_clarity: "free text" })]
+    ]);
+    const malformedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool, options);
+    await expect(malformedStore.getReportBackForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
   });
 });

@@ -20,7 +20,7 @@ function upgradeSqlSources(): string[] {
 }
 
 describe("CaseProof synthetic migration upgrade contract", () => {
-  it("requires migration 024 and the review-progress table", async () => {
+  it("requires migration 025 and the report-back table", async () => {
     const { buildSyntheticMigrationUpgradePlan } = await loadMigration();
     const plan = buildSyntheticMigrationUpgradePlan(migrationFiles());
 
@@ -28,6 +28,9 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(plan.migrations.missing).toEqual([]);
     expect(plan.migrations.upgrade).toContain(
       "024_caseproof_synthetic_trial_review_progress.sql"
+    );
+    expect(plan.migrations.upgrade).toContain(
+      "025_caseproof_synthetic_trial_report_back.sql"
     );
   });
 
@@ -53,6 +56,36 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     );
     expect(contract.indexNames).toContain(
       "caseproof_synthetic_trial_review_progress_workspace_user_idx"
+    );
+  });
+
+  it("derives the report-back columns, constraints, and index", async () => {
+    const { caseProofSchemaContractFromMigrationSql } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+
+    expect(contract.tableNames).toContain("caseproof_synthetic_trial_report_back");
+    expect(contract.columnKeys).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_report_back.workspace_id",
+        "caseproof_synthetic_trial_report_back.account_kind",
+        "caseproof_synthetic_trial_report_back.synthetic",
+        "caseproof_synthetic_trial_report_back.user_id",
+        "caseproof_synthetic_trial_report_back.schema_version",
+        "caseproof_synthetic_trial_report_back.revision",
+        "caseproof_synthetic_trial_report_back.workflow_clarity",
+        "caseproof_synthetic_trial_report_back.packet_evidence_clarity",
+        "caseproof_synthetic_trial_report_back.missing_information_clarity",
+        "caseproof_synthetic_trial_report_back.route_owner_clarity",
+        "caseproof_synthetic_trial_report_back.trial_readout_clarity"
+      ])
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_report_back_workspace_fk"
+      ])
+    );
+    expect(contract.indexNames).toContain(
+      "caseproof_synthetic_trial_report_back_workspace_user_idx"
     );
   });
 });

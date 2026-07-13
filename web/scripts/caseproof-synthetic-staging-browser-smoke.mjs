@@ -16,6 +16,13 @@ const ONBOARDING_LABELS = [
   "Review closed actions",
   "Identify next safe action"
 ];
+const REVIEW_CHECKPOINT_LABELS = [
+  "intake",
+  "packet evidence",
+  "missing information",
+  "route draft",
+  "human review"
+];
 const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /favicon.ico",
   "404 /v1/caseproof/lab-directory",
@@ -74,6 +81,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "persisted packet review reload and resume",
       "workspace review queue progress and continuation",
       "synthetic workspace Trial Readout",
+      "persisted fixed-choice trial report-back reload",
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile operator actor-scoped workbench",
@@ -98,6 +106,43 @@ async function waitForEnabled(locator) {
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
   }
   throw new Error("Browser control did not become enabled.");
+}
+
+async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
+  const guidedReview = page.getByRole("region", {
+    name: "Guided synthetic packet review",
+    exact: true
+  });
+  for (let step = 1; step <= REVIEW_CHECKPOINT_LABELS.length; step += 1) {
+    stage.value = `${packetLabel} checkpoint ${step} before record`;
+    await waitForVisible(
+      guidedReview.getByText(
+        new RegExp(`Step ${step} of ${REVIEW_CHECKPOINT_LABELS.length} \\| ${step - 1} of 5 recorded`, "u")
+      )
+    );
+    const checkpoint = guidedReview.getByRole("checkbox", {
+      name: `Record ${REVIEW_CHECKPOINT_LABELS[step - 1]} as reviewed`,
+      exact: true
+    });
+    await waitForEnabled(checkpoint);
+    if (!(await checkpoint.isChecked())) await checkpoint.click();
+    stage.value = `${packetLabel} checkpoint ${step} after record`;
+    await waitForVisible(
+      guidedReview.getByText(
+        new RegExp(`Step ${step} of ${REVIEW_CHECKPOINT_LABELS.length} \\| ${step} of 5 recorded`, "u")
+      )
+    );
+    if (step < REVIEW_CHECKPOINT_LABELS.length) {
+      stage.value = `${packetLabel} checkpoint ${step} advance`;
+      await guidedReview.getByRole("button", { name: "Next step", exact: true }).click();
+    }
+  }
+  stage.value = `${packetLabel} terminal readout`;
+  await waitForVisible(
+    guidedReview
+      .getByRole("region", { name: "Synthetic trial terminal readout", exact: true })
+      .getByRole("heading", { name: "Synthetic Trial Readout", exact: true })
+  );
 }
 
 async function signIn(page, role) {
@@ -175,11 +220,60 @@ async function runPatientJourney(page, stage, audience) {
   await assertNoHorizontalOverflow(page);
 }
 
-async function assertNoHorizontalOverflow(page) {
+async function assertNoHorizontalOverflow(page, surface) {
   const fits = await page.evaluate(
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1
   );
   assert.equal(fits, true, "CaseProof browser surface overflowed horizontally.");
+  if (surface) {
+    const measurements = await surface.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        contentFits: element.scrollWidth <= element.clientWidth + 1,
+        left: rect.left,
+        right: rect.right,
+        viewportWidth: document.documentElement.clientWidth
+      };
+    });
+    assert.equal(measurements.contentFits, true, "CaseProof report-back content overflowed its surface.");
+    assert.equal(measurements.left >= -1, true, "CaseProof report-back escaped the left viewport edge.");
+    assert.equal(
+      measurements.right <= measurements.viewportWidth + 1,
+      true,
+      "CaseProof report-back escaped the right viewport edge."
+    );
+  }
+}
+
+async function openTrialReportBack(page) {
+  const caseProofView = page.getByRole("group", { name: "CaseProof view" });
+  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+  const navigator = page.getByRole("region", { name: "CaseProof module sections" });
+  await navigator.getByRole("button", { name: "Review", exact: true }).click();
+  await navigator.getByRole("button", { name: "Trial Report-Back Checklist", exact: true }).click();
+  const reportBack = page.getByRole("region", {
+    name: "CaseProof trial report-back checklist",
+    exact: true
+  });
+  await waitForVisible(reportBack.getByRole("heading", { name: "Trial Report-Back Checklist", exact: true }));
+  return reportBack;
+}
+
+async function assertTrialReportBackWriteLocked(page, { statusLabel, detailText }) {
+  const reportBack = await openTrialReportBack(page);
+  await waitForVisible(reportBack.getByText(statusLabel, { exact: true }));
+  await waitForVisible(reportBack.getByText(detailText, { exact: true }));
+  const radios = reportBack.getByRole("radio");
+  assert.equal(await radios.count(), 15, "Trial report-back did not render exactly five fixed three-choice prompts.");
+  for (let index = 0; index < 15; index += 1) {
+    assert.equal(await radios.nth(index).isDisabled(), true, `Trial report-back choice ${index + 1} was enabled.`);
+  }
+  assert.equal(
+    await reportBack.getByRole("button", { name: "Save report-back", exact: true }).isDisabled(),
+    true,
+    "Trial report-back save was enabled."
+  );
+  await assertNoHorizontalOverflow(page, reportBack);
 }
 
 async function assertSyntheticWorkspaceTrialReadout(
@@ -601,7 +695,64 @@ async function runOperatorJourney(page, stage) {
         .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
         .getByRole("heading", { name: "Demo crown readiness review", exact: true })
     );
-    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    stage.value = "complete remaining actor-scoped packet reviews";
+    await recordAllSelectedPacketCheckpoints(page, stage, "SYN-TRIAL-001");
+    await waitForVisible(reviewQueue.getByText("10 of 15 recorded", { exact: true }));
+    await waitForVisible(reviewQueue.getByText("2 of 3 fully reviewed", { exact: true }));
+    await reviewQueue.getByRole("button", { name: "Continue SYN-TRIAL-003", exact: true }).click();
+    await recordAllSelectedPacketCheckpoints(page, stage, "SYN-TRIAL-003");
+    await waitForVisible(reviewQueue.getByText("15 of 15 recorded", { exact: true }));
+    await waitForVisible(reviewQueue.getByText("3 of 3 fully reviewed", { exact: true }));
+    stage.value = "persist fixed-choice trial report-back";
+    const reportBack = await openTrialReportBack(page);
+    await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
+    const reportBackChoices = [
+      ["Synthetic workflow entry", "Clear"],
+      ["Packet evidence", "Needs follow-up"],
+      ["Missing-information cue", "Clear"],
+      ["Route and owner posture", "Clear"],
+      ["Trial readout", "Clear"]
+    ];
+    for (const [prompt, choice] of reportBackChoices) {
+      await reportBack
+        .getByRole("group", { name: prompt, exact: true })
+        .getByRole("radio", { name: choice, exact: true })
+        .click();
+    }
+    await waitForVisible(reportBack.getByText("Complete", { exact: true }));
+    await waitForVisible(
+      reportBack.getByText("What needs follow-up about packet evidence?", { exact: true })
+    );
+    const saveReportBack = reportBack.getByRole("button", { name: "Save report-back", exact: true });
+    await (await waitForEnabled(saveReportBack)).click();
+    await waitForVisible(reportBack.getByText(/Synthetic report-back choices were saved\./u));
+    assert.equal(
+      await saveReportBack.evaluate((element) => element === document.activeElement),
+      true,
+      "Saving report-back did not preserve command focus."
+    );
+    await assertNoHorizontalOverflow(page);
+
+    stage.value = "persisted trial report-back reload";
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    await openCaseProof(page, stage);
+    const reloadedReportBack = await openTrialReportBack(page);
+    await waitForVisible(reloadedReportBack.getByText("Complete", { exact: true }));
+    for (const [prompt, choice] of reportBackChoices) {
+      assert.equal(
+        await reloadedReportBack
+          .getByRole("group", { name: prompt, exact: true })
+          .getByRole("radio", { name: choice, exact: true })
+          .isChecked(),
+        true,
+        `${prompt} report-back choice was not restored after reload.`
+      );
+    }
+    await waitForVisible(
+      reloadedReportBack.getByText("What needs follow-up about packet evidence?", { exact: true })
+    );
+    await assertNoHorizontalOverflow(page);
     assert.equal(
       await caseProofView.getByRole("button", { name: "Reference", exact: true }).getAttribute("aria-pressed"),
       "true",
@@ -660,6 +811,14 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     )).click();
     workspaceActive = true;
     await waitForVisible(workspace.getByText("Workspace active", { exact: true }));
+
+    stage.value = "mobile operator locked trial report-back";
+    await assertTrialReportBackWriteLocked(page, {
+      statusLabel: "0 of 5 answered",
+      detailText: "Save remains locked until exact onboarding 4 of 4 and review 15 of 15 are recorded."
+    });
+    const caseProofView = page.getByRole("group", { name: "CaseProof view" });
+    await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
 
     stage.value = "mobile operator actor-scoped workbench";
     const caseSummaries = page.getByRole("region", { name: "Workspace case summaries", exact: true });
@@ -776,7 +935,6 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     assert.equal(await disabledDemo.isDisabled(), true, "Malformed summaries did not disable the demo entry.");
     assert.equal(await workspace.getByRole("button", { name: "Invite preview", exact: true }).count(), 0);
 
-    const caseProofView = page.getByRole("group", { name: "CaseProof view" });
     await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
     const invite = page.getByRole("region", { name: "Internal synthetic invite simulation", exact: true });
     await waitForVisible(invite.getByText("Summaries unavailable", { exact: true }).first());
@@ -858,6 +1016,12 @@ async function runViewerJourney(page, stage) {
     "Viewer onboarding controls were not disabled."
   );
 
+  stage.value = "mobile viewer read-only trial report-back";
+  await assertTrialReportBackWriteLocked(page, {
+    statusLabel: "View only",
+    detailText: "View only. Operators or admins can save fixed synthetic evaluator feedback."
+  });
+
   stage.value = "mobile viewer guided trial";
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
   await page.getByRole("button", { name: "Start demo", exact: true }).click();
@@ -938,7 +1102,7 @@ export async function runCaseProofBrowserSmoke(inputEnv = process.env, browserTy
     await runGuardedJourney(browser, { width: 1440, height: 900 }, runOperatorJourney, stage);
     await runGuardedJourney(
       browser,
-      { width: 390, height: 844 },
+      { width: 320, height: 740 },
       runMobileOperatorWorkspaceJourney,
       stage
     );

@@ -3,6 +3,7 @@ import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   type CaseProofSyntheticTrialWorkspaceStore
 } from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
@@ -12,6 +13,7 @@ const INVITE_PREVIEW_ROUTE = `${ROUTE}/invite-preview`;
 const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
 const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
+const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 
 const INVITE_PREVIEW = {
   contractVersion: 1,
@@ -68,6 +70,16 @@ export type MinimizedSyntheticTrialReviewProgress = {
   revision: number;
 };
 
+export type MinimizedSyntheticTrialReportBack = {
+  workspaceId: string;
+  workflowClarity: "unanswered" | "clear" | "needs_follow_up";
+  packetEvidenceClarity: "unanswered" | "clear" | "needs_follow_up";
+  missingInformationClarity: "unanswered" | "clear" | "needs_follow_up";
+  routeOwnerClarity: "unanswered" | "clear" | "needs_follow_up";
+  trialReadoutClarity: "unanswered" | "clear" | "needs_follow_up";
+  revision: number;
+};
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const QUOTED_UUID_PATTERN =
   /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"$/iu;
@@ -79,6 +91,7 @@ const ONBOARDING_STEP_IDS: ReadonlySet<string> = new Set(CASEPROOF_SYNTHETIC_TRI
 const REVIEW_CHECKPOINT_IDS: ReadonlySet<string> = new Set(
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
 );
+const REPORT_BACK_CHOICES: ReadonlySet<string> = new Set(CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES);
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -254,6 +267,46 @@ function reviewProgressEtag(progress: MinimizedSyntheticTrialReviewProgress): st
   return `"${progress.workspaceId}:${progress.summaryId}:${progress.revision}"`;
 }
 
+function minimizeReportBack(reportBack: unknown): MinimizedSyntheticTrialReportBack | null {
+  if (typeof reportBack !== "object" || reportBack === null || Array.isArray(reportBack)) {
+    return null;
+  }
+  const candidate = reportBack as Record<string, unknown>;
+  const values = [
+    candidate.workflowClarity,
+    candidate.packetEvidenceClarity,
+    candidate.missingInformationClarity,
+    candidate.routeOwnerClarity,
+    candidate.trialReadoutClarity
+  ];
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    !values.every((value) => typeof value === "string" && REPORT_BACK_CHOICES.has(value)) ||
+    typeof candidate.revision !== "number" ||
+    !Number.isSafeInteger(candidate.revision) ||
+    candidate.revision < 0
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    workflowClarity: candidate.workflowClarity as MinimizedSyntheticTrialReportBack["workflowClarity"],
+    packetEvidenceClarity:
+      candidate.packetEvidenceClarity as MinimizedSyntheticTrialReportBack["packetEvidenceClarity"],
+    missingInformationClarity:
+      candidate.missingInformationClarity as MinimizedSyntheticTrialReportBack["missingInformationClarity"],
+    routeOwnerClarity: candidate.routeOwnerClarity as MinimizedSyntheticTrialReportBack["routeOwnerClarity"],
+    trialReadoutClarity:
+      candidate.trialReadoutClarity as MinimizedSyntheticTrialReportBack["trialReadoutClarity"],
+    revision: candidate.revision
+  };
+}
+
+function reportBackEtag(reportBack: MinimizedSyntheticTrialReportBack): string {
+  return `"${reportBack.workspaceId}:${reportBack.revision}"`;
+}
+
 function sendCaseSummaryLookupResult(
   reply: FastifyReply,
   result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["listCaseSummariesForActor"]>>
@@ -330,6 +383,57 @@ function sendReviewProgressSaveResult(
   }
   reply.header("ETag", reviewProgressEtag(progress));
   return reply.send({ progress });
+}
+
+function sendReportBackLookupResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getReportBackForActor"]>>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "report_back_prerequisite_required" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_report_back_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const reportBack = minimizeReportBack(result.reportBack);
+  if (!reportBack) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header("ETag", reportBackEtag(reportBack));
+  return reply.send({ reportBack });
+}
+
+function sendReportBackSaveResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveReportBackForActor"]>>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "report_back_prerequisite_required" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_report_back_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const reportBack = minimizeReportBack(result.reportBack);
+  if (!reportBack) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header("ETag", reportBackEtag(reportBack));
+  return reply.send({ reportBack });
 }
 
 function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>) {
@@ -499,6 +603,47 @@ function completedOnboardingStepIds(request: FastifyRequest): string[] | null {
   return [...completedStepIds];
 }
 
+function expectedReportBackVersion(
+  request: FastifyRequest
+): { workspaceId: string; revision: number } | null | undefined {
+  return expectedOnboardingProgressVersion(request);
+}
+
+function reportBackChoices(
+  request: FastifyRequest
+): Readonly<{
+  workflowClarity: string;
+  packetEvidenceClarity: string;
+  missingInformationClarity: string;
+  routeOwnerClarity: string;
+  trialReadoutClarity: string;
+}> | null {
+  if (typeof request.body !== "object" || request.body === null || Array.isArray(request.body)) {
+    return null;
+  }
+  const body = request.body as Record<string, unknown>;
+  const keys = [
+    "workflowClarity",
+    "packetEvidenceClarity",
+    "missingInformationClarity",
+    "routeOwnerClarity",
+    "trialReadoutClarity"
+  ] as const;
+  if (
+    Object.keys(body).length !== keys.length ||
+    !keys.every((key) => Object.hasOwn(body, key) && typeof body[key] === "string" && REPORT_BACK_CHOICES.has(body[key]))
+  ) {
+    return null;
+  }
+  return {
+    workflowClarity: body.workflowClarity as string,
+    packetEvidenceClarity: body.packetEvidenceClarity as string,
+    missingInformationClarity: body.missingInformationClarity as string,
+    routeOwnerClarity: body.routeOwnerClarity as string,
+    trialReadoutClarity: body.trialReadoutClarity as string
+  };
+}
+
 function expectedReviewProgressVersion(
   request: FastifyRequest
 ): { workspaceId: string; summaryId: string; revision: number } | null | undefined {
@@ -555,6 +700,74 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
   config: SyntheticTrialWorkspaceConfig,
   store?: CaseProofSyntheticTrialWorkspaceStore
 ): void {
+  app.get(
+    REPORT_BACK_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store?.getReportBackForActor) {
+        return reply.code(503).send({ error: "synthetic_trial_report_back_store_unavailable" });
+      }
+      return sendReportBackLookupResult(reply, await store.getReportBackForActor(request.actor!.id));
+    }
+  );
+
+  app.put(
+    REPORT_BACK_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request)) {
+        return invalidRequest(reply);
+      }
+      const choices = reportBackChoices(request);
+      const expected = expectedReportBackVersion(request);
+      if (!choices || expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (!store?.saveReportBackForActor) {
+        return reply.code(503).send({ error: "synthetic_trial_report_back_store_unavailable" });
+      }
+      return sendReportBackSaveResult(
+        reply,
+        await store.saveReportBackForActor(
+          request.actor!.id,
+          choices,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
   app.get(
     REVIEW_PROGRESS_ROUTE,
     {

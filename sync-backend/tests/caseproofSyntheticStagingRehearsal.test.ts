@@ -63,7 +63,8 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "metadataOnlyAuditEvents",
       "syntheticCaseSummariesRead",
       "packetReviewRecordsRead",
-      "packetReviewCheckpointsCompleted"
+      "packetReviewCheckpointsCompleted",
+      "trialReportBackFixedChoicesPersisted"
     ]);
     expect(Object.keys(evidence.checkpoints)).toEqual([
       "health",
@@ -78,8 +79,17 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "stalePacketReviewWriteRejected",
       "viewerPacketReviewWriteDenied",
       "actorScopedPacketReview",
+      "trialReportBackPrerequisiteFailure",
+      "exactTrialCompletion",
+      "defaultTrialReportBack",
+      "operatorTrialReportBackPersisted",
+      "staleTrialReportBackWriteRejected",
+      "viewerTrialReportBackReadPersisted",
+      "viewerTrialReportBackWriteDenied",
+      "actorScopedTrialReportBack",
       "syntheticCaseMetadataAudit",
-      "actorScopedReset"
+      "actorScopedReset",
+      "trialReportBackResetCleanup"
     ]);
     expect(Object.keys(evidence.roleMfaPosture)).toEqual(["roleEnforcement", "mfa"]);
     expect(evidence).toMatchObject({
@@ -95,7 +105,8 @@ describe("CaseProof synthetic staging rehearsal", () => {
         metadataOnlyAuditEvents: 1,
         syntheticCaseSummariesRead: 6,
         packetReviewRecordsRead: 6,
-        packetReviewCheckpointsCompleted: 2
+        packetReviewCheckpointsCompleted: 15,
+        trialReportBackFixedChoicesPersisted: 5
       },
       roleMfaPosture: {
         roleEnforcement: "dev_header_role_denial_passed",
@@ -106,7 +117,7 @@ describe("CaseProof synthetic staging rehearsal", () => {
       supportRole: "generic_support_placeholder_not_hosted_on_call",
       rollbackPosture: "close_app_and_discard_in_memory_state"
     });
-    expect(Object.values(evidence.checkpoints)).toEqual(Array(14).fill("passed"));
+    expect(Object.values(evidence.checkpoints)).toEqual(Array(23).fill("passed"));
     expect(evidence.killCriteria).toEqual([
       "unsafe_rehearsal_environment",
       "health_check_failure",
@@ -118,6 +129,15 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "viewer_review_write_allowed",
       "review_scope_isolation_failure",
       "review_reset_cleanup_failure",
+      "report_back_prerequisite_bypassed",
+      "inexact_trial_completion_accepted",
+      "non_fixed_report_back_choice_accepted",
+      "report_back_default_mismatch",
+      "report_back_persistence_failure",
+      "stale_report_back_write_accepted",
+      "viewer_report_back_write_allowed",
+      "report_back_scope_isolation_failure",
+      "report_back_reset_cleanup_failure",
       "audit_value_exposure",
       "backup_restore_mismatch",
       "support_ownership_unavailable"

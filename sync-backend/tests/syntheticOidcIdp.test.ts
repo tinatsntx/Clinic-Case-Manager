@@ -32,7 +32,7 @@ function pkcePair() {
   return { verifier, challenge };
 }
 
-function authorizeUrl(role?: string) {
+function authorizeUrl(role?: string, identityRole?: string) {
   const { verifier, challenge } = pkcePair();
   const params = new URLSearchParams({
     response_type: "code",
@@ -47,14 +47,21 @@ function authorizeUrl(role?: string) {
   if (role) {
     params.set("role", role);
   }
+  if (identityRole !== undefined) {
+    params.set("identity_role", identityRole);
+  }
   return {
     verifier,
     path: `/synthetic-oidc/authorize/complete?${params.toString()}`
   };
 }
 
-async function exchangeAuthorizationCode(app: ReturnType<typeof buildApp>, role: string) {
-  const { verifier, path } = authorizeUrl(role);
+async function exchangeAuthorizationCode(
+  app: ReturnType<typeof buildApp>,
+  role: string,
+  identityRole?: string
+) {
+  const { verifier, path } = authorizeUrl(role, identityRole);
   const authorize = await app.inject({ method: "GET", url: path });
   expect(authorize.statusCode).toBe(302);
   const location = new URL(authorize.headers.location as string);
@@ -184,6 +191,29 @@ describe("synthetic OIDC IdP", () => {
     await app.close();
   });
 
+  it("issues a viewer-role token for an allowlisted operator synthetic identity", async () => {
+    const app = buildApp({ config: appConfig() });
+    const body = await exchangeAuthorizationCode(app, "viewer", "operator");
+    const jwks = await app.inject({ method: "GET", url: "/synthetic-oidc/jwks" });
+    const localJwks = createLocalJWKSet(jwks.json());
+    const [{ payload: accessPayload }, { payload: idPayload }] = await Promise.all([
+      jwtVerify(body.access_token, localJwks, { issuer, audience }),
+      jwtVerify(body.id_token, localJwks, { issuer, audience: clientId })
+    ]);
+
+    expect(accessPayload).toMatchObject({
+      sub: "synthetic-operator-staff",
+      email: "operator.synthetic@example.invalid",
+      ccm_role: "viewer"
+    });
+    expect(idPayload).toMatchObject({
+      sub: "synthetic-operator-staff",
+      email: "operator.synthetic@example.invalid",
+      ccm_role: "viewer"
+    });
+    await app.close();
+  });
+
   it("uses the exact scalar MFA value for configured claims other than amr", async () => {
     const mfaClaim = "synthetic_mfa_status";
     const app = buildApp({
@@ -230,6 +260,20 @@ describe("synthetic OIDC IdP", () => {
     });
     expect(token.statusCode).toBe(401);
     expect(token.json()).toEqual({ error: "invalid_grant" });
+    await app.close();
+  });
+
+  it("rejects blank, unknown, and actor-id identity overrides", async () => {
+    const app = buildApp({ config: appConfig() });
+
+    for (const identityRole of ["", "super-admin", "synthetic-operator-staff"]) {
+      const response = await app.inject({
+        method: "GET",
+        url: authorizeUrl("viewer", identityRole).path
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_identity_role" });
+    }
     await app.close();
   });
 });

@@ -29,6 +29,7 @@ const caseProofTables = [
   "caseproof_lab_directory_entries",
   "caseproof_synthetic_trial_case_summaries",
   "caseproof_synthetic_trial_onboarding_progress",
+  "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_review_progress"
 ];
 
@@ -203,14 +204,15 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(plan.ok).toBe(true);
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 7)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 8)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
       "021_cdl_partial_return_records.sql",
       "022_caseproof_synthetic_trial_onboarding_progress.sql",
       "023_caseproof_synthetic_trial_case_summaries.sql",
-      "024_caseproof_synthetic_trial_review_progress.sql"
+      "024_caseproof_synthetic_trial_review_progress.sql",
+      "025_caseproof_synthetic_trial_report_back.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",
@@ -219,6 +221,25 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "failed_migration_rollback",
       "rehearsal_cleanup"
     ]);
+    const reportBackContract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    expect(reportBackContract.tableNames).toContain("caseproof_synthetic_trial_report_back");
+    expect(reportBackContract.columnKeys).toEqual(expect.arrayContaining([
+      "caseproof_synthetic_trial_report_back.workspace_id",
+      "caseproof_synthetic_trial_report_back.user_id",
+      "caseproof_synthetic_trial_report_back.schema_version",
+      "caseproof_synthetic_trial_report_back.revision",
+      "caseproof_synthetic_trial_report_back.workflow_clarity",
+      "caseproof_synthetic_trial_report_back.packet_evidence_clarity",
+      "caseproof_synthetic_trial_report_back.missing_information_clarity",
+      "caseproof_synthetic_trial_report_back.route_owner_clarity",
+      "caseproof_synthetic_trial_report_back.trial_readout_clarity"
+    ]));
+    expect(reportBackContract.constraintNames).toContain(
+      "caseproof_synthetic_trial_report_back_workspace_fk"
+    );
+    expect(reportBackContract.indexNames).toContain(
+      "caseproof_synthetic_trial_report_back_workspace_user_idx"
+    );
     expect(
       caseProofSchemaContractFromMigrationSql([
         "CREATE TABLE IF NOT EXISTS caseproof_zeta (id integer);",

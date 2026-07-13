@@ -29,9 +29,17 @@ function json(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...init.headers }, ...init });
 }
 
-function authRole(init?: RequestInit) {
+type SmokeRole = "viewer" | "operator" | "admin";
+
+function authRole(init?: RequestInit): SmokeRole | undefined {
   const value = new Headers(init?.headers).get("authorization") ?? "";
-  return value.match(/token-(viewer|operator|admin)/u)?.[1];
+  return value.match(/token-(viewer|operator|admin)/u)?.[1] as SmokeRole | undefined;
+}
+
+function authIdentityRole(init?: RequestInit): SmokeRole | undefined {
+  const value = new Headers(init?.headers).get("authorization") ?? "";
+  const match = value.match(/token-(viewer|operator|admin)-identity-(viewer|operator|admin)/u);
+  return (match?.[2] ?? match?.[1]) as SmokeRole | undefined;
 }
 
 const smokeAuditEvents = [
@@ -50,6 +58,25 @@ const smokeReviewProgress = new Map<string, Array<{
   completedCheckpointIds: string[];
   revision: number;
 }>>();
+type SmokeReportBackChoice = "unanswered" | "clear" | "needs_follow_up";
+type SmokeReportBack = {
+  workspaceId: string;
+  workflowClarity: SmokeReportBackChoice;
+  packetEvidenceClarity: SmokeReportBackChoice;
+  missingInformationClarity: SmokeReportBackChoice;
+  routeOwnerClarity: SmokeReportBackChoice;
+  trialReadoutClarity: SmokeReportBackChoice;
+  revision: number;
+};
+const smokeReportBack = new Map<string, SmokeReportBack>();
+const smokeReportBackKeys = [
+  "workflowClarity",
+  "packetEvidenceClarity",
+  "missingInformationClarity",
+  "routeOwnerClarity",
+  "trialReadoutClarity"
+] as const;
+const smokeReportBackChoices = new Set<SmokeReportBackChoice>(["unanswered", "clear", "needs_follow_up"]);
 
 function smokeSummaryIds(role: "operator" | "admin") {
   const summaryPrefix = role === "operator" ? "0000000000" : "0000000010";
@@ -71,9 +98,32 @@ function createSmokeReviewProgress(role: "operator" | "admin") {
   return progress;
 }
 
+function createSmokeReportBack(role: "operator" | "admin") {
+  const reportBack: SmokeReportBack = {
+    workspaceId: smokeWorkspaceIds[role],
+    workflowClarity: "unanswered",
+    packetEvidenceClarity: "unanswered",
+    missingInformationClarity: "unanswered",
+    routeOwnerClarity: "unanswered",
+    trialReadoutClarity: "unanswered",
+    revision: 0
+  };
+  smokeReportBack.set(role, reportBack);
+  return reportBack;
+}
+
+function hasExactSmokeReviewPrerequisite(role: "operator" | "admin") {
+  return (smokeReviewProgress.get(role) ?? []).every(
+    (entry) =>
+      entry.completedCheckpointIds.length === 5 &&
+      entry.completedCheckpointIds.join(",") === ["intake", "evidence", "missing", "route", "review"].join(",")
+  );
+}
+
 function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   const url = new URL(String(input));
   const role = authRole(init);
+  const identityRole = authIdentityRole(init);
   if (url.pathname === "/health") return Promise.resolve(json({ ok: true }));
   if (url.port === "5174") return Promise.resolve(new Response("<!doctype html><html></html>", { status: 200 }));
   if (url.pathname.endsWith("/.well-known/openid-configuration")) {
@@ -85,17 +135,27 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   }
   if (url.pathname.endsWith("/authorize/complete")) {
     const requestedRole = url.searchParams.get("role") ?? "viewer";
+    const requestedIdentityRole = url.searchParams.get("identity_role") ?? requestedRole;
     return Promise.resolve(new Response(null, {
       status: 302,
-      headers: { location: `http://localhost:5174/auth/callback?code=code-${requestedRole}&state=${url.searchParams.get("state")}` }
+      headers: {
+        location: `http://localhost:5174/auth/callback?code=code-${requestedRole}-identity-${requestedIdentityRole}&state=${url.searchParams.get("state")}`
+      }
     }));
   }
   if (url.pathname.endsWith("/token")) {
     const body = new URLSearchParams(String(init.body));
-    const requestedRole = body.get("code")?.replace("code-", "") ?? "viewer";
-    return Promise.resolve(json({ access_token: `token-${requestedRole}-long-enough-not-to-print` }));
+    const requestedClaims = body.get("code")?.replace("code-", "") ?? "viewer-identity-viewer";
+    return Promise.resolve(json({ access_token: `token-${requestedClaims}-long-enough-not-to-print` }));
   }
-  if (url.pathname === "/v1/me") return Promise.resolve(json({ authMode: "oidc", role }));
+  if (url.pathname === "/v1/me") {
+    return Promise.resolve(json({
+      id: `synthetic-${identityRole}-staff`,
+      role,
+      email: `${identityRole}.synthetic@example.invalid`,
+      authMode: "oidc"
+    }));
+  }
   if (url.pathname === "/v1/internal/caseproof/runtime-posture") {
     return Promise.resolve(json({
       environment: "synthetic_staging",
@@ -141,6 +201,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       if (role === "operator" || role === "admin") {
         smokeWorkspaceRoles.add(role);
         createSmokeReviewProgress(role);
+        createSmokeReportBack(role);
       }
       return Promise.resolve(role === "viewer"
         ? json({ error: "insufficient_role" }, { status: 403 })
@@ -158,6 +219,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       }
       smokeWorkspaceRoles.delete(role ?? "");
       smokeReviewProgress.delete(role ?? "");
+      smokeReportBack.delete(role ?? "");
       return Promise.resolve(new Response(null, { status: 204 }));
     }
     const ownWorkspaceId = role === "operator" || role === "admin" ? smokeWorkspaceIds[role] : null;
@@ -178,6 +240,54 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         summaryId,
         displayOrder: index + 1
       }))
+    }));
+  }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/report-back") {
+    if (init.method === "PUT" && role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (
+      (identityRole !== "operator" && identityRole !== "admin") ||
+      !smokeWorkspaceRoles.has(identityRole)
+    ) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (!hasExactSmokeReviewPrerequisite(identityRole)) {
+      return Promise.resolve(json({ error: "report_back_prerequisite_required" }, { status: 409 }));
+    }
+    const reportBack = smokeReportBack.get(identityRole) ?? createSmokeReportBack(identityRole);
+    if (init.method === "PUT") {
+      const requested = new Headers(init.headers).get("if-match");
+      const expected = `"${reportBack.workspaceId}:${reportBack.revision}"`;
+      if (requested !== expected) {
+        return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+      }
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      if (
+        Object.keys(body).length !== smokeReportBackKeys.length ||
+        !smokeReportBackKeys.every(
+          (key) => typeof body[key] === "string" && smokeReportBackChoices.has(body[key] as SmokeReportBackChoice)
+        )
+      ) {
+        return Promise.resolve(json({ error: "invalid_request" }, { status: 400 }));
+      }
+      Object.assign(reportBack, {
+        workflowClarity: body.workflowClarity,
+        packetEvidenceClarity: body.packetEvidenceClarity,
+        missingInformationClarity: body.missingInformationClarity,
+        routeOwnerClarity: body.routeOwnerClarity,
+        trialReadoutClarity: body.trialReadoutClarity,
+        revision: reportBack.revision + 1
+      });
+      return Promise.resolve(json({ reportBack }, {
+        headers: { etag: `"${reportBack.workspaceId}:${reportBack.revision}"` }
+      }));
+    }
+    if (init.method && init.method !== "GET") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    return Promise.resolve(json({ reportBack }, {
+      headers: { etag: `"${reportBack.workspaceId}:${reportBack.revision}"` }
     }));
   }
   if (url.pathname.startsWith("/v1/caseproof/synthetic-trial-workspace/review-progress")) {
@@ -236,11 +346,17 @@ describe("CaseProof synthetic staging runners", () => {
     const url = buildAuthorizationUrl(plan, {
       authorization_endpoint: "http://localhost:8789/synthetic-oidc/authorize"
     }, "operator", pair);
+    const viewerAsOperator = buildAuthorizationUrl(plan, {
+      authorization_endpoint: "http://localhost:8789/synthetic-oidc/authorize"
+    }, "viewer", pair, "operator");
 
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:5174/auth/callback");
     expect(url.searchParams.get("client_id")).toBe("ccm-caseproof-synthetic-staging-web");
+    expect(url.searchParams.has("identity_role")).toBe(false);
+    expect(viewerAsOperator.searchParams.get("role")).toBe("viewer");
+    expect(viewerAsOperator.searchParams.get("identity_role")).toBe("operator");
   });
 
   it("runs the mocked smoke workflow and keeps evidence minimized", async () => {
@@ -250,11 +366,14 @@ describe("CaseProof synthetic staging runners", () => {
 
     expect(result.ok).toBe(true);
     expect(report).toContain("OIDC PKCE viewer/operator/admin");
+    expect(report).toContain("OIDC PKCE same-actor viewer identity override");
     expect(report).toContain("synthetic-only OIDC MFA runtime posture");
     expect(report).toContain("viewer/operator/admin role matrix and metadata-only audit");
-    expect(report).toContain("operator packet review GET/PUT/stale-ETag");
-    expect(report).toContain("viewer packet review write denial");
-    expect(report).toContain("cross-actor packet review isolation and reset");
+    expect(report).toContain("report-back prerequisite gate");
+    expect(report).toContain("operator packet review exact 3x5 checkpoints");
+    expect(report).toContain("operator report-back default/PUT/stale-ETag");
+    expect(report).toContain("same-actor viewer report-back exact GET and PUT denial");
+    expect(report).toContain("cross-actor packet/report-back isolation and reset");
     expect(report).toContain("workspace reset");
     expect(report).not.toContain("token-viewer");
     expect(report).not.toContain("11111111-1111-4111-8111-111111111111");

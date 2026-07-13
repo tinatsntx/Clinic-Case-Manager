@@ -82,6 +82,7 @@ import {
 } from "../domain/caseProofRuntimePosture";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
 } from "../types";
 import type {
@@ -91,6 +92,9 @@ import type {
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialReportBack,
+  CaseProofSyntheticTrialReportBackChoice,
+  CaseProofSyntheticTrialReportBackChoices,
   CaseProofSyntheticTrialReviewCheckpointId,
   CaseProofSyntheticTrialReviewProgress
 } from "../types";
@@ -114,9 +118,11 @@ type CaseProofTrialWorkspaceClient = Pick<
     Pick<
       ApiClient,
       | "getCaseProofSyntheticTrialOnboardingProgress"
+      | "getCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialInvitePreview"
       | "getCaseProofSyntheticTrialCaseSummaries"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
+      | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
     >
@@ -129,6 +135,20 @@ type CaseProofTrialWorkspaceRuntimeState =
 type CaseProofOnboardingProgressRuntimeState =
   | { status: "unavailable" | "loading" | "no_workspace" | "error"; progress: null }
   | { status: "ready"; progress: CaseProofSyntheticTrialOnboardingProgress };
+
+type CaseProofTrialReportBackRuntimeState =
+  | {
+      status: "unavailable" | "loading" | "no_workspace" | "prerequisite_required" | "error";
+      reportBack: null;
+    }
+  | { status: "ready"; reportBack: CaseProofSyntheticTrialReportBack };
+
+type CaseProofTrialReportBackDraftState = {
+  client: CaseProofTrialWorkspaceClient;
+  actorKey: string | null;
+  workspaceId: string;
+  choices: CaseProofSyntheticTrialReportBackChoices;
+};
 
 type CaseProofTrialCaseSummaryRuntimeState =
   | {
@@ -165,6 +185,61 @@ const caseProofOnboardingSteps: ReadonlyArray<{
   { id: "review-closed-actions", label: "Review closed actions" },
   { id: "identify-next-safe-action", label: "Identify next safe action" }
 ];
+
+const caseProofReportBackPrompts: ReadonlyArray<{
+  key: keyof CaseProofSyntheticTrialReportBackChoices;
+  label: string;
+  followUpQuestion: string;
+  unansweredQuestion: string;
+}> = [
+  {
+    key: "workflowClarity",
+    label: "Synthetic workflow entry",
+    followUpQuestion: "What needs follow-up about the synthetic workflow entry?",
+    unansweredQuestion: "How clear is the synthetic workflow entry?"
+  },
+  {
+    key: "packetEvidenceClarity",
+    label: "Packet evidence",
+    followUpQuestion: "What needs follow-up about packet evidence?",
+    unansweredQuestion: "How clear is the packet evidence?"
+  },
+  {
+    key: "missingInformationClarity",
+    label: "Missing-information cue",
+    followUpQuestion: "What needs follow-up about the missing-information cue?",
+    unansweredQuestion: "How clear is the missing-information cue?"
+  },
+  {
+    key: "routeOwnerClarity",
+    label: "Route and owner posture",
+    followUpQuestion: "What needs follow-up about the route and owner posture?",
+    unansweredQuestion: "How clear is the route and owner posture?"
+  },
+  {
+    key: "trialReadoutClarity",
+    label: "Trial readout",
+    followUpQuestion: "What needs follow-up about the trial readout?",
+    unansweredQuestion: "How clear is the trial readout?"
+  }
+];
+
+const caseProofReportBackChoiceLabels: ReadonlyArray<{
+  value: CaseProofSyntheticTrialReportBackChoice;
+  label: string;
+}> = [
+  { value: "unanswered", label: "Unanswered" },
+  { value: "clear", label: "Clear" },
+  { value: "needs_follow_up", label: "Needs follow-up" }
+];
+
+const emptyCaseProofReportBackChoices: Readonly<CaseProofSyntheticTrialReportBackChoices> = Object.freeze({
+  workflowClarity: "unanswered",
+  packetEvidenceClarity: "unanswered",
+  missingInformationClarity: "unanswered",
+  routeOwnerClarity: "unanswered",
+  trialReadoutClarity: "unanswered"
+});
 
 const caseProofModulePhases = [
   {
@@ -623,6 +698,17 @@ export function CaseProofPage({
     );
   const [onboardingProgressBusy, setOnboardingProgressBusy] = useState(false);
   const [onboardingProgressFeedback, setOnboardingProgressFeedback] = useState<string | null>(null);
+  const [reportBackRuntime, setReportBackRuntime] = useState<CaseProofTrialReportBackRuntimeState>(() =>
+    trialWorkspaceClient ? { status: "loading", reportBack: null } : { status: "unavailable", reportBack: null }
+  );
+  const [reportBackDraft, setReportBackDraft] = useState<CaseProofTrialReportBackDraftState | null>(null);
+  const [reportBackBusy, setReportBackBusy] = useState(false);
+  const [reportBackFeedback, setReportBackFeedback] = useState<string | null>(null);
+  const [reportBackScope, setReportBackScope] = useState(() => ({
+    client: trialWorkspaceClient,
+    actorKey: trialWorkspaceActorKey
+  }));
+  const [focusReportBackSaveAfterPersistence, setFocusReportBackSaveAfterPersistence] = useState(false);
   const [trialCaseSummariesRuntime, setTrialCaseSummariesRuntime] =
     useState<CaseProofTrialCaseSummaryRuntimeState>(() =>
       trialWorkspaceClient
@@ -676,6 +762,22 @@ export function CaseProofPage({
         onboardingProgressRuntime.progress.workspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId))
       ? { status: "loading", progress: null }
       : onboardingProgressRuntime;
+  const currentReportBackRuntime: CaseProofTrialReportBackRuntimeState =
+    reportBackScope.client !== trialWorkspaceClient ||
+    reportBackScope.actorKey !== trialWorkspaceActorKey ||
+    (reportBackRuntime.status === "ready" &&
+      (currentTrialWorkspaceRuntime.status !== "ready" ||
+        reportBackRuntime.reportBack.workspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId))
+      ? { status: "loading", reportBack: null }
+      : reportBackRuntime;
+  const currentReportBackDraft =
+    reportBackDraft !== null &&
+    reportBackDraft.client === trialWorkspaceClient &&
+    reportBackDraft.actorKey === trialWorkspaceActorKey &&
+    currentTrialWorkspaceRuntime.status === "ready" &&
+    reportBackDraft.workspaceId === currentTrialWorkspaceRuntime.workspace.workspaceId
+      ? reportBackDraft.choices
+      : null;
   const [guidedReviewPacketLabel, setGuidedReviewPacketLabel] = useState<string | null>(null);
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
   const [syntheticStagingRehearsal, setSyntheticStagingRehearsal] =
@@ -685,6 +787,7 @@ export function CaseProofPage({
   const invitePreviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const invitePreviewStatusRef = useRef<HTMLDivElement>(null);
   const invitePreviewPrepareButtonRef = useRef<HTMLButtonElement>(null);
+  const reportBackSaveButtonRef = useRef<HTMLButtonElement>(null);
   const guidedReviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const trialTerminalReadoutRef = useRef<HTMLDivElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
@@ -769,6 +872,92 @@ export function CaseProofPage({
           actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
+  const reportBackReviewCount = syntheticTrialWorkspaceReadout?.recordedCheckpoints ?? 0;
+  const reportBackPrerequisitesMet =
+    currentOnboardingProgressRuntime.status === "ready" &&
+    currentOnboardingProgressRuntime.progress.completedStepIds.length === caseProofOnboardingSteps.length &&
+    reportBackReviewCount === 15;
+  useEffect(() => {
+    const activeWorkspace =
+      currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
+    const loadReportBack = trialWorkspaceClient?.getCaseProofSyntheticTrialReportBack;
+    if (!activeWorkspace) {
+      setReportBackBusy(false);
+      setReportBackDraft(null);
+      setReportBackRuntime({
+        status: currentTrialWorkspaceRuntime.status === "unavailable" ? "unavailable" : "no_workspace",
+        reportBack: null
+      });
+      return;
+    }
+    if (!reportBackPrerequisitesMet) {
+      setReportBackBusy(false);
+      setReportBackDraft(null);
+      setReportBackFeedback(null);
+      setReportBackRuntime({ status: "prerequisite_required", reportBack: null });
+      return;
+    }
+    if (!loadReportBack || !trialWorkspaceClient) {
+      setReportBackBusy(false);
+      setReportBackDraft(null);
+      setReportBackFeedback(null);
+      setReportBackRuntime({ status: "unavailable", reportBack: null });
+      return;
+    }
+
+    const actorKey = trialWorkspaceActorKey;
+    let cancelled = false;
+    setReportBackScope({ client: trialWorkspaceClient, actorKey });
+    setReportBackBusy(false);
+    setReportBackDraft(null);
+    setReportBackFeedback(null);
+    setReportBackRuntime({ status: "loading", reportBack: null });
+    void loadReportBack()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available || !result.reportBack) {
+          setReportBackRuntime({ status: "unavailable", reportBack: null });
+          return;
+        }
+        if (result.reportBack.workspaceId !== activeWorkspace.workspaceId) {
+          setReportBackRuntime({ status: "error", reportBack: null });
+          return;
+        }
+        setReportBackRuntime({ status: "ready", reportBack: result.reportBack });
+        setReportBackDraft({
+          client: trialWorkspaceClient,
+          actorKey,
+          workspaceId: result.reportBack.workspaceId,
+          choices: {
+            workflowClarity: result.reportBack.workflowClarity,
+            packetEvidenceClarity: result.reportBack.packetEvidenceClarity,
+            missingInformationClarity: result.reportBack.missingInformationClarity,
+            routeOwnerClarity: result.reportBack.routeOwnerClarity,
+            trialReadoutClarity: result.reportBack.trialReadoutClarity
+          }
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReportBackRuntime({ status: "error", reportBack: null });
+          setReportBackFeedback(
+            "Report-back choices could not be loaded. No local choices are treated as saved."
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    currentTrialWorkspaceRuntime.status,
+    activeTrialWorkspaceId,
+    reportBackPrerequisitesMet,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
   const actorScopedReviewProgressReady = syntheticTrialReviewQueue !== null;
   const selectedActorScopedReviewProgress = actorScopedReviewProgressReady
     ? actorScopedTrialReviewProgressRuntime.progress.find(
@@ -941,7 +1130,76 @@ export function CaseProofPage({
     !selectedActorScopedReviewProgress ||
     !activeReviewCheckpointId ||
     !canManageTrialWorkspace ||
-    trialReviewProgressBusy;
+    trialReviewProgressBusy ||
+    reportBackBusy;
+  const reportBackChoices: CaseProofSyntheticTrialReportBackChoices =
+    currentReportBackDraft ??
+    (currentReportBackRuntime.status === "ready"
+      ? {
+          workflowClarity: currentReportBackRuntime.reportBack.workflowClarity,
+          packetEvidenceClarity: currentReportBackRuntime.reportBack.packetEvidenceClarity,
+          missingInformationClarity: currentReportBackRuntime.reportBack.missingInformationClarity,
+          routeOwnerClarity: currentReportBackRuntime.reportBack.routeOwnerClarity,
+          trialReadoutClarity: currentReportBackRuntime.reportBack.trialReadoutClarity
+        }
+      : emptyCaseProofReportBackChoices);
+  const reportBackAnsweredCount = caseProofReportBackPrompts.filter(
+    (prompt) => reportBackChoices?.[prompt.key] !== "unanswered"
+  ).length;
+  const reportBackNextSafeQuestion = (() => {
+    const followUp = caseProofReportBackPrompts.find(
+      (prompt) => reportBackChoices?.[prompt.key] === "needs_follow_up"
+    );
+    if (followUp) {
+      return followUp.followUpQuestion;
+    }
+    const unanswered = caseProofReportBackPrompts.find(
+      (prompt) => reportBackChoices?.[prompt.key] === "unanswered"
+    );
+    return unanswered
+      ? unanswered.unansweredQuestion
+      : "Is a controlled staging demo worth scoping with Tina?";
+  })();
+  const reportBackControlsDisabled =
+    !canManageTrialWorkspace ||
+    !reportBackPrerequisitesMet ||
+    currentReportBackRuntime.status !== "ready" ||
+    onboardingProgressBusy ||
+    trialReviewProgressBusy ||
+    reportBackBusy;
+  const reportBackStatus: { label: string; tone: CaseProofTone; detail: string } = !canManageTrialWorkspace
+    ? {
+        label: "View only",
+        tone: "neutral",
+        detail: "View only. Operators or admins can save fixed synthetic evaluator feedback."
+      }
+    : !reportBackPrerequisitesMet
+      ? {
+          label: `${reportBackAnsweredCount} of 5 answered`,
+          tone: "warn",
+          detail: "Save remains locked until exact onboarding 4 of 4 and review 15 of 15 are recorded."
+        }
+      : currentReportBackRuntime.status === "ready"
+        ? {
+            label: reportBackAnsweredCount === caseProofReportBackPrompts.length
+              ? "Complete"
+              : `${reportBackAnsweredCount} of 5 answered`,
+            tone: reportBackAnsweredCount === caseProofReportBackPrompts.length ? "good" : "warn",
+            detail: "Only these five fixed synthetic choices can be saved. No note, approval, or decision is captured."
+          }
+        : currentReportBackRuntime.status === "loading"
+          ? { label: "Loading", tone: "neutral", detail: "Checking saved report-back choices." }
+          : currentReportBackRuntime.status === "error"
+            ? {
+                label: "Unavailable",
+                tone: "danger",
+                detail: "Saved report-back choices could not be verified, so saving remains closed."
+              }
+            : {
+                label: "Unavailable",
+                tone: "neutral",
+                detail: "Report-back persistence is unavailable in this environment."
+              };
   const activePhase =
     caseProofModulePhases.find((phase) => phase.id === activeModulePhase) ?? caseProofModulePhases[0];
   const activeModuleSections = caseProofModuleSections.filter((section) => section.phase === activeModulePhase);
@@ -1261,6 +1519,12 @@ export function CaseProofPage({
       setFocusWorkspaceDraftAfterPersistence(false);
     }
   }, [focusWorkspaceDraftAfterPersistence, trialWorkspaceDraft, trialWorkspacePersistence]);
+  useEffect(() => {
+    if (focusReportBackSaveAfterPersistence) {
+      reportBackSaveButtonRef.current?.focus();
+      setFocusReportBackSaveAfterPersistence(false);
+    }
+  }, [focusReportBackSaveAfterPersistence, currentReportBackRuntime.status]);
   const runtimePostureSignal = summarizeCaseProofRuntimePosture(runtimePosture);
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError, runtimePosture }),
@@ -1340,7 +1604,10 @@ export function CaseProofPage({
       : [];
   const onboardingCompletedCount = onboardingCompletedStepIds.length;
   const onboardingChecklistDisabled =
-    currentOnboardingProgressRuntime.status !== "ready" || !canManageTrialWorkspace || onboardingProgressBusy;
+    currentOnboardingProgressRuntime.status !== "ready" ||
+    !canManageTrialWorkspace ||
+    onboardingProgressBusy ||
+    reportBackBusy;
   const onboardingChecklistStatus: { label: string; tone: CaseProofTone; detail: string } = (() => {
     switch (currentOnboardingProgressRuntime.status) {
       case "ready": {
@@ -1709,58 +1976,6 @@ export function CaseProofPage({
       status: "Outside app",
       tone: "warn",
       detail: "Any trial notes, go/no-go, staging scope, or pilot decision remains outside this read-only module."
-    }
-  ];
-  const trialReportBackChecklist: CaseProofSignal[] = [
-    {
-      label: "Workflow clarity",
-      status: "Report back",
-      tone: "good",
-      detail: "Can a lab explain the synthetic clinic-to-lab journey without Tina narrating each step?"
-    },
-    {
-      label: "Packet evidence",
-      status: `${packetRequirementsSummary.ready} ready`,
-      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
-      detail: "Name which generated packet facts looked complete and which missing-info prompts still needed review."
-    },
-    {
-      label: "Missing-info clarity",
-      status: `${humanReviewSummary.attention} attention`,
-      tone: humanReviewSummary.attention > 0 ? "warn" : "good",
-      detail: "Confirm whether the missing-info draft is understandable before any request, note, email, or lab notification exists."
-    },
-    {
-      label: "Route blockers",
-      status: `${exchangeBlockersSummary.blocked} blocked`,
-      tone: "warn",
-      detail: "Report which delivery, exchange, upload, public-link, or production gates still need owner review."
-    }
-  ];
-  const trialReportBackBoundaries: CaseProofSignal[] = [
-    {
-      label: "Report state",
-      status: "Not saved",
-      tone: "neutral",
-      detail: "This checklist is a viewing aid only; it does not store notes, acceptance, decisions, or checklist state."
-    },
-    {
-      label: "Owner follow-up",
-      status: "Outside app",
-      tone: "warn",
-      detail: "Any trial report-back, staging question, or next owner action remains human-owned outside this module."
-    },
-    {
-      label: "Trial approval",
-      status: "Not granted",
-      tone: "warn",
-      detail: "Report-back clarity does not approve staging, pilot, routing, exchange, sending, AI runtime, or PHI behavior."
-    },
-    {
-      label: "Data boundary",
-      status: "Synthetic only",
-      tone: "good",
-      detail: "Use generated demo evidence only; no real patient, file, attachment, lab exchange, or production data is collected."
     }
   ];
   const trialReadinessQuestions: CaseProofSignal[] = [
@@ -4172,6 +4387,11 @@ export function CaseProofPage({
   ) =>
     isCurrentTrialWorkspaceOperation(client, actorKey) &&
     onboardingWorkspaceIdRef.current === workspaceId;
+  const isCurrentReportBackOperation = (
+    client: CaseProofTrialWorkspaceClient,
+    actorKey: string | null,
+    workspaceId: string
+  ) => isCurrentOnboardingProgressOperation(client, actorKey, workspaceId);
   const isCurrentTrialReviewProgressOperation = (
     client: CaseProofTrialWorkspaceClient,
     actorKey: string | null,
@@ -4459,6 +4679,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
       onboardingProgressBusy ||
+      reportBackBusy ||
       currentOnboardingProgressRuntime.status !== "ready" ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       !saveProgress ||
@@ -4566,6 +4787,146 @@ export function CaseProofPage({
       }
     }
   };
+  const updateReportBackChoice = (
+    key: keyof CaseProofSyntheticTrialReportBackChoices,
+    value: CaseProofSyntheticTrialReportBackChoice
+  ) => {
+    if (
+      reportBackControlsDisabled ||
+      !trialWorkspaceClient ||
+      currentReportBackRuntime.status !== "ready"
+    ) {
+      return;
+    }
+    setReportBackDraft({
+      client: trialWorkspaceClient,
+      actorKey: trialWorkspaceActorKey,
+      workspaceId: currentReportBackRuntime.reportBack.workspaceId,
+      choices: { ...reportBackChoices, [key]: value }
+    });
+    setReportBackFeedback(null);
+  };
+  const saveReportBack = async () => {
+    const save = trialWorkspaceClient?.saveCaseProofSyntheticTrialReportBack;
+    const load = trialWorkspaceClient?.getCaseProofSyntheticTrialReportBack;
+    if (
+      !trialWorkspaceClient ||
+      !canManageTrialWorkspace ||
+      !reportBackPrerequisitesMet ||
+      onboardingProgressBusy ||
+      trialReviewProgressBusy ||
+      reportBackBusy ||
+      currentReportBackRuntime.status !== "ready" ||
+      !save ||
+      !load
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedReportBack = currentReportBackRuntime.reportBack;
+    const expectedWorkspaceId = expectedReportBack.workspaceId;
+    if (currentTrialWorkspaceRuntime.status !== "ready" || currentTrialWorkspaceRuntime.workspace.workspaceId !== expectedWorkspaceId) {
+      return;
+    }
+    setReportBackBusy(true);
+    setReportBackFeedback(null);
+    try {
+      const saved = await save(reportBackChoices, expectedReportBack);
+      if (!isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+        return;
+      }
+      if (saved.workspaceId !== expectedWorkspaceId) {
+        throw new Error("Mismatched report-back workspace");
+      }
+      setReportBackRuntime({ status: "ready", reportBack: saved });
+      setReportBackDraft({
+        client: operationClient,
+        actorKey: operationActorKey,
+        workspaceId: saved.workspaceId,
+        choices: {
+          workflowClarity: saved.workflowClarity,
+          packetEvidenceClarity: saved.packetEvidenceClarity,
+          missingInformationClarity: saved.missingInformationClarity,
+          routeOwnerClarity: saved.routeOwnerClarity,
+          trialReadoutClarity: saved.trialReadoutClarity
+        }
+      });
+      setReportBackFeedback(
+        "Synthetic report-back choices were saved. This does not approve staging, routing, exchange, sending, AI, production, or PHI behavior."
+      );
+      setFocusReportBackSaveAfterPersistence(true);
+    } catch {
+      if (!isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+        return;
+      }
+      try {
+        const refreshedWorkspace = await operationClient.getCaseProofSyntheticTrialWorkspace();
+        if (!isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+          return;
+        }
+        if (!refreshedWorkspace.available) {
+          setReportBackDraft(null);
+          setReportBackRuntime({ status: "unavailable", reportBack: null });
+          setReportBackFeedback("Backend workspace state was refreshed, but report-back persistence is unavailable.");
+          return;
+        }
+        if (!refreshedWorkspace.workspace) {
+          setReportBackDraft(null);
+          setReportBackRuntime({ status: "no_workspace", reportBack: null });
+          setReportBackFeedback("The previous workspace is no longer active, so the report-back change was not applied.");
+          return;
+        }
+        setTrialWorkspaceRuntime({ status: "ready", workspace: refreshedWorkspace.workspace });
+        const refreshed = await load();
+        if (!isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+          return;
+        }
+        if (!refreshed.available || !refreshed.reportBack || refreshed.reportBack.workspaceId !== refreshedWorkspace.workspace.workspaceId) {
+          setReportBackDraft(null);
+          setReportBackRuntime({ status: "error", reportBack: null });
+          setReportBackFeedback("Backend state changed during recovery. Report-back saving remains closed until it can be verified.");
+          return;
+        }
+        setReportBackRuntime({ status: "ready", reportBack: refreshed.reportBack });
+        const refreshedChoices: CaseProofSyntheticTrialReportBackChoices = {
+          workflowClarity: refreshed.reportBack.workflowClarity,
+          packetEvidenceClarity: refreshed.reportBack.packetEvidenceClarity,
+          missingInformationClarity: refreshed.reportBack.missingInformationClarity,
+          routeOwnerClarity: refreshed.reportBack.routeOwnerClarity,
+          trialReadoutClarity: refreshed.reportBack.trialReadoutClarity
+        };
+        setReportBackDraft({
+          client: operationClient,
+          actorKey: operationActorKey,
+          workspaceId: refreshed.reportBack.workspaceId,
+          choices: refreshedChoices
+        });
+        const requestedChangeSaved = caseProofReportBackPrompts.every(
+          (prompt) => refreshedChoices[prompt.key] === reportBackChoices[prompt.key]
+        );
+        setReportBackFeedback(
+          requestedChangeSaved
+            ? "Backend truth was refreshed. The requested report-back choices are saved."
+            : "Backend truth was restored. The requested report-back choices were not saved."
+        );
+        setFocusReportBackSaveAfterPersistence(true);
+      } catch {
+        if (isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+          setReportBackRuntime({ status: "error", reportBack: null });
+          setReportBackFeedback(
+            "The report-back choices could not be saved and backend state could not be restored. No local choices are treated as saved."
+          );
+          setFocusReportBackSaveAfterPersistence(true);
+        }
+      }
+    } finally {
+      if (isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+        setReportBackBusy(false);
+      }
+    }
+  };
   const toggleReviewCheckpoint = async (
     checkpointId: CaseProofSyntheticTrialReviewCheckpointId
   ) => {
@@ -4575,6 +4936,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
       trialReviewProgressBusy ||
+      reportBackBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       !selectedActorScopedReviewProgress ||
       !saveProgress ||
@@ -8296,39 +8658,73 @@ export function CaseProofPage({
         </div>
         <div
           id="caseproof-trial-report-back"
-          className="caseproof-trial-path caseproof-review-target"
+          className="caseproof-trial-report-back caseproof-review-target"
           role="region"
           aria-label="CaseProof trial report-back checklist"
           tabIndex={-1}
         >
-          <div className="caseproof-mini-group">
-            <h3>Trial Report-Back Checklist</h3>
-            <div className="caseproof-mini-list">
-              {trialReportBackChecklist.map((item) => (
-                <MiniRow
-                  key={item.label}
-                  label={item.label}
-                  status={item.status}
-                  detail={item.detail}
-                  tone={item.tone}
-                />
-              ))}
+          <div className="caseproof-trial-report-back-heading">
+            <div>
+              <span>Synthetic evaluator feedback</span>
+              <h3>Trial Report-Back Checklist</h3>
+              <p>Five fixed choices persist only for the active synthetic workspace after the review is fully recorded.</p>
             </div>
+            <StatusPill tone={reportBackStatus.tone}>{reportBackStatus.label}</StatusPill>
           </div>
-          <div className="caseproof-mini-group">
-            <h3>Report-Back Boundaries</h3>
-            <div className="caseproof-mini-list">
-              {trialReportBackBoundaries.map((item) => (
-                <MiniRow
-                  key={item.label}
-                  label={item.label}
-                  status={item.status}
-                  detail={item.detail}
-                  tone={item.tone}
-                />
-              ))}
+          <p id="caseproof-report-back-status" className="caseproof-trial-report-back-status" role="status" aria-live="polite" aria-atomic="true">
+            {reportBackFeedback ?? reportBackStatus.detail}
+          </p>
+          <form
+            className="caseproof-trial-report-back-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveReportBack();
+            }}
+          >
+            <fieldset disabled={reportBackControlsDisabled} aria-describedby="caseproof-report-back-status">
+              <legend>Fixed clarity choices</legend>
+              <div className="caseproof-trial-report-back-rows">
+                {caseProofReportBackPrompts.map((prompt) => (
+                  <fieldset key={prompt.key} className="caseproof-trial-report-back-row">
+                    <legend>{prompt.label}</legend>
+                    <div className="caseproof-trial-report-back-options">
+                      {caseProofReportBackChoiceLabels.map((choice) => (
+                        <label key={choice.value}>
+                          <input
+                            type="radio"
+                            name={`caseproof-report-back-${prompt.key}`}
+                            value={choice.value}
+                            checked={reportBackChoices?.[prompt.key] === choice.value}
+                            onChange={() => updateReportBackChoice(prompt.key, choice.value)}
+                          />
+                          <span>{choice.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+            </fieldset>
+            <div className="caseproof-trial-report-back-save">
+              <div>
+                <span>Next safe question</span>
+                <strong>{reportBackNextSafeQuestion}</strong>
+              </div>
+              <button
+                ref={reportBackSaveButtonRef}
+                type="submit"
+                className="primary-button"
+                disabled={reportBackControlsDisabled}
+              >
+                <Save size={17} aria-hidden="true" />
+                {reportBackBusy ? "Saving report-back" : "Save report-back"}
+              </button>
             </div>
-          </div>
+          </form>
+          <small>
+            Synthetic only. No free text, approval, decision, route, send, upload, exchange, AI, public link, production,
+            or PHI behavior is created.
+          </small>
         </div>
         <div
           className="caseproof-review-continuation"

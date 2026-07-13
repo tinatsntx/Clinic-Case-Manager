@@ -111,6 +111,40 @@ export type CaseProofSyntheticTrialReviewProgressSaveResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export const CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES = [
+  "unanswered",
+  "clear",
+  "needs_follow_up"
+] as const;
+
+export type CaseProofSyntheticTrialReportBackChoice =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES)[number];
+
+export interface CaseProofSyntheticTrialReportBack {
+  workspaceId: string;
+  workflowClarity: CaseProofSyntheticTrialReportBackChoice;
+  packetEvidenceClarity: CaseProofSyntheticTrialReportBackChoice;
+  missingInformationClarity: CaseProofSyntheticTrialReportBackChoice;
+  routeOwnerClarity: CaseProofSyntheticTrialReportBackChoice;
+  trialReadoutClarity: CaseProofSyntheticTrialReportBackChoice;
+  revision: number;
+}
+
+export type CaseProofSyntheticTrialReportBackLookupResult =
+  | { status: "ready"; reportBack: CaseProofSyntheticTrialReportBack }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialReportBackSaveResult =
+  | { status: "saved"; reportBack: CaseProofSyntheticTrialReportBack }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export interface CaseProofSyntheticTrialWorkspaceStore {
   getForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceLookupResult>;
   createForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceCreateResult>;
@@ -140,6 +174,21 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedRevision: number
   ): Promise<CaseProofSyntheticTrialReviewProgressSaveResult>;
+  getReportBackForActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialReportBackLookupResult>;
+  saveReportBackForActor?(
+    actorId: string,
+    choices: Readonly<{
+      workflowClarity: string;
+      packetEvidenceClarity: string;
+      missingInformationClarity: string;
+      routeOwnerClarity: string;
+      trialReadoutClarity: string;
+    }>,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ): Promise<CaseProofSyntheticTrialReportBackSaveResult>;
 }
 
 export type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {

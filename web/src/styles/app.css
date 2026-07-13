@@ -2960,6 +2960,129 @@ label {
   padding-top: 12px;
 }
 
+.caseproof-trial-report-back {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-trial-report-back-heading,
+.caseproof-trial-report-back-save {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.caseproof-trial-report-back-heading > div,
+.caseproof-trial-report-back-save > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-trial-report-back-heading h3,
+.caseproof-trial-report-back-heading p,
+.caseproof-trial-report-back-status,
+.caseproof-trial-report-back-save strong {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.caseproof-trial-report-back-heading h3 {
+  font-size: 1rem;
+}
+
+.caseproof-trial-report-back-heading span,
+.caseproof-trial-report-back-save span,
+.caseproof-trial-report-back-status,
+.caseproof-trial-report-back > small {
+  color: var(--ccm-secondary-text);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.caseproof-trial-report-back-form,
+.caseproof-trial-report-back-form > fieldset,
+.caseproof-trial-report-back-row {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.caseproof-trial-report-back-form {
+  display: grid;
+  gap: 12px;
+}
+
+.caseproof-trial-report-back-form > fieldset > legend,
+.caseproof-trial-report-back-row > legend {
+  color: var(--ccm-text);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.caseproof-trial-report-back-form > fieldset > legend {
+  margin-bottom: 8px;
+}
+
+.caseproof-trial-report-back-rows {
+  display: grid;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-trial-report-back-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) minmax(0, 2fr);
+  gap: 10px 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ccm-divider);
+}
+
+.caseproof-trial-report-back-options {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.caseproof-trial-report-back-options label {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ccm-text);
+  line-height: 1.3;
+}
+
+.caseproof-trial-report-back-options input {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--ccm-primary-blue);
+}
+
+.caseproof-trial-report-back-form fieldset:disabled label {
+  color: var(--ccm-secondary-text);
+}
+
+.caseproof-trial-report-back-save {
+  align-items: end;
+  padding-top: 2px;
+}
+
+.caseproof-trial-report-back-save .primary-button {
+  min-height: 44px;
+  flex: 0 0 auto;
+}
+
 .dashboard-sync-note span {
   color: var(--ccm-secondary-text);
   font-size: 0.84rem;
@@ -4692,6 +4815,19 @@ textarea {
 
   .caseproof-onboarding-handoff small {
     grid-column: auto;
+  }
+
+  .caseproof-trial-report-back-heading,
+  .caseproof-trial-report-back-save {
+    display: grid;
+  }
+
+  .caseproof-trial-report-back-row {
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-trial-report-back-save .primary-button {
+    width: 100%;
   }
 
   .caseproof-guided-review-steps {

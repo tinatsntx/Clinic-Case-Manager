@@ -1,5 +1,6 @@
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
 } from "../types";
 import type {
@@ -13,6 +14,8 @@ import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialReportBack,
+  CaseProofSyntheticTrialReportBackChoices,
   CaseProofSyntheticTrialReviewCheckpointId,
   CaseProofSyntheticTrialReviewProgress,
   CDLCaseSyncEnvelope,
@@ -85,6 +88,14 @@ export interface ApiClient {
     completedStepIds: readonly CaseProofSyntheticTrialOnboardingStepId[],
     expectedProgress: CaseProofSyntheticTrialOnboardingProgress
   ): Promise<CaseProofSyntheticTrialOnboardingProgress>;
+  getCaseProofSyntheticTrialReportBack?(): Promise<{
+    available: boolean;
+    reportBack: CaseProofSyntheticTrialReportBack | null;
+  }>;
+  saveCaseProofSyntheticTrialReportBack?(
+    choices: CaseProofSyntheticTrialReportBackChoices,
+    expectedReportBack: CaseProofSyntheticTrialReportBack
+  ): Promise<CaseProofSyntheticTrialReportBack>;
   getCaseProofSyntheticTrialReviewProgress?(): Promise<{
     available: boolean;
     workspaceId: string | null;
@@ -465,6 +476,46 @@ function parseCaseProofSyntheticTrialOnboardingProgress(
     completedStepIds: CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((stepId) =>
       completedStepIds.includes(stepId)
     ),
+    revision: source.revision
+  };
+}
+
+function parseCaseProofSyntheticTrialReportBack(value: unknown): CaseProofSyntheticTrialReportBack {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial report-back response");
+  }
+  const source = value as Record<string, unknown>;
+  const choiceKeys = [
+    "workflowClarity",
+    "packetEvidenceClarity",
+    "missingInformationClarity",
+    "routeOwnerClarity",
+    "trialReadoutClarity"
+  ] as const;
+  if (
+    typeof source.workspaceId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(source.workspaceId) ||
+    typeof source.revision !== "number" ||
+    !Number.isSafeInteger(source.revision) ||
+    source.revision < 0 ||
+    choiceKeys.some(
+      (key) =>
+        typeof source[key] !== "string" ||
+        !CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES.includes(
+          source[key] as CaseProofSyntheticTrialReportBack[typeof key]
+        )
+    )
+  ) {
+    throw new Error("Malformed synthetic trial report-back response");
+  }
+  return {
+    workspaceId: source.workspaceId,
+    workflowClarity: source.workflowClarity as CaseProofSyntheticTrialReportBack["workflowClarity"],
+    packetEvidenceClarity: source.packetEvidenceClarity as CaseProofSyntheticTrialReportBack["packetEvidenceClarity"],
+    missingInformationClarity:
+      source.missingInformationClarity as CaseProofSyntheticTrialReportBack["missingInformationClarity"],
+    routeOwnerClarity: source.routeOwnerClarity as CaseProofSyntheticTrialReportBack["routeOwnerClarity"],
+    trialReadoutClarity: source.trialReadoutClarity as CaseProofSyntheticTrialReportBack["trialReadoutClarity"],
     revision: source.revision
   };
 }
@@ -867,6 +918,59 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       const saved = parseCaseProofSyntheticTrialOnboardingProgress(response.progress);
       if (saved.workspaceId !== expected.workspaceId || saved.revision <= expected.revision) {
         throw new Error("Malformed synthetic trial onboarding progress response");
+      }
+      return saved;
+    },
+    getCaseProofSyntheticTrialReportBack: async () => {
+      try {
+        const response = await request<{ reportBack: unknown | null }>(
+          "/v1/caseproof/synthetic-trial-workspace/report-back"
+        );
+        return {
+          available: true,
+          reportBack:
+            response.reportBack === null ? null : parseCaseProofSyntheticTrialReportBack(response.reportBack)
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, reportBack: null };
+        }
+        throw error;
+      }
+    },
+    saveCaseProofSyntheticTrialReportBack: async (choices, expectedReportBack) => {
+      const expected = parseCaseProofSyntheticTrialReportBack(expectedReportBack);
+      const choiceKeys = [
+        "workflowClarity",
+        "packetEvidenceClarity",
+        "missingInformationClarity",
+        "routeOwnerClarity",
+        "trialReadoutClarity"
+      ] as const;
+      if (
+        typeof choices !== "object" ||
+        choices === null ||
+        Object.keys(choices).length !== choiceKeys.length ||
+        choiceKeys.some(
+          (key) =>
+            !CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES.includes(
+              choices[key] as CaseProofSyntheticTrialReportBack[typeof key]
+            )
+        )
+      ) {
+        throw new Error("Invalid synthetic trial report-back request");
+      }
+      const response = await request<{ reportBack: unknown }>(
+        "/v1/caseproof/synthetic-trial-workspace/report-back",
+        {
+          method: "PUT",
+          headers: { "If-Match": `\"${expected.workspaceId}:${expected.revision}\"` },
+          body: JSON.stringify(choices)
+        }
+      );
+      const saved = parseCaseProofSyntheticTrialReportBack(response.reportBack);
+      if (saved.workspaceId !== expected.workspaceId || saved.revision <= expected.revision) {
+        throw new Error("Malformed synthetic trial report-back response");
       }
       return saved;
     },

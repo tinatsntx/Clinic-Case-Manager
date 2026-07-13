@@ -84,7 +84,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("keeps web account-scope integration limited to approved read-only display helpers", () => {
+  it("keeps web account-scope integration limited to approved helpers and fixed synthetic report-back controls", () => {
+    const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
     const webFiles = sourceFilesUnder("web/src").filter(
       (relativePath) =>
         !relativePath.startsWith("web/src/test/") &&
@@ -872,18 +873,38 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'aria-label="Trial Readout to report-back handoff"'
     );
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Viewing aid only. No report, answer, note");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Report-Back Boundaries");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workflow clarity");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet evidence");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Missing-info clarity");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Report state");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "This checklist is a viewing aid only; it does not store notes, acceptance, decisions, or checklist state."
+    const reportBackStart = caseProofPage.indexOf('id="caseproof-trial-report-back"');
+    const reportBackEnd = caseProofPage.indexOf(
+      'aria-label="Trial Report-Back to readiness questions handoff"',
+      reportBackStart
     );
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Report-back clarity does not approve staging, pilot, routing, exchange, sending, AI runtime, or PHI behavior."
+    const reportBackSource = caseProofPage.slice(reportBackStart, reportBackEnd);
+    expect(reportBackStart).toBeGreaterThanOrEqual(0);
+    expect(reportBackEnd).toBeGreaterThan(reportBackStart);
+    expect(reportBackSource).toContain("Five fixed choices persist only for the active synthetic workspace");
+    expect(reportBackSource).toContain('legend>Fixed clarity choices');
+    expect(reportBackSource).toContain('type="radio"');
+    expect(reportBackSource).toContain('type="submit"');
+    expect(reportBackSource).toContain("Save report-back");
+    expect(reportBackSource).toContain("Synthetic only. No free text, approval, decision, route, send, upload, exchange, AI, public link, production,");
+    expect(reportBackSource).not.toMatch(/<textarea\b|type=["'](?:text|file)["']|contentEditable|FormData/iu);
+    const reportBackPromptSource = caseProofPage.slice(
+      caseProofPage.indexOf("const caseProofReportBackPrompts"),
+      caseProofPage.indexOf("const caseProofReportBackChoiceLabels")
     );
+    expect(reportBackPromptSource.match(/key: "[^"]+"/g)).toHaveLength(5);
+    for (const field of [
+      "workflowClarity",
+      "packetEvidenceClarity",
+      "missingInformationClarity",
+      "routeOwnerClarity",
+      "trialReadoutClarity"
+    ]) {
+      expect(reportBackPromptSource).toContain(`key: "${field}"`);
+    }
+    expect(caseProofPage).toContain('{ value: "unanswered", label: "Unanswered" }');
+    expect(caseProofPage).toContain('{ value: "clear", label: "Clear" }');
+    expect(caseProofPage).toContain('{ value: "needs_follow_up", label: "Needs follow-up" }');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial Readiness Questions");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       'id="caseproof-trial-readiness-questions"'
@@ -1610,7 +1631,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(source).toContain('aria-label="Staging And Pilot Review to gates and setup"');
     expect(source).toContain("Continue to Gates/Setup");
     expect(source).not.toMatch(
-      /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|serviceWorker|localStorage|sessionStorage|onSubmit|FormData|createCase|updateCase|deleteCase|createPatient|updatePatient|deletePatient)\b/u
+      /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|serviceWorker|localStorage|sessionStorage|FormData|createCase|updateCase|deleteCase|createPatient|updatePatient|deletePatient)\b/u
     );
   });
 

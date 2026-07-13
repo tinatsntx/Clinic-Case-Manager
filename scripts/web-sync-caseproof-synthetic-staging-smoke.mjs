@@ -22,6 +22,14 @@ const INVITE_PREVIEW_PATH = `${WORKSPACE_PATH}/invite-preview`;
 const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
 const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
+const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
+const REPORT_BACK_CHOICES = {
+  workflowClarity: "clear",
+  packetEvidenceClarity: "needs_follow_up",
+  missingInformationClarity: "clear",
+  routeOwnerClarity: "needs_follow_up",
+  trialReadoutClarity: "clear"
+};
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -92,15 +100,18 @@ export function buildSyntheticStagingSmokePlan(inputEnv = process.env) {
       "health",
       "web production load",
       "OIDC PKCE viewer/operator/admin",
+      "OIDC PKCE same-actor viewer identity override",
       "synthetic-only OIDC MFA runtime posture",
       "synthetic-only seeded cases",
       "viewer/operator/admin role matrix and metadata-only audit",
       "operator workspace and onboarding",
       "actor-scoped synthetic case summaries",
-      "operator packet review GET/PUT/stale-ETag",
-      "viewer packet review write denial",
+      "report-back prerequisite gate",
+      "operator packet review exact 3x5 checkpoints",
+      "operator report-back default/PUT/stale-ETag",
+      "same-actor viewer report-back exact GET and PUT denial",
       "closed invite methods",
-      "cross-actor packet review isolation and reset"
+      "cross-actor packet/report-back isolation and reset"
     ]
   };
 }
@@ -113,7 +124,7 @@ export function createPkcePair(random = randomBytes) {
   };
 }
 
-export function buildAuthorizationUrl(plan, metadata, role, pkce) {
+export function buildAuthorizationUrl(plan, metadata, role, pkce, identityRole) {
   const url = new URL(metadata.authorization_endpoint);
   url.search = new URLSearchParams({
     response_type: "code",
@@ -127,6 +138,9 @@ export function buildAuthorizationUrl(plan, metadata, role, pkce) {
     code_challenge_method: "S256",
     role
   }).toString();
+  if (identityRole !== undefined) {
+    url.searchParams.set("identity_role", identityRole);
+  }
   return url;
 }
 
@@ -181,7 +195,13 @@ function hasForbiddenAuditKey(value, forbiddenKeys) {
   );
 }
 
-export async function acquireSyntheticOidcToken(plan, role, fetchImpl = globalThis.fetch, createPkce = createPkcePair) {
+export async function acquireSyntheticOidcToken(
+  plan,
+  role,
+  fetchImpl = globalThis.fetch,
+  createPkce = createPkcePair,
+  identityRole
+) {
   const discovery = await request(fetchImpl, `${plan.issuer.toString().replace(/\/$/u, "")}/.well-known/openid-configuration`);
   expectStatus(discovery, 200, "OIDC discovery");
   const metadata = discovery.json;
@@ -189,7 +209,7 @@ export async function acquireSyntheticOidcToken(plan, role, fetchImpl = globalTh
   requireCondition(typeof metadata?.authorization_endpoint === "string" && typeof metadata?.token_endpoint === "string", "OIDC discovery was incomplete.");
 
   const pkce = createPkce();
-  const authorize = buildAuthorizationUrl(plan, metadata, role, pkce);
+  const authorize = buildAuthorizationUrl(plan, metadata, role, pkce, identityRole);
   const completeAuthorize = new URL(authorize);
   completeAuthorize.pathname = `${completeAuthorize.pathname.replace(/\/$/u, "")}/complete`;
   const completed = await request(fetchImpl, completeAuthorize, { redirect: "manual", headers: { Accept: "text/html" } });
@@ -254,6 +274,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   const checks = [];
   const failures = [];
   let operatorToken;
+  let sameActorViewerToken;
   let workspaceId;
   let operatorSummaryIds = [];
   let operatorReviewProgress;
@@ -288,6 +309,23 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       assertActor(actor, role);
     }
     operatorToken = tokens.operator;
+  });
+
+  await check("OIDC PKCE same-actor viewer identity override", async () => {
+    sameActorViewerToken = await acquireSyntheticOidcToken(
+      plan,
+      "viewer",
+      fetchImpl,
+      createPkcePair,
+      "operator"
+    );
+    const actor = await authenticatedRequest(fetchImpl, plan, sameActorViewerToken, "/v1/me");
+    assertActor(actor, "viewer");
+    requireCondition(
+      actor.json?.id === "synthetic-operator-staff" &&
+        actor.json?.email === "operator.synthetic@example.invalid",
+      "Same-actor viewer token did not retain the allowlisted operator synthetic identity."
+    );
   });
 
   await check("synthetic-only OIDC MFA runtime posture", async () => {
@@ -437,7 +475,17 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
   });
 
-  await check("operator packet review GET/PUT/stale-ETag", async () => {
+  await check("report-back prerequisite gate", async () => {
+    requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for report-back prerequisite checks.");
+    const result = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
+    expectStatus(result, 409, "Report-back before packet review completion");
+    requireCondition(
+      result.json?.error === "report_back_prerequisite_required",
+      "Report-back before packet review completion did not return the prerequisite error."
+    );
+  });
+
+  await check("operator packet review exact 3x5 checkpoints", async () => {
     requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for packet review.");
     const current = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
     expectStatus(current, 200, "Operator packet review progress read");
@@ -456,37 +504,39 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         ),
       "Operator packet review progress was not an empty actor-scoped set."
     );
-    operatorReviewProgress = current.json.progress[0];
-    const initialEtag = `"${workspaceId}:${operatorReviewProgress.summaryId}:${operatorReviewProgress.revision}"`;
-    const completedCheckpointIds = REVIEW_CHECKPOINTS.slice(0, 2);
-    const saved = await authenticatedRequest(
-      fetchImpl,
-      plan,
-      operatorToken,
-      `${REVIEW_PROGRESS_PATH}/${operatorReviewProgress.summaryId}`,
-      {
-      method: "PUT",
-      headers: { "If-Match": initialEtag },
-      body: JSON.stringify({ completedCheckpointIds })
-      }
-    );
-    expectStatus(saved, 200, "Operator packet review progress save");
-    requireCondition(
-      saved.json?.progress?.completedCheckpointIds?.join(",") === completedCheckpointIds.join(",") &&
-        saved.json.progress.revision === 1 &&
-        saved.response.headers.get("etag") === `"${workspaceId}:${operatorReviewProgress.summaryId}:1"`,
-      "Operator packet review progress did not return the persisted revision ETag."
-    );
+    for (const entry of current.json.progress) {
+      const initialEtag = `"${workspaceId}:${entry.summaryId}:${entry.revision}"`;
+      const saved = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        operatorToken,
+        `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": initialEtag },
+          body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS })
+        }
+      );
+      expectStatus(saved, 200, "Operator packet review progress save");
+      requireCondition(
+        saved.json?.progress?.workspaceId === workspaceId &&
+          saved.json.progress.summaryId === entry.summaryId &&
+          saved.json.progress.completedCheckpointIds?.join(",") === REVIEW_CHECKPOINTS.join(",") &&
+          saved.json.progress.revision === 1 &&
+          saved.response.headers.get("etag") === `"${workspaceId}:${entry.summaryId}:1"`,
+        "Operator packet review progress did not persist the exact five-checkpoint set."
+      );
+    }
 
     const stale = await authenticatedRequest(
       fetchImpl,
       plan,
       operatorToken,
-      `${REVIEW_PROGRESS_PATH}/${operatorReviewProgress.summaryId}`,
+      `${REVIEW_PROGRESS_PATH}/${current.json.progress[0].summaryId}`,
       {
       method: "PUT",
-      headers: { "If-Match": initialEtag },
-      body: JSON.stringify({ completedCheckpointIds: ["intake", "evidence", "missing"] })
+      headers: { "If-Match": `"${workspaceId}:${current.json.progress[0].summaryId}:0"` },
+      body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS.slice(0, 4) })
       }
     );
     expectStatus(stale, 412, "Stale packet review progress save");
@@ -495,26 +545,104 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     const persisted = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
     expectStatus(persisted, 200, "Operator packet review progress reload");
     requireCondition(
-      persisted.json?.progress?.[0]?.completedCheckpointIds?.join(",") === "intake,evidence" &&
-        persisted.json.progress[0].revision === 1,
-      "Operator packet review progress was not preserved after the stale write."
+      persisted.json?.progress?.length === 3 &&
+        persisted.json.progress.every(
+          (entry, index) =>
+            entry.summaryId === current.json.progress[index].summaryId &&
+            entry.completedCheckpointIds.join(",") === REVIEW_CHECKPOINTS.join(",") &&
+            entry.revision === 1
+        ),
+      "Operator packet review progress was not preserved as the exact 3x5 set after the stale write."
+    );
+    operatorReviewProgress = persisted.json.progress[0];
+  });
+
+  await check("operator report-back default/PUT/stale-ETag", async () => {
+    requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for report-back.");
+    const current = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
+    expectStatus(current, 200, "Operator report-back default read");
+    const defaultReportBack = current.json?.reportBack;
+    const expectedDefaultReportBack = {
+      workspaceId,
+      workflowClarity: "unanswered",
+      packetEvidenceClarity: "unanswered",
+      missingInformationClarity: "unanswered",
+      routeOwnerClarity: "unanswered",
+      trialReadoutClarity: "unanswered",
+      revision: 0
+    };
+    requireCondition(
+      JSON.stringify(defaultReportBack) === JSON.stringify(expectedDefaultReportBack) &&
+        current.response.headers.get("etag") === `"${workspaceId}:0"`,
+      "Operator report-back default was not all unanswered at revision zero."
+    );
+    const initialEtag = `"${workspaceId}:0"`;
+    const saved = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH, {
+      method: "PUT",
+      headers: { "If-Match": initialEtag },
+      body: JSON.stringify(REPORT_BACK_CHOICES)
+    });
+    expectStatus(saved, 200, "Operator report-back save");
+    requireCondition(
+      JSON.stringify(saved.json?.reportBack) === JSON.stringify({
+        workspaceId,
+        ...REPORT_BACK_CHOICES,
+        revision: 1
+      }) && saved.response.headers.get("etag") === `"${workspaceId}:1"`,
+      "Operator report-back did not persist the exact five-choice DTO and revision ETag."
+    );
+
+    const stale = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH, {
+      method: "PUT",
+      headers: { "If-Match": initialEtag },
+      body: JSON.stringify({ ...REPORT_BACK_CHOICES, trialReadoutClarity: "needs_follow_up" })
+    });
+    expectStatus(stale, 412, "Stale report-back save");
+    requireCondition(stale.json?.error === "precondition_failed", "Stale report-back save did not fail on its old ETag.");
+
+    const persisted = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
+    expectStatus(persisted, 200, "Operator report-back reload");
+    requireCondition(
+      JSON.stringify(persisted.json?.reportBack) === JSON.stringify({
+        workspaceId,
+        ...REPORT_BACK_CHOICES,
+        revision: 1
+      }) && persisted.response.headers.get("etag") === `"${workspaceId}:1"`,
+      "Operator report-back truth changed after the stale write."
     );
   });
 
-  await check("viewer packet review write denial", async () => {
-    requireCondition(Boolean(workspaceId && operatorReviewProgress), "Operator packet review progress was unavailable for viewer denial.");
-    const result = await authenticatedRequest(
+  await check("same-actor viewer report-back exact GET and PUT denial", async () => {
+    requireCondition(
+      Boolean(workspaceId && operatorReviewProgress && sameActorViewerToken),
+      "Operator report-back or same-actor viewer token was unavailable for read-only proof."
+    );
+    const expectedReportBack = {
+      workspaceId,
+      ...REPORT_BACK_CHOICES,
+      revision: 1
+    };
+    const persisted = await authenticatedRequest(fetchImpl, plan, sameActorViewerToken, REPORT_BACK_PATH);
+    expectStatus(persisted, 200, "Same-actor viewer report-back read");
+    requireCondition(
+      JSON.stringify(persisted.json?.reportBack) === JSON.stringify(expectedReportBack) &&
+        persisted.response.headers.get("etag") === `"${workspaceId}:1"`,
+      "Same-actor viewer did not receive the exact persisted report-back DTO and revision ETag."
+    );
+
+    const denied = await authenticatedRequest(
       fetchImpl,
       plan,
-      tokens.viewer,
-      `${REVIEW_PROGRESS_PATH}/${operatorReviewProgress.summaryId}`,
+      sameActorViewerToken,
+      REPORT_BACK_PATH,
       {
       method: "PUT",
-      headers: { "If-Match": `"${workspaceId}:${operatorReviewProgress.summaryId}:1"` },
-      body: JSON.stringify({ completedCheckpointIds: ["intake"] })
+      headers: { "If-Match": `"${workspaceId}:1"` },
+      body: JSON.stringify({ ...REPORT_BACK_CHOICES, workflowClarity: "needs_follow_up" })
       }
     );
-    expectStatus(result, 403, "Viewer packet review progress write denial");
+    expectStatus(denied, 403, "Same-actor viewer report-back write denial");
+    requireCondition(denied.json?.error === "insufficient_role", "Same-actor viewer write did not fail on role enforcement.");
   });
 
   await check("closed invite methods", async () => {
@@ -524,7 +652,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     }
   });
 
-  await check("cross-actor packet review isolation and reset", async () => {
+  await check("cross-actor packet/report-back isolation and reset", async () => {
     requireCondition(typeof workspaceId === "string", "Operator workspace was unavailable for isolation checks.");
     const viewer = await authenticatedRequest(fetchImpl, plan, tokens.viewer, WORKSPACE_PATH);
     expectStatus(viewer, 200, "Viewer workspace isolation");
@@ -540,6 +668,10 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     expectStatus(viewerReview, 404, "Viewer cross-actor packet review isolation");
     const adminReview = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
     expectStatus(adminReview, 404, "Admin cross-actor packet review isolation");
+    const viewerReportBack = await authenticatedRequest(fetchImpl, plan, tokens.viewer, REPORT_BACK_PATH);
+    expectStatus(viewerReportBack, 404, "Viewer cross-actor report-back isolation");
+    const adminReportBack = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
+    expectStatus(adminReportBack, 404, "Admin cross-actor report-back isolation");
 
     const adminCreate = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH, {
       method: "POST"
@@ -596,6 +728,12 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         ),
       "Independent actor packet review progress crossed workspace scope."
     );
+    const adminReportBackBeforePrerequisite = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
+    expectStatus(adminReportBackBeforePrerequisite, 409, "Admin independent report-back prerequisite");
+    requireCondition(
+      adminReportBackBeforePrerequisite.json?.error === "report_back_prerequisite_required",
+      "Admin report-back read did not remain scoped to its incomplete workspace."
+    );
     const adminCrossActorWrite = await authenticatedRequest(
       fetchImpl,
       plan,
@@ -645,6 +783,8 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
     const adminReviewAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
     expectStatus(adminReviewAfterReset, 404, "Admin packet review progress after own reset");
+    const adminReportBackAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
+    expectStatus(adminReportBackAfterReset, 404, "Admin report-back after own reset");
 
     const operatorWorkspace = await authenticatedRequest(fetchImpl, plan, operatorToken, WORKSPACE_PATH);
     expectStatus(operatorWorkspace, 200, "Operator workspace retained after cross-actor reset attempts");
@@ -671,6 +811,8 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       );
       const reviewAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
       expectStatus(reviewAfterReset, 404, "Operator packet review progress after reset");
+      const reportBackAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
+      expectStatus(reportBackAfterReset, 404, "Operator report-back after reset");
       checks.push("workspace reset");
     } catch (error) {
       failures.push(error instanceof Error ? `workspace reset: ${error.message}` : "workspace reset: failed");

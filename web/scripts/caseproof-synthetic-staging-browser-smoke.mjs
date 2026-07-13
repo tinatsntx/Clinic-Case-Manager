@@ -26,36 +26,48 @@ const REVIEW_CHECKPOINT_LABELS = [
 const SELF_GUIDED_EVALUATION_STEPS = [
   [
     1,
+    "Trial Readiness Questions",
+    "CaseProof trial readiness questions",
     "Trial Readiness Questions to evaluation handoff",
     "Continue to Trial Evaluation",
     "CaseProof trial evaluation section"
   ],
   [
     2,
+    "Trial Evaluation",
+    "CaseProof trial evaluation section",
     "Trial Evaluation to scorecard handoff",
     "Continue to Trial Evaluation Scorecard",
     "CaseProof trial evaluation scorecard section"
   ],
   [
     3,
+    "Trial Evaluation Scorecard",
+    "CaseProof trial evaluation scorecard section",
     "Trial Evaluation Scorecard to worksheet handoff",
     "Continue to Trial Review Worksheet",
     "CaseProof trial review worksheet section"
   ],
   [
     4,
+    "Trial Review Worksheet",
+    "CaseProof trial review worksheet section",
     "Trial Review Worksheet to self-guided review handoff",
     "Continue to Self-Guided Review",
     "CaseProof self-guided review section"
   ],
   [
     5,
+    "Self-Guided Review",
+    "CaseProof self-guided review section",
     "Self-Guided Review to readout handoff",
     "Continue to Review-To-Readout Handoff",
     "CaseProof review to readout handoff section"
   ],
   [
     6,
+    "Review-To-Readout Handoff",
+    "CaseProof review to readout handoff section",
     "Review-To-Readout Handoff to Trial Readout",
     "Continue to Trial Readout",
     "CaseProof trial readout section"
@@ -116,7 +128,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "actor-scoped workspace create and reset",
       "selected actor-scoped packet evidence drill-in",
       "persisted onboarding reload",
-      "onboarding-to-packet-review handoff continuation",
+      "single runtime continuation through the persisted trial lifecycle",
       "persisted packet review reload and resume",
       "workspace review queue progress and continuation",
       "synthetic workspace Trial Readout",
@@ -166,6 +178,39 @@ async function waitForEnabled(locator) {
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
   }
   throw new Error("Browser control did not become enabled.");
+}
+
+async function runNavigationOnlyAction(page, action, target, assertionLabel) {
+  const mutationRequests = [];
+  const recordMutation = (request) => {
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
+      const url = new URL(request.url());
+      mutationRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
+    }
+  };
+  const before = await page.evaluate(() => ({
+    url: window.location.href,
+    historyState: window.history.state,
+    localStorage: Object.fromEntries(Object.entries(localStorage)),
+    sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
+  }));
+  page.on("request", recordMutation);
+  try {
+    await (await waitForEnabled(action)).click();
+    await waitForVisible(target);
+    await waitForFocused(target);
+  } finally {
+    page.off("request", recordMutation);
+  }
+  const after = await page.evaluate(() => ({
+    url: window.location.href,
+    historyState: window.history.state,
+    localStorage: Object.fromEntries(Object.entries(localStorage)),
+    sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
+  }));
+  assert.deepEqual(mutationRequests, [], `${assertionLabel} attempted a mutation request.`);
+  assert.deepEqual(after, before, `${assertionLabel} changed URL, history, or browser storage.`);
+  await assertNoHorizontalOverflow(page, target);
 }
 
 async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
@@ -234,6 +279,7 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
     }
   };
   const locationBeforeRun = page.url();
+  const historyStateBeforeRun = await page.evaluate(() => window.history.state);
   const storageBeforeRun = await page.evaluate(() => ({
     localStorage: Object.fromEntries(Object.entries(localStorage)),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
@@ -241,22 +287,38 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
   page.on("request", recordMutation);
   try {
     stage.value = `saved all-clear trial readiness continuation ${viewportLabel}`;
-    const synthesis = page.getByRole("region", { name: "Saved trial report-back synthesis", exact: true });
-    const continuation = synthesis.getByRole("button", {
-      name: "Open Trial Readiness Questions",
+    const workspace = page.getByLabel("Synthetic workspace runtime", { exact: true });
+    const continuation = workspace.getByRole("button", {
+      name: "Start self-guided evaluation",
       exact: true
     });
-    await (await waitForVisible(continuation)).click();
     const readinessQuestions = page.getByRole("region", {
       name: "CaseProof trial readiness questions",
       exact: true
     });
-    await waitForVisible(readinessQuestions);
-    await waitForFocused(readinessQuestions);
-    await assertNoHorizontalOverflow(page);
+    await runNavigationOnlyAction(
+      page,
+      continuation,
+      readinessQuestions,
+      `Start self-guided evaluation ${viewportLabel}`
+    );
 
-    for (const [step, continuationLabel, actionLabel, targetLabel] of SELF_GUIDED_EVALUATION_STEPS) {
+    for (const [
+      step,
+      activeStepLabel,
+      activeTargetLabel,
+      continuationLabel,
+      actionLabel,
+      nextTargetLabel
+    ] of SELF_GUIDED_EVALUATION_STEPS) {
       stage.value = `self-guided evaluation step ${step} ${viewportLabel}`;
+      const activeTarget = page.getByRole("region", { name: activeTargetLabel, exact: true });
+      await runNavigationOnlyAction(
+        page,
+        workspace.getByRole("button", { name: `Continue ${activeStepLabel}`, exact: true }),
+        activeTarget,
+        `Resume ${activeStepLabel} ${viewportLabel}`
+      );
       const stepContinuation = page.getByRole("region", { name: continuationLabel, exact: true });
       await waitForVisible(
         stepContinuation.getByText(`Self-guided evaluation | Step ${step} of 6`, { exact: true })
@@ -270,7 +332,7 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
       assert.equal(await progress.getAttribute("max"), "6");
       await assertNoHorizontalOverflow(page, stepContinuation);
       await stepContinuation.getByRole("button", { name: actionLabel, exact: true }).click();
-      const target = page.getByRole("region", { name: targetLabel, exact: true });
+      const target = page.getByRole("region", { name: nextTargetLabel, exact: true });
       await waitForVisible(target);
       await waitForFocused(target);
       await assertNoHorizontalOverflow(page, target);
@@ -289,6 +351,15 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
     assert.equal(await completedProgress.getAttribute("value"), "6");
     assert.equal(await completedProgress.getAttribute("max"), "6");
     await assertNoHorizontalOverflow(page, completedReadout);
+    const navigator = page.getByRole("region", { name: "CaseProof module sections", exact: true });
+    await navigator.getByRole("button", { name: "Trial Readiness Questions", exact: true }).click();
+    await waitForFocused(readinessQuestions);
+    await runNavigationOnlyAction(
+      page,
+      workspace.getByRole("button", { name: "Open Trial Readout", exact: true }),
+      completedReadout,
+      `Open completed Trial Readout ${viewportLabel}`
+    );
   } finally {
     page.off("request", recordMutation);
   }
@@ -299,6 +370,11 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
   }));
   assert.deepEqual(mutationRequests, [], "Self-guided evaluation attempted a mutation request.");
   assert.equal(page.url(), locationBeforeRun, "Self-guided evaluation changed the browser URL.");
+  assert.deepEqual(
+    await page.evaluate(() => window.history.state),
+    historyStateBeforeRun,
+    "Self-guided evaluation changed browser history."
+  );
   assert.deepEqual(storageAfterRun, storageBeforeRun, "Self-guided evaluation changed browser storage.");
 }
 
@@ -560,37 +636,18 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(workspace.getByText("Workspace active", { exact: true }));
     stage.value = "operator onboarding continuation";
     await waitForVisible(page.getByLabel("Synthetic workspace onboarding progress").getByText("0 of 4 complete", { exact: true }));
-    const onboardingContinuationUrl = page.url();
-    const onboardingContinuationStorage = await page.evaluate(() => ({
-      localStorage: Object.fromEntries(Object.entries(localStorage)),
-      sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
-    }));
     const continueOnboarding = workspace.getByRole("button", { name: "Continue onboarding", exact: true });
-    await (await waitForEnabled(continueOnboarding)).click();
     const gettingStarted = page.getByRole("region", {
       name: "CaseProof getting started checklist",
       exact: true
     });
+    await runNavigationOnlyAction(
+      page,
+      continueOnboarding,
+      gettingStarted,
+      "Continue onboarding"
+    );
     await waitForVisible(gettingStarted.getByRole("heading", { name: "Getting Started", exact: true }));
-    await page.waitForFunction(
-      () => document.activeElement?.getAttribute("aria-label") === "CaseProof getting started checklist",
-      undefined,
-      { timeout: ACTION_TIMEOUT_MS }
-    );
-    assert.equal(
-      await gettingStarted.evaluate((element) => element === document.activeElement),
-      true,
-      "Continue onboarding did not focus the existing Getting Started checklist."
-    );
-    assert.equal(page.url(), onboardingContinuationUrl, "Continue onboarding changed the browser URL.");
-    assert.deepEqual(
-      await page.evaluate(() => ({
-        localStorage: Object.fromEntries(Object.entries(localStorage)),
-        sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
-      })),
-      onboardingContinuationStorage,
-      "Continue onboarding changed browser storage."
-    );
     await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
     assert.equal(
       await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
@@ -856,18 +913,17 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(onboardingHandoff);
     await waitForVisible(onboardingHandoff.getByText("SYN-TRIAL-001 | Intake", { exact: true }));
     const continuePacketReview = workspace.getByRole("button", { name: "Continue packet review", exact: true });
-    await (await waitForEnabled(continuePacketReview)).click();
-    await waitForVisible(reloadedGuidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
     const guidedReviewHeading = reloadedGuidedReview.getByRole("heading", {
       name: "Confirm the synthetic clinic, lab, case type, and intake stage.",
       exact: true
     });
-    await waitForVisible(guidedReviewHeading);
-    assert.equal(
-      await guidedReviewHeading.evaluate((element) => element === document.activeElement),
-      true,
-      "Completed runtime continuation did not focus the active guided review heading."
+    await runNavigationOnlyAction(
+      page,
+      continuePacketReview,
+      guidedReviewHeading,
+      "Continue packet review"
     );
+    await waitForVisible(reloadedGuidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
     assert.equal(
       await reloadedGuidedReview
         .getByRole("button", { name: "Open guided step 1: Intake", exact: true })
@@ -888,8 +944,17 @@ async function runOperatorJourney(page, stage) {
     await recordAllSelectedPacketCheckpoints(page, stage, "SYN-TRIAL-003");
     await waitForVisible(reviewQueue.getByText("15 of 15 recorded", { exact: true }));
     await waitForVisible(reviewQueue.getByText("3 of 3 fully reviewed", { exact: true }));
-    stage.value = "persist fixed-choice trial report-back";
-    const reportBack = await openTrialReportBack(page);
+    stage.value = "runtime continuation to fixed-choice trial report-back";
+    const reportBack = page.getByRole("region", {
+      name: "CaseProof trial report-back checklist",
+      exact: true
+    });
+    await runNavigationOnlyAction(
+      page,
+      workspace.getByRole("button", { name: "Continue report-back", exact: true }),
+      reportBack,
+      "Continue report-back"
+    );
     await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
     const reportBackChoices = [
       ["Synthetic workflow entry", "Needs follow-up"],
@@ -998,16 +1063,28 @@ async function runOperatorJourney(page, stage) {
       name: "CaseProof trial readout section",
       exact: true
     });
-    for (const [actionLabel, targetLabel, packetLabel] of [
+    for (const [index, [actionLabel, targetLabel, packetLabel]] of [
       ["Review workflow entry", "CaseProof synthetic trial workbench", "SYN-TRIAL-001"],
       ["Review packet evidence", "CaseProof case packets section", "SYN-TRIAL-001"],
       ["Review missing information", "CaseProof missing info section", "SYN-TRIAL-001"],
       ["Review route and owner posture", "CaseProof external exchange drafts section", "SYN-TRIAL-002"],
       ["Review trial readout", "CaseProof trial readout section", "SYN-TRIAL-003"]
-    ]) {
+    ].entries()) {
       stage.value = `${actionLabel} follow-up action at 320px`;
-      await followUpWorklist.getByRole("button", { name: actionLabel, exact: true }).click();
       const target = page.getByRole("region", { name: targetLabel, exact: true });
+      if (index === 0) {
+        await runNavigationOnlyAction(
+          page,
+          workspace.getByRole("button", {
+            name: "Continue with Synthetic workflow entry",
+            exact: true
+          }),
+          target,
+          "Continue saved follow-up"
+        );
+      } else {
+        await followUpWorklist.getByRole("button", { name: actionLabel, exact: true }).click();
+      }
       stage.value = `${actionLabel} target visibility at 320px`;
       await waitForVisible(target);
       stage.value = `${actionLabel} target focus at 320px`;
@@ -1303,6 +1380,11 @@ async function runViewerJourney(page, stage) {
   await openCaseProof(page, stage);
   await assertNoHorizontalOverflow(page);
   const caseProofView = page.getByRole("group", { name: "CaseProof view" });
+  assert.equal(
+    await page.getByRole("region", { name: "CaseProof module sections", exact: true }).count(),
+    0,
+    "The Reference catalogue was rendered in the viewer's default Trial view."
+  );
   await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
   await assertCaseProofReferenceReadiness(page, stage);
   await assertNoHorizontalOverflow(page);

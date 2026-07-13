@@ -477,9 +477,18 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Record packet evidence as reviewed");
     expect(runner).toContain("2 of 5 recorded");
     expect(runner).toContain("Viewer onboarding controls were not disabled.");
+    expect(runner).toContain("Continue report-back");
+    expect(runner).toContain("Continue with Synthetic workflow entry");
+    expect(runner).toContain("Start self-guided evaluation");
+    expect(runner).toContain("Continue ${activeStepLabel}");
+    expect(runner).toContain("Open Trial Readout");
+    expect(runner).toContain("runNavigationOnlyAction");
+    expect(runner).toContain("changed URL, history, or browser storage");
+    expect(runner).toContain("The Reference catalogue was rendered in the viewer's default Trial view.");
     expect(runner).toContain("Self-guided evaluation | Step ${step} of 6");
     expect(runner).toContain("Self-guided evaluation complete");
     expect(runner).toContain("Self-guided evaluation attempted a mutation request.");
+    expect(runner).toContain("Self-guided evaluation changed browser history.");
     expect(runner).toContain("Self-guided evaluation changed browser storage.");
     expect(runner).toContain("Internal synthetic invite simulation");
     expect(runner).toContain("Browser attempted a request outside the isolated loopback stack.");

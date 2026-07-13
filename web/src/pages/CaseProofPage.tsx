@@ -160,6 +160,32 @@ type CaseProofTrialReportBackDraftState = {
   choices: CaseProofSyntheticTrialReportBackChoices;
 };
 
+type CaseProofTrialWorkspaceContinuation =
+  | { kind: "blocked"; label: string; disabled: true }
+  | {
+      kind:
+        | "open_demo"
+        | "open_onboarding"
+        | "continue_packet_review"
+        | "open_report_back"
+        | "start_evaluation"
+        | "open_readout";
+      label: string;
+      disabled: boolean;
+    }
+  | {
+      kind: "open_follow_up";
+      label: string;
+      disabled: boolean;
+      itemKey: keyof CaseProofSyntheticTrialReportBackChoices;
+    }
+  | {
+      kind: "resume_evaluation";
+      label: string;
+      disabled: boolean;
+      targetId: string;
+    };
+
 type CaseProofTrialCaseSummaryRuntimeState =
   | {
       status: "unavailable" | "loading" | "no_workspace" | "error";
@@ -1756,31 +1782,113 @@ export function CaseProofPage({
         };
     }
   })();
-  const workspaceContinuation: { label: string; disabled: boolean } = (() => {
+  const workspaceContinuation: CaseProofTrialWorkspaceContinuation = (() => {
+    const continuationBusy =
+      trialWorkspaceRuntimeBusy ||
+      onboardingProgressBusy ||
+      trialReviewProgressBusy ||
+      reportBackBusy;
+    if (!syntheticWorkbenchReady) {
+      return { kind: "blocked", label: "Workspace summaries unavailable", disabled: true };
+    }
     if (currentOnboardingProgressRuntime.status === "loading") {
-      return { label: "Checking trial progress", disabled: true };
+      return { kind: "blocked", label: "Checking trial progress", disabled: true };
     }
     if (currentOnboardingProgressRuntime.status === "unavailable") {
-      return { label: "Continue workspace", disabled: trialWorkspaceRuntimeBusy };
+      return { kind: "open_demo", label: "Continue workspace", disabled: continuationBusy };
     }
     if (currentOnboardingProgressRuntime.status !== "ready") {
-      return { label: "Onboarding progress unavailable", disabled: true };
+      return { kind: "blocked", label: "Onboarding progress unavailable", disabled: true };
     }
     if (onboardingCompletedCount < caseProofOnboardingSteps.length) {
-      return { label: "Continue onboarding", disabled: trialWorkspaceRuntimeBusy };
+      return { kind: "open_onboarding", label: "Continue onboarding", disabled: continuationBusy };
     }
     if (
       actorScopedTrialReviewProgressRuntime.status === "loading" ||
       actorScopedTrialCaseSummariesRuntime.status === "loading"
     ) {
-      return { label: "Checking trial progress", disabled: true };
+      return { kind: "blocked", label: "Checking trial progress", disabled: true };
     }
     if (!syntheticTrialReviewQueue) {
-      return { label: "Review progress unavailable", disabled: true };
+      return { kind: "blocked", label: "Review progress unavailable", disabled: true };
+    }
+    if (!syntheticTrialReviewQueue.allPacketsRecorded) {
+      return {
+        kind: "continue_packet_review",
+        label: "Continue packet review",
+        disabled: continuationBusy
+      };
+    }
+    if (
+      !syntheticTrialWorkspaceReadout ||
+      syntheticTrialWorkspaceReadout.recordedCheckpoints !== 15 ||
+      syntheticTrialWorkspaceReadout.fullyRecordedPackets !== 3 ||
+      !syntheticTrialWorkspaceReadout.allCheckpointsRecorded ||
+      syntheticTrialWorkspaceReadout.nextAction.kind !== "open_report_back"
+    ) {
+      return { kind: "blocked", label: "Review progress unavailable", disabled: true };
+    }
+    if (currentReportBackRuntime.status === "loading") {
+      return { kind: "blocked", label: "Checking report-back", disabled: true };
+    }
+    if (currentReportBackRuntime.status !== "ready") {
+      return {
+        kind: "open_report_back",
+        label: "Review report-back status",
+        disabled: continuationBusy
+      };
+    }
+    if (!persistedReportBackReadout) {
+      return { kind: "blocked", label: "Report-back unavailable", disabled: true };
+    }
+    if (!persistedReportBackReadout.persisted) {
+      return {
+        kind: "open_report_back",
+        label: "Continue report-back",
+        disabled: continuationBusy
+      };
+    }
+    if (
+      !trialFollowUpWorklist ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      trialFollowUpWorklist.workspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId ||
+      trialFollowUpWorklist.openItemCount !== trialFollowUpWorklist.items.length
+    ) {
+      return { kind: "blocked", label: "Saved follow-up unavailable", disabled: true };
+    }
+    const firstFollowUpItem = trialFollowUpWorklist.items[0];
+    if (firstFollowUpItem) {
+      return {
+        kind: "open_follow_up",
+        label: `Continue with ${firstFollowUpItem.label}`,
+        disabled: continuationBusy,
+        itemKey: firstFollowUpItem.key
+      };
+    }
+    const exactAllClear =
+      trialFollowUpWorklist.openItemCount === 0 &&
+      persistedReportBackReadout.answeredCount === 5 &&
+      persistedReportBackReadout.clearCount === 5 &&
+      persistedReportBackReadout.needsFollowUpCount === 0 &&
+      persistedReportBackReadout.unansweredCount === 0;
+    if (!exactAllClear || !syntheticTrialEvaluationRunScope) {
+      return { kind: "blocked", label: "Evaluation unavailable", disabled: true };
+    }
+    if (currentSyntheticTrialEvaluationRun?.status === "in_progress") {
+      return {
+        kind: "resume_evaluation",
+        label: `Continue ${currentSyntheticTrialEvaluationRun.activeStep.label}`,
+        disabled: continuationBusy,
+        targetId: currentSyntheticTrialEvaluationRun.activeStep.targetId
+      };
+    }
+    if (currentSyntheticTrialEvaluationRun?.status === "complete") {
+      return { kind: "open_readout", label: "Open Trial Readout", disabled: continuationBusy };
     }
     return {
-      label: syntheticTrialReviewQueue.allPacketsRecorded ? "Open Trial Readout" : "Continue packet review",
-      disabled: trialWorkspaceRuntimeBusy
+      kind: "start_evaluation",
+      label: "Start self-guided evaluation",
+      disabled: continuationBusy
     };
   })();
   const trialMilestoneMap: CaseProofSignal[] = [
@@ -4726,35 +4834,45 @@ export function CaseProofPage({
     }
   };
   const continueSyntheticTrialWorkspace = () => {
-    if (currentTrialWorkspaceRuntime.status !== "ready" || !syntheticWorkbenchReady) {
-      return;
-    }
     if (
-      currentOnboardingProgressRuntime.status === "ready" &&
-      onboardingCompletedCount < caseProofOnboardingSteps.length
-    ) {
-      setActiveModulePhase("start");
-      openModuleSection("caseproof-getting-started");
-      return;
-    }
-    if (
-      currentOnboardingProgressRuntime.status === "ready" &&
-      onboardingCompletedCount === caseProofOnboardingSteps.length &&
-      syntheticTrialReviewQueue
-    ) {
-      continueWorkspacePacketReview();
-      return;
-    }
-    if (
-      currentOnboardingProgressRuntime.status === "ready" &&
-      onboardingCompletedCount === caseProofOnboardingSteps.length
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      !syntheticWorkbenchReady ||
+      workspaceContinuation.disabled
     ) {
       return;
     }
-    if (currentOnboardingProgressRuntime.status !== "unavailable") {
-      return;
+
+    switch (workspaceContinuation.kind) {
+      case "open_demo":
+        openDemoFromEntryCue();
+        return;
+      case "open_onboarding":
+        setActiveModulePhase("start");
+        openModuleSection("caseproof-getting-started");
+        return;
+      case "continue_packet_review":
+        continueWorkspacePacketReview();
+        return;
+      case "open_report_back":
+        openTrialReportBackFromReadout();
+        return;
+      case "open_follow_up":
+        openTrialFollowUpWorkItem(workspaceContinuation.itemKey);
+        return;
+      case "start_evaluation":
+        startSyntheticTrialEvaluationRun();
+        return;
+      case "resume_evaluation":
+        setActiveModulePhase("review");
+        openModuleSection(workspaceContinuation.targetId);
+        return;
+      case "open_readout":
+        setActiveModulePhase("review");
+        openModuleSection("caseproof-trial-readout");
+        return;
+      default:
+        return;
     }
-    openDemoFromEntryCue();
   };
   const resetSyntheticTrialWorkspace = async () => {
     if (

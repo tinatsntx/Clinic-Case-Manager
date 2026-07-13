@@ -113,9 +113,10 @@ cd ..
 
 The standalone direct Playwright runner reuses the exact staging identity validation and allows browser requests only to `http://localhost:5174` and `http://localhost:8789`. It uses real synthetic OIDC/MFA and proves:
 
-- a 1440px operator journey through CaseProof readiness, actor-scoped workspace create/reset, persisted onboarding reload, the session-only five-step guided demo, Trial Readout, Staging And Pilot Review, Gates/Setup, Next Safe Action, and the closed internal invite preview;
+- a 1440px operator journey through CaseProof readiness, actor-scoped workspace create/reset, persisted onboarding reload, the single runtime continuation across onboarding, packet review, Report-Back, saved follow-up, and the session-only evaluation, plus Staging And Pilot Review, Gates/Setup, Next Safe Action, and the closed internal invite preview;
 - a 320px operator journey through the actor-scoped workbench, locked report-back prerequisites, persisted reload, fail-closed malformed-summary handling, and no horizontal overflow;
-- a 390px viewer journey with workspace writes absent, report-back read-only, onboarding controls disabled, and no horizontal overflow;
+- a 320px same-actor viewer journey through the same all-clear runtime continuation with workspace writes absent, report-back read-only, onboarding controls disabled, and no horizontal overflow;
+- unchanged URL, history, local storage, and session storage plus zero non-read requests for every navigation-only runtime continuation;
 - no unexpected app console error, page error, HTTP 5xx response, or request outside the isolated loopback stack.
 
 Chromium's own fixed resource-console line for expected local 4xx capability probes is ignored; relevant API behavior remains covered by the journey assertions and API smoke. The runner is headless, has no retry, emits fixed sanitized PASS/FAIL labels, and creates no screenshots, traces, videos, reports, or token-bearing artifacts. The production build deliberately keeps guided-demo progress session-only; only the separately gated canonical onboarding progress is expected to survive reload.

@@ -142,6 +142,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readiness Questions");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("startSyntheticTrialEvaluationRun");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue report-back");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue with ${firstFollowUpItem.label}");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Start self-guided evaluation");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('kind: "open_follow_up"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('kind: "resume_evaluation"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Self-guided evaluation | Step"
     );

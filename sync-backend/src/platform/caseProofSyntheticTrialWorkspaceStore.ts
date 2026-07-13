@@ -3,7 +3,7 @@ export interface CaseProofSyntheticTrialWorkspaceRecord {
   accountKind: "demo";
   environment: "demo";
   synthetic: true;
-  membershipRole: "owner";
+  membershipRole: "owner" | "operator";
 }
 
 export const CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT = 3;
@@ -43,6 +43,59 @@ export type CaseProofSyntheticTrialWorkspaceResetResult =
   | { status: "reset" }
   | { status: "not_found" }
   | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export const CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES = [
+  "pending",
+  "accepted",
+  "revoked"
+] as const;
+
+export type CaseProofSyntheticTrialInvitationStatus =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES)[number];
+
+export interface CaseProofSyntheticTrialInvitationRecord {
+  invitationId: string;
+  workspaceId: string;
+  status: CaseProofSyntheticTrialInvitationStatus;
+  participantRole: "operator";
+  delivery: "manual_code_only";
+  publicLink: "disabled";
+  createdAt: string;
+  acceptedAt: string | null;
+}
+
+export type CaseProofSyntheticTrialInvitationLookupResult =
+  | { status: "ready"; invitation: CaseProofSyntheticTrialInvitationRecord | null }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialInvitationCreateResult =
+  | {
+      status: "created";
+      invitation: CaseProofSyntheticTrialInvitationRecord;
+      claimCode: string;
+    }
+  | { status: "not_found" }
+  | { status: "stale" }
+  | { status: "already_exists" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialInvitationRevokeResult =
+  | { status: "revoked" }
+  | { status: "not_found" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialInvitationAcceptResult =
+  | { status: "accepted"; workspace: CaseProofSyntheticTrialWorkspaceRecord }
+  | { status: "not_found" }
+  | { status: "already_active" }
+  | { status: "already_accepted" }
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
@@ -152,6 +205,21 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     actorId: string,
     expectedWorkspaceId: string
   ): Promise<CaseProofSyntheticTrialWorkspaceResetResult>;
+  getInvitationForOwnerActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialInvitationLookupResult>;
+  createInvitationForOwnerActor?(
+    actorId: string,
+    expectedWorkspaceId: string
+  ): Promise<CaseProofSyntheticTrialInvitationCreateResult>;
+  revokeInvitationForOwnerActor?(
+    actorId: string,
+    expectedInvitationId: string
+  ): Promise<CaseProofSyntheticTrialInvitationRevokeResult>;
+  acceptInvitationForActor?(
+    actorId: string,
+    claimCode: string
+  ): Promise<CaseProofSyntheticTrialInvitationAcceptResult>;
   getOnboardingProgressForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialOnboardingProgressLookupResult>;

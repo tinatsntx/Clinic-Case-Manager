@@ -4,6 +4,8 @@ import { ApiError, createApiClient } from "./client";
 const path = "http://test.local/v1/caseproof/synthetic-trial-workspace";
 const onboardingProgressPath = `${path}/onboarding-progress`;
 const invitePreviewPath = `${path}/invite-preview`;
+const invitationPath = `${path}/invitation`;
+const acceptInvitationPath = "http://test.local/v1/caseproof/synthetic-trial-invitations/accept";
 const caseSummariesPath = `${path}/case-summaries`;
 const reviewProgressPath = `${path}/review-progress`;
 const reportBackPath = `${path}/report-back`;
@@ -36,6 +38,23 @@ const invitePreview = {
   uploads: "excluded",
   exchange: "excluded",
   aiRuntime: "excluded"
+} as const;
+
+const invitation = {
+  invitationId: "33333333-3333-4333-8333-333333333333",
+  workspaceId: workspace.workspaceId,
+  status: "pending",
+  participantRole: "operator",
+  delivery: "manual_code_only",
+  publicLink: "disabled",
+  createdAt: "2026-07-13T12:00:00.000Z",
+  acceptedAt: null
+} as const;
+
+const claimCode = "CPTRIAL-AAAAAAAAAAAAAAAAAAAAAAAA";
+const participantWorkspace = {
+  ...workspace,
+  membershipRole: "operator"
 } as const;
 
 const caseSummaries = [
@@ -155,6 +174,115 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       workspaceId: null,
       preview: null
     });
+  });
+
+  it("gets, creates, and revokes the owner invitation with exact envelopes and request guards", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { invitation }))
+      .mockResolvedValueOnce(response(201, { invitation, claimCode }))
+      .mockResolvedValueOnce(response(204, undefined));
+
+    await expect(makeClient().getCaseProofSyntheticTrialInvitation!()).resolves.toEqual({
+      available: true,
+      invitation
+    });
+    let request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(fetchMock).toHaveBeenLastCalledWith(invitationPath, expect.objectContaining({ credentials: "omit" }));
+    expect(request.body).toBeUndefined();
+
+    await expect(
+      makeClient().createCaseProofSyntheticTrialInvitation!(workspace.workspaceId)
+    ).resolves.toEqual({ invitation, claimCode });
+    expect(fetchMock).toHaveBeenLastCalledWith(invitationPath, expect.objectContaining({ method: "POST" }));
+    request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBeUndefined();
+    expect((request.headers as Headers).get("If-Match")).toBe(`"${workspace.workspaceId}"`);
+
+    await expect(makeClient().revokeCaseProofSyntheticTrialInvitation!(invitation.invitationId)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenLastCalledWith(invitationPath, expect.objectContaining({ method: "DELETE" }));
+    request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBeUndefined();
+    expect((request.headers as Headers).get("If-Match")).toBe(`"${invitation.invitationId}"`);
+  });
+
+  it("accepts an exact claim-code envelope into an operator workspace", async () => {
+    fetchMock.mockResolvedValue(response(200, { workspace: participantWorkspace }));
+
+    await expect(makeClient().acceptCaseProofSyntheticTrialInvitation!(claimCode)).resolves.toEqual({
+      available: true,
+      workspace: participantWorkspace
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      acceptInvitationPath,
+      expect.objectContaining({ method: "POST", credentials: "omit" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBe(JSON.stringify({ claimCode }));
+    expect((request.headers as Headers).get("Content-Type")).toBe("application/json");
+  });
+
+  it("returns unavailable for absent invitation and claim-code acceptance endpoints", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(404, { error: "not_found" }))
+      .mockResolvedValueOnce(response(404, { error: "not_found" }));
+
+    await expect(makeClient().getCaseProofSyntheticTrialInvitation!()).resolves.toEqual({
+      available: false,
+      invitation: null
+    });
+    await expect(makeClient().acceptCaseProofSyntheticTrialInvitation!(claimCode)).resolves.toEqual({
+      available: false,
+      workspace: null
+    });
+  });
+
+  it("fails closed for malformed invitation, claim-code, and participant workspace responses", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { invitation: { ...invitation, acceptedAt: "invalid" } }))
+      .mockResolvedValueOnce(response(200, { invitation, extra: true }))
+      .mockResolvedValueOnce(response(201, { invitation, claimCode: "CPTRIAL-invalid" }))
+      .mockResolvedValueOnce(response(201, {
+        invitation: { ...invitation, workspaceId: "22222222-2222-4222-8222-222222222222" },
+        claimCode
+      }))
+      .mockResolvedValueOnce(response(200, { workspace: workspace }))
+      .mockResolvedValueOnce(response(200, { workspace: { ...participantWorkspace, synthetic: false } }))
+      .mockResolvedValueOnce(response(200, { workspace: participantWorkspace, extra: true }));
+
+    await expect(makeClient().getCaseProofSyntheticTrialInvitation!()).rejects.toThrow(
+      "Malformed synthetic trial invitation response"
+    );
+    await expect(makeClient().getCaseProofSyntheticTrialInvitation!()).rejects.toThrow(
+      "Malformed synthetic trial invitation response"
+    );
+    await expect(
+      makeClient().createCaseProofSyntheticTrialInvitation!(workspace.workspaceId)
+    ).rejects.toThrow("Malformed synthetic trial invitation response");
+    await expect(
+      makeClient().createCaseProofSyntheticTrialInvitation!(workspace.workspaceId)
+    ).rejects.toThrow("Malformed synthetic trial invitation response");
+    await expect(makeClient().acceptCaseProofSyntheticTrialInvitation!(claimCode)).rejects.toThrow(
+      "Malformed synthetic trial workspace response"
+    );
+    await expect(makeClient().acceptCaseProofSyntheticTrialInvitation!(claimCode)).rejects.toThrow(
+      "Malformed synthetic trial workspace response"
+    );
+    await expect(makeClient().acceptCaseProofSyntheticTrialInvitation!(claimCode)).rejects.toThrow(
+      "Malformed synthetic trial workspace response"
+    );
+  });
+
+  it("rejects malformed invitation ids and claim codes before making a request", async () => {
+    await expect(
+      makeClient().createCaseProofSyntheticTrialInvitation!("not-a-workspace")
+    ).rejects.toThrow("Invalid synthetic trial workspace id");
+    await expect(
+      makeClient().revokeCaseProofSyntheticTrialInvitation!("not-an-invitation")
+    ).rejects.toThrow("Invalid synthetic trial invitation id");
+    await expect(makeClient().acceptCaseProofSyntheticTrialInvitation!("cptrial-aaaaaaaaaaaaaaaaaaaaaaaa")).rejects.toThrow(
+      "Invalid synthetic trial claim code"
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("fails closed for missing, null, malformed, or extra invite preview fields", async () => {

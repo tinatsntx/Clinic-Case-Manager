@@ -38,6 +38,8 @@ const REQUIRED_BACKUP_TABLES = [
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_trial_report_back",
+  "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
 ];
 const SNAPSHOT_COUNT_KEYS = [
@@ -49,6 +51,11 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofExternalExchangeDrafts",
   "caseProofOnboardingRows",
   "caseProofReviewProgressRows",
+  "caseProofReportBackRows",
+  "caseProofInvitationRows",
+  "caseProofPendingInvitationRows",
+  "caseProofAcceptedInvitationRows",
+  "caseProofRevokedInvitationRows",
   "caseProofSyntheticCaseSummaries",
   "caseProofActiveSyntheticCaseSummaries",
   "caseProofRevokedSyntheticCaseSummaries"
@@ -58,12 +65,17 @@ const REQUIRED_POPULATED_KEYS = [
   "auditEvents",
   "caseProofAccounts",
   "caseProofMemberships",
+  "caseProofInvitationRows",
+  "caseProofRevokedInvitationRows",
   "caseProofSyntheticCaseSummaries",
   "caseProofRevokedSyntheticCaseSummaries"
 ];
 const REQUIRED_POST_REHEARSAL_RESET_COUNTS = Object.freeze({
   caseProofOnboardingRows: 0,
-  caseProofReviewProgressRows: 0
+  caseProofReviewProgressRows: 0,
+  caseProofReportBackRows: 0,
+  caseProofPendingInvitationRows: 0,
+  caseProofAcceptedInvitationRows: 0
 });
 const SNAPSHOT_FINGERPRINT_KEYS = [
   "schemaFingerprint",
@@ -71,6 +83,8 @@ const SNAPSHOT_FINGERPRINT_KEYS = [
   "membershipFingerprint",
   "onboardingFingerprint",
   "reviewProgressFingerprint",
+  "reportBackFingerprint",
+  "invitationFingerprint",
   "caseSummaryFingerprint",
   "auditFingerprint"
 ];
@@ -87,6 +101,11 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'caseProofExternalExchangeDrafts', (SELECT count(*) FROM caseproof_external_exchange_drafts),
   'caseProofOnboardingRows', (SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress),
   'caseProofReviewProgressRows', (SELECT count(*) FROM caseproof_synthetic_trial_review_progress),
+  'caseProofReportBackRows', (SELECT count(*) FROM caseproof_synthetic_trial_report_back),
+  'caseProofInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations),
+  'caseProofPendingInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'pending'),
+  'caseProofAcceptedInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'accepted'),
+  'caseProofRevokedInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'revoked'),
   'caseProofSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries),
   'caseProofActiveSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries WHERE summary_status = 'active' AND deleted_at IS NULL),
   'caseProofRevokedSyntheticCaseSummaries', (SELECT count(*) FROM caseproof_synthetic_trial_case_summaries WHERE summary_status = 'revoked' AND deleted_at IS NOT NULL),
@@ -110,6 +129,14 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'reviewProgressFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || schema_version::text || ':' || revision::text || ':' || intake_reviewed::text || ':' || evidence_reviewed::text || ':' || missing_information_reviewed::text || ':' || route_posture_reviewed::text || ':' || human_ownership_reviewed::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), ''))
     FROM caseproof_synthetic_trial_review_progress
+  ),
+  'reportBackFingerprint', (
+    SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' || workflow_clarity || ':' || packet_evidence_clarity || ':' || missing_information_clarity || ':' || route_owner_clarity || ':' || trial_readout_clarity, ',' ORDER BY workspace_id::text, user_id), ''))
+    FROM caseproof_synthetic_trial_report_back
+  ),
+  'invitationFingerprint', (
+    SELECT md5(COALESCE(string_agg(id::text || ':' || workspace_id::text || ':' || claim_code_sha256 || ':' || invitation_status || ':' || participant_role || ':' || delivery || ':' || public_link || ':' || created_by_user_id || ':' || COALESCE(accepted_by_user_id, '') || ':' || created_at::text || ':' || updated_at::text || ':' || COALESCE(accepted_at::text, ''), ',' ORDER BY workspace_id::text, id::text), ''))
+    FROM caseproof_synthetic_trial_invitations
   ),
   'caseSummaryFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || summary_id::text || ':' || display_order::text || ':' || summary_label || ':' || case_type || ':' || workflow_status || ':' || priority || ':' || readiness_status || ':' || summary_status || ':' || created_at::text || ':' || updated_at::text || ':' || COALESCE(deleted_at::text, ''), ',' ORDER BY workspace_id::text, display_order, summary_id::text), ''))

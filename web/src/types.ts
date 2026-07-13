@@ -57,7 +57,18 @@ export interface CaseProofSyntheticTrialWorkspace {
   accountKind: "demo";
   environment: "demo";
   synthetic: true;
-  membershipRole: "owner";
+  membershipRole: "owner" | "operator";
+}
+
+export interface CaseProofSyntheticTrialInvitation {
+  invitationId: string;
+  workspaceId: string;
+  status: "pending" | "accepted";
+  participantRole: "operator";
+  delivery: "manual_code_only";
+  publicLink: "disabled";
+  createdAt: string;
+  acceptedAt: string | null;
 }
 
 export interface CaseProofSyntheticTrialCaseSummary {

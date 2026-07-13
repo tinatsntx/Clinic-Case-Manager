@@ -21,6 +21,21 @@ export interface CaseProofSyntheticTrialInvitePreview {
 }
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const claimCodePattern = /^CPTRIAL-[A-Z2-9]{24}$/u;
+
+export function normalizeSyntheticCaseProofTrialClaimCode(value: string): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const compact = value.trim().toUpperCase().replace(/\s+/gu, "");
+  if (!compact.startsWith("CPTRIAL")) {
+    return null;
+  }
+  const candidate = compact.startsWith("CPTRIAL-")
+    ? compact
+    : `CPTRIAL-${compact.slice("CPTRIAL".length)}`;
+  return claimCodePattern.test(candidate) ? candidate : null;
+}
 
 export function createSyntheticCaseProofTrialInvitePreview(
   contract: CaseProofSyntheticTrialInvitePreviewContract,

@@ -28,6 +28,7 @@ const caseProofTables = [
   "caseproof_external_exchange_drafts",
   "caseproof_lab_directory_entries",
   "caseproof_synthetic_trial_case_summaries",
+  "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_review_progress"
@@ -62,6 +63,8 @@ function successfulMigrationExecutor(contract: {
   alteredColumnKeys: readonly string[];
 }) {
   const calls: Array<{ args: string[]; input: string }> = [];
+  let concurrentAcceptCallCount = 0;
+  let acceptRevokeCallCount = 0;
   const executor = vi.fn(async (args: string[], input = "") => {
     calls.push({ args, input });
     if (args[0] === "compose" && args.includes("--services")) {
@@ -108,6 +111,33 @@ function successfulMigrationExecutor(contract: {
         stdout: "",
         stderr: "ERROR: caseproof_rehearsal_expected_failure"
       };
+    }
+    if (input.includes("caseproof_invitation_constraints_verified")) {
+      return { code: 0, stdout: "caseproof_invitation_constraints_verified\n", stderr: "" };
+    }
+    if (
+      input.includes("00000000-0000-4000-8000-000000000b31") ||
+      input.includes("00000000-0000-4000-8000-000000000b32")
+    ) {
+      concurrentAcceptCallCount += 1;
+      return concurrentAcceptCallCount % 2 === 1
+        ? { code: 0, stdout: "", stderr: "" }
+        : { code: 3, stdout: "", stderr: "ERROR: caseproof_invitation_accept_lost" };
+    }
+    if (
+      input.includes("00000000-0000-4000-8000-000000000c31") ||
+      input.includes("caseproof_invitation_revoke_lost")
+    ) {
+      acceptRevokeCallCount += 1;
+      return acceptRevokeCallCount % 2 === 1
+        ? { code: 0, stdout: "", stderr: "" }
+        : { code: 3, stdout: "", stderr: "ERROR: caseproof_invitation_revoke_lost" };
+    }
+    if (input.includes("WHERE id = '00000000-0000-4000-8000-000000000b11'")) {
+      return { code: 0, stdout: "accepted|true|1\n", stderr: "" };
+    }
+    if (input.includes("WHERE id = '00000000-0000-4000-8000-000000000c11'")) {
+      return { code: 0, stdout: "accepted|true|1\n", stderr: "" };
     }
     if (input.includes("to_regclass('public.caseproof_rehearsal_partial_marker')")) {
       return { code: 0, stdout: "absent\n", stderr: "" };
@@ -204,7 +234,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(plan.ok).toBe(true);
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 8)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 9)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -212,7 +242,8 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "022_caseproof_synthetic_trial_onboarding_progress.sql",
       "023_caseproof_synthetic_trial_case_summaries.sql",
       "024_caseproof_synthetic_trial_review_progress.sql",
-      "025_caseproof_synthetic_trial_report_back.sql"
+      "025_caseproof_synthetic_trial_report_back.sql",
+      "026_caseproof_synthetic_trial_invitations.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",
@@ -274,6 +305,13 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(calls.some((call) => call.args[0] === "inspect" && call.args[2]?.includes(".Mounts"))).toBe(true);
     expect(calls.some((call) => call.input.includes("CREATE DATABASE caseproof_synthetic_upgrade_rehearsal"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_rehearsal_expected_failure"))).toBe(true);
+    expect(calls.some((call) =>
+      call.input.includes("DROP TABLE caseproof_synthetic_trial_invitations") &&
+      call.input.includes("CREATE TABLE IF NOT EXISTS caseproof_synthetic_trial_invitations")
+    )).toBe(true);
+    expect(calls.some((call) => call.input.includes("caseproof_invitation_constraints_verified"))).toBe(true);
+    expect(calls.some((call) => call.input.includes("caseproof_invitation_accept_lost"))).toBe(true);
+    expect(calls.some((call) => call.input.includes("caseproof_invitation_revoke_lost"))).toBe(true);
     expect(calls.at(-1)?.input).toContain("DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal");
   });
 

@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-staging.yml");
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
-const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24, 25]);
+const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24, 25, 26]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
   "caseproof-synthetic-staging-postgres",
@@ -28,11 +28,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "a31ff07716a5d706f9746cd688afc8ea1680b4ec706cdb0a7ef4a624b6efe55d",
-  constraints: "09911e14ae9723cf6e5f2725f6cc4dbea391fb5b4fa1b58968e8f66105e5c14a",
-  indexes: "f159fa7817ae73990b39812fa837451e498efd2fd9a6e26141dce5a68a102c9a",
+  columns: "cdac09e22f29dc35f666eea48d7c7e3720f4c8a4d37683b82c7faea1c53e0481",
+  constraints: "499e092b1a3a07041fbb2cadd4dec49c883ed48b6aee6b65902984a9192c10cf",
+  indexes: "a2a292fbfdc8d16cde638af220d9255313d938aa0b48989aabdffee158981987",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "eaaae87a7e77d07d5ce73e402a3b7a29f303d70682710770fee4db1c8fc009bf"
+  owners: "ecaf80d1ef0516eeca8b0af7719fb975f067b322f2ab4f1c8573b73e4e08c7fc"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),
@@ -40,6 +40,7 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["external", "exchange", "drafts"]),
   Object.freeze(["lab", "directory", "entries"]),
   Object.freeze(["synthetic", "trial", "case", "summaries"]),
+  Object.freeze(["synthetic", "trial", "invitations"]),
   Object.freeze(["synthetic", "trial", "onboarding", "progress"]),
   Object.freeze(["synthetic", "trial", "report", "back"]),
   Object.freeze(["synthetic", "trial", "review", "progress"])
@@ -74,6 +75,7 @@ const SAFE_FAILURE_CODES = new Set([
   "caseproof_upgrade_index_mismatch",
   "caseproof_upgrade_altered_column_mismatch",
   "caseproof_upgrade_catalog_fingerprint_mismatch",
+  "caseproof_invitation_race_mismatch",
   "failed_migration_left_partial_schema"
 ]);
 
@@ -403,6 +405,287 @@ function assertSchemaFingerprint(name, value, expectedFingerprints) {
   }
 }
 
+async function assertInvitationConstraints(executor, containerId) {
+  const marker = "caseproof_invitation_constraints_verified";
+  const probeSql = `BEGIN;
+INSERT INTO caseproof_accounts (
+  id, kind, display_name, environment, synthetic, status, created_at, updated_at, deleted_at
+) VALUES (
+  '00000000-0000-4000-8000-000000000a01', 'demo', 'Constraint Probe', 'demo', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
+);
+INSERT INTO caseproof_synthetic_trial_invitations (
+  id, workspace_id, claim_code_sha256, invitation_status, created_by_user_id
+) VALUES (
+  '00000000-0000-4000-8000-000000000a11',
+  '00000000-0000-4000-8000-000000000a01',
+  repeat('a', 64),
+  'pending',
+  'constraint_probe_owner'
+);
+DO $caseproof$
+BEGIN
+  BEGIN
+    INSERT INTO caseproof_synthetic_trial_invitations (
+      id, workspace_id, claim_code_sha256, invitation_status, created_by_user_id
+    ) VALUES (
+      '00000000-0000-4000-8000-000000000a12',
+      '00000000-0000-4000-8000-000000000a01',
+      repeat('b', 64),
+      'pending',
+      'constraint_probe_owner'
+    );
+    RAISE EXCEPTION 'caseproof_invitation_active_unique_not_enforced';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE caseproof_synthetic_trial_invitations
+    SET invitation_status = 'accepted'
+    WHERE id = '00000000-0000-4000-8000-000000000a11';
+    RAISE EXCEPTION 'caseproof_invitation_status_shape_not_enforced';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  UPDATE caseproof_synthetic_trial_invitations
+  SET invitation_status = 'revoked'
+  WHERE id = '00000000-0000-4000-8000-000000000a11';
+
+  INSERT INTO caseproof_synthetic_trial_invitations (
+    id, workspace_id, claim_code_sha256, invitation_status, created_by_user_id
+  ) VALUES (
+    '00000000-0000-4000-8000-000000000a13',
+    '00000000-0000-4000-8000-000000000a01',
+    repeat('b', 64),
+    'pending',
+    'constraint_probe_owner'
+  );
+
+  BEGIN
+    INSERT INTO caseproof_synthetic_trial_invitations (
+      id, workspace_id, claim_code_sha256, invitation_status, created_by_user_id
+    ) VALUES (
+      '00000000-0000-4000-8000-000000000a14',
+      '00000000-0000-4000-8000-000000000a01',
+      repeat('a', 64),
+      'revoked',
+      'constraint_probe_owner'
+    );
+    RAISE EXCEPTION 'caseproof_invitation_claim_hash_reuse_not_blocked';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO caseproof_synthetic_trial_invitations (
+      id, workspace_id, claim_code_sha256, invitation_status, created_by_user_id
+    ) VALUES (
+      '00000000-0000-4000-8000-000000000a15',
+      '00000000-0000-4000-8000-000000000aff',
+      repeat('c', 64),
+      'revoked',
+      'constraint_probe_owner'
+    );
+    RAISE EXCEPTION 'caseproof_invitation_workspace_fk_not_enforced';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END
+$caseproof$;
+SELECT '${marker}';
+ROLLBACK;`;
+  const result = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    probeSql
+  );
+  if (result !== marker) {
+    throw new Error("caseproof_upgrade_constraint_mismatch");
+  }
+}
+
+function invitationAcceptRaceSql({ membershipId, workspaceId, invitationId, actorId }) {
+  return `BEGIN;
+DO $caseproof$
+DECLARE
+  changed integer;
+BEGIN
+  INSERT INTO caseproof_account_memberships (
+    id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at, deleted_at
+  ) VALUES (
+    '${membershipId}', '${workspaceId}', 'demo', TRUE, '${actorId}', 'operator', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
+  );
+  PERFORM pg_sleep(0.2);
+  UPDATE caseproof_synthetic_trial_invitations
+  SET invitation_status = 'accepted',
+      accepted_by_user_id = '${actorId}',
+      accepted_at = CURRENT_TIMESTAMP,
+      updated_at = CURRENT_TIMESTAMP
+  WHERE id = '${invitationId}'
+    AND workspace_id = '${workspaceId}'
+    AND account_kind = 'demo'
+    AND synthetic = TRUE
+    AND invitation_status = 'pending'
+    AND participant_role = 'operator'
+    AND delivery = 'manual_code_only'
+    AND public_link = 'disabled'
+    AND accepted_by_user_id IS NULL
+    AND accepted_at IS NULL;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN
+    RAISE EXCEPTION 'caseproof_invitation_accept_lost';
+  END IF;
+END
+$caseproof$;
+COMMIT;`;
+}
+
+function invitationRevokeRaceSql({ workspaceId, invitationId }) {
+  return `BEGIN;
+DO $caseproof$
+DECLARE
+  changed integer;
+BEGIN
+  PERFORM pg_sleep(0.2);
+  UPDATE caseproof_synthetic_trial_invitations
+  SET invitation_status = 'revoked',
+      updated_at = CURRENT_TIMESTAMP
+  WHERE id = '${invitationId}'
+    AND workspace_id = '${workspaceId}'
+    AND account_kind = 'demo'
+    AND synthetic = TRUE
+    AND invitation_status = 'pending'
+    AND accepted_by_user_id IS NULL
+    AND accepted_at IS NULL;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN
+    RAISE EXCEPTION 'caseproof_invitation_revoke_lost';
+  END IF;
+END
+$caseproof$;
+COMMIT;`;
+}
+
+async function runExpectedSingleWinnerRace(executor, containerId, sqlSources) {
+  const results = await Promise.all(
+    sqlSources.map((sql) =>
+      executor(psqlArgs(containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE), sql)
+    )
+  );
+  if (results.filter((result) => result.code === 0).length !== 1) {
+    throw new Error("caseproof_invitation_race_mismatch");
+  }
+  for (const result of results.filter((candidate) => candidate.code !== 0)) {
+    if (
+      !result.stderr.includes("caseproof_invitation_accept_lost") &&
+      !result.stderr.includes("caseproof_invitation_revoke_lost")
+    ) {
+      throw new Error("caseproof_invitation_race_mismatch");
+    }
+  }
+}
+
+async function assertInvitationConcurrency(executor, containerId) {
+  const acceptWorkspaceId = "00000000-0000-4000-8000-000000000b01";
+  const acceptInvitationId = "00000000-0000-4000-8000-000000000b11";
+  const transitionWorkspaceId = "00000000-0000-4000-8000-000000000c01";
+  const transitionInvitationId = "00000000-0000-4000-8000-000000000c11";
+  await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `INSERT INTO caseproof_accounts (
+       id, kind, display_name, environment, synthetic, status, created_at, updated_at, deleted_at
+     ) VALUES
+       ('${acceptWorkspaceId}', 'demo', 'Concurrent Claim Probe', 'demo', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL),
+       ('${transitionWorkspaceId}', 'demo', 'Accept Revoke Probe', 'demo', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL);
+     INSERT INTO caseproof_account_memberships (
+       id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at, deleted_at
+     ) VALUES
+       ('00000000-0000-4000-8000-000000000b21', '${acceptWorkspaceId}', 'demo', TRUE, 'race_owner_a', 'owner', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL),
+       ('00000000-0000-4000-8000-000000000c21', '${transitionWorkspaceId}', 'demo', TRUE, 'race_owner_b', 'owner', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL);
+     INSERT INTO caseproof_synthetic_trial_invitations (
+       id, workspace_id, claim_code_sha256, invitation_status, created_by_user_id
+     ) VALUES
+       ('${acceptInvitationId}', '${acceptWorkspaceId}', repeat('d', 64), 'pending', 'race_owner_a'),
+       ('${transitionInvitationId}', '${transitionWorkspaceId}', repeat('e', 64), 'pending', 'race_owner_b');`
+  );
+
+  try {
+    await runExpectedSingleWinnerRace(executor, containerId, [
+      invitationAcceptRaceSql({
+        membershipId: "00000000-0000-4000-8000-000000000b31",
+        workspaceId: acceptWorkspaceId,
+        invitationId: acceptInvitationId,
+        actorId: "race_participant_a"
+      }),
+      invitationAcceptRaceSql({
+        membershipId: "00000000-0000-4000-8000-000000000b32",
+        workspaceId: acceptWorkspaceId,
+        invitationId: acceptInvitationId,
+        actorId: "race_participant_b"
+      })
+    ]);
+    const acceptOutcome = await executeSql(
+      executor,
+      containerId,
+      SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+      `SELECT invitation_status || '|' || (accepted_by_user_id IS NOT NULL)::text || '|' || (
+         SELECT count(*) FROM caseproof_account_memberships
+         WHERE account_id = '${acceptWorkspaceId}'
+           AND role = 'operator'
+           AND status = 'active'
+           AND deleted_at IS NULL
+       )
+       FROM caseproof_synthetic_trial_invitations
+       WHERE id = '${acceptInvitationId}';`
+    );
+    if (acceptOutcome !== "accepted|true|1") {
+      throw new Error("caseproof_invitation_race_mismatch");
+    }
+
+    await runExpectedSingleWinnerRace(executor, containerId, [
+      invitationAcceptRaceSql({
+        membershipId: "00000000-0000-4000-8000-000000000c31",
+        workspaceId: transitionWorkspaceId,
+        invitationId: transitionInvitationId,
+        actorId: "race_participant_c"
+      }),
+      invitationRevokeRaceSql({
+        workspaceId: transitionWorkspaceId,
+        invitationId: transitionInvitationId
+      })
+    ]);
+    const transitionOutcome = await executeSql(
+      executor,
+      containerId,
+      SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+      `SELECT invitation_status || '|' || (accepted_by_user_id IS NOT NULL)::text || '|' || (
+         SELECT count(*) FROM caseproof_account_memberships
+         WHERE account_id = '${transitionWorkspaceId}'
+           AND role = 'operator'
+           AND status = 'active'
+           AND deleted_at IS NULL
+       )
+       FROM caseproof_synthetic_trial_invitations
+       WHERE id = '${transitionInvitationId}';`
+    );
+    if (!["accepted|true|1", "revoked|false|0"].includes(transitionOutcome)) {
+      throw new Error("caseproof_invitation_race_mismatch");
+    }
+  } finally {
+    await executeSql(
+      executor,
+      containerId,
+      SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+      `DELETE FROM caseproof_account_memberships
+       WHERE account_id IN ('${acceptWorkspaceId}', '${transitionWorkspaceId}');
+       DELETE FROM caseproof_synthetic_trial_invitations
+       WHERE workspace_id IN ('${acceptWorkspaceId}', '${transitionWorkspaceId}');
+       DELETE FROM caseproof_accounts
+       WHERE id IN ('${acceptWorkspaceId}', '${transitionWorkspaceId}');`
+    );
+  }
+}
+
 async function assertCaseProofSchema(
   executor,
   containerId,
@@ -505,16 +788,21 @@ async function assertCaseProofSchema(
     "SELECT c.relname || '|' || pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'caseproof_%' ORDER BY c.relname;"
   );
   assertSchemaFingerprint("owners", owners, expectedFingerprints);
+  await assertInvitationConstraints(executor, containerId);
+  await assertInvitationConcurrency(executor, containerId);
 }
 
 async function assertFailedMigrationRollsBack(
   executor,
   containerId,
   expectedSchema,
-  expectedFingerprints
+  expectedFingerprints,
+  invitationMigrationSql
 ) {
   const expectedMarker = "caseproof_rehearsal_expected_failure";
   const failedSql = transactionalMigrationSql([
+    "DROP TABLE caseproof_synthetic_trial_invitations;",
+    invitationMigrationSql,
     "CREATE TABLE caseproof_rehearsal_partial_marker (id integer PRIMARY KEY);",
     `DO $$ BEGIN RAISE EXCEPTION '${expectedMarker}'; END $$;`
   ].join("\n"));
@@ -554,6 +842,14 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
   let failure = null;
   try {
     const expectedSchema = await expectedCaseProofSchema(plan.migrations.upgrade);
+    const invitationMigrationFile = plan.migrations.upgrade.find((fileName) => fileName.startsWith("026_"));
+    if (!invitationMigrationFile) {
+      throw new Error("caseproof_upgrade_schema_contract_incomplete");
+    }
+    const invitationMigrationSql = await readFile(
+      resolve(MIGRATIONS_DIR, invitationMigrationFile),
+      "utf8"
+    );
     containerId = await assertContainerIdentity(executor);
     cleanupRequired = true;
     await executeSql(executor, containerId, "postgres", recreateDatabaseSql());
@@ -574,7 +870,8 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
       executor,
       containerId,
       expectedSchema,
-      expectedFingerprints
+      expectedFingerprints,
+      invitationMigrationSql
     );
     checks.push("failed_migration_rollback");
   } catch (error) {

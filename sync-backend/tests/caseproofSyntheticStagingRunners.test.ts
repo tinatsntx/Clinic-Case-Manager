@@ -49,8 +49,26 @@ const smokeAuditEvents = [
 const smokeWorkspaceRoles = new Set<string>();
 const smokeWorkspaceIds = {
   operator: "11111111-1111-4111-8111-111111111111",
-  admin: "22222222-2222-4222-8222-222222222222"
+  admin: "22222222-2222-4222-8222-222222222222",
+  viewer: "11111111-1111-4111-8111-111111111111"
 } as const;
+const smokeWorkspaceMembershipRoles = new Map<SmokeRole, "owner" | "operator">();
+const smokeOnboarding = new Map<SmokeRole, {
+  workspaceId: string;
+  completedStepIds: string[];
+  revision: number;
+}>();
+const smokeClaimCode = `CPTRIAL-${"A".repeat(24)}`;
+const smokeInvitation = {
+  invitationId: "33333333-3333-4333-8333-333333333333",
+  workspaceId: smokeWorkspaceIds.operator,
+  status: "none" as "none" | "pending" | "accepted" | "revoked",
+  participantRole: "operator" as const,
+  delivery: "manual_code_only" as const,
+  publicLink: "disabled" as const,
+  createdAt: "2026-07-12T12:00:00.000Z",
+  acceptedAt: null as string | null
+};
 const smokeReviewProgress = new Map<string, Array<{
   workspaceId: string;
   summaryId: string;
@@ -78,14 +96,14 @@ const smokeReportBackKeys = [
 ] as const;
 const smokeReportBackChoices = new Set<SmokeReportBackChoice>(["unanswered", "clear", "needs_follow_up"]);
 
-function smokeSummaryIds(role: "operator" | "admin") {
-  const summaryPrefix = role === "operator" ? "0000000000" : "0000000010";
+function smokeSummaryIds(role: SmokeRole) {
+  const summaryPrefix = role === "admin" ? "0000000010" : "0000000000";
   return [1, 2, 3].map(
     (displayOrder) => `00000000-0000-4000-8000-${summaryPrefix}${displayOrder.toString().padStart(2, "0")}`
   );
 }
 
-function createSmokeReviewProgress(role: "operator" | "admin") {
+function createSmokeReviewProgress(role: SmokeRole) {
   const workspaceId = smokeWorkspaceIds[role];
   const progress = smokeSummaryIds(role).map((summaryId, index) => ({
     workspaceId,
@@ -98,7 +116,17 @@ function createSmokeReviewProgress(role: "operator" | "admin") {
   return progress;
 }
 
-function createSmokeReportBack(role: "operator" | "admin") {
+function createSmokeOnboarding(role: SmokeRole) {
+  const progress = {
+    workspaceId: smokeWorkspaceIds[role],
+    completedStepIds: [] as string[],
+    revision: 0
+  };
+  smokeOnboarding.set(role, progress);
+  return progress;
+}
+
+function createSmokeReportBack(role: SmokeRole) {
   const reportBack: SmokeReportBack = {
     workspaceId: smokeWorkspaceIds[role],
     workflowClarity: "unanswered",
@@ -112,7 +140,7 @@ function createSmokeReportBack(role: "operator" | "admin") {
   return reportBack;
 }
 
-function hasExactSmokeReviewPrerequisite(role: "operator" | "admin") {
+function hasExactSmokeReviewPrerequisite(role: SmokeRole) {
   return (smokeReviewProgress.get(role) ?? []).every(
     (entry) =>
       entry.completedCheckpointIds.length === 5 &&
@@ -198,45 +226,75 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace") {
     if (init.method === "POST") {
-      if (role === "operator" || role === "admin") {
-        smokeWorkspaceRoles.add(role);
-        createSmokeReviewProgress(role);
-        createSmokeReportBack(role);
+      if ((role === "operator" || role === "admin") && identityRole) {
+        smokeWorkspaceRoles.add(identityRole);
+        smokeWorkspaceMembershipRoles.set(identityRole, "owner");
+        createSmokeOnboarding(identityRole);
+        createSmokeReviewProgress(identityRole);
+        createSmokeReportBack(identityRole);
       }
       return Promise.resolve(role === "viewer"
         ? json({ error: "insufficient_role" }, { status: 403 })
-        : json({ workspace: { workspaceId: smokeWorkspaceIds[role as "operator" | "admin"] } }, { status: 201 }));
+        : json({ workspace: {
+            workspaceId: smokeWorkspaceIds[identityRole as SmokeRole],
+            accountKind: "demo",
+            environment: "demo",
+            synthetic: true,
+            membershipRole: "owner"
+          } }, { status: 201 }));
     }
     if (init.method === "DELETE") {
       if (role === "viewer") return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
-      const ownWorkspaceId = smokeWorkspaceIds[role as "operator" | "admin"];
+      if (!identityRole || smokeWorkspaceMembershipRoles.get(identityRole) !== "owner") {
+        return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+      }
+      const ownWorkspaceId = smokeWorkspaceIds[identityRole];
       const expectedWorkspaceId = new Headers(init.headers).get("if-match")?.replaceAll('"', "");
-      if (!smokeWorkspaceRoles.has(role ?? "")) {
+      if (!smokeWorkspaceRoles.has(identityRole)) {
         return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
       }
       if (expectedWorkspaceId !== ownWorkspaceId) {
         return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
       }
-      smokeWorkspaceRoles.delete(role ?? "");
-      smokeReviewProgress.delete(role ?? "");
-      smokeReportBack.delete(role ?? "");
+      smokeWorkspaceRoles.delete(identityRole);
+      smokeWorkspaceMembershipRoles.delete(identityRole);
+      smokeOnboarding.delete(identityRole);
+      smokeReviewProgress.delete(identityRole);
+      smokeReportBack.delete(identityRole);
+      if (identityRole === "operator") {
+        smokeWorkspaceRoles.delete("viewer");
+        smokeWorkspaceMembershipRoles.delete("viewer");
+        smokeOnboarding.delete("viewer");
+        smokeReviewProgress.delete("viewer");
+        smokeReportBack.delete("viewer");
+        if (smokeInvitation.status === "pending" || smokeInvitation.status === "accepted") {
+          smokeInvitation.status = "revoked";
+          smokeInvitation.acceptedAt = null;
+        }
+      }
       return Promise.resolve(new Response(null, { status: 204 }));
     }
-    const ownWorkspaceId = role === "operator" || role === "admin" ? smokeWorkspaceIds[role] : null;
+    const ownWorkspaceId = identityRole ? smokeWorkspaceIds[identityRole] : null;
     return Promise.resolve(json({
-      workspace: ownWorkspaceId && smokeWorkspaceRoles.has(role ?? "")
-        ? { workspaceId: ownWorkspaceId }
+      workspace: ownWorkspaceId && identityRole && smokeWorkspaceRoles.has(identityRole)
+        ? {
+            workspaceId: ownWorkspaceId,
+            accountKind: "demo",
+            environment: "demo",
+            synthetic: true,
+            membershipRole: smokeWorkspaceMembershipRoles.get(identityRole)
+          }
         : null
     }));
   }
   if (url.pathname.endsWith("/case-summaries")) {
-    if ((role !== "operator" && role !== "admin") || !smokeWorkspaceRoles.has(role)) {
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
       return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
     }
-    const workspaceId = smokeWorkspaceIds[role];
+    const workspaceId = smokeWorkspaceIds[identityRole];
     return Promise.resolve(json({
       workspaceId,
-      summaries: smokeSummaryIds(role).map((summaryId, index) => ({
+      summaries: smokeSummaryIds(identityRole).map((summaryId, index) => ({
         summaryId,
         displayOrder: index + 1
       }))
@@ -246,10 +304,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     if (init.method === "PUT" && role === "viewer") {
       return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
     }
-    if (
-      (identityRole !== "operator" && identityRole !== "admin") ||
-      !smokeWorkspaceRoles.has(identityRole)
-    ) {
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
       return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
     }
     if (!hasExactSmokeReviewPrerequisite(identityRole)) {
@@ -294,10 +349,10 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     if (init.method === "PUT" && role === "viewer") {
       return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
     }
-    if ((role !== "operator" && role !== "admin") || !smokeWorkspaceRoles.has(role)) {
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
       return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
     }
-    const progress = smokeReviewProgress.get(role) ?? createSmokeReviewProgress(role);
+    const progress = smokeReviewProgress.get(identityRole) ?? createSmokeReviewProgress(identityRole);
     if (init.method === "PUT") {
       const body = JSON.parse(String(init.body));
       const requested = new Headers(init.headers).get("if-match");
@@ -314,11 +369,90 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         headers: { etag: `"${entry.workspaceId}:${entry.summaryId}:${entry.revision}"` }
       }));
     }
-    return Promise.resolve(json({ workspaceId: smokeWorkspaceIds[role], progress }));
+    return Promise.resolve(json({ workspaceId: smokeWorkspaceIds[identityRole], progress }));
   }
   if (url.pathname.endsWith("/onboarding-progress")) {
-    if (init.method === "PUT") return Promise.resolve(json({ progress: { completedStepIds: ["one", "two", "three", "four"] } }, { headers: { etag: "\"11111111-1111-4111-8111-111111111111:1\"" } }));
-    return Promise.resolve(json({ progress: { completedStepIds: [], revision: 0 } }, { headers: { etag: "\"11111111-1111-4111-8111-111111111111:0\"" } }));
+    if (init.method === "PUT" && role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ progress: null }));
+    }
+    const progress = smokeOnboarding.get(identityRole) ?? createSmokeOnboarding(identityRole);
+    if (init.method === "PUT") {
+      const requested = new Headers(init.headers).get("if-match");
+      if (requested !== `"${progress.workspaceId}:${progress.revision}"`) {
+        return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+      }
+      const body = JSON.parse(String(init.body));
+      progress.completedStepIds = body.completedStepIds;
+      progress.revision += 1;
+    }
+    return Promise.resolve(json({ progress }, {
+      headers: { etag: `"${progress.workspaceId}:${progress.revision}"` }
+    }));
+  }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-invitations/accept") {
+    if (role !== "operator" || !identityRole) {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ error: "conflict" }, { status: 409 }));
+    }
+    const body = JSON.parse(String(init.body));
+    if (body.claimCode !== smokeClaimCode || smokeInvitation.status !== "pending") {
+      return Promise.resolve(json(
+        { error: smokeInvitation.status === "accepted" ? "conflict" : "not_found" },
+        { status: smokeInvitation.status === "accepted" ? 409 : 404 }
+      ));
+    }
+    smokeWorkspaceRoles.add(identityRole);
+    smokeWorkspaceMembershipRoles.set(identityRole, "operator");
+    createSmokeOnboarding(identityRole);
+    createSmokeReviewProgress(identityRole);
+    createSmokeReportBack(identityRole);
+    smokeInvitation.status = "accepted";
+    smokeInvitation.acceptedAt = "2026-07-12T12:05:00.000Z";
+    return Promise.resolve(json({
+      workspace: {
+        workspaceId: smokeWorkspaceIds[identityRole],
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "operator"
+      }
+    }));
+  }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/invitation") {
+    if (
+      identityRole !== "operator" ||
+      !smokeWorkspaceRoles.has(identityRole) ||
+      smokeWorkspaceMembershipRoles.get(identityRole) !== "owner"
+    ) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (init.method === "POST") {
+      if (smokeInvitation.status === "pending" || smokeInvitation.status === "accepted") {
+        return Promise.resolve(json({ error: "conflict" }, { status: 409 }));
+      }
+      smokeInvitation.status = "pending";
+      smokeInvitation.acceptedAt = null;
+      return Promise.resolve(json({ invitation: { ...smokeInvitation }, claimCode: smokeClaimCode }, { status: 201 }));
+    }
+    if (init.method === "DELETE") {
+      const expected = new Headers(init.headers).get("if-match")?.replaceAll('"', "");
+      if (smokeInvitation.status !== "pending" || expected !== smokeInvitation.invitationId) {
+        return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+      }
+      smokeInvitation.status = "revoked";
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    return Promise.resolve(json({
+      invitation:
+        smokeInvitation.status === "pending" || smokeInvitation.status === "accepted"
+          ? { ...smokeInvitation }
+          : null
+    }));
   }
   if (url.pathname.endsWith("/invite-preview")) {
     if (init.method && init.method !== "GET") return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
@@ -367,12 +501,15 @@ describe("CaseProof synthetic staging runners", () => {
     expect(result.ok).toBe(true);
     expect(report).toContain("OIDC PKCE viewer/operator/admin");
     expect(report).toContain("OIDC PKCE same-actor viewer identity override");
+    expect(report).toContain("OIDC PKCE synthetic lab participant identity override");
     expect(report).toContain("synthetic-only OIDC MFA runtime posture");
     expect(report).toContain("viewer/operator/admin role matrix and metadata-only audit");
     expect(report).toContain("report-back prerequisite gate");
     expect(report).toContain("operator packet review exact 3x5 checkpoints");
     expect(report).toContain("operator report-back default/PUT/stale-ETag");
     expect(report).toContain("same-actor viewer report-back exact GET and PUT denial");
+    expect(report).toContain("internal synthetic invitation claim");
+    expect(report).toContain("participant persisted trial lifecycle");
     expect(report).toContain("cross-actor packet/report-back isolation and reset");
     expect(report).toContain("workspace reset");
     expect(report).not.toContain("token-viewer");
@@ -494,7 +631,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Self-guided evaluation attempted a mutation request.");
     expect(runner).toContain("Self-guided evaluation changed browser history.");
     expect(runner).toContain("Self-guided evaluation changed browser storage.");
-    expect(runner).toContain("Internal synthetic invite simulation");
+    expect(runner).toContain("Internal synthetic claim handoff");
     expect(runner).toContain("Browser attempted a request outside the isolated loopback stack.");
     expect(runner).toContain("Browser received an unexpected client error response.");
     expect(runner).toContain("Browser console emitted an error.");

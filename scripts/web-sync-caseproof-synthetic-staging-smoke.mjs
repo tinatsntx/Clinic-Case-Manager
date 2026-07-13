@@ -19,6 +19,8 @@ export const REVIEW_CHECKPOINTS = ["intake", "evidence", "missing", "route", "re
 const PRODUCTION_LIKE = /(?:\bprod(?:uction)?\b|render\.com|onrender\.com|cliniccasemanager\.app)/iu;
 const WORKSPACE_PATH = "/v1/caseproof/synthetic-trial-workspace";
 const INVITE_PREVIEW_PATH = `${WORKSPACE_PATH}/invite-preview`;
+const INVITATION_PATH = `${WORKSPACE_PATH}/invitation`;
+const INVITATION_ACCEPT_PATH = "/v1/caseproof/synthetic-trial-invitations/accept";
 const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
 const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
@@ -30,6 +32,14 @@ const REPORT_BACK_CHOICES = {
   routeOwnerClarity: "needs_follow_up",
   trialReadoutClarity: "clear"
 };
+const PARTICIPANT_REPORT_BACK_CHOICES = {
+  workflowClarity: "clear",
+  packetEvidenceClarity: "clear",
+  missingInformationClarity: "clear",
+  routeOwnerClarity: "clear",
+  trialReadoutClarity: "clear"
+};
+const INVITATION_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -101,6 +111,7 @@ export function buildSyntheticStagingSmokePlan(inputEnv = process.env) {
       "web production load",
       "OIDC PKCE viewer/operator/admin",
       "OIDC PKCE same-actor viewer identity override",
+      "OIDC PKCE synthetic lab participant identity override",
       "synthetic-only OIDC MFA runtime posture",
       "synthetic-only seeded cases",
       "viewer/operator/admin role matrix and metadata-only audit",
@@ -110,7 +121,9 @@ export function buildSyntheticStagingSmokePlan(inputEnv = process.env) {
       "operator packet review exact 3x5 checkpoints",
       "operator report-back default/PUT/stale-ETag",
       "same-actor viewer report-back exact GET and PUT denial",
-      "closed invite methods",
+      "closed invite-preview write methods",
+      "internal synthetic invitation claim",
+      "participant persisted trial lifecycle",
       "cross-actor packet/report-back isolation and reset"
     ]
   };
@@ -275,7 +288,10 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   const failures = [];
   let operatorToken;
   let sameActorViewerToken;
+  let participantOperatorToken;
   let workspaceId;
+  let invitationId;
+  let invitationClaimCode;
   let operatorSummaryIds = [];
   let operatorReviewProgress;
   let smokeCaseId;
@@ -325,6 +341,23 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       actor.json?.id === "synthetic-operator-staff" &&
         actor.json?.email === "operator.synthetic@example.invalid",
       "Same-actor viewer token did not retain the allowlisted operator synthetic identity."
+    );
+  });
+
+  await check("OIDC PKCE synthetic lab participant identity override", async () => {
+    participantOperatorToken = await acquireSyntheticOidcToken(
+      plan,
+      "operator",
+      fetchImpl,
+      createPkcePair,
+      "viewer"
+    );
+    const actor = await authenticatedRequest(fetchImpl, plan, participantOperatorToken, "/v1/me");
+    assertActor(actor, "operator");
+    requireCondition(
+      actor.json?.id === "synthetic-viewer-staff" &&
+        actor.json?.email === "viewer.synthetic@example.invalid",
+      "Synthetic lab participant token did not retain its distinct allowlisted synthetic identity."
     );
   });
 
@@ -645,31 +678,275 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     requireCondition(denied.json?.error === "insufficient_role", "Same-actor viewer write did not fail on role enforcement.");
   });
 
-  await check("closed invite methods", async () => {
+  await check("closed invite-preview write methods", async () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const result = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITE_PREVIEW_PATH, { method });
       expectStatus(result, 404, "Unsupported synthetic invite method");
     }
   });
 
+  await check("internal synthetic invitation claim", async () => {
+    requireCondition(
+      Boolean(operatorToken && participantOperatorToken && workspaceId),
+      "Owner or participant runtime was unavailable for the internal claim."
+    );
+    const initial = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITATION_PATH);
+    expectStatus(initial, 200, "Owner invitation initial lookup");
+    requireCondition(
+      Object.keys(initial.json ?? {}).join(",") === "invitation" && initial.json?.invitation === null,
+      "Owner invitation lookup did not begin empty."
+    );
+
+    const created = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITATION_PATH, {
+      method: "POST",
+      headers: { "If-Match": `"${workspaceId}"` }
+    });
+    expectStatus(created, 201, "Owner invitation creation");
+    invitationId = created.json?.invitation?.invitationId;
+    invitationClaimCode = created.json?.claimCode;
+    requireCondition(
+      typeof invitationId === "string" &&
+        INVITATION_CLAIM_CODE_PATTERN.test(String(invitationClaimCode)) &&
+        created.json?.invitation?.workspaceId === workspaceId &&
+        created.json?.invitation?.status === "pending" &&
+        created.json?.invitation?.participantRole === "operator" &&
+        created.json?.invitation?.delivery === "manual_code_only" &&
+        created.json?.invitation?.publicLink === "disabled" &&
+        created.json?.invitation?.acceptedAt === null,
+      "Owner invitation creation did not return the exact one-time synthetic claim contract."
+    );
+
+    const pending = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITATION_PATH);
+    expectStatus(pending, 200, "Owner pending invitation reload");
+    requireCondition(
+      Object.keys(pending.json ?? {}).join(",") === "invitation" &&
+        pending.json?.invitation?.invitationId === invitationId &&
+        pending.json?.invitation?.status === "pending" &&
+        !Object.hasOwn(pending.json?.invitation ?? {}, "claimCode"),
+      "Pending invitation reload recovered or changed the one-time claim code."
+    );
+
+    const accepted = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      INVITATION_ACCEPT_PATH,
+      {
+        method: "POST",
+        body: JSON.stringify({ claimCode: invitationClaimCode })
+      }
+    );
+    expectStatus(accepted, 200, "Synthetic participant invitation acceptance");
+    requireCondition(
+      accepted.json?.workspace?.workspaceId === workspaceId &&
+        accepted.json?.workspace?.accountKind === "demo" &&
+        accepted.json?.workspace?.environment === "demo" &&
+        accepted.json?.workspace?.synthetic === true &&
+        accepted.json?.workspace?.membershipRole === "operator",
+      "Invitation acceptance did not create the exact operator participant membership."
+    );
+
+    const repeated = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      INVITATION_ACCEPT_PATH,
+      {
+        method: "POST",
+        body: JSON.stringify({ claimCode: invitationClaimCode })
+      }
+    );
+    expectStatus(repeated, 409, "Repeated invitation acceptance");
+
+    const ownerAccepted = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITATION_PATH);
+    expectStatus(ownerAccepted, 200, "Owner accepted invitation reload");
+    requireCondition(
+      ownerAccepted.json?.invitation?.invitationId === invitationId &&
+        ownerAccepted.json?.invitation?.workspaceId === workspaceId &&
+        ownerAccepted.json?.invitation?.status === "accepted" &&
+        typeof ownerAccepted.json?.invitation?.acceptedAt === "string" &&
+        !Object.hasOwn(ownerAccepted.json?.invitation ?? {}, "acceptedByUserId"),
+      "Owner invitation status did not minimize the accepted participant state."
+    );
+
+    const participantWorkspace = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      WORKSPACE_PATH
+    );
+    expectStatus(participantWorkspace, 200, "Participant workspace lookup");
+    requireCondition(
+      participantWorkspace.json?.workspace?.workspaceId === workspaceId &&
+        participantWorkspace.json?.workspace?.membershipRole === "operator",
+      "Accepted participant could not enter the claimed workspace."
+    );
+
+    const deniedReset = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      WORKSPACE_PATH,
+      { method: "DELETE", headers: { "If-Match": `"${workspaceId}"` } }
+    );
+    expectStatus(deniedReset, 404, "Participant owner-only reset denial");
+  });
+
+  await check("participant persisted trial lifecycle", async () => {
+    requireCondition(
+      Boolean(participantOperatorToken && workspaceId),
+      "Accepted participant workspace was unavailable for its persisted trial."
+    );
+    const onboarding = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      ONBOARDING_PATH
+    );
+    expectStatus(onboarding, 200, "Participant onboarding read");
+    requireCondition(
+      onboarding.json?.progress?.workspaceId === workspaceId &&
+        onboarding.json?.progress?.revision === 0 &&
+        onboarding.json?.progress?.completedStepIds?.length === 0,
+      "Participant onboarding did not begin as an independent empty record."
+    );
+    const savedOnboarding = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      ONBOARDING_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:0"` },
+        body: JSON.stringify({ completedStepIds: ONBOARDING_STEPS })
+      }
+    );
+    expectStatus(savedOnboarding, 200, "Participant onboarding save");
+    requireCondition(
+      savedOnboarding.json?.progress?.completedStepIds?.join(",") === ONBOARDING_STEPS.join(",") &&
+        savedOnboarding.json?.progress?.revision === 1,
+      "Participant onboarding did not persist the exact four-step checklist."
+    );
+
+    const summaries = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      CASE_SUMMARIES_PATH
+    );
+    expectStatus(summaries, 200, "Participant case summary read");
+    requireCondition(
+      summaries.json?.workspaceId === workspaceId &&
+        summaries.json?.summaries?.map((summary) => summary.summaryId).join(",") ===
+          operatorSummaryIds.join(","),
+      "Participant did not receive the exact claimed workspace summaries."
+    );
+
+    const review = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      REVIEW_PROGRESS_PATH
+    );
+    expectStatus(review, 200, "Participant packet review read");
+    requireCondition(
+      review.json?.workspaceId === workspaceId &&
+        review.json?.progress?.length === 3 &&
+        review.json.progress.every(
+          (entry) => entry.revision === 0 && entry.completedCheckpointIds?.length === 0
+        ),
+      "Participant packet review did not begin as three independent empty records."
+    );
+    for (const entry of review.json.progress) {
+      const saved = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        participantOperatorToken,
+        `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:0"` },
+          body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS })
+        }
+      );
+      expectStatus(saved, 200, "Participant packet review save");
+      requireCondition(
+        saved.json?.progress?.revision === 1 &&
+          saved.json?.progress?.completedCheckpointIds?.join(",") === REVIEW_CHECKPOINTS.join(","),
+        "Participant packet review did not persist the exact five checkpoints."
+      );
+    }
+
+    const reportBack = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      REPORT_BACK_PATH
+    );
+    expectStatus(reportBack, 200, "Participant report-back default");
+    requireCondition(
+      reportBack.json?.reportBack?.workspaceId === workspaceId &&
+        reportBack.json?.reportBack?.revision === 0,
+      "Participant report-back did not open after its exact prerequisites."
+    );
+    const savedReportBack = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      REPORT_BACK_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:0"` },
+        body: JSON.stringify(PARTICIPANT_REPORT_BACK_CHOICES)
+      }
+    );
+    expectStatus(savedReportBack, 200, "Participant report-back save");
+    requireCondition(
+      JSON.stringify(savedReportBack.json?.reportBack) ===
+        JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }),
+      "Participant report-back did not persist its exact fixed all-clear choices."
+    );
+  });
+
   await check("cross-actor packet/report-back isolation and reset", async () => {
     requireCondition(typeof workspaceId === "string", "Operator workspace was unavailable for isolation checks.");
     const viewer = await authenticatedRequest(fetchImpl, plan, tokens.viewer, WORKSPACE_PATH);
-    expectStatus(viewer, 200, "Viewer workspace isolation");
-    requireCondition(viewer.json?.workspace === null, "Viewer could read another actor workspace.");
+    expectStatus(viewer, 200, "Participant viewer workspace read");
+    requireCondition(
+      viewer.json?.workspace?.workspaceId === workspaceId &&
+        viewer.json?.workspace?.membershipRole === "operator",
+      "Participant viewer could not read its claimed workspace."
+    );
     const admin = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH);
     expectStatus(admin, 200, "Admin workspace isolation");
     requireCondition(admin.json?.workspace === null, "Admin could read another actor workspace.");
     const viewerSummaries = await authenticatedRequest(fetchImpl, plan, tokens.viewer, CASE_SUMMARIES_PATH);
-    expectStatus(viewerSummaries, 404, "Viewer cross-actor case summary isolation");
+    expectStatus(viewerSummaries, 200, "Participant viewer case summary read");
+    requireCondition(
+      viewerSummaries.json?.workspaceId === workspaceId &&
+        viewerSummaries.json?.summaries?.length === 3,
+      "Participant viewer case summaries left the claimed workspace scope."
+    );
     const adminSummaries = await authenticatedRequest(fetchImpl, plan, tokens.admin, CASE_SUMMARIES_PATH);
     expectStatus(adminSummaries, 404, "Admin cross-actor case summary isolation");
     const viewerReview = await authenticatedRequest(fetchImpl, plan, tokens.viewer, REVIEW_PROGRESS_PATH);
-    expectStatus(viewerReview, 404, "Viewer cross-actor packet review isolation");
+    expectStatus(viewerReview, 200, "Participant viewer packet review read");
+    requireCondition(
+      viewerReview.json?.workspaceId === workspaceId &&
+        viewerReview.json?.progress?.every(
+          (entry) => entry.revision === 1 && entry.completedCheckpointIds?.length === 5
+        ),
+      "Participant viewer packet review did not preserve its own persisted progress."
+    );
     const adminReview = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
     expectStatus(adminReview, 404, "Admin cross-actor packet review isolation");
     const viewerReportBack = await authenticatedRequest(fetchImpl, plan, tokens.viewer, REPORT_BACK_PATH);
-    expectStatus(viewerReportBack, 404, "Viewer cross-actor report-back isolation");
+    expectStatus(viewerReportBack, 200, "Participant viewer report-back read");
+    requireCondition(
+      JSON.stringify(viewerReportBack.json?.reportBack) ===
+        JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }),
+      "Participant viewer report-back did not preserve its own fixed choices."
+    );
     const adminReportBack = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
     expectStatus(adminReportBack, 404, "Admin cross-actor report-back isolation");
 
@@ -752,7 +1029,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       method: "DELETE",
       headers: resetHeaders
     });
-    expectStatus(viewerReset, 403, "Viewer cross-actor workspace reset denial");
+    expectStatus(viewerReset, 403, "Participant viewer owner-only workspace reset denial");
     const adminReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH, {
       method: "DELETE",
       headers: resetHeaders
@@ -813,6 +1090,64 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       expectStatus(reviewAfterReset, 404, "Operator packet review progress after reset");
       const reportBackAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
       expectStatus(reportBackAfterReset, 404, "Operator report-back after reset");
+      if (participantOperatorToken) {
+        const participantWorkspaceAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          WORKSPACE_PATH
+        );
+        expectStatus(participantWorkspaceAfterReset, 200, "Participant workspace after owner reset");
+        requireCondition(
+          participantWorkspaceAfterReset.json?.workspace === null,
+          "Participant membership remained active after the owner reset."
+        );
+        const participantSummariesAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          CASE_SUMMARIES_PATH
+        );
+        expectStatus(participantSummariesAfterReset, 404, "Participant summaries after owner reset");
+        const participantOnboardingAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          ONBOARDING_PATH
+        );
+        expectStatus(participantOnboardingAfterReset, 200, "Participant onboarding after owner reset");
+        requireCondition(
+          participantOnboardingAfterReset.json?.progress === null,
+          "Participant onboarding state remained after the owner reset."
+        );
+        const participantReviewAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          REVIEW_PROGRESS_PATH
+        );
+        expectStatus(participantReviewAfterReset, 404, "Participant review after owner reset");
+        const participantReportBackAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          REPORT_BACK_PATH
+        );
+        expectStatus(participantReportBackAfterReset, 404, "Participant report-back after owner reset");
+        if (invitationClaimCode) {
+          const revokedClaim = await authenticatedRequest(
+            fetchImpl,
+            plan,
+            participantOperatorToken,
+            INVITATION_ACCEPT_PATH,
+            {
+              method: "POST",
+              body: JSON.stringify({ claimCode: invitationClaimCode })
+            }
+          );
+          expectStatus(revokedClaim, 404, "Revoked invitation claim after owner reset");
+        }
+      }
       checks.push("workspace reset");
     } catch (error) {
       failures.push(error instanceof Error ? `workspace reset: ${error.message}` : "workspace reset: failed");

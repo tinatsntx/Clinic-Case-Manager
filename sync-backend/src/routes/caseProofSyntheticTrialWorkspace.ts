@@ -9,7 +9,9 @@ import {
 } from "../platform/caseProofSyntheticTrialWorkspaceStore.js";
 
 const ROUTE = "/v1/caseproof/synthetic-trial-workspace";
+const INVITATION_ROUTE = `${ROUTE}/invitation`;
 const INVITE_PREVIEW_ROUTE = `${ROUTE}/invite-preview`;
+const INVITATION_ACCEPT_ROUTE = "/v1/caseproof/synthetic-trial-invitations/accept";
 const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
 const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
@@ -43,7 +45,18 @@ export type MinimizedSyntheticTrialWorkspace = {
   accountKind: "demo";
   environment: "demo";
   synthetic: true;
-  membershipRole: "owner";
+  membershipRole: "owner" | "operator";
+};
+
+export type MinimizedSyntheticTrialInvitation = {
+  invitationId: string;
+  workspaceId: string;
+  status: "pending" | "accepted" | "revoked";
+  participantRole: "operator";
+  delivery: "manual_code_only";
+  publicLink: "disabled";
+  createdAt: string;
+  acceptedAt: string | null;
 };
 
 export type MinimizedSyntheticTrialWorkspaceOnboardingProgress = {
@@ -81,6 +94,7 @@ export type MinimizedSyntheticTrialReportBack = {
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
 const QUOTED_UUID_PATTERN =
   /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"$/iu;
 const QUOTED_ONBOARDING_PROGRESS_ETAG_PATTERN =
@@ -141,7 +155,7 @@ function minimizeWorkspace(workspace: unknown): MinimizedSyntheticTrialWorkspace
     candidate.accountKind !== "demo" ||
     candidate.environment !== "demo" ||
     candidate.synthetic !== true ||
-    candidate.membershipRole !== "owner"
+    !["owner", "operator"].includes(String(candidate.membershipRole))
   ) {
     return null;
   }
@@ -150,7 +164,42 @@ function minimizeWorkspace(workspace: unknown): MinimizedSyntheticTrialWorkspace
     accountKind: "demo",
     environment: "demo",
     synthetic: true,
-    membershipRole: "owner"
+    membershipRole: candidate.membershipRole as MinimizedSyntheticTrialWorkspace["membershipRole"]
+  };
+}
+
+function minimizeInvitation(invitation: unknown): MinimizedSyntheticTrialInvitation | null {
+  if (typeof invitation !== "object" || invitation === null || Array.isArray(invitation)) {
+    return null;
+  }
+  const candidate = invitation as Record<string, unknown>;
+  if (
+    typeof candidate.invitationId !== "string" ||
+    !UUID_PATTERN.test(candidate.invitationId) ||
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    !["pending", "accepted", "revoked"].includes(String(candidate.status)) ||
+    candidate.participantRole !== "operator" ||
+    candidate.delivery !== "manual_code_only" ||
+    candidate.publicLink !== "disabled" ||
+    typeof candidate.createdAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T/iu.test(candidate.createdAt) ||
+    !(
+      candidate.acceptedAt === null ||
+      (typeof candidate.acceptedAt === "string" && /^\d{4}-\d{2}-\d{2}T/iu.test(candidate.acceptedAt))
+    )
+  ) {
+    return null;
+  }
+  return {
+    invitationId: candidate.invitationId,
+    workspaceId: candidate.workspaceId,
+    status: candidate.status as MinimizedSyntheticTrialInvitation["status"],
+    participantRole: "operator",
+    delivery: "manual_code_only",
+    publicLink: "disabled",
+    createdAt: candidate.createdAt,
+    acceptedAt: candidate.acceptedAt as string | null
   };
 }
 
@@ -452,6 +501,92 @@ function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CasePr
     : reply.code(409).send({ error: "conflict" });
 }
 
+function sendInvitationLookupResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getInvitationForOwnerActor"]>>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  if (result.invitation === null) {
+    return reply.send({ invitation: null });
+  }
+  const invitation = minimizeInvitation(result.invitation);
+  return invitation
+    ? reply.send({ invitation })
+    : reply.code(409).send({ error: "conflict" });
+}
+
+function sendInvitationCreateResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["createInvitationForOwnerActor"]>>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+  }
+  if (result.status === "already_exists" || result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const invitation = minimizeInvitation(result.invitation);
+  return invitation && CLAIM_CODE_PATTERN.test(result.claimCode)
+    ? reply.code(201).send({ invitation, claimCode: result.claimCode })
+    : reply.code(409).send({ error: "conflict" });
+}
+
+function sendInvitationRevokeResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["revokeInvitationForOwnerActor"]>>>
+) {
+  if (result.status === "revoked") {
+    return reply.code(204).send();
+  }
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+  }
+  return reply.code(409).send({ error: "conflict" });
+}
+
+function sendInvitationAcceptResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["acceptInvitationForActor"]>>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+  }
+  if (
+    result.status === "already_active" ||
+    result.status === "already_accepted" ||
+    result.status === "ambiguous"
+  ) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const workspace = minimizeWorkspace(result.workspace);
+  return workspace
+    ? reply.send({ workspace })
+    : reply.code(409).send({ error: "conflict" });
+}
+
 function sendInvitePreviewResult(
   reply: FastifyReply,
   result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>
@@ -566,6 +701,10 @@ function expectedWorkspaceId(request: FastifyRequest): string | null | undefined
   return match?.[1] ?? undefined;
 }
 
+function expectedInvitationId(request: FastifyRequest): string | null | undefined {
+  return expectedWorkspaceId(request);
+}
+
 function expectedOnboardingProgressVersion(
   request: FastifyRequest
 ): { workspaceId: string; revision: number } | null | undefined {
@@ -601,6 +740,19 @@ function completedOnboardingStepIds(request: FastifyRequest): string[] | null {
     return null;
   }
   return [...completedStepIds];
+}
+
+function invitationClaimCode(request: FastifyRequest): string | null {
+  if (typeof request.body !== "object" || request.body === null || Array.isArray(request.body)) {
+    return null;
+  }
+  const body = request.body as Record<string, unknown>;
+  if (Object.keys(body).length !== 1 || !Object.hasOwn(body, "claimCode")) {
+    return null;
+  }
+  return typeof body.claimCode === "string" && CLAIM_CODE_PATTERN.test(body.claimCode)
+    ? body.claimCode
+    : null;
 }
 
 function expectedReportBackVersion(
@@ -888,6 +1040,124 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
         return reply.code(503).send({ error: "synthetic_trial_workspace_store_unavailable" });
       }
       return sendInvitePreviewResult(reply, await store.getForActor(request.actor!.id));
+    }
+  );
+
+  app.get(
+    INVITATION_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store?.getInvitationForOwnerActor) {
+        return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+      }
+      return sendInvitationLookupResult(
+        reply,
+        await store.getInvitationForOwnerActor(request.actor!.id)
+      );
+    }
+  );
+
+  app.post(
+    INVITATION_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const expectedId = expectedWorkspaceId(request);
+      if (expectedId === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expectedId === undefined) {
+        return invalidRequest(reply);
+      }
+      if (!store?.createInvitationForOwnerActor) {
+        return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+      }
+      return sendInvitationCreateResult(
+        reply,
+        await store.createInvitationForOwnerActor(request.actor!.id, expectedId)
+      );
+    }
+  );
+
+  app.delete(
+    INVITATION_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const expectedId = expectedInvitationId(request);
+      if (expectedId === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expectedId === undefined) {
+        return invalidRequest(reply);
+      }
+      if (!store?.revokeInvitationForOwnerActor) {
+        return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+      }
+      return sendInvitationRevokeResult(
+        reply,
+        await store.revokeInvitationForOwnerActor(request.actor!.id, expectedId)
+      );
+    }
+  );
+
+  app.post(
+    INVITATION_ACCEPT_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request)) {
+        return invalidRequest(reply);
+      }
+      const claimCode = invitationClaimCode(request);
+      if (!claimCode) {
+        return invalidRequest(reply);
+      }
+      if (!store?.acceptInvitationForActor) {
+        return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+      }
+      return sendInvitationAcceptResult(
+        reply,
+        await store.acceptInvitationForActor(request.actor!.id, claimCode)
+      );
     }
   );
 

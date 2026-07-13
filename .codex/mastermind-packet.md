@@ -1,6 +1,13 @@
 # Mastermind Packet
 
-Updated: 2026-07-12
+Updated: 2026-07-13
+
+## 2026-07-13 Mission Boundary
+
+- The last explicitly recorded published baseline for this mission is prior mission `aca745016f908d3937a16680eb3f0c169cbe2e3a` with exact-SHA CI run `29243531059`.
+- CURRENT publication candidate: internal synthetic manual claim-code invitation lifecycle with owner create/status/revoke, distinct participant operator acceptance, workspace-wide owner reset, and migration `026`. It persists no email, public link, preselected recipient/contact identity, or raw claim code; acceptance binds the authenticated synthetic participant internally, the UI discloses no participant identity, the raw code is one-time create output only, and the database stores its hash.
+- Local evidence passed the exact Docker migration rehearsal with real PostgreSQL two-acceptor and accept-versus-revoke races, production-built browser journey including owner accepted-state reload, live API smoke, rollback/restore, privacy-log scan, full backend/web tests, builds, and compose checks for the owner and participant lifecycle. Treat this capability as published only after the containing `main` commit's exact-SHA Web Sync CI is green.
+- Active Goal V2 remains active and incomplete. Synthetic-only, no-PHI, no-production, no-email/public-link, no-real-exchange, and no-real-case-AI boundaries remain in force.
 
 ## Active Mission Capsule - Goal V2
 

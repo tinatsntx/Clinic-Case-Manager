@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Compass,
+  Copy,
   FlaskConical,
   FolderOpen,
   Gauge,
@@ -69,6 +70,7 @@ import {
 } from "../domain/caseProofSyntheticTrialWorkspaceDraft";
 import {
   createSyntheticCaseProofTrialInvitePreview,
+  normalizeSyntheticCaseProofTrialClaimCode,
   markSyntheticCaseProofTrialInvitePreviewReviewed,
   type CaseProofSyntheticTrialInvitePreview
 } from "../domain/caseProofSyntheticTrialInvitePreview";
@@ -98,6 +100,7 @@ import {
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialInvitation,
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
@@ -121,16 +124,20 @@ interface CaseProofSignal {
 type CaseProofTrialWorkspaceClient = Pick<
   ApiClient,
   | "getCaseProofSyntheticTrialWorkspace"
+  | "acceptCaseProofSyntheticTrialInvitation"
   | "createCaseProofSyntheticTrialWorkspace"
   | "resetCaseProofSyntheticTrialWorkspace"
 > &
   Partial<
     Pick<
       ApiClient,
+      | "getCaseProofSyntheticTrialInvitation"
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "getCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialInvitePreview"
       | "getCaseProofSyntheticTrialCaseSummaries"
+      | "createCaseProofSyntheticTrialInvitation"
+      | "revokeCaseProofSyntheticTrialInvitation"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
@@ -152,6 +159,10 @@ type CaseProofTrialReportBackRuntimeState =
       reportBack: null;
     }
   | { status: "ready"; reportBack: CaseProofSyntheticTrialReportBack };
+
+type CaseProofTrialInvitationRuntimeState =
+  | { status: "unavailable" | "loading" | "no_workspace" | "not_owner" | "error"; invitation: null }
+  | { status: "ready"; invitation: CaseProofSyntheticTrialInvitation | null };
 
 type CaseProofTrialReportBackDraftState = {
   client: CaseProofTrialWorkspaceClient;
@@ -759,6 +770,17 @@ export function CaseProofPage({
     actorKey: trialWorkspaceActorKey
   }));
   const [focusReportBackSaveAfterPersistence, setFocusReportBackSaveAfterPersistence] = useState(false);
+  const [trialInvitationRuntime, setTrialInvitationRuntime] =
+    useState<CaseProofTrialInvitationRuntimeState>(() =>
+      trialWorkspaceClient ? { status: "loading", invitation: null } : { status: "unavailable", invitation: null }
+    );
+  const [trialInvitationBusy, setTrialInvitationBusy] = useState(false);
+  const [trialInvitationFeedback, setTrialInvitationFeedback] = useState<string | null>(null);
+  const [createdInvitationClaimCode, setCreatedInvitationClaimCode] = useState<string | null>(null);
+  const [claimCodeCopyFeedback, setClaimCodeCopyFeedback] = useState<string | null>(null);
+  const [joinClaimCodeInput, setJoinClaimCodeInput] = useState("");
+  const [joinClaimBusy, setJoinClaimBusy] = useState(false);
+  const [joinClaimFeedback, setJoinClaimFeedback] = useState<string | null>(null);
   const [trialCaseSummariesRuntime, setTrialCaseSummariesRuntime] =
     useState<CaseProofTrialCaseSummaryRuntimeState>(() =>
       trialWorkspaceClient
@@ -788,6 +810,8 @@ export function CaseProofPage({
   const trialWorkspaceActorKeyRef = useRef(trialWorkspaceActorKey);
   const canManageTrialWorkspaceRef = useRef(canManageTrialWorkspace);
   const syntheticInvitePreviewGenerationRef = useRef(0);
+  const ownerInvitationGenerationRef = useRef(0);
+  const joinClaimGenerationRef = useRef(0);
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
   canManageTrialWorkspaceRef.current = canManageTrialWorkspace;
@@ -798,10 +822,13 @@ export function CaseProofPage({
     trialWorkspaceRuntimeMatchesCurrentScope
       ? trialWorkspaceRuntime
       : { status: "loading", workspace: null };
+  const activeTrialWorkspace =
+    currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
   const activeTrialWorkspaceId =
-    currentTrialWorkspaceRuntime.status === "ready"
-      ? currentTrialWorkspaceRuntime.workspace.workspaceId
-      : null;
+    activeTrialWorkspace ? activeTrialWorkspace.workspaceId : null;
+  const activeTrialWorkspaceMembershipRole = activeTrialWorkspace?.membershipRole ?? null;
+  const canManageOwnerTrialWorkspace =
+    canManageTrialWorkspace && activeTrialWorkspaceMembershipRole === "owner";
   const onboardingWorkspaceIdRef = useRef<string | null>(activeTrialWorkspaceId);
   onboardingWorkspaceIdRef.current = activeTrialWorkspaceId;
   const currentOnboardingProgressRuntime: CaseProofOnboardingProgressRuntimeState =
@@ -1099,6 +1126,39 @@ export function CaseProofPage({
     setGuidedReviewStepIndex(0);
     setTrialWorkspacePersistenceFeedback(null);
   }, [firstSyntheticTrialPacket.packetLabel, syntheticWorkbenchScopeKey]);
+  const ownerInvitationScopeKey = `${trialWorkspaceActorKey ?? "anonymous"}:${activeTrialWorkspaceId ?? "no-workspace"}:${
+    activeTrialWorkspaceMembershipRole ?? "no-role"
+  }`;
+  const ownerInvitationScopeKeyRef = useRef(ownerInvitationScopeKey);
+  useEffect(() => {
+    if (ownerInvitationScopeKeyRef.current === ownerInvitationScopeKey) {
+      return;
+    }
+
+    ownerInvitationScopeKeyRef.current = ownerInvitationScopeKey;
+    ownerInvitationGenerationRef.current += 1;
+    setSyntheticInvitePreview(null);
+    setSyntheticInvitePreviewBusy(false);
+    setSyntheticInvitePreviewFeedback(null);
+    setCreatedInvitationClaimCode(null);
+    setClaimCodeCopyFeedback(null);
+    setTrialInvitationFeedback(null);
+  }, [ownerInvitationScopeKey]);
+  const joinClaimScopeKey = `${trialWorkspaceActorKey ?? "anonymous"}:${currentTrialWorkspaceRuntime.status}:${
+    activeTrialWorkspaceId ?? "no-workspace"
+  }`;
+  const joinClaimScopeKeyRef = useRef(joinClaimScopeKey);
+  useEffect(() => {
+    if (joinClaimScopeKeyRef.current === joinClaimScopeKey) {
+      return;
+    }
+
+    joinClaimScopeKeyRef.current = joinClaimScopeKey;
+    joinClaimGenerationRef.current += 1;
+    setJoinClaimCodeInput("");
+    setJoinClaimBusy(false);
+    setJoinClaimFeedback(null);
+  }, [joinClaimScopeKey]);
   useEffect(() => {
     if (!pendingRuntimeCreateDraft) {
       return;
@@ -1128,12 +1188,23 @@ export function CaseProofPage({
     trialWorkspaceClient
   ]);
   const currentSyntheticInvitePreview =
+    canManageOwnerTrialWorkspace &&
     syntheticWorkbenchReady &&
     syntheticInvitePreview &&
     activeTrialWorkspaceId === syntheticInvitePreview.workspaceId &&
     selectedSyntheticPacket.packetLabel === syntheticInvitePreview.packetLabel
       ? syntheticInvitePreview
       : null;
+  const currentTrialInvitationRuntime: CaseProofTrialInvitationRuntimeState =
+    !activeTrialWorkspace
+      ? currentTrialWorkspaceRuntime.status === "unavailable"
+        ? { status: "unavailable", invitation: null }
+        : { status: "no_workspace", invitation: null }
+      : activeTrialWorkspace.membershipRole !== "owner"
+        ? { status: "not_owner", invitation: null }
+        : trialInvitationRuntime;
+  const currentTrialInvitation =
+    currentTrialInvitationRuntime.status === "ready" ? currentTrialInvitationRuntime.invitation : null;
   const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(selectedSyntheticPacket);
   const trialWorkspaceDraftMatchesSelection =
     syntheticWorkbenchReady &&
@@ -1408,6 +1479,66 @@ export function CaseProofPage({
       cancelled = true;
     };
   }, [trialWorkspaceActorKey, trialWorkspaceClient]);
+  useEffect(() => {
+    const loadInvitation = trialWorkspaceClient?.getCaseProofSyntheticTrialInvitation;
+    if (!activeTrialWorkspace) {
+      setTrialInvitationBusy(false);
+      setTrialInvitationRuntime(
+        currentTrialWorkspaceRuntime.status === "unavailable"
+          ? { status: "unavailable", invitation: null }
+          : { status: "no_workspace", invitation: null }
+      );
+      return;
+    }
+    if (activeTrialWorkspace.membershipRole !== "owner") {
+      setTrialInvitationBusy(false);
+      setTrialInvitationRuntime({ status: "not_owner", invitation: null });
+      return;
+    }
+    if (!loadInvitation) {
+      setTrialInvitationBusy(false);
+      setTrialInvitationRuntime({ status: "unavailable", invitation: null });
+      return;
+    }
+
+    let cancelled = false;
+    setTrialInvitationBusy(false);
+    setTrialInvitationRuntime({ status: "loading", invitation: null });
+    void loadInvitation()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available) {
+          setTrialInvitationRuntime({ status: "unavailable", invitation: null });
+          return;
+        }
+        if (result.invitation && result.invitation.workspaceId !== activeTrialWorkspace.workspaceId) {
+          setTrialInvitationRuntime({ status: "error", invitation: null });
+          setTrialInvitationFeedback(
+            "Invitation status could not be verified for the active workspace. Claim handoff remains closed."
+          );
+          return;
+        }
+        setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
+        if (result.invitation?.status === "accepted") {
+          setCreatedInvitationClaimCode(null);
+          setClaimCodeCopyFeedback(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrialInvitationRuntime({ status: "error", invitation: null });
+          setTrialInvitationFeedback(
+            "Invitation status could not be loaded. Claim handoff remains closed until the active workspace can be verified."
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTrialWorkspace, currentTrialWorkspaceRuntime.status, trialWorkspaceClient]);
   useEffect(() => {
     const activeWorkspace =
       currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
@@ -1701,15 +1832,18 @@ export function CaseProofPage({
           label: "Synthetic workspace",
           status: "Active",
           tone: "good",
-          detail: "One actor-scoped demo account and owner membership are active for this signed-in user."
+          detail:
+            activeTrialWorkspaceMembershipRole === "operator"
+              ? "One actor-scoped demo account is active with operator membership for this signed-in user."
+              : "One actor-scoped demo account is active with owner membership for this signed-in user."
         };
       case "empty":
         return {
           label: "Synthetic workspace",
-          status: canManageTrialWorkspace ? "Ready to create" : "View only",
+          status: canManageTrialWorkspace ? "Ready to create or join" : "View only",
           tone: "warn",
           detail: canManageTrialWorkspace
-            ? "Create one isolated demo account and owner membership before continuing the guided trial."
+            ? "Create one isolated demo workspace or join one with a manual internal claim code before continuing the guided trial."
             : "This role can inspect workspace status but cannot create or reset it."
         };
       case "loading":
@@ -2731,79 +2865,145 @@ export function CaseProofPage({
       detail: "Production remains blocked until explicit owner, PHI, account, lab, support, rollback, and production-flag gates are proven."
     }
   ];
-  const invitePreviewSummary: CaseProofSignal = syntheticInvitePreviewBusy
-    ? {
-        label: "Internal invite simulation",
-        status: "Preparing",
-        tone: "neutral",
-        detail: "The active actor-owned workspace is being verified before any preview appears."
-      }
-    : currentSyntheticInvitePreview?.phase === "reviewed"
+  const pendingTrialInvitation = currentTrialInvitation?.status === "pending" ? currentTrialInvitation : null;
+  const acceptedTrialInvitation = currentTrialInvitation?.status === "accepted" ? currentTrialInvitation : null;
+  const invitePreviewSummary: CaseProofSignal =
+    activeTrialWorkspaceMembershipRole === "operator"
       ? {
-          label: "Internal invite simulation",
-          status: "Reviewed in session",
+          label: "Internal claim handoff",
+          status: "Participant access active",
           tone: "good",
-          detail: "The fixed synthetic preview was reviewed in this browser session; no approval or invite state was saved."
+          detail: "This workspace was joined with an internal synthetic trial code. Claim-code management and recovered codes stay hidden here."
         }
-      : currentSyntheticInvitePreview
+      : trialInvitationBusy
         ? {
-            label: "Internal invite simulation",
-            status: "Ready for review",
-            tone: "warn",
-            detail: "A fixed synthetic preview is open for owner review with every delivery and provisioning path closed."
+            label: "Internal claim handoff",
+            status: pendingTrialInvitation ? "Updating code" : "Updating handoff",
+            tone: "neutral",
+            detail: "The owner-managed claim handoff is being updated for the active workspace."
           }
-        : !activeTrialWorkspaceId
+        : pendingTrialInvitation
           ? {
-              label: "Internal invite simulation",
-              status: "Workspace required",
-              tone: "warn",
-              detail: "Create or restore the actor-owned synthetic workspace before preparing the internal preview."
+              label: "Internal claim handoff",
+              status: createdInvitationClaimCode ? "Code ready to copy" : "Pending claim code",
+              tone: "good",
+              detail: createdInvitationClaimCode
+                ? "A one-time manual claim code is ready. Copy it now; reloading preserves only the pending status."
+                : "A one-time manual claim code is pending for this workspace. The raw code is not recovered on reload."
             }
-          : !canManageTrialWorkspace
+          : acceptedTrialInvitation
             ? {
-                label: "Internal invite simulation",
-                status: "View only",
-                tone: "neutral",
-                detail: "Operator or admin access is required to open and mark the session-only owner review."
+                label: "Internal claim handoff",
+                status: "Participant joined",
+                tone: "good",
+                detail: "A participant joined this workspace. Claim-code history and participant identity remain hidden."
               }
-          : !syntheticWorkbenchReady
-            ? {
-                label: "Internal invite simulation",
-                status: "Summaries unavailable",
-                tone: "danger",
-                detail: "The actor-scoped summary contract must be verified before an internal preview can open."
-              }
-          : !trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview
-            ? {
-                label: "Internal invite simulation",
-                status: "Unavailable",
-                tone: "neutral",
-                detail: "This environment does not expose the read-only internal preview contract."
-              }
-            : {
-                  label: "Internal invite simulation",
-                  status: "Ready to preview",
-                  tone: "good",
-                  detail: "The selected fixed synthetic trial can be previewed without collecting a recipient or creating an invite."
-                };
+            : syntheticInvitePreviewBusy
+              ? {
+                  label: "Internal claim handoff",
+                  status: "Preparing owner review",
+                  tone: "neutral",
+                  detail: "The active owner workspace is being verified before any manual code can be created."
+                }
+              : currentSyntheticInvitePreview?.phase === "reviewed"
+                ? {
+                    label: "Internal claim handoff",
+                    status: "Ready to create code",
+                    tone: "good",
+                    detail: "Owner review is complete in this browser session. A one-time manual claim code can be created when needed."
+                  }
+                : currentSyntheticInvitePreview
+                  ? {
+                      label: "Internal claim handoff",
+                      status: "Owner review open",
+                      tone: "warn",
+                      detail: "Review the fixed synthetic preview first. Manual-code-only delivery stays closed until that review is marked."
+                    }
+                  : !activeTrialWorkspaceId
+                    ? {
+                        label: "Internal claim handoff",
+                        status: "Workspace required",
+                        tone: "warn",
+                        detail: "Create or restore a verified synthetic workspace before reviewing or creating a claim code."
+                      }
+                    : !canManageTrialWorkspace
+                      ? {
+                          label: "Internal claim handoff",
+                          status: "View only",
+                          tone: "neutral",
+                          detail: "Operator access is required to manage workspace-level claim handoff state."
+                        }
+                      : !syntheticWorkbenchReady
+                        ? {
+                            label: "Internal claim handoff",
+                            status: "Summaries unavailable",
+                            tone: "danger",
+                            detail: "The actor-scoped summary contract must be verified before owner review or claim-code creation can open."
+                          }
+                        : currentTrialInvitationRuntime.status === "loading"
+                          ? {
+                              label: "Internal claim handoff",
+                              status: "Checking handoff",
+                              tone: "neutral",
+                              detail: "Checking whether a pending or accepted claim handoff already exists for this workspace."
+                            }
+                          : currentTrialInvitationRuntime.status === "error"
+                            ? {
+                                label: "Internal claim handoff",
+                                status: "Unavailable",
+                                tone: "danger",
+                                detail: "Claim-handoff state could not be verified for the active workspace, so creation remains closed."
+                              }
+                            : currentTrialInvitationRuntime.status === "unavailable" ||
+                                !trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview
+                              ? {
+                                  label: "Internal claim handoff",
+                                  status: "Unavailable",
+                                  tone: "neutral",
+                                  detail: "This environment does not expose the owner-reviewed claim handoff contract."
+                                }
+                              : {
+                                  label: "Internal claim handoff",
+                                  status: "Ready to preview",
+                                  tone: "good",
+                                  detail: "Review the fixed synthetic preview before creating a one-time manual claim code."
+                                };
   const labInviteReadiness: CaseProofSignal[] = [
     {
-      label: "Invite purpose",
-      status: activeTrialWorkspaceId ? "Internal simulation" : "Defined only",
+      label: "Handoff mode",
+      status: activeTrialWorkspaceId ? "Manual code only" : "Defined only",
       tone: activeTrialWorkspaceId ? "good" : "neutral",
-      detail: "The fixed preview demonstrates synthetic workspace review without creating recipient access, delivery, or approval."
+      detail: "The handoff stays internal and synthetic-only, with no public link or delivery channel."
     },
     {
-      label: "Recipient review",
-      status: currentSyntheticInvitePreview?.phase === "reviewed" ? "Reviewed in session" : "Owner-held",
-      tone: currentSyntheticInvitePreview?.phase === "reviewed" ? "good" : "warn",
-      detail: "No lab contact is collected. Session review checks the preview wording only and grants no access."
+      label: "Review status",
+      status: acceptedTrialInvitation
+        ? "Joined"
+        : pendingTrialInvitation
+          ? createdInvitationClaimCode
+            ? "Code visible now"
+            : "Pending without code"
+          : currentSyntheticInvitePreview?.phase === "reviewed"
+            ? "Reviewed in session"
+            : activeTrialWorkspaceMembershipRole === "operator"
+              ? "Participant view"
+              : "Review first",
+      tone:
+        acceptedTrialInvitation || currentSyntheticInvitePreview?.phase === "reviewed"
+          ? "good"
+          : pendingTrialInvitation
+            ? "warn"
+            : "neutral",
+      detail:
+        activeTrialWorkspaceMembershipRole === "operator"
+          ? "Participant access keeps owner review and raw claim-code state hidden."
+          : "Owner review stays session-only. It gates manual claim-code creation but does not grant access by itself."
     },
     {
       label: "Workspace landing",
-      status: "Guided",
+      status: activeTrialWorkspaceId ? "Getting Started" : "Defined",
       tone: "good",
-      detail: "A future accepted invite should land in Trial Lab Start Here, Trial Workspace, and the synthetic demo path."
+      detail: "Accepted claim codes continue in the existing Getting Started checklist and the same authoritative workspace flow."
     },
     {
       label: "Demo boundary",
@@ -2814,28 +3014,28 @@ export function CaseProofPage({
   ];
   const labInviteBoundaries: CaseProofSignal[] = [
     {
-      label: "Invite delivery",
-      status: "Not sent",
+      label: "Delivery path",
+      status: "Manual code only",
       tone: "neutral",
-      detail: "No automatic email, public link, invite token, acceptance flow, or external recipient message exists."
+      detail: "Copy or read a one-time claim code manually. No email, message delivery, or public link is available."
     },
     {
-      label: "Account changes",
-      status: "Invite changes closed",
+      label: "Public link",
+      status: "Disabled",
       tone: "warn",
-      detail: "The synthetic workspace may create one demo owner membership; invites, lab connections, role grants, and account switching remain unavailable."
+      detail: "The handoff never opens a public link, recipient picker, or account switcher."
     },
     {
-      label: "Trial state",
-      status: currentSyntheticInvitePreview ? "Session only" : "Not saved",
+      label: "Identity",
+      status: acceptedTrialInvitation ? "Participant hidden" : "Not collected",
       tone: "warn",
-      detail: "Preview and review posture reset with this browser session; no acceptance, invite, setup note, or decision is saved."
+      detail: "Accepted status shows only that a participant joined. Recipient identity and raw claim codes stay hidden."
     },
     {
-      label: "Runtime path",
-      status: "Closed",
+      label: "Protected runtime",
+      status: "Scoped only",
       tone: "neutral",
-      detail: "No backend route, API call, route dispatch, lab exchange, upload, AI runtime, staging start, or production pilot start is enabled."
+      detail: "Only owner create/revoke and operator claim-accept are enabled here; exchange, upload, AI, staging, and production remain closed."
     }
   ];
   const labOnboardingFlow: CaseProofSignal[] = [
@@ -4695,6 +4895,25 @@ export function CaseProofPage({
     isCurrentTrialWorkspaceOperation(client, actorKey) &&
     onboardingWorkspaceIdRef.current === workspaceId &&
     selectedSyntheticPacketLabelRef.current === packetLabel;
+  const isCurrentOwnerInvitationOperation = (
+    client: CaseProofTrialWorkspaceClient,
+    actorKey: string | null,
+    workspaceId: string,
+    generation: number
+  ) =>
+    ownerInvitationGenerationRef.current === generation &&
+    canManageTrialWorkspaceRef.current &&
+    isCurrentTrialWorkspaceOperation(client, actorKey) &&
+    onboardingWorkspaceIdRef.current === workspaceId;
+  const isCurrentJoinClaimOperation = (
+    client: CaseProofTrialWorkspaceClient,
+    actorKey: string | null,
+    generation: number
+  ) =>
+    joinClaimGenerationRef.current === generation &&
+    canManageTrialWorkspaceRef.current &&
+    isCurrentTrialWorkspaceOperation(client, actorKey) &&
+    onboardingWorkspaceIdRef.current === null;
   const openInternalInvitePreview = () => {
     setActiveModulePhase("start");
     openModuleSection("caseproof-lab-invite");
@@ -4704,7 +4923,7 @@ export function CaseProofPage({
     if (
       !trialWorkspaceClient ||
       !loadInvitePreview ||
-      !canManageTrialWorkspace ||
+      !canManageOwnerTrialWorkspace ||
       syntheticInvitePreviewBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       !syntheticWorkbenchReady
@@ -4784,7 +5003,7 @@ export function CaseProofPage({
     }
   };
   const markInternalInvitePreviewReviewed = () => {
-    if (!currentSyntheticInvitePreview || !canManageTrialWorkspace || syntheticInvitePreviewBusy) {
+    if (!currentSyntheticInvitePreview || !canManageOwnerTrialWorkspace || syntheticInvitePreviewBusy) {
       return;
     }
     setSyntheticInvitePreview(
@@ -4796,14 +5015,192 @@ export function CaseProofPage({
     setFocusInvitePreviewStatusAfterReview(true);
   };
   const resetInternalInvitePreview = () => {
-    if (!currentSyntheticInvitePreview || !canManageTrialWorkspace || syntheticInvitePreviewBusy) {
+    if (!currentSyntheticInvitePreview || !canManageOwnerTrialWorkspace || syntheticInvitePreviewBusy) {
       return;
     }
     setSyntheticInvitePreview(null);
     setSyntheticInvitePreviewFeedback(
-      "Internal invite preview reset. No backend invite, recipient, token, link, or delivery state existed."
+      "Internal owner review reset. No backend claim code, public link, delivery, or recipient state existed."
     );
     setFocusInvitePreviewPrepareAfterReset(true);
+  };
+  const createInternalClaimCode = async () => {
+    const createInvitation = trialWorkspaceClient?.createCaseProofSyntheticTrialInvitation;
+    if (
+      !trialWorkspaceClient ||
+      !createInvitation ||
+      !canManageOwnerTrialWorkspace ||
+      trialInvitationBusy ||
+      syntheticInvitePreviewBusy ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      currentTrialInvitationRuntime.status !== "ready" ||
+      currentTrialInvitation !== null ||
+      !currentSyntheticInvitePreview ||
+      currentSyntheticInvitePreview.phase !== "reviewed"
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedWorkspaceId = currentTrialWorkspaceRuntime.workspace.workspaceId;
+    const operationGeneration = ownerInvitationGenerationRef.current;
+    setTrialInvitationBusy(true);
+    setTrialInvitationFeedback(null);
+    setClaimCodeCopyFeedback(null);
+    try {
+      const result = await createInvitation(expectedWorkspaceId);
+      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        return;
+      }
+      if (result.invitation.workspaceId !== expectedWorkspaceId || result.invitation.status !== "pending") {
+        throw new Error("Mismatched synthetic trial invitation");
+      }
+      setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
+      setCreatedInvitationClaimCode(result.claimCode);
+      setTrialInvitationFeedback(
+        "One-time internal claim code created. Copy it now; a reload keeps only the pending status."
+      );
+    } catch {
+      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        return;
+      }
+      setCreatedInvitationClaimCode(null);
+      setClaimCodeCopyFeedback(null);
+      setTrialInvitationFeedback(
+        "Internal claim code could not be created for the active workspace. No code or participant state was changed."
+      );
+    } finally {
+      if (isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        setTrialInvitationBusy(false);
+      }
+    }
+  };
+  const revokeInternalClaimCode = async () => {
+    const revokeInvitation = trialWorkspaceClient?.revokeCaseProofSyntheticTrialInvitation;
+    if (
+      !trialWorkspaceClient ||
+      !revokeInvitation ||
+      !canManageOwnerTrialWorkspace ||
+      trialInvitationBusy ||
+      currentTrialInvitationRuntime.status !== "ready" ||
+      !currentTrialInvitation ||
+      currentTrialInvitation.status !== "pending"
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedWorkspaceId = currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace.workspaceId : null;
+    if (!expectedWorkspaceId) {
+      return;
+    }
+    const expectedInvitationId = currentTrialInvitation.invitationId;
+    const operationGeneration = ownerInvitationGenerationRef.current;
+    setTrialInvitationBusy(true);
+    setTrialInvitationFeedback(null);
+    setClaimCodeCopyFeedback(null);
+    try {
+      await revokeInvitation(expectedInvitationId);
+      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        return;
+      }
+      setTrialInvitationRuntime({ status: "ready", invitation: null });
+      setCreatedInvitationClaimCode(null);
+      setTrialInvitationFeedback(
+        "Pending internal claim code revoked. Review remains local to this session, and a new code can be created."
+      );
+    } catch {
+      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        return;
+      }
+      setTrialInvitationFeedback(
+        "Pending internal claim code could not be revoked. Invitation state was left unchanged."
+      );
+    } finally {
+      if (isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        setTrialInvitationBusy(false);
+      }
+    }
+  };
+  const copyInternalClaimCode = async () => {
+    if (!createdInvitationClaimCode) {
+      return;
+    }
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(createdInvitationClaimCode);
+      setClaimCodeCopyFeedback("Claim code copied.");
+    } catch {
+      setClaimCodeCopyFeedback("Copy unavailable. Select and copy the claim code manually.");
+    }
+  };
+  const joinSyntheticTrialWithClaimCode = async () => {
+    const acceptInvitation = trialWorkspaceClient?.acceptCaseProofSyntheticTrialInvitation;
+    if (
+      !trialWorkspaceClient ||
+      !acceptInvitation ||
+      !canManageTrialWorkspace ||
+      joinClaimBusy ||
+      currentTrialWorkspaceRuntime.status !== "empty"
+    ) {
+      return;
+    }
+
+    const normalizedClaimCode = normalizeSyntheticCaseProofTrialClaimCode(joinClaimCodeInput);
+    if (!normalizedClaimCode) {
+      setJoinClaimFeedback(
+        "Enter a valid internal synthetic trial code: CPTRIAL- followed by 24 uppercase letters or digits 2-9."
+      );
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const operationGeneration = joinClaimGenerationRef.current;
+    setJoinClaimBusy(true);
+    setJoinClaimFeedback(null);
+    try {
+      const accepted = await acceptInvitation(normalizedClaimCode);
+      if (!isCurrentJoinClaimOperation(operationClient, operationActorKey, operationGeneration)) {
+        return;
+      }
+      if (!accepted.available || !accepted.workspace) {
+        setJoinClaimFeedback(
+          "That synthetic trial code is invalid, expired, already used, or unavailable here. Workspace state was not changed."
+        );
+        return;
+      }
+      if (accepted.workspace.membershipRole !== "operator") {
+        throw new Error("Mismatched claimed workspace");
+      }
+      setTrialWorkspaceRuntime({ status: "ready", workspace: accepted.workspace });
+      setTrialWorkspaceRuntimeFeedback(
+        "Synthetic trial workspace joined with operator access. No public link, delivery channel, or identity data was created."
+      );
+      setJoinClaimCodeInput("");
+      setJoinClaimFeedback("Synthetic trial code accepted. Continue in Getting Started for this workspace.");
+      setActiveModulePhase("start");
+      openModuleSection("caseproof-getting-started");
+      try {
+        await onRefreshReadiness?.();
+      } catch {
+        // The claim is already committed; readiness refresh is best-effort only.
+      }
+    } catch {
+      if (isCurrentJoinClaimOperation(operationClient, operationActorKey, operationGeneration)) {
+        setJoinClaimFeedback(
+          "Claim code could not be accepted for the active session. Workspace state was not changed."
+        );
+      }
+    } finally {
+      if (isCurrentJoinClaimOperation(operationClient, operationActorKey, operationGeneration)) {
+        setJoinClaimBusy(false);
+      }
+    }
   };
   const createSyntheticTrialWorkspace = async () => {
     if (
@@ -4827,7 +5224,7 @@ export function CaseProofPage({
       setTrialWorkspaceRuntime({ status: "ready", workspace: result.workspace });
       setTrialWorkspaceRuntimeFeedback(
         result.created
-          ? "Synthetic workspace and three read-only case summaries created for this signed-in user. No clinic case, invite, upload, route, or send was created."
+          ? "Synthetic workspace and three read-only case summaries created for this signed-in user. No clinic case, claim code, upload, route, or send channel was created."
           : "Existing synthetic workspace restored for this signed-in user. No duplicate workspace was created."
       );
       setPendingRuntimeCreateDraft({
@@ -4891,7 +5288,7 @@ export function CaseProofPage({
   const resetSyntheticTrialWorkspace = async () => {
     if (
       !trialWorkspaceClient ||
-      !canManageTrialWorkspace ||
+      !canManageOwnerTrialWorkspace ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       trialWorkspaceRuntimeBusy
     ) {
@@ -4913,6 +5310,10 @@ export function CaseProofPage({
       setPendingRuntimeCreateDraft(null);
       setOnboardingProgressRuntime({ status: "no_workspace", progress: null });
       setOnboardingProgressFeedback(null);
+      setTrialInvitationRuntime({ status: "no_workspace", invitation: null });
+      setTrialInvitationFeedback(null);
+      setCreatedInvitationClaimCode(null);
+      setClaimCodeCopyFeedback(null);
       setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
       setTrialReviewProgressFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
@@ -5436,16 +5837,19 @@ export function CaseProofPage({
         };
       case "empty":
         return {
-          status: canManageTrialWorkspace ? "Ready to create" : "Operator access required",
+          status: canManageTrialWorkspace ? "Ready to create or join" : "Operator access required",
           detail: canManageTrialWorkspace
-            ? "No synthetic trial workspace exists for this signed-in user."
+            ? "No synthetic trial workspace exists for this signed-in user yet."
             : "This signed-in role can view workspace status but cannot create or reset it.",
           tone: "warn"
         };
       case "ready":
         return {
           status: "Workspace active",
-          detail: "One actor-scoped synthetic demo account and owner membership are active.",
+          detail:
+            activeTrialWorkspaceMembershipRole === "operator"
+              ? "One actor-scoped synthetic demo account is active with operator membership."
+              : "One actor-scoped synthetic demo account is active with owner membership.",
           tone: "good"
         };
       case "error":
@@ -5664,14 +6068,15 @@ export function CaseProofPage({
           action: "create_workspace",
           eyebrowLabel: "Your trial",
           title: "Create your synthetic trial workspace",
-          detail: "Start one isolated demo workspace, then continue through onboarding, packet review, report-back, and readout.",
+          detail:
+            "Start one isolated demo workspace, or join an existing one with a manual internal claim code, then continue through onboarding, packet review, report-back, and readout.",
           progressLabel: "Workspace not created",
           actionLabel: trialWorkspaceRuntimeBusy ? "Creating workspace" : "Create synthetic workspace",
           contextLabel: "Workspace",
           contextValue: trialWorkspaceRuntimeSummary.status,
           boundaryLabel:
             trialWorkspaceRuntimeFeedback ??
-            "Synthetic data only. No clinic case, invite, upload, route, approval, or send state is created.",
+            "Synthetic data only. Join is manual-code-only with no public link or delivery path, and no clinic case, upload, route, approval, or send state is created.",
           tone: "warn",
           disabled: trialWorkspaceRuntimeBusy
         };
@@ -5786,6 +6191,13 @@ export function CaseProofPage({
         return;
     }
   };
+  const showJoinClaimEntry =
+    currentTrialWorkspaceRuntime.status === "empty" &&
+    canManageTrialWorkspace &&
+    Boolean(trialWorkspaceClient?.acceptCaseProofSyntheticTrialInvitation);
+  const joinClaimStatusMessage =
+    joinClaimFeedback ??
+    "Manual code only. No public link, delivery channel, or account switcher is used for this join step.";
   const trialReadoutHandoff: {
     readonly title: string;
     readonly detail: string;
@@ -5948,6 +6360,51 @@ export function CaseProofPage({
             <strong>Synthetic only</strong>
           </div>
         </div>
+        {showJoinClaimEntry ? (
+          <div className="caseproof-demo-entry-secondary" role="group" aria-label="Join synthetic trial code">
+            <div className="caseproof-demo-entry-secondary-copy">
+              <span>Join internal trial</span>
+              <strong>Use a manual synthetic trial code</strong>
+              <small>Manual code only. No public link, delivery channel, or recipient entry is used here.</small>
+            </div>
+            <div className="caseproof-demo-entry-secondary-form">
+              <label htmlFor="caseproof-join-claim-code" className="sr-only">
+                Synthetic trial code
+              </label>
+              <input
+                id="caseproof-join-claim-code"
+                type="text"
+                inputMode="text"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={40}
+                placeholder="CPTRIAL-"
+                value={joinClaimCodeInput}
+                onChange={(event) => {
+                  setJoinClaimCodeInput(event.currentTarget.value.toUpperCase());
+                  if (joinClaimFeedback) {
+                    setJoinClaimFeedback(null);
+                  }
+                }}
+                aria-describedby="caseproof-join-claim-status"
+              />
+              <button type="button" onClick={() => void joinSyntheticTrialWithClaimCode()} disabled={joinClaimBusy}>
+                <Play size={17} />
+                {joinClaimBusy ? "Joining code" : "Join with code"}
+              </button>
+            </div>
+            <p
+              id="caseproof-join-claim-status"
+              className="caseproof-demo-entry-secondary-status"
+              role="status"
+              aria-live="polite"
+            >
+              {joinClaimStatusMessage}
+            </p>
+          </div>
+        ) : null}
         <small>{primaryTrialEntry.boundaryLabel}</small>
       </section>
 
@@ -5984,7 +6441,7 @@ export function CaseProofPage({
               {currentTrialWorkspaceRuntime.status === "ready"
                 ? "Continue synthetic trial"
                 : currentTrialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace
-                  ? "Create synthetic workspace"
+                  ? "Create or join synthetic workspace"
                   : "Review workspace status"}
             </strong>
             <small>{trialWorkspaceCapabilitySignal.detail}</small>
@@ -6111,17 +6568,17 @@ export function CaseProofPage({
                   Start staging rehearsal
                 </button>
               ) : null}
-              {currentTrialWorkspaceRuntime.status === "ready" && syntheticWorkbenchReady ? (
+              {currentTrialWorkspaceRuntime.status === "ready" && syntheticWorkbenchReady && canManageOwnerTrialWorkspace ? (
                 <button
                   type="button"
                   onClick={openInternalInvitePreview}
                   disabled={trialWorkspaceRuntimeBusy}
                 >
                   <ShieldCheck size={17} />
-                  Invite preview
+                  Claim handoff
                 </button>
               ) : null}
-              {currentTrialWorkspaceRuntime.status === "ready" && canManageTrialWorkspace ? (
+              {currentTrialWorkspaceRuntime.status === "ready" && canManageOwnerTrialWorkspace ? (
                 <button
                   type="button"
                   className="caseproof-workspace-remove-button"
@@ -6309,7 +6766,9 @@ export function CaseProofPage({
           </div>
           <small>
             {currentTrialWorkspaceRuntime.status === "ready"
-              ? "The backend stores only a synthetic demo account and owner membership. No invite, case, upload, route, or delivery state is created."
+              ? `The backend stores only this synthetic demo workspace with ${
+                  activeTrialWorkspaceMembershipRole === "operator" ? "operator" : "owner"
+                } membership plus bounded onboarding, review, report-back, and claim-handoff records. No case, upload, route, or delivery channel is created.`
               : "No backend workspace, account, membership, invite, or delivery state is created."}
             {syntheticDraftPersistenceAllowed
               ? " Local saving stores only a fixed synthetic packet label, save time, and guided-step pointer in this browser."
@@ -7252,7 +7711,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Trial Workspace</h2>
-            <span>Synthetic trial runway with a gated workspace lifecycle; invite delivery and protected actions remain closed.</span>
+            <span>Synthetic trial runway with a gated workspace lifecycle; claim handoff stays manual-code-only and protected actions remain closed.</span>
           </div>
           <StatusPill tone="warn">Gated runtime</StatusPill>
         </div>
@@ -7353,7 +7812,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Lab Invite Readiness</h2>
-            <span>Actor-workspace validated internal simulation with recipient and delivery paths closed.</span>
+            <span>Owner-reviewed internal synthetic claim handoff with manual-code-only delivery and no public link.</span>
           </div>
           <StatusPill tone={invitePreviewSummary.tone}>{invitePreviewSummary.status}</StatusPill>
         </div>
@@ -7389,16 +7848,30 @@ export function CaseProofPage({
           <section
             className="caseproof-invite-simulation"
             role="region"
-            aria-label="Internal synthetic invite simulation"
+            aria-label="Internal synthetic claim handoff"
           >
             <div className="caseproof-invite-simulation-heading">
               <div>
-                <span>Session-only owner review</span>
-                <h3 ref={invitePreviewHeadingRef} tabIndex={-1}>Internal Invite Simulation</h3>
+                <span>
+                  {activeTrialWorkspaceMembershipRole === "operator"
+                    ? "Joined participant workspace"
+                    : "Session-only owner review before claim-code creation"}
+                </span>
+                <h3 ref={invitePreviewHeadingRef} tabIndex={-1}>Internal Claim Handoff</h3>
               </div>
               <StatusPill tone={invitePreviewSummary.tone}>{invitePreviewSummary.status}</StatusPill>
             </div>
-            {currentSyntheticInvitePreview ? (
+            {activeTrialWorkspaceMembershipRole === "operator" ? (
+              <div className="caseproof-invite-simulation-empty">
+                <div>
+                  <strong>Participant access active</strong>
+                  <span>
+                    This workspace was joined with a manual synthetic claim code. Owner review, claim-code management,
+                    and recovered codes stay hidden from participant access.
+                  </span>
+                </div>
+              </div>
+            ) : currentSyntheticInvitePreview ? (
               <>
                 <div className="caseproof-invite-simulation-facts" aria-label="Internal invite preview facts">
                   <div>
@@ -7436,9 +7909,9 @@ export function CaseProofPage({
                 </div>
                 <div className="caseproof-invite-simulation-next">
                   <span>Next safe action</span>
-                  <strong>{currentSyntheticInvitePreview.nextAction}</strong>
-                </div>
-                {canManageTrialWorkspace ? (
+                    <strong>{currentSyntheticInvitePreview.nextAction}</strong>
+                  </div>
+                {canManageOwnerTrialWorkspace ? (
                   <div className="caseproof-invite-simulation-actions">
                     {currentSyntheticInvitePreview.phase === "preview_open" ? (
                       <button type="button" onClick={markInternalInvitePreviewReviewed}>
@@ -7465,7 +7938,7 @@ export function CaseProofPage({
                 </div>
                 {activeTrialWorkspaceId &&
                 syntheticWorkbenchReady &&
-                canManageTrialWorkspace &&
+                canManageOwnerTrialWorkspace &&
                 trialWorkspaceClient?.getCaseProofSyntheticTrialInvitePreview ? (
                   <button
                     ref={invitePreviewPrepareButtonRef}
@@ -7474,11 +7947,106 @@ export function CaseProofPage({
                     disabled={syntheticInvitePreviewBusy}
                   >
                     <ClipboardCheck size={17} />
-                    {syntheticInvitePreviewBusy ? "Preparing preview" : "Prepare internal preview"}
+                    {syntheticInvitePreviewBusy ? "Preparing review" : "Prepare owner review"}
                   </button>
                 ) : null}
               </div>
             )}
+            {activeTrialWorkspaceMembershipRole === "owner" ? (
+              <div className="caseproof-invite-claim" aria-label="Internal claim code management">
+                <div className="caseproof-invite-claim-heading">
+                  <div>
+                    <span>Workspace claim code</span>
+                    <strong>
+                      {acceptedTrialInvitation
+                        ? "Participant joined"
+                        : pendingTrialInvitation
+                          ? "Pending handoff"
+                          : currentSyntheticInvitePreview?.phase === "reviewed"
+                            ? "Ready after owner review"
+                            : "Review required"}
+                    </strong>
+                  </div>
+                  <StatusPill tone={invitePreviewSummary.tone}>
+                    {acceptedTrialInvitation
+                      ? "Accepted"
+                      : pendingTrialInvitation
+                        ? "Pending"
+                        : currentSyntheticInvitePreview?.phase === "reviewed"
+                          ? "Ready"
+                          : "Blocked"}
+                  </StatusPill>
+                </div>
+                <div className="caseproof-invite-simulation-facts" aria-label="Internal claim handoff facts">
+                  <div>
+                    <span>Status</span>
+                    <strong>{acceptedTrialInvitation ? "Accepted" : pendingTrialInvitation ? "Pending" : "Not created"}</strong>
+                  </div>
+                  <div>
+                    <span>Participant role</span>
+                    <strong>Operator</strong>
+                  </div>
+                  <div>
+                    <span>Delivery</span>
+                    <strong>Manual code only</strong>
+                  </div>
+                  <div>
+                    <span>Public link</span>
+                    <strong>Disabled</strong>
+                  </div>
+                  <div>
+                    <span>Claim code</span>
+                    <div className="caseproof-invite-code-value">
+                      <strong>{createdInvitationClaimCode ?? (pendingTrialInvitation ? "Hidden after reload" : "Not created")}</strong>
+                      {createdInvitationClaimCode ? (
+                        <button
+                          type="button"
+                          className="caseproof-icon-button"
+                          aria-label="Copy claim code"
+                          title="Copy claim code"
+                          onClick={() => void copyInternalClaimCode()}
+                        >
+                          <Copy size={16} />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div>
+                    <span>Created</span>
+                    <strong>{pendingTrialInvitation?.createdAt ?? acceptedTrialInvitation?.createdAt ?? "Not created"}</strong>
+                  </div>
+                  <div>
+                    <span>Accepted</span>
+                    <strong>{acceptedTrialInvitation?.acceptedAt ?? "Not accepted"}</strong>
+                  </div>
+                  <div>
+                    <span>Participant identity</span>
+                    <strong>{acceptedTrialInvitation ? "Hidden" : "Not shown"}</strong>
+                  </div>
+                </div>
+                <div className="caseproof-invite-simulation-actions">
+                  {currentTrialInvitationRuntime.status === "ready" &&
+                  currentTrialInvitation === null &&
+                  currentSyntheticInvitePreview?.phase === "reviewed" ? (
+                    <button type="button" onClick={() => void createInternalClaimCode()} disabled={trialInvitationBusy}>
+                      <ShieldCheck size={17} />
+                      {trialInvitationBusy ? "Creating code" : "Create claim code"}
+                    </button>
+                  ) : null}
+                  {pendingTrialInvitation ? (
+                    <button
+                      type="button"
+                      className="caseproof-workspace-remove-button"
+                      onClick={() => void revokeInternalClaimCode()}
+                      disabled={trialInvitationBusy}
+                    >
+                      <RotateCcw size={17} />
+                      {trialInvitationBusy ? "Revoking code" : "Revoke pending code"}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
             <div
               ref={invitePreviewStatusRef}
               className="caseproof-invite-simulation-status"
@@ -7487,11 +8055,11 @@ export function CaseProofPage({
               aria-atomic="true"
               tabIndex={-1}
             >
-              {syntheticInvitePreviewFeedback ?? invitePreviewSummary.detail}
+              {claimCodeCopyFeedback ?? trialInvitationFeedback ?? syntheticInvitePreviewFeedback ?? invitePreviewSummary.detail}
             </div>
             <small>
-              No recipient identity, invite record, token, email, public link, acceptance route, account change, or delivery
-              path exists. Review state lives only in this browser session.
+              Manual-code-only internal handoff. No email, public link, recipient picker, or identity disclosure appears
+              here. Owner review stays session-only, and accepted participant identity remains hidden.
             </small>
           </section>
         </div>

@@ -1,8 +1,12 @@
 # CaseProof Synthetic Staging Runbook
 
-Updated: 2026-07-12
+Updated: 2026-07-13
 
 Status: repeatable local and GitHub Actions staging for synthetic data only. This is not hosted staging, PHI readiness, production approval, or real lab exchange.
+
+## Current Mission Evidence
+
+The last explicitly recorded published baseline is prior mission `aca745016f908d3937a16680eb3f0c169cbe2e3a` with exact-SHA CI run `29243531059`. The CURRENT publication candidate adds an internal synthetic manual claim-code invitation lifecycle: owner create/status/revoke, distinct participant operator acceptance, workspace-wide owner reset, and migration `026`; no email, public link, preselected recipient/contact identity, or raw claim code is persisted. Acceptance binds the authenticated synthetic participant internally without UI identity disclosure. Locally passed: the isolated Docker migration-upgrade runner (`runSyntheticMigrationUpgradeRehearsal`) with real PostgreSQL two-acceptor and accept-versus-revoke races, production-built browser journey including owner accepted-state reload, live API smoke and rollback/restore (`node scripts/web-sync-caseproof-synthetic-staging-smoke.mjs` and `node scripts/web-sync-caseproof-synthetic-staging-rollback.mjs`), privacy-log scan, full backend/web tests, builds, and compose checks. Treat this capability as published only after the containing `main` commit's exact-SHA Web Sync CI is green; that does not make it production/PHI approved.
 
 ## What This Runs
 

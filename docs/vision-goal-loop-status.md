@@ -1,7 +1,7 @@
 # Vision Goal Loop Status
 
 Generated: 2026-07-12
-Updated: 2026-07-12
+Updated: 2026-07-13
 
 This is the live scoreboard for `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, and the legacy CCM parity backlog. Update it after every pushed slice before choosing the next unmet goal.
 
@@ -10,6 +10,10 @@ Sensitive evidence rule: do not paste or attach PHI, patient identifiers, case p
 Status values for parity evidence: `complete`, `partial`, `blocked by browser/device constraint`, `blocked by owner/safety gate`, or `intentionally iOS-only`.
 
 ## Active Goal V2 Mission Capsule
+
+- The last explicitly recorded published baseline for this mission is prior mission `aca745016f908d3937a16680eb3f0c169cbe2e3a` with exact-SHA CI run `29243531059`.
+- CURRENT publication candidate: internal synthetic manual claim-code invitation lifecycle with owner create/status/revoke, distinct participant operator acceptance, workspace-wide owner reset, and migration `026`. It persists no email, public link, preselected recipient/contact identity, or raw claim code; acceptance binds the authenticated synthetic participant internally without UI identity disclosure, only the one-time create response exposes the raw code, and the database stores its hash.
+- Exact Docker migration rehearsal with real PostgreSQL two-acceptor and accept-versus-revoke races, production-built browser journey including owner accepted-state reload, live API smoke, rollback/restore, privacy-log scan, full backend/web tests, builds, and compose checks passed locally. Treat this capability as published only after the containing `main` commit's exact-SHA Web Sync CI is green. M3 and Active Goal V2 remain active, not complete.
 
 - Authority: `MASTER_GOAL_PROMPT.md` Active Goal V2 and `VISION.md` Capability Graduation And Product Shape. Historical entries below are provenance, not a priority queue.
 - Trial Report-Back may capture and persist only fixed-choice synthetic evaluator clarity/follow-up fields; schema-versioned and actor/workspace-scoped, with no free text, uploads, contact identity, or arbitrary labels. It must not represent or grant acceptance, approval, decision, signoff, routing, sending, exchange, staging/pilot execution, production enablement, AI/model output, public links, external sharing, PHI, real identifiers, or clinical/diagnostic behavior.

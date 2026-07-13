@@ -1,6 +1,11 @@
 # CaseProof Onboarding And Trial Readiness
 
 Generated: 2026-07-07
+Updated: 2026-07-13
+
+## Current Mission Evidence
+
+The last explicitly recorded published baseline is prior mission `aca745016f908d3937a16680eb3f0c169cbe2e3a` with exact-SHA CI run `29243531059`. The CURRENT publication candidate adds an internal synthetic manual claim-code handoff: owner create/status/revoke, distinct participant operator acceptance, workspace-wide owner reset, and migration `026`. It has no email/public-link delivery, preselected recipient/contact identity, or raw claim-code persistence; acceptance binds the authenticated synthetic participant internally without UI identity disclosure, the raw code is one-time create output, and only its hash is stored. Exact Docker migration rehearsal with real PostgreSQL two-acceptor and accept-versus-revoke races, production-built browser journey including owner accepted-state reload, live API smoke, rollback/restore, privacy-log scan, full backend/web tests, builds, and compose checks passed locally. Treat this capability as published only after the containing `main` commit's exact-SHA Web Sync CI is green. This does not make trial readiness or Active Goal V2 complete.
 
 ## Purpose
 

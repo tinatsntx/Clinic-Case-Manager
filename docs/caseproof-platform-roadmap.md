@@ -1,10 +1,14 @@
 # CaseProof Platform Roadmap
 
 Generated: 2026-06-18
-Updated: 2026-07-12
+Updated: 2026-07-13
 Status: owner-approved capability-first implementation plan; M2 is proven/published and M3 is active, not complete.
 
 Current normative authority: Trial Report-Back may capture and persist only fixed-choice synthetic evaluator clarity/follow-up fields; schema-versioned and actor/workspace-scoped, with no free text, uploads, contact identity, or arbitrary labels. It must not represent or grant acceptance, approval, decision, signoff, routing, sending, exchange, staging/pilot execution, production enablement, AI/model output, public links, external sharing, PHI, real identifiers, or clinical/diagnostic behavior.
+
+## Current Mission Candidate
+
+The last explicitly recorded published baseline is prior mission `aca745016f908d3937a16680eb3f0c169cbe2e3a` with exact-SHA CI run `29243531059`. The CURRENT publication candidate adds an internal synthetic manual claim-code invitation lifecycle: owner create/status/revoke, distinct participant operator acceptance, workspace-wide owner reset, and migration `026`. No email, public link, preselected recipient/contact identity, or raw claim code is persisted; acceptance binds the authenticated synthetic participant internally without UI identity disclosure, only the one-time create response contains the raw code, and the database stores its hash. The exact Docker migration rehearsal with real PostgreSQL two-acceptor and accept-versus-revoke races, production-built browser journey including owner accepted-state reload, live API smoke, rollback/restore, privacy-log scan, full backend/web tests, builds, and compose checks passed locally. Treat this capability as published only after the containing `main` commit's exact-SHA Web Sync CI is green. This does not complete M3 or Active Goal V2.
 
 Current Trial Report-Back result: migration 025 plus authenticated `GET`/optimistic `PUT /v1/caseproof/synthetic-trial-workspace/report-back` persist exactly five enumerated synthetic evaluator choices only after exact onboarding `4/4` and review `15/15`. The row is actor/workspace scoped, schema-versioned, revision-ETag protected, readable by same-actor viewers, writable only by operator/admin, and deleted on workspace reset. It adds no free text, identity, approval, route, send, upload, exchange, AI, public link, production enablement, or PHI behavior. The capability is proven/published at commit `9391926c7ee7099e9232399368eaa380fa9c91ad`; exact-SHA Web Sync CI run `29230310746` passed all six jobs, including startup/activity/final runtime-log privacy evidence.
 

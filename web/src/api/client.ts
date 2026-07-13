@@ -8,6 +8,7 @@ import type {
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofSyntheticTrialInvitation,
   CaseProofRuntimePosture,
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialWorkspace,
@@ -69,6 +70,18 @@ export interface ApiClient {
     available: boolean;
     workspaceId: string | null;
     preview: CaseProofSyntheticTrialInvitePreviewContract | null;
+  }>;
+  getCaseProofSyntheticTrialInvitation?(): Promise<{
+    available: boolean;
+    invitation: CaseProofSyntheticTrialInvitation | null;
+  }>;
+  createCaseProofSyntheticTrialInvitation?(
+    workspaceId: string
+  ): Promise<{ invitation: CaseProofSyntheticTrialInvitation; claimCode: string }>;
+  revokeCaseProofSyntheticTrialInvitation?(invitationId: string): Promise<void>;
+  acceptCaseProofSyntheticTrialInvitation?(claimCode: string): Promise<{
+    available: boolean;
+    workspace: CaseProofSyntheticTrialWorkspace | null;
   }>;
   createCaseProofSyntheticTrialWorkspace(): Promise<{
     workspace: CaseProofSyntheticTrialWorkspace;
@@ -200,6 +213,19 @@ function listEnvelopeValue<T>(body: ({ data?: T[] } & Record<string, unknown>) |
   return Array.isArray(body.data) ? body.data : [];
 }
 
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const isoDateTimePattern =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u;
+const syntheticTrialClaimCodePattern = /^CPTRIAL-[A-Z2-9]{24}$/u;
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && uuidPattern.test(value);
+}
+
+function isIsoDateTime(value: unknown): value is string {
+  return typeof value === "string" && isoDateTimePattern.test(value);
+}
+
 function parseCaseProofLabDirectoryEntry(value: unknown): CaseProofLabDirectoryEntry | null {
   if (typeof value !== "object" || value === null) {
     return null;
@@ -317,12 +343,11 @@ function parseCaseProofSyntheticTrialWorkspace(value: unknown): CaseProofSynthet
   }
   const source = value as Record<string, unknown>;
   if (
-    typeof source.workspaceId !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(source.workspaceId) ||
+    !isUuid(source.workspaceId) ||
     source.accountKind !== "demo" ||
     source.environment !== "demo" ||
     source.synthetic !== true ||
-    source.membershipRole !== "owner"
+    !["owner", "operator"].includes(String(source.membershipRole))
   ) {
     throw new Error("Malformed synthetic trial workspace response");
   }
@@ -331,7 +356,52 @@ function parseCaseProofSyntheticTrialWorkspace(value: unknown): CaseProofSynthet
     accountKind: "demo",
     environment: "demo",
     synthetic: true,
-    membershipRole: "owner"
+    membershipRole: source.membershipRole as CaseProofSyntheticTrialWorkspace["membershipRole"]
+  };
+}
+
+function parseCaseProofSyntheticTrialInvitation(value: unknown): CaseProofSyntheticTrialInvitation {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial invitation response");
+  }
+  const source = value as Record<string, unknown>;
+  const expectedKeys = [
+    "invitationId",
+    "workspaceId",
+    "status",
+    "participantRole",
+    "delivery",
+    "publicLink",
+    "createdAt",
+    "acceptedAt"
+  ];
+  if (
+    Object.keys(source).length !== expectedKeys.length ||
+    !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
+    !isUuid(source.invitationId) ||
+    !isUuid(source.workspaceId) ||
+    !["pending", "accepted"].includes(String(source.status)) ||
+    source.participantRole !== "operator" ||
+    source.delivery !== "manual_code_only" ||
+    source.publicLink !== "disabled" ||
+    !isIsoDateTime(source.createdAt) ||
+    !(
+      source.acceptedAt === null ||
+      (source.status === "accepted" && isIsoDateTime(source.acceptedAt))
+    ) ||
+    (source.status === "pending" && source.acceptedAt !== null)
+  ) {
+    throw new Error("Malformed synthetic trial invitation response");
+  }
+  return {
+    invitationId: source.invitationId,
+    workspaceId: source.workspaceId,
+    status: source.status as CaseProofSyntheticTrialInvitation["status"],
+    participantRole: "operator",
+    delivery: "manual_code_only",
+    publicLink: "disabled",
+    createdAt: source.createdAt,
+    acceptedAt: source.acceptedAt
   };
 }
 
@@ -810,8 +880,7 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
           Object.keys(response).length !== 2 ||
           !Object.prototype.hasOwnProperty.call(response, "workspaceId") ||
           !Object.prototype.hasOwnProperty.call(response, "preview") ||
-          typeof response.workspaceId !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(response.workspaceId) ||
+          !isUuid(response.workspaceId) ||
           response.preview === null
         ) {
           throw new Error("Malformed synthetic trial invite preview response");
@@ -824,6 +893,105 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
           return { available: false, workspaceId: null, preview: null };
+        }
+        throw error;
+      }
+    },
+    getCaseProofSyntheticTrialInvitation: async () => {
+      try {
+        const response = await request<{ invitation: unknown | null }>(
+          "/v1/caseproof/synthetic-trial-workspace/invitation"
+        );
+        if (
+          typeof response !== "object" ||
+          response === null ||
+          Array.isArray(response) ||
+          Object.keys(response).length !== 1 ||
+          !Object.prototype.hasOwnProperty.call(response, "invitation")
+        ) {
+          throw new Error("Malformed synthetic trial invitation response");
+        }
+        return {
+          available: true,
+          invitation:
+            response.invitation === null ? null : parseCaseProofSyntheticTrialInvitation(response.invitation)
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, invitation: null };
+        }
+        throw error;
+      }
+    },
+    createCaseProofSyntheticTrialInvitation: async (workspaceId) => {
+      if (!isUuid(workspaceId)) {
+        throw new Error("Invalid synthetic trial workspace id");
+      }
+      const response = await request<{ invitation: unknown; claimCode: unknown }>(
+        "/v1/caseproof/synthetic-trial-workspace/invitation",
+        {
+          method: "POST",
+          headers: { "If-Match": `"${workspaceId}"` }
+        }
+      );
+      if (
+        typeof response !== "object" ||
+        response === null ||
+        Array.isArray(response) ||
+        Object.keys(response).length !== 2 ||
+        !Object.prototype.hasOwnProperty.call(response, "invitation") ||
+        !Object.prototype.hasOwnProperty.call(response, "claimCode") ||
+        !syntheticTrialClaimCodePattern.test(String(response.claimCode))
+      ) {
+        throw new Error("Malformed synthetic trial invitation response");
+      }
+      const invitation = parseCaseProofSyntheticTrialInvitation(response.invitation);
+      if (invitation.workspaceId !== workspaceId || invitation.status !== "pending" || invitation.acceptedAt !== null) {
+        throw new Error("Malformed synthetic trial invitation response");
+      }
+      return {
+        invitation,
+        claimCode: response.claimCode as string
+      };
+    },
+    revokeCaseProofSyntheticTrialInvitation: async (invitationId) => {
+      if (!isUuid(invitationId)) {
+        throw new Error("Invalid synthetic trial invitation id");
+      }
+      await request<unknown>("/v1/caseproof/synthetic-trial-workspace/invitation", {
+        method: "DELETE",
+        headers: { "If-Match": `"${invitationId}"` }
+      });
+    },
+    acceptCaseProofSyntheticTrialInvitation: async (claimCode) => {
+      if (!syntheticTrialClaimCodePattern.test(claimCode)) {
+        throw new Error("Invalid synthetic trial claim code");
+      }
+      try {
+        const response = await request<{ workspace: unknown }>(
+          "/v1/caseproof/synthetic-trial-invitations/accept",
+          {
+            method: "POST",
+            body: JSON.stringify({ claimCode })
+          }
+        );
+        if (
+          typeof response !== "object" ||
+          response === null ||
+          Array.isArray(response) ||
+          Object.keys(response).length !== 1 ||
+          !Object.prototype.hasOwnProperty.call(response, "workspace")
+        ) {
+          throw new Error("Malformed synthetic trial workspace response");
+        }
+        const workspace = parseCaseProofSyntheticTrialWorkspace(response.workspace);
+        if (workspace.membershipRole !== "operator") {
+          throw new Error("Malformed synthetic trial workspace response");
+        }
+        return { available: true, workspace };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspace: null };
         }
         throw error;
       }
@@ -841,7 +1009,7 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       };
     },
     resetCaseProofSyntheticTrialWorkspace: async (workspaceId) => {
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(workspaceId)) {
+      if (!isUuid(workspaceId)) {
         throw new Error("Invalid synthetic trial workspace id");
       }
       await request<unknown>("/v1/caseproof/synthetic-trial-workspace", {

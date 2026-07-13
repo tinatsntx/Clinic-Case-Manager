@@ -152,9 +152,27 @@ describe("CaseProof limited pilot gate boundary", () => {
     expect(
       matchingFiles(
         clientFiles,
-        /caseProofLimitedPilot|CASEPROOF_LIMITED_PILOT|pilotStart|startPilot|start pilot|enablePilot|enable pilot|publicLink|uploadAttachment|attachmentStorage|sendCase|labExchange|localStorage\.setItem\(["'][^"']*pilot|sessionStorage\.setItem\(["'][^"']*pilot/iu
+        /caseProofLimitedPilot|CASEPROOF_LIMITED_PILOT|pilotStart|startPilot|start pilot|enablePilot|enable pilot|uploadAttachment|attachmentStorage|sendCase|labExchange|localStorage\.setItem\(["'][^"']*pilot|sessionStorage\.setItem\(["'][^"']*pilot/iu
       )
     ).toEqual([]);
+
+    const allowedDisabledPublicLinkLines = new Map<string, ReadonlySet<string>>([
+      [
+        "web/src/api/client.ts",
+        new Set(['"publicLink",', 'source.publicLink !== "disabled" ||', 'publicLink: "disabled",'])
+      ],
+      ["web/src/api/syntheticTrialWorkspace.test.ts", new Set(['publicLink: "disabled",'])],
+      ["web/src/types.ts", new Set(['publicLink: "disabled";'])]
+    ]);
+    const unexpectedPublicLinkLines = clientFiles.flatMap((relativePath) =>
+      readRepoFile(relativePath)
+        .split(/\r?\n/u)
+        .map((line, index) => ({ line: line.trim(), lineNumber: index + 1 }))
+        .filter(({ line }) => line.includes("publicLink"))
+        .filter(({ line }) => !allowedDisabledPublicLinkLines.get(relativePath)?.has(line))
+        .map(({ lineNumber }) => `${relativePath}:${lineNumber}`)
+    );
+    expect(unexpectedPublicLinkLines).toEqual([]);
 
     const allowedAiRuntimeLines = new Map<string, ReadonlySet<string>>([
       [

@@ -20,7 +20,7 @@ function upgradeSqlSources(): string[] {
 }
 
 describe("CaseProof synthetic migration upgrade contract", () => {
-  it("requires migration 025 and the report-back table", async () => {
+  it("requires migrations through the synthetic invitation claim table", async () => {
     const { buildSyntheticMigrationUpgradePlan } = await loadMigration();
     const plan = buildSyntheticMigrationUpgradePlan(migrationFiles());
 
@@ -31,6 +31,9 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     );
     expect(plan.migrations.upgrade).toContain(
       "025_caseproof_synthetic_trial_report_back.sql"
+    );
+    expect(plan.migrations.upgrade).toContain(
+      "026_caseproof_synthetic_trial_invitations.sql"
     );
   });
 
@@ -86,6 +89,40 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     );
     expect(contract.indexNames).toContain(
       "caseproof_synthetic_trial_report_back_workspace_user_idx"
+    );
+  });
+
+  it("derives the invitation columns, constraints, and indexes", async () => {
+    const { caseProofSchemaContractFromMigrationSql } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+
+    expect(contract.tableNames).toContain("caseproof_synthetic_trial_invitations");
+    expect(contract.columnKeys).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_invitations.id",
+        "caseproof_synthetic_trial_invitations.workspace_id",
+        "caseproof_synthetic_trial_invitations.claim_code_sha256",
+        "caseproof_synthetic_trial_invitations.invitation_status",
+        "caseproof_synthetic_trial_invitations.participant_role",
+        "caseproof_synthetic_trial_invitations.delivery",
+        "caseproof_synthetic_trial_invitations.public_link",
+        "caseproof_synthetic_trial_invitations.created_by_user_id",
+        "caseproof_synthetic_trial_invitations.accepted_by_user_id",
+        "caseproof_synthetic_trial_invitations.accepted_at"
+      ])
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_invitations_workspace_fk",
+        "caseproof_synthetic_trial_invitations_status_shape"
+      ])
+    );
+    expect(contract.indexNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_invitations_workspace_active_idx",
+        "caseproof_synthetic_trial_invitations_claim_code_sha256_idx",
+        "caseproof_synthetic_trial_invitations_workspace_status_idx"
+      ])
     );
   });
 });

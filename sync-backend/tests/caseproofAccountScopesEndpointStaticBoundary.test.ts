@@ -645,16 +645,16 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production boundary");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Actor-workspace validated internal simulation with recipient and delivery paths closed."
+      "Owner-reviewed internal synthetic claim handoff with manual-code-only delivery and no public link."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Invite Readiness");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed Invite Actions");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Invite purpose");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Recipient review");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Handoff mode");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review status");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace landing");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo boundary");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Account changes");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial state");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Delivery path");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Protected runtime");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "Actor-scoped onboarding progress alongside the visible CaseProof readiness context."
     );
@@ -679,10 +679,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Packet review AI");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Future gated");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Actor-workspace validated internal simulation with recipient and delivery paths closed."
+      "Owner-reviewed internal synthetic claim handoff with manual-code-only delivery and no public link."
     );
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Internal Invite Simulation");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Prepare internal preview");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Internal Claim Handoff");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Prepare owner review");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Mark preview reviewed");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Synthetic trial workspace");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Lab invite path");

@@ -6,9 +6,13 @@ import {
 } from "../src/platform/caseProofPostgresSyntheticTrialWorkspaceStore";
 
 const actorId = "synthetic_actor_01";
+const participantActorId = "synthetic_actor_02";
 const workspaceId = "00000000-0000-0000-0000-000000000901";
 const membershipId = "00000000-0000-0000-0000-000000000902";
+const participantMembershipId = "00000000-0000-0000-0000-000000000903";
+const invitationId = "00000000-0000-4000-8000-000000000904";
 const now = "2026-07-10T12:00:00.000Z";
+const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
 const onboardingSteps = [
   "review-demo-workflow",
   "inspect-packet-readiness",
@@ -118,16 +122,81 @@ function insertedAccountRow(id: string): Record<string, unknown> {
   };
 }
 
-function insertedMembershipRow(id: string, accountId: string): Record<string, unknown> {
+function insertedMembershipRow(
+  id: string,
+  accountId: string,
+  userId = actorId,
+  role = "owner"
+): Record<string, unknown> {
   return {
     id,
     account_id: accountId,
     account_kind: "demo",
     synthetic: true,
-    user_id: actorId,
-    role: "owner",
+    user_id: userId,
+    role,
     status: "active",
     deleted_at: null
+  };
+}
+
+function invitationRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: invitationId,
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    claim_code_sha256:
+      "1c6493ffdd0dd0b58f2c5408f2d2f94f1b55b4ba8f33af9c4d3f20b3b22c1f4d",
+    invitation_status: "pending",
+    participant_role: "operator",
+    delivery: "manual_code_only",
+    public_link: "disabled",
+    created_by_user_id: actorId,
+    accepted_by_user_id: null,
+    created_at: now,
+    updated_at: now,
+    accepted_at: null,
+    ...overrides
+  };
+}
+
+function pendingInvitationClaimRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    invitation_id: invitationId,
+    invitation_workspace_id: workspaceId,
+    invitation_account_kind: "demo",
+    invitation_synthetic: true,
+    invitation_claim_code_sha256:
+      "1c6493ffdd0dd0b58f2c5408f2d2f94f1b55b4ba8f33af9c4d3f20b3b22c1f4d",
+    invitation_status: "pending",
+    invitation_participant_role: "operator",
+    invitation_delivery: "manual_code_only",
+    invitation_public_link: "disabled",
+    invitation_created_by_user_id: actorId,
+    invitation_accepted_by_user_id: null,
+    invitation_created_at: now,
+    invitation_updated_at: now,
+    invitation_accepted_at: null,
+    account_id: workspaceId,
+    account_kind: "demo",
+    account_environment: "demo",
+    account_synthetic: true,
+    account_status: "active",
+    account_created_at: now,
+    account_updated_at: now,
+    account_deleted_at: null,
+    membership_id: membershipId,
+    membership_account_id: workspaceId,
+    membership_account_kind: "demo",
+    membership_synthetic: true,
+    membership_user_id: actorId,
+    membership_role: "owner",
+    membership_status: "active",
+    membership_created_at: now,
+    membership_updated_at: now,
+    membership_deleted_at: null,
+    ...overrides
   };
 }
 
@@ -302,27 +371,32 @@ function normalizedSql(sql: string): string {
 describe("Postgres CaseProof synthetic trial workspace store", () => {
   it("exports the focused lifecycle surface", () => {
     expect(Object.getOwnPropertyNames(PostgresCaseProofSyntheticTrialWorkspaceStore.prototype).sort()).toEqual([
+      "acceptInvitationForActor",
       "constructor",
       "createForActor",
+      "createInvitationForOwnerActor",
       "getForActor",
+      "getInvitationForOwnerActor",
       "getOnboardingProgressForActor",
       "getReportBackForActor",
       "listCaseSummariesForActor",
       "listReviewProgressForActor",
       "resetForActor",
+      "revokeInvitationForOwnerActor",
       "saveOnboardingProgressForActor",
       "saveReportBackForActor",
       "saveReviewProgressForActor"
     ]);
   });
 
-  it("returns one valid active synthetic demo owner workspace without exposing actor data", async () => {
-    const pool = new QueueingPool([[candidateRow()]]);
+  it("returns one valid active synthetic demo owner or operator workspace without exposing actor data", async () => {
+    const pool = new QueueingPool([
+      [candidateRow()],
+      [candidateRow({}, { membership_role: "operator", membership_id: participantMembershipId })]
+    ]);
     const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool);
 
-    const result = await store.getForActor(actorId);
-
-    expect(result).toEqual({
+    await expect(store.getForActor(actorId)).resolves.toEqual({
       status: "ready",
       workspace: {
         workspaceId,
@@ -330,6 +404,17 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
         environment: "demo",
         synthetic: true,
         membershipRole: "owner"
+      }
+    });
+    const result = await store.getForActor(actorId);
+    expect(result).toEqual({
+      status: "ready",
+      workspace: {
+        workspaceId,
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "operator"
       }
     });
     expect(Object.isFrozen(result)).toBe(true);
@@ -346,16 +431,18 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(pool.queries[0].values).toEqual([actorId]);
   });
 
-  it("fails closed for duplicate, non-owner, mismatched, inactive, or malformed active demo membership state", async () => {
+  it("fails closed for duplicate, admin/viewer, mismatched, inactive, or malformed active demo membership state", async () => {
     const pool = new QueueingPool([
-      [candidateRow(), candidateRow({ membership_id: "00000000-0000-0000-0000-000000000903" })],
+      [candidateRow(), candidateRow({ membership_id: participantMembershipId })],
       [candidateRow({}, { membership_role: "admin" })],
+      [candidateRow({}, { membership_role: "viewer" })],
       [candidateRow({ account_synthetic: false })],
       [candidateRow({ account_status: "disabled" })],
       [candidateRow({ account_id: null, account_display_name: null })]
     ]);
     const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool);
 
+    await expect(store.getForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
     await expect(store.getForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
     await expect(store.getForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
     await expect(store.getForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
@@ -496,6 +583,224 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(ambiguousPool.queries[3].text)).toBe("ROLLBACK");
   });
 
+  it("keeps workspace creation/reset owner-only and rejects already-active participants", async () => {
+    const operatorCandidate = candidateRow({}, {
+      membership_id: participantMembershipId,
+      membership_role: "operator",
+      membership_user_id: participantActorId
+    });
+
+    const createPool = new QueueingPool([[], [], [operatorCandidate], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(createPool).createForActor(participantActorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(createPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const resetPool = new QueueingPool([[], [], [operatorCandidate], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(resetPool).resetForActor(
+        participantActorId,
+        workspaceId
+      )
+    ).resolves.toEqual({ status: "not_found" });
+    expect(normalizedSql(resetPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const acceptPool = new QueueingPool([[], [], [operatorCandidate], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(acceptPool).acceptInvitationForActor(
+        participantActorId,
+        claimCode
+      )
+    ).resolves.toEqual({ status: "already_active" });
+    expect(normalizedSql(acceptPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("creates, reads, and revokes one owner invitation without passing the raw claim code to SQL", async () => {
+    const createPool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [],
+      [invitationRow()],
+      []
+    ]);
+    const createStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(createPool, {
+      generateInvitationClaimCode: () => claimCode,
+      caseSummariesEnabled: true
+    });
+    await expect(
+      createStore.createInvitationForOwnerActor(actorId, workspaceId)
+    ).resolves.toMatchObject({
+      status: "created",
+      claimCode,
+      invitation: {
+        invitationId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f-]{27}$/iu),
+        workspaceId,
+        status: "pending",
+        participantRole: "operator",
+        delivery: "manual_code_only",
+        publicLink: "disabled",
+        createdAt: now,
+        acceptedAt: null
+      }
+    });
+    expect(createPool.queries.flatMap((query) => query.values ?? [])).not.toContain(claimCode);
+    expect(String(createPool.queries[4].values?.[2] ?? "")).toMatch(/^[0-9a-f]{64}$/iu);
+    expect(normalizedSql(createPool.queries[5].text)).toBe("COMMIT");
+
+    const lookupPool = new QueueingPool([[candidateRow()], [invitationRow()]]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(lookupPool).getInvitationForOwnerActor(actorId)
+    ).resolves.toEqual({
+      status: "ready",
+      invitation: {
+        invitationId,
+        workspaceId,
+        status: "pending",
+        participantRole: "operator",
+        delivery: "manual_code_only",
+        publicLink: "disabled",
+        createdAt: now,
+        acceptedAt: null
+      }
+    });
+
+    const revokePool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [invitationRow()],
+      [{ id: invitationId }],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(revokePool).revokeInvitationForOwnerActor(
+        actorId,
+        invitationId
+      )
+    ).resolves.toEqual({ status: "revoked" });
+    expect(normalizedSql(revokePool.queries[4].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_invitations"
+    );
+    expect(revokePool.queries[4].values).toEqual([invitationId, workspaceId]);
+  });
+
+  it("fails closed for malformed active owner invitation rows", async () => {
+    const malformedInvitation = invitationRow({ claim_code_sha256: "not-a-valid-hash" });
+    const lookupPool = new QueueingPool([[candidateRow()], [malformedInvitation]]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(lookupPool).getInvitationForOwnerActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const createPool = new QueueingPool([[], [], [candidateRow()], [malformedInvitation], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(createPool).createInvitationForOwnerActor(
+        actorId,
+        workspaceId
+      )
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(createPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+    expect(createPool.queries.some((query) => /INSERT INTO caseproof_synthetic_trial_invitations/iu.test(query.text))).toBe(false);
+
+    const revokePool = new QueueingPool([[], [], [candidateRow()], [malformedInvitation], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(revokePool).revokeInvitationForOwnerActor(
+        actorId,
+        invitationId
+      )
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(revokePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+    expect(revokePool.queries.some((query) => /UPDATE caseproof_synthetic_trial_invitations/iu.test(query.text))).toBe(false);
+  });
+
+  it("keeps owner invitation lookup and mutations closed to operator members", async () => {
+    const operatorCandidate = candidateRow({}, {
+      membership_id: participantMembershipId,
+      membership_role: "operator",
+      membership_user_id: participantActorId
+    });
+    const lookupPool = new QueueingPool([[operatorCandidate]]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(lookupPool).getInvitationForOwnerActor(participantActorId)
+    ).resolves.toEqual({ status: "not_found" });
+    expect(lookupPool.queries).toHaveLength(1);
+
+    const createPool = new QueueingPool([[], [], [operatorCandidate], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(createPool).createInvitationForOwnerActor(
+        participantActorId,
+        workspaceId
+      )
+    ).resolves.toEqual({ status: "not_found" });
+    expect(normalizedSql(createPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const revokePool = new QueueingPool([[], [], [operatorCandidate], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(revokePool).revokeInvitationForOwnerActor(
+        participantActorId,
+        invitationId
+      )
+    ).resolves.toEqual({ status: "not_found" });
+    expect(normalizedSql(revokePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("accepts a pending invitation into an operator membership and rejects duplicate or malformed invitation state", async () => {
+    const acceptPool = new QueueingPool([
+      [],
+      [],
+      [],
+      [pendingInvitationClaimRow()],
+      [insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")],
+      [invitationRow({ invitation_status: "accepted", accepted_by_user_id: participantActorId, accepted_at: now })],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(acceptPool).acceptInvitationForActor(
+        participantActorId,
+        claimCode
+      )
+    ).resolves.toEqual({
+      status: "accepted",
+      workspace: {
+        workspaceId,
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "operator"
+      }
+    });
+    expect(acceptPool.queries.flatMap((query) => query.values ?? [])).not.toContain(claimCode);
+    expect(String(acceptPool.queries[3].values?.[0] ?? "")).toMatch(/^[0-9a-f]{64}$/iu);
+    expect(normalizedSql(acceptPool.queries[4].text)).toContain(
+      "$1, $2, 'demo', TRUE, $3, 'operator', 'active'"
+    );
+
+    const duplicateInvitationPool = new QueueingPool([[], [], [], [pendingInvitationClaimRow(), pendingInvitationClaimRow({ membership_id: participantMembershipId })], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(duplicateInvitationPool).acceptInvitationForActor(
+        participantActorId,
+        claimCode
+      )
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const acceptedConflictPool = new QueueingPool([
+      [],
+      [],
+      [],
+      [pendingInvitationClaimRow()],
+      [insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")],
+      [],
+      [{ invitation_status: "accepted" }],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(acceptedConflictPool).acceptInvitationForActor(
+        participantActorId,
+        claimCode
+      )
+    ).resolves.toEqual({ status: "already_accepted" });
+  });
+
   it("does not query or provision case summaries while their gate is disabled", async () => {
     const existingPool = new QueueingPool([[], [], [candidateRow()], []]);
     const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(existingPool);
@@ -560,7 +865,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(JSON.stringify(result)).not.toContain(actorId);
     const query = normalizedSql(pool.queries[0].text);
     expect(query).toContain("membership.user_id = $1");
-    expect(query).toContain("membership.role = 'owner'");
+    expect(query).toContain("membership.role IN ('owner', 'operator')");
     expect(query).toContain("COUNT(DISTINCT workspace_id)");
     expect(query).toContain("summary.workspace_id = actor_scope.workspace_id");
     expect(query).not.toMatch(/SELECT\s+\*/iu);
@@ -612,10 +917,12 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ table_exists: false }],
       [{ table_exists: false }],
       [],
       [{ table_exists: false }],
-      [{ id: membershipId }],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
       [{ id: workspaceId }],
       []
     ]);
@@ -624,25 +931,29 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
 
     expect(normalizedSql(pool.queries[1].text)).toBe("SELECT pg_advisory_xact_lock(hashtext($1::text))");
-    expect(normalizedSql(pool.queries[4].text)).toContain(
+    expect(normalizedSql(pool.queries[3].text)).toContain(
+      "SELECT id, user_id, role FROM caseproof_account_memberships"
+    );
+    expect(normalizedSql(pool.queries[6].text)).toContain(
       "DELETE FROM caseproof_synthetic_trial_onboarding_progress"
     );
+    expect(normalizedSql(pool.queries[4].text)).toContain("to_regclass");
     expect(normalizedSql(pool.queries[5].text)).toContain("to_regclass");
-    const membershipUpdate = normalizedSql(pool.queries[6].text);
+    expect(normalizedSql(pool.queries[7].text)).toContain("to_regclass");
+    const membershipUpdate = normalizedSql(pool.queries[8].text);
     expect(membershipUpdate).toContain("UPDATE caseproof_account_memberships");
     expect(membershipUpdate).toContain("SET status = 'revoked'");
-    expect(membershipUpdate).toContain("WHERE id = $1");
-    expect(membershipUpdate).toContain("AND account_id = $2");
-    expect(membershipUpdate).toContain("AND user_id = $3");
-    expect(pool.queries[6].values).toEqual([membershipId, workspaceId, actorId]);
-    const accountUpdate = normalizedSql(pool.queries[7].text);
+    expect(membershipUpdate).toContain("WHERE account_id = $1");
+    expect(membershipUpdate).toContain("role IN ('owner', 'operator')");
+    expect(pool.queries[8].values).toEqual([workspaceId]);
+    const accountUpdate = normalizedSql(pool.queries[9].text);
     expect(accountUpdate).toContain("UPDATE caseproof_accounts");
     expect(accountUpdate).toContain("SET status = 'disabled'");
     expect(accountUpdate).toContain("WHERE id = $1");
     expect(accountUpdate).toContain("AND kind = 'demo'");
     expect(accountUpdate).toContain("AND environment = 'demo'");
     expect(accountUpdate).toContain("AND synthetic = TRUE");
-    expect(normalizedSql(pool.queries[8].text)).toBe("COMMIT");
+    expect(normalizedSql(pool.queries[10].text)).toBe("COMMIT");
   });
 
   it("retires exactly three active summaries during a summary-enabled reset", async () => {
@@ -653,11 +964,13 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ table_exists: false }],
       [{ table_exists: false }],
       [],
       [{ table_exists: false }],
       summaryRows,
-      [{ id: membershipId }],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
       [{ id: workspaceId }],
       []
     ]);
@@ -666,16 +979,17 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
-    const summaryUpdate = normalizedSql(pool.queries[6].text);
+    const summaryUpdate = normalizedSql(pool.queries[8].text);
     expect(summaryUpdate).toContain("UPDATE caseproof_synthetic_trial_case_summaries");
     expect(summaryUpdate).toContain("SET summary_status = 'revoked'");
     expect(summaryUpdate).toContain("deleted_at = CURRENT_TIMESTAMP");
-    expect(pool.queries[6].values).toEqual([workspaceId]);
-    expect(normalizedSql(pool.queries[9].text)).toBe("COMMIT");
+    expect(pool.queries[8].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[11].text)).toBe("COMMIT");
   });
 
-  it("removes onboarding and packet-review progress even when the review runtime flag is disabled", async () => {
+  it("removes participant state workspace-wide and revokes any current invitation during reset", async () => {
     const reviewRows = [1, 2].map((displayOrder) => ({
+      user_id: displayOrder === 1 ? actorId : participantActorId,
       summary_id: caseSummaryRow(displayOrder).summary_id
     }));
     const summaryRows = [1, 2, 3].map((displayOrder) => ({
@@ -685,13 +999,22 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [
+        { id: membershipId, user_id: actorId, role: "owner" },
+        { id: participantMembershipId, user_id: participantActorId, role: "operator" }
+      ],
       [{ table_exists: true }],
-      [{ workspace_id: workspaceId }],
-      [],
+      [{ table_exists: true }],
+      [{ user_id: participantActorId }],
+      [{ user_id: actorId }],
       [{ table_exists: true }],
       reviewRows,
       summaryRows,
-      [{ id: membershipId }],
+      [{ id: invitationId }],
+      [
+        { id: membershipId, user_id: actorId, role: "owner" },
+        { id: participantMembershipId, user_id: participantActorId, role: "operator" }
+      ],
       [{ id: workspaceId }],
       []
     ]);
@@ -700,21 +1023,34 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
-    expect(normalizedSql(pool.queries[4].text)).toContain(
+    expect(normalizedSql(pool.queries[6].text)).toContain(
       "DELETE FROM caseproof_synthetic_trial_report_back"
     );
-    expect(pool.queries[4].values).toEqual([workspaceId, actorId]);
-    expect(normalizedSql(pool.queries[5].text)).toContain(
+    expect(pool.queries[6].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[7].text)).toContain(
       "DELETE FROM caseproof_synthetic_trial_onboarding_progress"
     );
-    expect(normalizedSql(pool.queries[7].text)).toContain(
+    expect(pool.queries[7].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[9].text)).toContain(
       "DELETE FROM caseproof_synthetic_trial_review_progress"
     );
-    expect(pool.queries[7].values).toEqual([workspaceId, actorId]);
-    expect(normalizedSql(pool.queries[8].text)).toContain(
+    expect(pool.queries[9].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[10].text)).toContain(
       "UPDATE caseproof_synthetic_trial_case_summaries"
     );
-    expect(normalizedSql(pool.queries[11].text)).toBe("COMMIT");
+    expect(normalizedSql(pool.queries[11].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_invitations"
+    );
+    expect(normalizedSql(pool.queries[11].text)).toContain("accepted_by_user_id = NULL");
+    expect(normalizedSql(pool.queries[11].text)).toContain("accepted_at = NULL");
+    expect(normalizedSql(pool.queries[11].text)).toContain(
+      "invitation_status IN ('pending', 'accepted')"
+    );
+    expect(pool.queries[11].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[12].text)).toContain(
+      "UPDATE caseproof_account_memberships"
+    );
+    expect(normalizedSql(pool.queries[14].text)).toBe("COMMIT");
   });
 
   it("returns stale, not found, or ambiguous without mutating and rolls back failed connected transactions", async () => {
@@ -735,6 +1071,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [],
       [candidateRow()],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ table_exists: false }],
       [{ table_exists: false }],
       [],
       [{ table_exists: false }]

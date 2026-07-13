@@ -30,6 +30,11 @@ const sourceSnapshot = {
   caseProofExternalExchangeDrafts: 0,
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
+  caseProofReportBackRows: 0,
+  caseProofInvitationRows: 2,
+  caseProofPendingInvitationRows: 0,
+  caseProofAcceptedInvitationRows: 0,
+  caseProofRevokedInvitationRows: 2,
   caseProofSyntheticCaseSummaries: 6,
   caseProofActiveSyntheticCaseSummaries: 0,
   caseProofRevokedSyntheticCaseSummaries: 6,
@@ -38,6 +43,8 @@ const sourceSnapshot = {
   membershipFingerprint: "33333333333333333333333333333333",
   onboardingFingerprint: "44444444444444444444444444444444",
   reviewProgressFingerprint: "77777777777777777777777777777777",
+  reportBackFingerprint: "88888888888888888888888888888888",
+  invitationFingerprint: "99999999999999999999999999999999",
   caseSummaryFingerprint: "66666666666666666666666666666666",
   auditFingerprint: "55555555555555555555555555555555"
 };
@@ -51,6 +58,8 @@ const requiredArchiveTables = [
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_trial_report_back",
+  "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
 ];
 
@@ -283,6 +292,33 @@ describe("CaseProof synthetic staging rollback", () => {
     );
     expect(kinds).not.toContain("dump");
     expect(kinds).not.toContain("drop");
+  });
+
+  it("requires report-back and active invitation state to be empty after reset", async () => {
+    const { runSyntheticStagingRollback } = await loadRollback();
+    for (const key of [
+      "caseProofReportBackRows",
+      "caseProofPendingInvitationRows",
+      "caseProofAcceptedInvitationRows"
+    ] as const) {
+      const fake = createFakeDirectSpawnRunner({
+        snapshots: [{ ...sourceSnapshot, [key]: 1 }]
+      });
+      const result = await runSyntheticStagingRollback(
+        safeEnv(),
+        fake.run,
+        readyFetch,
+        async (fetchImpl) => {
+          await fetchImpl("http://localhost:8789/health");
+        }
+      );
+
+      expect(result.ok).toBe(false);
+      expect(result.failures).toContain(
+        `Database snapshot ${key} did not reflect the post-rehearsal workspace reset.`
+      );
+      expect(fake.calls.map(callKind)).not.toContain("dump");
+    }
   });
 
   it("validates a replacement candidate before touching any retained recovery backup", async () => {

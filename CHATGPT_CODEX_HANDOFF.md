@@ -3,6 +3,12 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## 2026-07-13 Current Mission Evidence
+
+- The last explicitly recorded published baseline is prior mission `aca745016f908d3937a16680eb3f0c169cbe2e3a` and exact-SHA CI run `29243531059`.
+- CURRENT publication candidate adds an internal synthetic manual claim-code invitation lifecycle: owner create/status/revoke, distinct participant operator acceptance, workspace-wide owner reset, and migration `026`. No email, public link, preselected recipient/contact identity, or raw claim code is persisted; acceptance binds the authenticated synthetic participant internally without UI identity disclosure, the one-time raw code is returned only on create, and only its hash is stored.
+- The exact Docker migration rehearsal with real PostgreSQL two-acceptor and accept-versus-revoke races, production-built browser journey including owner accepted-state reload, live API smoke, rollback/restore, privacy-log scan, full backend/web tests, builds, and compose checks passed locally. Treat this capability as published only after the containing `main` commit's exact-SHA Web Sync CI is green. Active Goal V2 remains active, not complete.
+
 ## 2026-07-12 Active Goal V2 Handoff
 
 - Active execution contract: `MASTER_GOAL_PROMPT.md` Active Goal V2. `VISION.md` remains the product compass.

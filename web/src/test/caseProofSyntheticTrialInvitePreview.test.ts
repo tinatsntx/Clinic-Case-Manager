@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createSyntheticCaseProofTrialInvitePreview,
-  markSyntheticCaseProofTrialInvitePreviewReviewed
+  markSyntheticCaseProofTrialInvitePreviewReviewed,
+  normalizeSyntheticCaseProofTrialClaimCode
 } from "../domain/caseProofSyntheticTrialInvitePreview";
 import { getSyntheticCaseProofTrialPackets } from "../domain/caseProofSyntheticTrialWorkbench";
 import type { CaseProofSyntheticTrialInvitePreviewContract } from "../types";
@@ -111,5 +112,25 @@ describe("CaseProof synthetic trial invite preview", () => {
       "provisioningLabel",
       "nextAction"
     ]);
+  });
+
+  it("normalizes a manually entered claim code without relaxing its fixed format", () => {
+    const canonical = `CPTRIAL-${"A".repeat(24)}`;
+
+    expect(normalizeSyntheticCaseProofTrialClaimCode(`  cptrial - ${"a ".repeat(24)} `)).toBe(canonical);
+    expect(normalizeSyntheticCaseProofTrialClaimCode(`cptrial${"a".repeat(24)}`)).toBe(canonical);
+  });
+
+  it("rejects malformed manual claim codes", () => {
+    for (const value of [
+      "",
+      `CPTRIAL-${"A".repeat(23)}`,
+      `CPTRIAL-${"A".repeat(25)}`,
+      `CPTRIAL-${"A".repeat(23)}1`,
+      `OTHER-${"A".repeat(24)}`,
+      `CPTRIAL_${"A".repeat(24)}`
+    ]) {
+      expect(normalizeSyntheticCaseProofTrialClaimCode(value)).toBeNull();
+    }
   });
 });

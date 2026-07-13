@@ -1803,7 +1803,7 @@ describe("Clinic Case Manager web app", () => {
     });
     expect(within(trialWorkspace).getByRole("heading", { name: "Trial Workspace" })).toBeInTheDocument();
     expect(
-      within(trialWorkspace).getByText("Synthetic trial runway with a gated workspace lifecycle; invite delivery and protected actions remain closed.")
+      within(trialWorkspace).getByText("Synthetic trial runway with a gated workspace lifecycle; claim handoff stays manual-code-only and protected actions remain closed.")
     ).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Synthetic trial workspace")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Gated runtime")).toBeInTheDocument();
@@ -1890,7 +1890,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labInviteReadiness).getByRole("heading", { name: "Lab Invite Readiness" })).toBeInTheDocument();
     expect(
       within(labInviteReadiness).getByText(
-        "Actor-workspace validated internal simulation with recipient and delivery paths closed."
+        "Owner-reviewed internal synthetic claim handoff with manual-code-only delivery and no public link."
       )
     ).toBeInTheDocument();
     expect(within(labInviteReadiness).getAllByText("Workspace required")).toHaveLength(3);
@@ -1898,33 +1898,33 @@ describe("Clinic Case Manager web app", () => {
       name: "CaseProof lab invite readiness surface"
     });
     expect(within(labInviteReadinessSurface).getByRole("heading", { name: "Invite Readiness" })).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Invite purpose")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Handoff mode")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Defined only")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Recipient review")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Owner-held")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Review status")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Review first")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Workspace landing")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Guided")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Defined")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Demo boundary")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByRole("heading", { name: "Closed Invite Actions" })).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Invite delivery")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Not sent")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Account changes")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Invite changes closed")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Trial state")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Not saved")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Runtime path")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Closed")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Delivery path")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Manual code only")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Public link")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Disabled")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Identity")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Not collected")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Protected runtime")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getByText("Scoped only")).toBeInTheDocument();
     const inviteSimulation = within(labInviteReadinessSurface).getByRole("region", {
-      name: "Internal synthetic invite simulation"
+      name: "Internal synthetic claim handoff"
     });
     expect(
-      within(inviteSimulation).getByRole("heading", { name: "Internal Invite Simulation" })
+      within(inviteSimulation).getByRole("heading", { name: "Internal Claim Handoff" })
     ).toBeInTheDocument();
-    expect(within(inviteSimulation).getByText("Session-only owner review")).toBeInTheDocument();
+    expect(within(inviteSimulation).getByText("Session-only owner review before claim-code creation")).toBeInTheDocument();
     expect(
       within(inviteSimulation).getByText(
-        "No recipient identity, invite record, token, email, public link, acceptance route, account change, or delivery path exists. Review state lives only in this browser session."
+        "Manual-code-only internal handoff. No email, public link, recipient picker, or identity disclosure appears here. Owner review stays session-only, and accepted participant identity remains hidden."
       )
     ).toBeInTheDocument();
     expect(within(labInviteReadiness).queryByRole("button")).not.toBeInTheDocument();

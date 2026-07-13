@@ -145,7 +145,8 @@ describe("CaseProof lab directory migration readiness docs", () => {
       "022_caseproof_synthetic_trial_onboarding_progress.sql",
       "023_caseproof_synthetic_trial_case_summaries.sql",
       "024_caseproof_synthetic_trial_review_progress.sql",
-      "025_caseproof_synthetic_trial_report_back.sql"
+      "025_caseproof_synthetic_trial_report_back.sql",
+      "026_caseproof_synthetic_trial_invitations.sql"
     ]);
     expect(sources).toContain(`CREATE TABLE IF NOT EXISTS ${futureTableName}`);
     expect(sources).toContain("CREATE TABLE IF NOT EXISTS caseproof_synthetic_trial_report_back");

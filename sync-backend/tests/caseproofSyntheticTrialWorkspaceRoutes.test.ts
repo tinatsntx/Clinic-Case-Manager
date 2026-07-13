@@ -6,14 +6,18 @@ import { testConfig, type AppConfig } from "../src/config";
 import type { CaseProofSyntheticTrialWorkspaceStore } from "../src/platform/caseProofSyntheticTrialWorkspaceStore.js";
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
+const invitationId = "22222222-2222-4222-8222-222222222222";
 const actorId = "actor-from-auth";
 const endpoint = "/v1/caseproof/synthetic-trial-workspace";
+const invitationEndpoint = `${endpoint}/invitation`;
 const invitePreviewEndpoint = `${endpoint}/invite-preview`;
+const acceptInvitationEndpoint = "/v1/caseproof/synthetic-trial-invitations/accept";
 const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
 const caseSummariesEndpoint = `${endpoint}/case-summaries`;
 const reviewProgressEndpoint = `${endpoint}/review-progress`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
+const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
 
 const invitePreview = {
   contractVersion: 1,
@@ -38,6 +42,18 @@ const workspaceRecord = (extra: Record<string, unknown> = {}) => ({
   environment: "demo" as const,
   synthetic: true as const,
   membershipRole: "owner" as const,
+  ...extra
+});
+
+const invitationRecord = (extra: Record<string, unknown> = {}) => ({
+  invitationId,
+  workspaceId,
+  status: "pending" as const,
+  participantRole: "operator" as const,
+  delivery: "manual_code_only" as const,
+  publicLink: "disabled" as const,
+  createdAt: "2026-07-13T12:00:00.000Z",
+  acceptedAt: null,
   ...extra
 });
 
@@ -93,11 +109,13 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     method: string;
     actorId: string;
     expectedWorkspaceId?: string;
+    expectedInvitationId?: string;
     expectedRevision?: number;
     completedStepIds?: string[];
     summaryId?: string;
     completedCheckpointIds?: string[];
     choices?: Record<string, string>;
+    claimCode?: string;
   }> = [];
   lookupResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>> = { status: "not_found" };
   createResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["createForActor"]>> = {
@@ -105,6 +123,21 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     workspace: workspaceRecord()
   };
   resetResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["resetForActor"]>> = { status: "reset" };
+  invitationLookupResult: NonNullable<
+    Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getInvitationForOwnerActor"]>>>
+  > = { status: "ready", invitation: null };
+  invitationCreateResult: NonNullable<
+    Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["createInvitationForOwnerActor"]>>>
+  > = { status: "created", invitation: invitationRecord() as never, claimCode };
+  invitationRevokeResult: NonNullable<
+    Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["revokeInvitationForOwnerActor"]>>>
+  > = { status: "revoked" };
+  invitationAcceptResult: NonNullable<
+    Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["acceptInvitationForActor"]>>>
+  > = {
+    status: "accepted",
+    workspace: workspaceRecord({ membershipRole: "operator" }) as never
+  };
   onboardingProgressLookupResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["getOnboardingProgressForActor"]>
   > = { status: "not_found" };
@@ -140,6 +173,30 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   async resetForActor(actorId: string, expectedWorkspaceId: string) {
     this.calls.push({ method: "reset", actorId, expectedWorkspaceId });
     return this.resetResult;
+  }
+
+  async getInvitationForOwnerActor(actorId: string) {
+    this.calls.push({ method: "get-invitation", actorId });
+    return this.invitationLookupResult;
+  }
+
+  async createInvitationForOwnerActor(actorId: string, expectedWorkspaceId: string) {
+    this.calls.push({ method: "create-invitation", actorId, expectedWorkspaceId });
+    return this.invitationCreateResult;
+  }
+
+  async revokeInvitationForOwnerActor(actorId: string, expectedInvitationId: string) {
+    this.calls.push({ method: "revoke-invitation", actorId, expectedInvitationId });
+    return this.invitationRevokeResult;
+  }
+
+  async acceptInvitationForActor(actorId: string, acceptedClaimCode: string) {
+    this.calls.push({
+      method: "accept-invitation",
+      actorId,
+      claimCode: acceptedClaimCode
+    });
+    return this.invitationAcceptResult;
   }
 
   async getOnboardingProgressForActor(actorId: string) {
@@ -623,6 +680,157 @@ describe("CaseProof synthetic trial workspace routes", () => {
     });
     expect(missingStore.statusCode).toBe(503);
     expect(missingStore.json()).toEqual({ error: "synthetic_trial_workspace_store_unavailable" });
+  });
+
+  it("keeps invitation owner routes and accept fail-closed before auth or store access when disabled", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store, { caseProofSyntheticTrialWorkspaceEnabled: false, devAuthEnabled: false });
+    apps.push(app);
+
+    for (const request of [
+      { method: "GET" as const, url: invitationEndpoint },
+      { method: "POST" as const, url: invitationEndpoint, headers: { "if-match": `"${workspaceId}"` } },
+      { method: "DELETE" as const, url: invitationEndpoint, headers: { "if-match": `"${invitationId}"` } },
+      {
+        method: "POST" as const,
+        url: acceptInvitationEndpoint,
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify({ claimCode })
+      }
+    ]) {
+      const response = await app.inject(request);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+    }
+    expect(store.calls).toEqual([]);
+  });
+
+  it("reads invitation owner status with bounded metadata and strict actor scoping", async () => {
+    const store = new FakeStore();
+    store.invitationLookupResult = {
+      status: "ready",
+      invitation: invitationRecord({ hidden: "do-not-return" }) as never
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const response = await app.inject({
+      method: "GET",
+      url: invitationEndpoint,
+      headers: { ...authHeaders("viewer"), "x-caseproof-actor-id": "spoofed-header" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ invitation: invitationRecord() });
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(store.calls).toEqual([{ method: "get-invitation", actorId }]);
+
+    store.invitationLookupResult = { status: "ready", invitation: null };
+    const noInvitation = await app.inject({
+      method: "GET",
+      url: invitationEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(noInvitation.statusCode).toBe(200);
+    expect(noInvitation.json()).toEqual({ invitation: null });
+  });
+
+  it("creates and revokes owner invitations only through strict If-Match preconditions", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const created = await app.inject({
+      method: "POST",
+      url: invitationEndpoint,
+      headers: { ...authHeaders("operator"), "if-match": `"${workspaceId}"` }
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ invitation: invitationRecord(), claimCode });
+
+    const revoked = await app.inject({
+      method: "DELETE",
+      url: invitationEndpoint,
+      headers: { ...authHeaders("admin"), "if-match": `"${invitationId}"` }
+    });
+    expect(revoked.statusCode).toBe(204);
+    expect(revoked.body).toBe("");
+    expect(store.calls).toEqual([
+      { method: "create-invitation", actorId, expectedWorkspaceId: workspaceId },
+      { method: "revoke-invitation", actorId, expectedInvitationId: invitationId }
+    ]);
+
+    for (const request of [
+      { method: "POST" as const, url: invitationEndpoint, headers: authHeaders("viewer") },
+      {
+        method: "POST" as const,
+        url: invitationEndpoint,
+        headers: { ...authHeaders("operator"), "content-type": "application/json" },
+        payload: JSON.stringify({ workspaceId })
+      },
+      { method: "POST" as const, url: invitationEndpoint, headers: { ...authHeaders("operator"), "if-match": workspaceId } },
+      { method: "DELETE" as const, url: invitationEndpoint, headers: authHeaders("viewer") },
+      {
+        method: "DELETE" as const,
+        url: invitationEndpoint,
+        headers: { ...authHeaders("operator"), "if-match": `W/"${invitationId}"` }
+      }
+    ]) {
+      const isolatedStore = new FakeStore();
+      const isolatedApp = buildRouteApp(isolatedStore);
+      apps.push(isolatedApp);
+      const response = await isolatedApp.inject(request);
+      expect(response.statusCode).toBe(
+        request.headers["x-dev-role"] === "viewer"
+          ? 403
+          : request.method === "DELETE" || request.method === "POST"
+            ? 400
+            : 400
+      );
+      expect(isolatedStore.calls).toEqual([]);
+    }
+  });
+
+  it("accepts only exact claim-code bodies and returns the operator workspace", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const accepted = await app.inject({
+      method: "POST",
+      url: acceptInvitationEndpoint,
+      headers: { ...authHeaders("operator"), "content-type": "application/json" },
+      payload: JSON.stringify({ claimCode })
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toEqual({
+      workspace: {
+        workspaceId,
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "operator"
+      }
+    });
+    expect(store.calls).toEqual([{ method: "accept-invitation", actorId, claimCode }]);
+
+    for (const request of [
+      { headers: authHeaders("viewer"), payload: { claimCode } },
+      { headers: authHeaders("operator"), payload: { claimCode, workspaceId } },
+      { headers: authHeaders("operator"), payload: { claimCode: "not-a-claim-code" } }
+    ]) {
+      const isolatedStore = new FakeStore();
+      const isolatedApp = buildRouteApp(isolatedStore);
+      apps.push(isolatedApp);
+      const response = await isolatedApp.inject({
+        method: "POST",
+        url: acceptInvitationEndpoint,
+        headers: { ...request.headers, "content-type": "application/json" },
+        payload: JSON.stringify(request.payload)
+      });
+      expect(response.statusCode).toBe(request.headers["x-dev-role"] === "viewer" ? 403 : 400);
+      expect(isolatedStore.calls).toEqual([]);
+    }
   });
 
   it("allows viewer, operator, and admin GET access and uses the authenticated actor id", async () => {

@@ -2828,6 +2828,8 @@ describe("CaseProof synthetic trial workbench page", () => {
       canManageTrialWorkspace: true
     });
 
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    await within(runtime).findByText("Workspace active");
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
     await within(workbench).findByLabelText("Synthetic demo packet inbox");
     const workspacePreview = within(workbench).getByRole("region", {
@@ -2841,7 +2843,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       within(workspacePreview).queryByRole("region", { name: "Saved synthetic trial workspace draft" })
     ).not.toBeInTheDocument();
-    fireEvent.click(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(await within(workspacePreview).findByRole("button", { name: "Prepare entry preview" }));
     const prepared = within(workspacePreview).getByRole("region", {
       name: "Prepared synthetic workspace entry preview"
     });

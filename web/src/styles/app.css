@@ -2161,6 +2161,11 @@ label {
   font-size: 0.78rem;
 }
 
+.caseproof-evaluation-run-progress {
+  width: min(100%, 320px);
+  height: 6px;
+}
+
 .caseproof-review-continuation h3,
 .caseproof-review-continuation p {
   margin: 0;

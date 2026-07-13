@@ -56,6 +56,14 @@ import { deriveCaseProofSyntheticTrialReportBackReadout } from "../domain/casePr
 import { deriveCaseProofSyntheticTrialFollowUpWorklist } from "../domain/caseProofSyntheticTrialFollowUpWorklist";
 import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../domain/caseProofSyntheticTrialWorkspaceReadout";
 import {
+  advanceCaseProofSyntheticTrialEvaluationRun,
+  createCaseProofSyntheticTrialEvaluationRun,
+  resolveCaseProofSyntheticTrialEvaluationRun,
+  type CaseProofSyntheticTrialEvaluationRunScope,
+  type CaseProofSyntheticTrialEvaluationRunState,
+  type CaseProofSyntheticTrialEvaluationRunStepId
+} from "../domain/caseProofSyntheticTrialEvaluationRun";
+import {
   createSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraft
 } from "../domain/caseProofSyntheticTrialWorkspaceDraft";
@@ -784,6 +792,8 @@ export function CaseProofPage({
   const [guidedReviewStepIndex, setGuidedReviewStepIndex] = useState(0);
   const [syntheticStagingRehearsal, setSyntheticStagingRehearsal] =
     useState<CaseProofSyntheticStagingRehearsalState | null>(null);
+  const [syntheticTrialEvaluationRun, setSyntheticTrialEvaluationRun] =
+    useState<CaseProofSyntheticTrialEvaluationRunState | null>(null);
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
   const prepareTrialWorkspaceButtonRef = useRef<HTMLButtonElement>(null);
   const invitePreviewHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -1196,6 +1206,57 @@ export function CaseProofPage({
           actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
+  const syntheticTrialEvaluationRunScope: CaseProofSyntheticTrialEvaluationRunScope | null =
+    typeof trialWorkspaceActorKey === "string" &&
+    trialWorkspaceActorKey.length > 0 &&
+    trialWorkspaceActorKey.length <= 256 &&
+    trialWorkspaceActorKey.trim() === trialWorkspaceActorKey &&
+    currentTrialWorkspaceRuntime.status === "ready" &&
+    trialFollowUpWorklist !== null &&
+    trialFollowUpWorklist.workspaceId === currentTrialWorkspaceRuntime.workspace.workspaceId &&
+    trialFollowUpWorklist.items.length === 0
+      ? {
+          actorKey: trialWorkspaceActorKey,
+          workspaceId: currentTrialWorkspaceRuntime.workspace.workspaceId
+        }
+      : null;
+  const currentSyntheticTrialEvaluationRun =
+    syntheticTrialEvaluationRun && syntheticTrialEvaluationRunScope
+      ? resolveCaseProofSyntheticTrialEvaluationRun(
+          syntheticTrialEvaluationRun,
+          syntheticTrialEvaluationRunScope
+        )
+      : null;
+  const syntheticTrialEvaluationRunComplete = currentSyntheticTrialEvaluationRun?.status === "complete";
+  const syntheticTrialEvaluationRunContinuationLabel = (
+    stepId: CaseProofSyntheticTrialEvaluationRunStepId
+  ): string =>
+    currentSyntheticTrialEvaluationRun?.status === "in_progress" &&
+    currentSyntheticTrialEvaluationRun.activeStep.id === stepId
+      ? `Self-guided evaluation | Step ${currentSyntheticTrialEvaluationRun.stepNumber} of ${currentSyntheticTrialEvaluationRun.totalSteps}`
+      : "Next review step";
+  const syntheticTrialEvaluationRunProgress = (
+    stepId: CaseProofSyntheticTrialEvaluationRunStepId
+  ) =>
+    currentSyntheticTrialEvaluationRun?.status === "in_progress" &&
+    currentSyntheticTrialEvaluationRun.activeStep.id === stepId ? (
+      <progress
+        className="caseproof-evaluation-run-progress"
+        aria-label="Self-guided evaluation progress"
+        value={currentSyntheticTrialEvaluationRun.stepNumber}
+        max={currentSyntheticTrialEvaluationRun.totalSteps}
+      />
+    ) : null;
+  useEffect(() => {
+    setSyntheticTrialEvaluationRun((current) => {
+      if (!current || !syntheticTrialEvaluationRunScope) {
+        return null;
+      }
+      return resolveCaseProofSyntheticTrialEvaluationRun(current, syntheticTrialEvaluationRunScope)
+        ? current
+        : null;
+    });
+  }, [syntheticTrialEvaluationRunScope?.actorKey, syntheticTrialEvaluationRunScope?.workspaceId]);
   const reportBackControlsDisabled =
     !canManageTrialWorkspace ||
     !reportBackPrerequisitesMet ||
@@ -4286,27 +4347,69 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readiness-questions");
   };
+  const startSyntheticTrialEvaluationRun = () => {
+    if (!syntheticTrialEvaluationRunScope) {
+      setSyntheticTrialEvaluationRun(null);
+      return;
+    }
+
+    const run = createCaseProofSyntheticTrialEvaluationRun(syntheticTrialEvaluationRunScope);
+    setSyntheticTrialEvaluationRun(run);
+    if (run) {
+      openTrialReadinessQuestionsFromReportBack();
+    }
+  };
+  const advanceSyntheticTrialEvaluationRun = (
+    expectedStepId: CaseProofSyntheticTrialEvaluationRunStepId
+  ) => {
+    setSyntheticTrialEvaluationRun((current) => {
+      if (!current || !syntheticTrialEvaluationRunScope) {
+        return null;
+      }
+      const resolved = resolveCaseProofSyntheticTrialEvaluationRun(
+        current,
+        syntheticTrialEvaluationRunScope
+      );
+      if (!resolved) {
+        return null;
+      }
+      if (resolved.status !== "in_progress" || resolved.activeStep.id !== expectedStepId) {
+        return current;
+      }
+      return advanceCaseProofSyntheticTrialEvaluationRun(
+        current,
+        syntheticTrialEvaluationRunScope,
+        expectedStepId
+      );
+    });
+  };
   const openTrialEvaluationFromReadiness = () => {
+    advanceSyntheticTrialEvaluationRun("readiness_questions");
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-evaluation");
   };
   const openTrialScorecardFromEvaluation = () => {
+    advanceSyntheticTrialEvaluationRun("trial_evaluation");
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-scorecard");
   };
   const openTrialWorksheetFromScorecard = () => {
+    advanceSyntheticTrialEvaluationRun("evaluation_scorecard");
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-worksheet");
   };
   const openSelfReviewFromWorksheet = () => {
+    advanceSyntheticTrialEvaluationRun("review_worksheet");
     setActiveModulePhase("review");
     openModuleSection("caseproof-self-review");
   };
   const openReviewHandoffFromSelfReview = () => {
+    advanceSyntheticTrialEvaluationRun("self_guided_review");
     setActiveModulePhase("review");
     openModuleSection("caseproof-review-handoff");
   };
   const openTrialReadoutFromReviewHandoff = () => {
+    advanceSyntheticTrialEvaluationRun("review_to_readout_handoff");
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readout");
   };
@@ -7274,7 +7377,8 @@ export function CaseProofPage({
           aria-label="Trial Evaluation to scorecard handoff"
         >
           <div>
-            <span>Next review step</span>
+            <span>{syntheticTrialEvaluationRunContinuationLabel("trial_evaluation")}</span>
+            {syntheticTrialEvaluationRunProgress("trial_evaluation")}
             <h3>Compare the evaluation signals</h3>
             <p>Open the read-only scorecard to compare workflow clarity, packet evidence, blockers, and ownership.</p>
           </div>
@@ -7337,7 +7441,8 @@ export function CaseProofPage({
           aria-label="Trial Evaluation Scorecard to worksheet handoff"
         >
           <div>
-            <span>Next review step</span>
+            <span>{syntheticTrialEvaluationRunContinuationLabel("evaluation_scorecard")}</span>
+            {syntheticTrialEvaluationRunProgress("evaluation_scorecard")}
             <h3>Carry the signals into review</h3>
             <p>Use the static worksheet to turn followability, evidence, blockers, and owner follow-up into prompts.</p>
           </div>
@@ -7400,7 +7505,8 @@ export function CaseProofPage({
           aria-label="Trial Review Worksheet to self-guided review handoff"
         >
           <div>
-            <span>Next review step</span>
+            <span>{syntheticTrialEvaluationRunContinuationLabel("review_worksheet")}</span>
+            {syntheticTrialEvaluationRunProgress("review_worksheet")}
             <h3>Open the self-guided review</h3>
             <p>Follow the existing script and prompts without Tina narrating or the app capturing responses.</p>
           </div>
@@ -7463,7 +7569,8 @@ export function CaseProofPage({
           aria-label="Self-Guided Review to readout handoff"
         >
           <div>
-            <span>Next review step</span>
+            <span>{syntheticTrialEvaluationRunContinuationLabel("self_guided_review")}</span>
+            {syntheticTrialEvaluationRunProgress("self_guided_review")}
             <h3>Prepare the readout handoff</h3>
             <p>Confirm the visible review checkpoints, then open the passive bridge into Trial Readout.</p>
           </div>
@@ -7526,7 +7633,8 @@ export function CaseProofPage({
           aria-label="Review-To-Readout Handoff to Trial Readout"
         >
           <div>
-            <span>Next review step</span>
+            <span>{syntheticTrialEvaluationRunContinuationLabel("review_to_readout_handoff")}</span>
+            {syntheticTrialEvaluationRunProgress("review_to_readout_handoff")}
             <h3>Open the trial readout</h3>
             <p>Carry the visible synthetic proof, blocker translation, and owner follow-up into the existing readout.</p>
           </div>
@@ -7549,9 +7657,23 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Trial Readout</h2>
-            <span>Progress snapshot for the synthetic demo before any staging decision.</span>
+            <span>
+              {syntheticTrialEvaluationRunComplete
+                ? "Trial Readout reached for this session-only evaluation run."
+                : "Progress snapshot for the synthetic demo before any staging decision."}
+            </span>
+            {syntheticTrialEvaluationRunComplete && currentSyntheticTrialEvaluationRun ? (
+              <progress
+                className="caseproof-evaluation-run-progress"
+                aria-label="Self-guided evaluation progress"
+                value={currentSyntheticTrialEvaluationRun.stepNumber}
+                max={currentSyntheticTrialEvaluationRun.totalSteps}
+              />
+            ) : null}
           </div>
-          <StatusPill tone="warn">Progress snapshot</StatusPill>
+          <StatusPill tone={syntheticTrialEvaluationRunComplete ? "good" : "warn"}>
+            {syntheticTrialEvaluationRunComplete ? "Self-guided evaluation complete" : "Progress snapshot"}
+          </StatusPill>
         </div>
         <div
           className="caseproof-workspace-trial-readout"
@@ -7788,7 +7910,8 @@ export function CaseProofPage({
                         <button
                           type="button"
                           className="primary-button"
-                          onClick={openTrialReadinessQuestionsFromReportBack}
+                          onClick={startSyntheticTrialEvaluationRun}
+                          disabled={!syntheticTrialEvaluationRunScope}
                         >
                           <Compass size={17} />
                           Open Trial Readiness Questions
@@ -7797,8 +7920,8 @@ export function CaseProofPage({
                     </>
                   )}
                   <small>
-                    Navigation only. Opening an item changes no saved report-back choice, review checkpoint, approval,
-                    route, send, staging, or production state.
+                    Navigation and session guidance only. Opening an item or starting the evaluation changes no saved
+                    report-back choice, review checkpoint, approval, route, send, staging, or production state.
                   </small>
                 </div>
               ) : null}
@@ -8998,7 +9121,8 @@ export function CaseProofPage({
           aria-label="Trial Readiness Questions to evaluation handoff"
         >
           <div>
-            <span>Next review step</span>
+            <span>{syntheticTrialEvaluationRunContinuationLabel("readiness_questions")}</span>
+            {syntheticTrialEvaluationRunProgress("readiness_questions")}
             <h3>Review the trial evaluation</h3>
             <p>
               Compare workflow clarity, packet evidence, blocker posture, and owner follow-up before opening the

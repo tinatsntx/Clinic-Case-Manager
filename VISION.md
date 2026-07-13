@@ -1,6 +1,7 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
+Updated: 2026-07-12
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
@@ -17,7 +18,11 @@ The current visible synthesis capability requires the existing Trial Readout to 
 
 The published saved-feedback follow-up at commit `5540fab3d642263c610f4f0dd2a66c23c3735256` turns only persisted `needs_follow_up` and `unanswered` categories into deterministic navigation to existing synthetic packet/evidence destinations. It requires the verified workspace, exact three-packet state, and all 15 review checkpoints; ignores unsaved choices; fails closed on partial, malformed, or cross-workspace state; and changes no report-back choice or review checkpoint. Exact-SHA Web Sync CI run `29234547499` passed all six jobs, including the Linux 320px browser journey, rollback/reset, privacy-log review, and teardown.
 
-The current saved-feedback-directed continuation candidate must keep the evidence worklist visible and hide the Trial Readiness Questions continuation while any persisted item remains `needs_follow_up` or `unanswered`. Only an exact persisted all-clear for the verified workspace, exact three-packet state, and all 15 checkpoints may reveal the existing continuation action, which only focuses the existing region and captures no answer. Unsaved, invalid, partial, malformed, or cross-workspace state must show neither surface, and viewer navigation must remain read-only. This candidate adds no panel, mapper, backend contract, migration, persistence, approval, route execution, send, staging state, production state, upload, exchange, AI, or PHI behavior.
+Published prior mission: saved-feedback-directed continuation shipped through final repair SHA `90b3dfb642be3012f2fd93627befd77d9a25200b` (feature SHA `68dcbfc8596b0f385de30cdfb175bf7f9e55ffb4`); exact-SHA Web Sync CI run `29236418979` passed all six jobs. Open saved worklist items suppress the Trial Readiness CTA; exact persisted all-clear reveals it; persisted 320px reload is proven; no new unsafe runtime behavior was introduced.
+
+CURRENT candidate (not yet committed, pushed, or CI-verified): exact saved all-clear for the verified actor/workspace starts a session-only ordered six-step self-guided evaluation through the existing `Trial Readiness Questions`, `Trial Evaluation`, `Trial Evaluation Scorecard`, `Trial Review Worksheet`, `Self-Guided Review`, and `Review-To-Readout Handoff`, completing at the existing literal `Trial Readout`. Eligibility comes from the exact persisted Report-Back plus canonical three-packet summaries and all 15 review checkpoints through the existing worklist mapper. Progress is `Self-guided evaluation | Step N of 6`, completion is `Self-guided evaluation complete`, and progress uses native 1..6 semantics. Viewers can traverse read-only; generic catalogue navigation remains. Reload, reset, scope change, or eligibility loss invalidates the run; state is React session-only. No new panel, API, route, migration, storage, write, answer, score, note, decision, staging, send, upload, exchange, AI, production, or PHI behavior is added.
+
+Local proof passed: focused web 4 files/83 tests; focused backend 2 files/15 tests; full web 36 files/537 tests; full backend 224 files/1,923 tests; web typecheck; both production builds; exact 320px operator and same-actor viewer browser traversal; zero mutation requests; unchanged URL and storage; 0 sensitive log hits; and full teardown. Exact-SHA CI remains the publish gate. The next candidate follows this run and prioritizes a cohesive visible trial workflow.
 
 CCM Patients must remain visibly usable while canonical iPhone patient sync is unavailable. The Dashboard may show a clearly labeled, deduplicated count derived from active synced CDL identifiers, and that count must open the existing read-only case-derived directory, patient detail, and linked case path. Overlapping patient loads must be ordered so stale responses cannot replace newer results. This fallback must not invent an iPhone snapshot, add patient seed rows, enable patient writes, or change PHI/production posture.
 

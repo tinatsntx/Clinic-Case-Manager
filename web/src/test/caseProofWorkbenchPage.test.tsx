@@ -3602,7 +3602,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(viewerSynthesis).queryByRole("button", { name: /Save/u })).not.toBeInTheDocument();
   });
 
-  it("shows the readiness continuation only for a saved all-clear worklist and focuses its target for viewers", async () => {
+  it("runs the saved all-clear viewer through the session-only self-guided evaluation", async () => {
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+    const historyWrite = vi.spyOn(window.history, "pushState");
+    const networkRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const openWindow = vi.spyOn(window, "open");
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
@@ -3639,7 +3644,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       resetCaseProofSyntheticTrialWorkspace: vi.fn()
     };
 
-    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
+    const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
     const synthesis = await screen.findByRole("region", { name: "Saved trial report-back synthesis" });
     const worklist = within(synthesis).getByRole("region", { name: "Saved trial follow-up worklist" });
     expect(within(worklist).getByText("All clear")).toBeInTheDocument();
@@ -3650,5 +3655,105 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(continuation).toBeEnabled();
     fireEvent.click(continuation);
     await waitFor(() => expect(readiness).toHaveFocus());
+
+    const locationBeforeRun = window.location.href;
+    const historyStateBeforeRun = window.history.state;
+    for (const [step, continuationLabel, actionLabel, targetLabel] of [
+      [
+        1,
+        "Trial Readiness Questions to evaluation handoff",
+        "Continue to Trial Evaluation",
+        "CaseProof trial evaluation section"
+      ],
+      [
+        2,
+        "Trial Evaluation to scorecard handoff",
+        "Continue to Trial Evaluation Scorecard",
+        "CaseProof trial evaluation scorecard section"
+      ],
+      [
+        3,
+        "Trial Evaluation Scorecard to worksheet handoff",
+        "Continue to Trial Review Worksheet",
+        "CaseProof trial review worksheet section"
+      ],
+      [
+        4,
+        "Trial Review Worksheet to self-guided review handoff",
+        "Continue to Self-Guided Review",
+        "CaseProof self-guided review section"
+      ],
+      [
+        5,
+        "Self-Guided Review to readout handoff",
+        "Continue to Review-To-Readout Handoff",
+        "CaseProof review to readout handoff section"
+      ],
+      [
+        6,
+        "Review-To-Readout Handoff to Trial Readout",
+        "Continue to Trial Readout",
+        "CaseProof trial readout section"
+      ]
+    ] as const) {
+      const runContinuation = screen.getByRole("region", { name: continuationLabel });
+      expect(
+        within(runContinuation).getByText(`Self-guided evaluation | Step ${step} of 6`)
+      ).toBeInTheDocument();
+      expect(within(runContinuation).getByRole("progressbar", { name: "Self-guided evaluation progress" }))
+        .toHaveAttribute("value", String(step));
+      expect(within(runContinuation).getByRole("progressbar", { name: "Self-guided evaluation progress" }))
+        .toHaveAttribute("max", "6");
+      fireEvent.click(within(runContinuation).getByRole("button", { name: actionLabel }));
+      await waitFor(() => expect(screen.getByRole("region", { name: targetLabel })).toHaveFocus());
+    }
+
+    const readout = screen.getByRole("region", { name: "CaseProof trial readout section" });
+    expect(within(readout).getByRole("heading", { name: "Trial Readout" })).toBeInTheDocument();
+    expect(within(readout).getByText("Self-guided evaluation complete")).toBeInTheDocument();
+    expect(within(readout).getByRole("progressbar", { name: "Self-guided evaluation progress" }))
+      .toHaveAttribute("value", "6");
+    expect(within(readout).getByRole("progressbar", { name: "Self-guided evaluation progress" }))
+      .toHaveAttribute("max", "6");
+    expect(window.location.href).toBe(locationBeforeRun);
+    expect(window.history.state).toBe(historyStateBeforeRun);
+    expect(storageWrite).not.toHaveBeenCalled();
+    expect(historyWrite).not.toHaveBeenCalled();
+    expect(networkRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+
+    view.rerender(
+      caseProofPage({
+        trialWorkspaceClient,
+        trialWorkspaceActorKey: "other-evaluator",
+        canManageTrialWorkspace: false
+      })
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Self-guided evaluation complete")).not.toBeInTheDocument()
+    );
+    const invalidatedContinuations = [
+      "Trial Readiness Questions to evaluation handoff",
+      "Trial Evaluation to scorecard handoff",
+      "Trial Evaluation Scorecard to worksheet handoff",
+      "Trial Review Worksheet to self-guided review handoff",
+      "Self-Guided Review to readout handoff",
+      "Review-To-Readout Handoff to Trial Readout"
+    ];
+    for (const continuationLabel of invalidatedContinuations) {
+      const invalidatedContinuation = screen.getByRole("region", { name: continuationLabel });
+      expect(within(invalidatedContinuation).getByText("Next review step")).toBeInTheDocument();
+      expect(
+        within(invalidatedContinuation).queryByRole("progressbar", { name: "Self-guided evaluation progress" })
+      ).not.toBeInTheDocument();
+    }
+    fireEvent.click(
+      within(screen.getByRole("region", { name: invalidatedContinuations[0] })).getByRole("button", {
+        name: "Continue to Trial Evaluation"
+      })
+    );
+    expect(screen.queryByText(/Self-guided evaluation \| Step/u)).not.toBeInTheDocument();
+    expect(screen.queryByText("Self-guided evaluation complete")).not.toBeInTheDocument();
   });
 });

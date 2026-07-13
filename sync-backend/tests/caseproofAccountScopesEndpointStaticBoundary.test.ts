@@ -102,6 +102,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/components/Shell.tsx",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
+      "web/src/domain/caseProofSyntheticTrialEvaluationRun.ts",
       "web/src/domain/caseProofSyntheticTrialFollowUpWorklist.ts",
       "web/src/domain/caseProofSyntheticTrialInvitePreview.ts",
       "web/src/domain/caseProofSyntheticTrialWorkspaceDraftStore.ts",
@@ -140,6 +141,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "openTrialReadinessQuestionsFromReportBack"
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readiness Questions");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("startSyntheticTrialEvaluationRun");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Self-guided evaluation | Step"
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Self-guided evaluation complete"
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialEvaluationFromReadiness");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue to Trial Evaluation");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openTrialScorecardFromEvaluation");

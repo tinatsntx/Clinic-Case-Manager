@@ -464,7 +464,8 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("SYNTHETIC_STAGING_BACKEND_URL");
     expect(runner).toContain('browserType.launch({ headless: true })');
     expect(runner).toContain('signIn(page, "operator")');
-    expect(runner).toContain('signIn(page, "viewer")');
+    expect(runner).toContain('signIn(page, "viewer", "operator")');
+    expect(runner).toContain('sameActorUrl.searchParams.set("identity_role", identityRole)');
     expect(runner).toContain("Open synced patients");
     expect(runner).toContain("Patient detail: SYNTHETIC, S0000");
     expect(runner).toContain("Open case SYN-CASE-101");
@@ -476,6 +477,10 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Record packet evidence as reviewed");
     expect(runner).toContain("2 of 5 recorded");
     expect(runner).toContain("Viewer onboarding controls were not disabled.");
+    expect(runner).toContain("Self-guided evaluation | Step ${step} of 6");
+    expect(runner).toContain("Self-guided evaluation complete");
+    expect(runner).toContain("Self-guided evaluation attempted a mutation request.");
+    expect(runner).toContain("Self-guided evaluation changed browser storage.");
     expect(runner).toContain("Internal synthetic invite simulation");
     expect(runner).toContain("Browser attempted a request outside the isolated loopback stack.");
     expect(runner).toContain("Browser received an unexpected client error response.");

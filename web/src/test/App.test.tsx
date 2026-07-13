@@ -2300,13 +2300,14 @@ describe("Clinic Case Manager web app", () => {
       name: "CaseProof trial readout surface"
     });
     expect(within(trialReadoutSurface).getByRole("heading", { name: "Demo Progress" })).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Selected packet")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("SYN-TRIAL-001")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Review status")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Ready to review")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Synthetic proof")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Needs information")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Route posture")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Blocked by design")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Runtime gates")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Still closed")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Waiting for missing information")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Next safe action")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("Trial reviewer follow-up")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByRole("heading", { name: "Owner Follow-Up" })).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Owner follow-up")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Human-owned")).toBeInTheDocument();
@@ -3107,9 +3108,10 @@ describe("Clinic Case Manager web app", () => {
     expect(
       within(casePacketEvidencePreview).getByRole("heading", { name: "Case Packet Evidence Preview" })
     ).toBeInTheDocument();
-    expect(within(casePacketEvidencePreview).getByText("Packet facts")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Selected packet")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("SYN-TRIAL-001")).toBeInTheDocument();
+    expect(within(casePacketEvidencePreview).getByText("Minimized facts")).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByText("Requirement proof")).toBeInTheDocument();
-    expect(within(casePacketEvidencePreview).getByText("Timeline proof")).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByText("Human review cue")).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByRole("heading", { name: "Evidence Boundaries" })).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByText("Evidence source")).toBeInTheDocument();
@@ -3125,14 +3127,16 @@ describe("Clinic Case Manager web app", () => {
     expect(within(casePacketEvidencePreview).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(casePacketEvidencePreview).queryByRole("combobox")).not.toBeInTheDocument();
     expect(casePacketEvidencePreview.querySelector("a,button,input,select,textarea,form")).toBeNull();
-    expect(within(casePackets).getByText("Packet stage")).toBeInTheDocument();
-    expect(within(casePackets).getByText("Material choice")).toBeInTheDocument();
-    expect(within(casePackets).getByText("Review note")).toBeInTheDocument();
+    expect(within(casePackets).getByText("Selected scenario")).toBeInTheDocument();
+    expect(within(casePackets).getAllByText("Case type")).toHaveLength(2);
+    expect(within(casePackets).getByText("Crown", { exact: true })).toBeInTheDocument();
+    expect(within(casePackets).getByText("Packet readiness")).toBeInTheDocument();
 
     const missingAndDrafts = within(mainSurface).getByRole("region", { name: "CaseProof missing info and exchange drafts" });
     const missingInfo = within(missingAndDrafts).getByRole("region", { name: "CaseProof missing info section" });
     expect(within(missingInfo).getByRole("heading", { name: "Missing Info" })).toBeInTheDocument();
-    expect(within(missingInfo).getAllByText("Shade")).toHaveLength(2);
+    expect(within(missingInfo).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
+    expect(within(missingInfo).getAllByText("Readiness detail needs review").length).toBeGreaterThan(0);
     expect(within(missingInfo).getByText("Missing-info draft only")).toBeInTheDocument();
     const missingInfoInterpretation = within(missingInfo).getByRole("region", {
       name: "CaseProof missing info interpretation surface"
@@ -3140,11 +3144,11 @@ describe("Clinic Case Manager web app", () => {
     expect(
       within(missingInfoInterpretation).getByRole("heading", { name: "Missing Info Interpretation" })
     ).toBeInTheDocument();
-    expect(within(missingInfoInterpretation).getByText("Open item")).toBeInTheDocument();
-    expect(within(missingInfoInterpretation).getByText("Review focus")).toBeInTheDocument();
+    expect(within(missingInfoInterpretation).getByText("Selected packet")).toBeInTheDocument();
+    expect(within(missingInfoInterpretation).getByText("Missing information")).toBeInTheDocument();
     expect(within(missingInfoInterpretation).getByText("Reviewer action")).toBeInTheDocument();
-    expect(within(missingInfoInterpretation).getByText("Human review")).toBeInTheDocument();
-    expect(within(missingInfoInterpretation).getByText("Packet impact")).toBeInTheDocument();
+    expect(within(missingInfoInterpretation).getByText("Trial reviewer follow-up")).toBeInTheDocument();
+    expect(within(missingInfoInterpretation).getByText("Next safe action")).toBeInTheDocument();
     expect(
       within(missingInfoInterpretation).getByRole("heading", { name: "Interpretation Boundaries" })
     ).toBeInTheDocument();
@@ -3164,8 +3168,9 @@ describe("Clinic Case Manager web app", () => {
     expect(missingInfoInterpretation.querySelector("a,button,input,select,textarea,form")).toBeNull();
     const exchangeDrafts = within(missingAndDrafts).getByRole("region", { name: "CaseProof external exchange drafts section" });
     expect(within(exchangeDrafts).getByRole("heading", { name: "External Exchange Drafts" })).toBeInTheDocument();
-    expect(within(exchangeDrafts).getAllByText("Route choices")).toHaveLength(2);
-    expect(within(exchangeDrafts).getByText("Route blockers")).toBeInTheDocument();
+    expect(within(exchangeDrafts).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getAllByText("Waiting for missing information").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getByText("Human owner")).toBeInTheDocument();
     const exchangeDraftInterpretation = within(exchangeDrafts).getByRole("region", {
       name: "CaseProof external exchange draft interpretation surface"
     });
@@ -3179,11 +3184,11 @@ describe("Clinic Case Manager web app", () => {
     expect(
       within(exchangeDraftInterpretation).getByRole("heading", { name: "Exchange Draft Interpretation" })
     ).toBeInTheDocument();
-    expect(within(exchangeDraftInterpretation).getByText("Open item")).toBeInTheDocument();
-    expect(within(exchangeDraftInterpretation).getByText("Review focus")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Selected packet")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Route posture")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Reviewer action")).toBeInTheDocument();
-    expect(within(exchangeDraftInterpretation).getByText("Human review")).toBeInTheDocument();
-    expect(within(exchangeDraftInterpretation).getByText("Packet impact")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Trial reviewer follow-up")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Next safe action")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Draft state")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Delivery")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Decision state")).toBeInTheDocument();

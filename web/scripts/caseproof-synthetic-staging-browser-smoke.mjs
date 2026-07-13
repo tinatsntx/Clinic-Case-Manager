@@ -68,6 +68,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "dashboard patient drilldown and linked case",
       "synthetic runtime posture",
       "actor-scoped workspace create and reset",
+      "selected actor-scoped packet evidence drill-in",
       "persisted onboarding reload",
       "session-only guided demo completion",
       "review staging and status navigation",
@@ -222,6 +223,26 @@ async function runOperatorJourney(page, stage) {
     const selectedSummary = page.getByRole("region", { name: "Selected synthetic packet detail", exact: true });
     await waitForVisible(selectedSummary.getByRole("heading", { name: "Demo bridge route review", exact: true }));
     await waitForVisible(selectedSummary.getByText("Ready for review", { exact: true }).first());
+    await assertNoHorizontalOverflow(page);
+
+    stage.value = "selected actor-scoped packet evidence drill-in";
+    await selectedSummary.getByRole("button", { name: "Review packet evidence", exact: true }).click();
+    const casePackets = page.getByRole("region", { name: "CaseProof case packets section", exact: true });
+    await waitForVisible(casePackets.getByRole("heading", { name: "Case Packets", exact: true }));
+    assert.equal(await casePackets.evaluate((element) => element === document.activeElement), true);
+    await waitForVisible(casePackets.getByText("SYN-TRIAL-002", { exact: true }).first());
+    await waitForVisible(casePackets.getByText("Bridge", { exact: true }));
+    await waitForVisible(casePackets.getByText("Routine", { exact: true }));
+    const missingInfo = page.getByRole("region", { name: "CaseProof missing info section", exact: true });
+    await waitForVisible(missingInfo.getByText("No missing items", { exact: true }).first());
+    const exchangeDrafts = page.getByRole("region", {
+      name: "CaseProof external exchange drafts section",
+      exact: true
+    });
+    await waitForVisible(exchangeDrafts.getByText("Draft preview only", { exact: true }).first());
+    const selectedTrialReadout = page.getByRole("region", { name: "CaseProof trial readout section", exact: true });
+    await waitForVisible(selectedTrialReadout.getByText("SYN-TRIAL-002", { exact: true }).first());
+    await waitForVisible(selectedTrialReadout.getByText("Review the synthetic summary evidence", { exact: true }));
     await assertNoHorizontalOverflow(page);
 
     stage.value = "session-only guided demo launch";
@@ -387,6 +408,37 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(detail.getByRole("heading", { name: "Demo bridge route review", exact: true }));
     await waitForVisible(detail.getByText("Bridge", { exact: true }));
     await waitForVisible(detail.getByText("Routine", { exact: true }));
+    await assertNoHorizontalOverflow(page);
+
+    stage.value = "mobile operator selected packet evidence drill-in";
+    await detail.getByRole("button", { name: "Review packet evidence", exact: true }).click();
+    const mobileCasePackets = page.getByRole("region", { name: "CaseProof case packets section", exact: true });
+    await waitForVisible(mobileCasePackets.getByText("SYN-TRIAL-002", { exact: true }).first());
+    assert.equal(await mobileCasePackets.evaluate((element) => element === document.activeElement), true);
+    await waitForVisible(mobileCasePackets.getByText("Bridge", { exact: true }));
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "CaseProof missing info section", exact: true })
+        .getByText("No missing items", { exact: true })
+        .first()
+    );
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "CaseProof external exchange drafts section", exact: true })
+        .getByText("Draft preview only", { exact: true })
+        .first()
+    );
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "CaseProof trial readout section", exact: true })
+        .getByText("SYN-TRIAL-002", { exact: true })
+        .first()
+    );
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "CaseProof trial readout section", exact: true })
+        .getByText("Review the synthetic summary evidence", { exact: true })
+    );
     await assertNoHorizontalOverflow(page);
 
     stage.value = "mobile operator persisted-summary readout";

@@ -1039,6 +1039,70 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("carries the selected actor-scoped summary through packet, missing-info, route, and readout evidence", async () => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const storageClear = vi.spyOn(Storage.prototype, "clear");
+    const fetchRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const historyPush = vi.spyOn(window.history, "pushState");
+    const historyReplace = vi.spyOn(window.history, "replaceState");
+    const openWindow = vi.spyOn(window, "open");
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      saveCaseProofSyntheticTrialOnboardingProgress: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    const inbox = await within(workbench).findByLabelText("Synthetic demo packet inbox");
+    fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-002" }));
+    const detail = within(workbench).getByRole("region", { name: "Selected synthetic packet detail" });
+    expect(within(detail).getByRole("heading", { name: "Demo bridge route review" })).toBeInTheDocument();
+
+    fireEvent.click(within(detail).getByRole("button", { name: "Review packet evidence" }));
+    const casePackets = screen.getByRole("region", { name: "CaseProof case packets section" });
+    const missingInfo = screen.getByRole("region", { name: "CaseProof missing info section" });
+    const exchangeDrafts = screen.getByRole("region", { name: "CaseProof external exchange drafts section" });
+    const trialReadout = screen.getByRole("region", { name: "CaseProof trial readout section" });
+
+    expect(casePackets).toHaveFocus();
+    expect(within(casePackets).getAllByText("SYN-TRIAL-002").length).toBeGreaterThan(0);
+    expect(within(casePackets).getByText("Bridge", { exact: true })).toBeInTheDocument();
+    expect(within(casePackets).getByText("Routine", { exact: true })).toBeInTheDocument();
+    expect(within(casePackets).getAllByText("Ready for review").length).toBeGreaterThan(0);
+    expect(within(missingInfo).getAllByText("No missing items").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getAllByText("Draft preview only").length).toBeGreaterThan(0);
+    expect(within(trialReadout).getAllByText("SYN-TRIAL-002").length).toBeGreaterThan(0);
+    expect(within(trialReadout).getByText("Review the synthetic summary evidence")).toBeInTheDocument();
+
+    fireEvent.click(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" }));
+    expect(within(casePackets).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
+    expect(within(casePackets).getByText("Crown", { exact: true })).toBeInTheDocument();
+    expect(within(missingInfo).getAllByText("Readiness detail needs review").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getAllByText("Waiting for missing information").length).toBeGreaterThan(0);
+    expect(within(trialReadout).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
+    expect(within(trialReadout).getByText("Review the missing-information cue")).toBeInTheDocument();
+    expect(within(casePackets).queryByText("SYN-TRIAL-002")).not.toBeInTheDocument();
+    expect(storageSet).not.toHaveBeenCalled();
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(storageClear).not.toHaveBeenCalled();
+    expect(fetchRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(historyPush).not.toHaveBeenCalled();
+    expect(historyReplace).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+    expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+    expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).not.toHaveBeenCalled();
+  });
+
   it("runs the operator staging rehearsal in the existing section and resets it without browser storage", async () => {
     const storageSet = vi.spyOn(Storage.prototype, "setItem");
     const networkRequest = vi.spyOn(globalThis, "fetch");

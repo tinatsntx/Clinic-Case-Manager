@@ -1746,6 +1746,47 @@ label {
   border-bottom: 1px solid var(--ccm-divider);
 }
 
+.caseproof-workbench-evidence-handoff {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--ccm-divider);
+  border-bottom: 1px solid var(--ccm-divider);
+}
+
+.caseproof-workbench-evidence-handoff > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-workbench-evidence-handoff span,
+.caseproof-workbench-evidence-handoff small {
+  color: var(--ccm-secondary-text);
+}
+
+.caseproof-workbench-evidence-handoff span {
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.caseproof-workbench-evidence-handoff strong,
+.caseproof-workbench-evidence-handoff small {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-workbench-evidence-handoff button {
+  min-height: 44px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
 .caseproof-workbench-boundary {
   gap: 9px;
   padding: 10px 12px;
@@ -4262,6 +4303,15 @@ textarea {
   .caseproof-invite-simulation-actions,
   .caseproof-guided-review-card-heading {
     display: grid;
+  }
+
+  .caseproof-workbench-evidence-handoff {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .caseproof-workbench-evidence-handoff button {
+    width: 100%;
   }
 
   .caseproof-staging-rehearsal-summary {

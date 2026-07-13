@@ -4,6 +4,7 @@ import {
   getSyntheticCaseProofGuidedReviewSteps,
   getSyntheticCaseProofTrialPackets,
   mapSyntheticCaseProofTrialSummariesToPackets,
+  projectSyntheticCaseProofTrialPacketEvidence,
   summarizeSyntheticCaseProofTrialPackets
 } from "../domain/caseProofSyntheticTrialWorkbench";
 
@@ -167,6 +168,64 @@ describe("CaseProof synthetic trial workbench", () => {
     expect(JSON.stringify(packets)).not.toContain("hidden-summary");
     expect(Object.isFrozen(packets)).toBe(true);
     expect(Object.isFrozen(packets[0])).toBe(true);
+  });
+
+  it("projects each selected summary into distinct minimized evidence without inventing case facts", () => {
+    const projections = getSyntheticCaseProofTrialPackets().map((packet) =>
+      projectSyntheticCaseProofTrialPacketEvidence(packet)
+    );
+
+    expect(projections.map((projection) => projection?.packetLabel)).toEqual([
+      "SYN-TRIAL-001",
+      "SYN-TRIAL-002",
+      "SYN-TRIAL-003"
+    ]);
+    expect(projections.map((projection) => projection?.missingInformation.statusLabel)).toEqual([
+      "Readiness detail needs review",
+      "No missing items",
+      "No missing items"
+    ]);
+    expect(projections.map((projection) => projection?.routeDraft.statusLabel)).toEqual([
+      "Waiting for missing information",
+      "Draft preview only",
+      "Reference only; no route action"
+    ]);
+    expect(projections[1]?.facts.map((fact) => fact.value)).toEqual([
+      "SYN-TRIAL-002",
+      "Bridge",
+      "Routine",
+      "Ready",
+      "Ready for review"
+    ]);
+    expect(projections.every((projection) => projection && Object.isFrozen(projection))).toBe(true);
+    expect(projections.every((projection) => projection && Object.isFrozen(projection.facts))).toBe(true);
+    expect(projections.every((projection) => projection && Object.isFrozen(projection.requirements))).toBe(true);
+
+    const serialized = JSON.stringify(projections);
+    expect(serialized).not.toMatch(/summaryId|patient|provider|doctor|photo|ocr|attachment|token|email/i);
+  });
+
+  it("fails selected-packet evidence closed for malformed or duplicate requirement state", () => {
+    const valid = getSyntheticCaseProofTrialPackets()[0]!;
+
+    expect(
+      projectSyntheticCaseProofTrialPacketEvidence({
+        ...valid,
+        readinessLabel: "Unknown"
+      })
+    ).toBeNull();
+    expect(
+      projectSyntheticCaseProofTrialPacketEvidence({
+        ...valid,
+        requirements: [valid.requirements[0]!, valid.requirements[0]!, ...valid.requirements.slice(2)]
+      })
+    ).toBeNull();
+    expect(
+      projectSyntheticCaseProofTrialPacketEvidence({
+        ...valid,
+        summaryLabel: ""
+      })
+    ).toBeNull();
   });
 
   it("fails closed on partial, duplicate, or out-of-contract scoped summaries", () => {

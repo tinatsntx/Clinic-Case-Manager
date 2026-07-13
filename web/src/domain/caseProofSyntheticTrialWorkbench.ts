@@ -55,6 +55,30 @@ export interface CaseProofSyntheticWorkbenchSummary {
   readonly referenceComplete: number;
 }
 
+export interface CaseProofSyntheticWorkbenchEvidenceFact {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
+  readonly detail: string;
+}
+
+export interface CaseProofSyntheticWorkbenchEvidenceSignal {
+  readonly statusLabel: string;
+  readonly detail: string;
+  readonly tone: CaseProofSyntheticWorkbenchTone;
+}
+
+export interface CaseProofSyntheticWorkbenchEvidenceProjection {
+  readonly packetLabel: string;
+  readonly summaryLabel: string;
+  readonly facts: readonly CaseProofSyntheticWorkbenchEvidenceFact[];
+  readonly requirements: readonly CaseProofSyntheticWorkbenchRequirement[];
+  readonly missingInformation: CaseProofSyntheticWorkbenchEvidenceSignal;
+  readonly routeDraft: CaseProofSyntheticWorkbenchEvidenceSignal;
+  readonly humanReview: CaseProofSyntheticWorkbenchEvidenceSignal;
+  readonly nextAction: string;
+}
+
 const syntheticPackets: readonly CaseProofSyntheticWorkbenchPacket[] = Object.freeze([
   freezePacket({
     packetLabel: "SYN-TRIAL-001",
@@ -264,6 +288,52 @@ export function summarizeSyntheticCaseProofTrialPackets(
   return Object.freeze(summary);
 }
 
+export function projectSyntheticCaseProofTrialPacketEvidence(
+  packet: CaseProofSyntheticWorkbenchPacket
+): CaseProofSyntheticWorkbenchEvidenceProjection | null {
+  if (!isValidEvidencePacket(packet)) {
+    return null;
+  }
+
+  const missingInformation = evidenceSignal(
+    packet.missingInfoLabel,
+    packet.readinessLabel === "Needs information"
+      ? "The selected workspace summary requires human follow-up before route review."
+      : "The selected workspace summary contains no missing-information cue.",
+    packet.readinessLabel === "Needs information" ? "warn" : "good"
+  );
+  const routeDraft = evidenceSignal(
+    packet.exchangeDraftLabel,
+    packet.readinessLabel === "Ready for review"
+      ? "A synthetic draft preview can be inspected, but no route or delivery action exists."
+      : packet.readinessLabel === "Needs information"
+        ? "The synthetic route preview remains waiting on the visible missing-information cue."
+        : "The completed synthetic reference has no route action.",
+    packet.readinessLabel === "Needs information" ? "warn" : "neutral"
+  );
+
+  return Object.freeze({
+    packetLabel: packet.packetLabel,
+    summaryLabel: packet.summaryLabel,
+    facts: Object.freeze([
+      evidenceFact("scenario", "Selected scenario", packet.packetLabel, packet.summaryLabel),
+      evidenceFact("case-type", "Case type", packet.caseTypeLabel, "Minimized synthetic category"),
+      evidenceFact("priority", "Priority", packet.priorityLabel, "Synthetic workflow priority"),
+      evidenceFact("workflow", "Workflow status", packet.stageLabel, "Actor-scoped summary state"),
+      evidenceFact("readiness", "Packet readiness", packet.readinessLabel, "Human-review posture only")
+    ]),
+    requirements: Object.freeze(packet.requirements.map((item) => Object.freeze({ ...item }))),
+    missingInformation,
+    routeDraft,
+    humanReview: evidenceSignal(
+      packet.humanReviewLabel,
+      "The next decision remains human-owned and outside runtime execution.",
+      packet.readinessLabel === "Reference complete" ? "neutral" : "warn"
+    ),
+    nextAction: packet.nextAction
+  });
+}
+
 function packetFromSummary(
   summary: CaseProofSyntheticTrialCaseSummary,
   template: CaseProofSyntheticWorkbenchPacket
@@ -354,6 +424,53 @@ function isConsistentSummaryStatus(summary: CaseProofSyntheticTrialCaseSummary):
     (summary.workflowStatus === "ready" && summary.readinessStatus === "ready_for_review") ||
     (summary.workflowStatus === "completed" && summary.readinessStatus === "reference_complete")
   );
+}
+
+function isValidEvidencePacket(packet: CaseProofSyntheticWorkbenchPacket): boolean {
+  const textValues = [
+    packet.packetLabel,
+    packet.summaryLabel,
+    packet.caseTypeLabel,
+    packet.priorityLabel,
+    packet.stageLabel,
+    packet.readinessLabel,
+    packet.missingInfoLabel,
+    packet.exchangeDraftLabel,
+    packet.humanReviewLabel,
+    packet.nextAction
+  ];
+  const requirementKeys = new Set(packet.requirements.map((item) => item.key));
+  return (
+    textValues.every((value) => isBoundedText(value, 160)) &&
+    ["Needs information", "Ready for review", "Reference complete"].includes(packet.readinessLabel) &&
+    packet.requirements.length === 4 &&
+    requirementKeys.size === packet.requirements.length &&
+    packet.requirements.every(
+      (item) =>
+        isBoundedText(item.key, 40) &&
+        isBoundedText(item.label, 80) &&
+        isBoundedText(item.evidence, 160) &&
+        isBoundedText(item.statusLabel, 40) &&
+        ["good", "warn", "neutral"].includes(item.tone)
+    )
+  );
+}
+
+function evidenceFact(
+  key: string,
+  label: string,
+  value: string,
+  detail: string
+): CaseProofSyntheticWorkbenchEvidenceFact {
+  return Object.freeze({ key, label, value, detail });
+}
+
+function evidenceSignal(
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofSyntheticWorkbenchTone
+): CaseProofSyntheticWorkbenchEvidenceSignal {
+  return Object.freeze({ statusLabel, detail, tone });
 }
 
 function requirement(

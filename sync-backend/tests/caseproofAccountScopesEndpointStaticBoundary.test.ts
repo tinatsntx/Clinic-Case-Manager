@@ -718,18 +718,26 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Progress");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner Follow-Up");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review status");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Ready to review");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Selected packet");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review packet evidence");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "projectSyntheticCaseProofTrialPacketEvidence"
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Route posture");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Blocked by design");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Runtime gates");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Still closed");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "selectedPacketEvidence?.routeDraft.statusLabel"
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "selectedPacketEvidence?.humanReview.statusLabel"
+    );
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("No fallback route posture is shown");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Owner follow-up");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Human-owned");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Staging ask");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial notes");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Outside app");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "No delivery, exchange, upload, storage, or public link is available."
+      "No sending, dispatch, lab exchange, uploads, storage, or public links."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "this readout does not start staging"
@@ -920,12 +928,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Case Packet Evidence Preview");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evidence Boundaries");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Requirement proof");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Timeline proof");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Minimized facts");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Human review cue");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Storage and sending");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Interpretation Boundaries");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open item");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Review focus");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Missing information");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Route posture");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Reviewer action");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Request state");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Draft only");

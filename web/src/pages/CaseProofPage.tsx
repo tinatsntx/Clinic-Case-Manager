@@ -19,7 +19,6 @@ import { StatusPill } from "../components/StatusPill";
 import type { ApiClient } from "../api/client";
 import { webConfig } from "../config";
 import {
-  getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
   getSyntheticCaseProofDemoPacketHandoffRouteChoices,
   getSyntheticCaseProofDemoPacketOverview,
@@ -48,6 +47,7 @@ import {
   getSyntheticCaseProofGuidedReviewSteps,
   getSyntheticCaseProofTrialPackets,
   mapSyntheticCaseProofTrialSummariesToPackets,
+  projectSyntheticCaseProofTrialPacketEvidence,
   summarizeSyntheticCaseProofTrialPackets,
   type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
@@ -529,7 +529,6 @@ export function CaseProofPage({
   const workflowSummary = summarizeCaseProofDemoWorkflowPreview(workflowPreview);
   const workflowChecklist = getSyntheticCaseProofDemoWorkflowChecklist();
   const workflowChecklistSummary = summarizeCaseProofDemoWorkflowChecklist(workflowChecklist);
-  const packetDetails = getSyntheticCaseProofDemoPacketDetails();
   const packetRequirements = getSyntheticCaseProofDemoPacketRequirements();
   const packetRequirementsSummary = summarizeCaseProofDemoPacketRequirements(packetRequirements);
   const packetTimeline = getSyntheticCaseProofDemoPacketTimeline();
@@ -704,6 +703,15 @@ export function CaseProofPage({
     visibleSyntheticTrialPackets.find((packet) => packet.packetLabel === selectedSyntheticPacketLabel) ??
     visibleSyntheticTrialPackets[0] ??
     firstSyntheticTrialPacket;
+  const selectedPacketEvidence = syntheticWorkbenchReady
+    ? projectSyntheticCaseProofTrialPacketEvidence(selectedSyntheticPacket)
+    : null;
+  const selectedPacketRequirementSummary = selectedPacketEvidence
+    ? {
+        ready: selectedPacketEvidence.requirements.filter((item) => item.statusLabel === "Present").length,
+        attention: selectedPacketEvidence.requirements.filter((item) => item.statusLabel !== "Present").length
+      }
+    : { ready: 0, attention: 0 };
   const syntheticTrialPacketSummary = summarizeSyntheticCaseProofTrialPackets(
     syntheticWorkbenchReady ? syntheticTrialPackets : []
   );
@@ -1611,28 +1619,34 @@ export function CaseProofPage({
   ];
   const packetEvidencePreview: CaseProofSignal[] = [
     {
-      label: "Packet facts",
-      status: `${packetOverviewSummary.clear} clear / ${packetOverviewSummary.review} review`,
-      tone: packetOverviewSummary.review > 0 ? "warn" : "good",
-      detail: "Generated packet facts show what a lab can inspect before any real case workflow exists."
+      label: "Selected packet",
+      status: selectedPacketEvidence?.packetLabel ?? "Unavailable",
+      tone: selectedPacketEvidence ? selectedSyntheticPacket.tone : "danger",
+      detail: selectedPacketEvidence?.summaryLabel ?? "Actor and workspace scope could not be verified, so no packet evidence is shown."
+    },
+    {
+      label: "Minimized facts",
+      status: selectedPacketEvidence ? `${selectedPacketEvidence.facts.length} visible` : "Fail closed",
+      tone: selectedPacketEvidence ? "good" : "danger",
+      detail: selectedPacketEvidence
+        ? `${selectedSyntheticPacket.caseTypeLabel} | ${selectedSyntheticPacket.priorityLabel} | ${selectedSyntheticPacket.stageLabel}`
+        : "No fallback case detail is substituted."
     },
     {
       label: "Requirement proof",
-      status: `${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`,
-      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
-      detail: "Requirement rows come from synthetic proof and do not authorize sending, routing, or exchange."
-    },
-    {
-      label: "Timeline proof",
-      status: `${packetTimelineSummary.complete} complete / ${packetTimelineSummary.review} review`,
-      tone: packetTimelineSummary.review > 0 ? "warn" : "good",
-      detail: `${packetTimelineSummary.waiting} waiting item remains demo-only context for explaining packet progress.`
+      status: `${selectedPacketRequirementSummary.ready} present / ${selectedPacketRequirementSummary.attention} review`,
+      tone: !selectedPacketEvidence
+        ? "danger"
+        : selectedPacketRequirementSummary.attention > 0
+          ? "warn"
+          : "good",
+      detail: "Rows are derived only from the selected minimized synthetic workspace summary."
     },
     {
       label: "Human review cue",
-      status: `${humanReviewSummary.cleared} cleared / ${humanReviewSummary.attention} attention`,
-      tone: humanReviewSummary.attention > 0 ? "warn" : "good",
-      detail: "Attention labels guide a person to review missing info; no AI, diagnosis, or automatic approval runs."
+      status: selectedPacketEvidence?.humanReview.statusLabel ?? "Unavailable",
+      tone: selectedPacketEvidence?.humanReview.tone ?? "danger",
+      detail: selectedPacketEvidence?.humanReview.detail ?? "No review cue is shown without verified selected-packet evidence."
     }
   ];
   const packetEvidenceBoundaries: CaseProofSignal[] = [
@@ -1663,28 +1677,28 @@ export function CaseProofPage({
   ];
   const missingInfoInterpretation: CaseProofSignal[] = [
     {
-      label: "Open item",
-      status: countText(missingInfoRequirements.length, "attention item"),
-      tone: missingInfoRequirements.length ? "warn" : "good",
-      detail: "Shows whether the demo packet has a staff-review gap without saving a request."
+      label: "Selected packet",
+      status: selectedPacketEvidence?.packetLabel ?? "Unavailable",
+      tone: selectedPacketEvidence ? selectedSyntheticPacket.tone : "danger",
+      detail: selectedPacketEvidence?.summaryLabel ?? "No selected packet evidence is available."
     },
     {
-      label: "Review focus",
-      status: missingInfoRequirements[0]?.label ?? "No missing field",
-      tone: missingInfoRequirements.length ? "warn" : "good",
-      detail: missingInfoRequirements[0]?.evidence ?? "Generated packet proof has no visible missing-info cue."
+      label: "Missing information",
+      status: selectedPacketEvidence?.missingInformation.statusLabel ?? "Unavailable",
+      tone: selectedPacketEvidence?.missingInformation.tone ?? "danger",
+      detail: selectedPacketEvidence?.missingInformation.detail ?? "No fallback missing-information state is shown."
     },
     {
       label: "Reviewer action",
-      status: "Human review",
-      tone: "warn",
-      detail: "A person decides the follow-up outside this module; nothing is auto-approved."
+      status: selectedPacketEvidence?.humanReview.statusLabel ?? "Unavailable",
+      tone: selectedPacketEvidence?.humanReview.tone ?? "danger",
+      detail: selectedPacketEvidence?.humanReview.detail ?? "Human-review scope could not be verified."
     },
     {
-      label: "Packet impact",
-      status: `${packetRequirementsSummary.attention} review`,
-      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
-      detail: "Missing-info clarity explains readiness gaps but does not change packet state."
+      label: "Next safe action",
+      status: selectedPacketEvidence ? selectedSyntheticPacket.readinessLabel : "Unavailable",
+      tone: selectedPacketEvidence ? selectedSyntheticPacket.tone : "danger",
+      detail: selectedPacketEvidence?.nextAction ?? "No action is suggested from unverified evidence."
     }
   ];
   const missingInfoInterpretationBoundaries: CaseProofSignal[] = [
@@ -1741,28 +1755,28 @@ export function CaseProofPage({
   ];
   const exchangeDraftInterpretation: CaseProofSignal[] = [
     {
-      label: "Open item",
-      status: countText(exchangeBlockersSummary.blocked, "blocked route"),
-      tone: exchangeBlockersSummary.blocked > 0 ? "warn" : "good",
-      detail: "Shows which synthetic route candidates remain blocked without creating a draft."
+      label: "Selected packet",
+      status: selectedPacketEvidence?.packetLabel ?? "Unavailable",
+      tone: selectedPacketEvidence ? selectedSyntheticPacket.tone : "danger",
+      detail: selectedPacketEvidence?.summaryLabel ?? "No selected packet evidence is available."
     },
     {
-      label: "Review focus",
-      status: "Route choices",
-      tone: routeChoicesSummary.blocked > 0 ? "warn" : "good",
-      detail: `${routeChoicesSummary.clear} clear / ${routeChoicesSummary.blocked} blocked in generated route posture.`
+      label: "Route posture",
+      status: selectedPacketEvidence?.routeDraft.statusLabel ?? "Unavailable",
+      tone: selectedPacketEvidence?.routeDraft.tone ?? "danger",
+      detail: selectedPacketEvidence?.routeDraft.detail ?? "No fallback route posture is shown."
     },
     {
       label: "Reviewer action",
-      status: "Human review",
-      tone: "warn",
-      detail: "An owner decides outside this module whether any exchange path should be scoped."
+      status: selectedPacketEvidence?.humanReview.statusLabel ?? "Unavailable",
+      tone: selectedPacketEvidence?.humanReview.tone ?? "danger",
+      detail: selectedPacketEvidence?.humanReview.detail ?? "Human-review scope could not be verified."
     },
     {
-      label: "Packet impact",
+      label: "Next safe action",
       status: "Preview only",
-      tone: "neutral",
-      detail: "Interpretation does not dispatch, save, approve, or release any packet or exchange."
+      tone: selectedPacketEvidence ? "neutral" : "danger",
+      detail: selectedPacketEvidence?.nextAction ?? "No action is suggested from unverified evidence."
     },
     {
       label: "Draft state",
@@ -2625,28 +2639,30 @@ export function CaseProofPage({
   ];
   const trialReadoutProgress: CaseProofSignal[] = [
     {
-      label: "Review status",
-      status: "Ready to review",
-      tone: packetRequirementsSummary.attention > 0 ? "warn" : "good",
-      detail: `${workflowSummary.ready} workflow steps ready; ${packetRequirementsSummary.attention} packet item still needs review before any real execution.`
+      label: "Selected packet",
+      status: selectedPacketEvidence?.packetLabel ?? "Unavailable",
+      tone: selectedPacketEvidence ? selectedSyntheticPacket.tone : "danger",
+      detail: selectedPacketEvidence?.summaryLabel ?? "Actor and workspace scope could not be verified."
     },
     {
-      label: "Synthetic proof",
-      status: `${packetRequirementsSummary.ready} ready / ${humanReviewSummary.attention} attention`,
-      tone: humanReviewSummary.attention > 0 ? "warn" : "good",
-      detail: "The visible proof is generated demo evidence only; it is not a real case, send approval, or clinical review."
+      label: "Review status",
+      status: selectedPacketEvidence ? selectedSyntheticPacket.readinessLabel : "Unavailable",
+      tone: selectedPacketEvidence ? selectedSyntheticPacket.tone : "danger",
+      detail: selectedPacketEvidence
+        ? `${selectedPacketRequirementSummary.ready} minimized requirements present; ${selectedPacketRequirementSummary.attention} needs review.`
+        : "No selected-case review status is available."
     },
     {
       label: "Route posture",
-      status: "Blocked by design",
-      tone: "warn",
-      detail: `${routeChoicesSummary.clear} route preview; ${exchangeBlockersSummary.blocked} blocker remains. No delivery, exchange, upload, storage, or public link is available.`
+      status: selectedPacketEvidence?.routeDraft.statusLabel ?? "Unavailable",
+      tone: selectedPacketEvidence?.routeDraft.tone ?? "danger",
+      detail: selectedPacketEvidence?.routeDraft.detail ?? "No fallback route posture is shown."
     },
     {
-      label: "Runtime gates",
-      status: "Still closed",
-      tone: "warn",
-      detail: `${releaseReadinessSummary.locked} release gates remain locked before staging, pilot, production, exchange, or AI runtime.`
+      label: "Next safe action",
+      status: selectedPacketEvidence?.humanReview.statusLabel ?? "Unavailable",
+      tone: selectedPacketEvidence?.humanReview.tone ?? "danger",
+      detail: selectedPacketEvidence?.nextAction ?? "No action is suggested from unverified evidence."
     }
   ];
   const trialReadoutFollowUp: CaseProofSignal[] = [
@@ -3709,6 +3725,13 @@ export function CaseProofPage({
 
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readout");
+  };
+  const openSelectedPacketEvidence = () => {
+    if (!selectedPacketEvidence) {
+      return;
+    }
+    setActiveModulePhase("demo");
+    openModuleSection("caseproof-case-packets");
   };
   const openTrialReportBackFromReadout = () => {
     setActiveModulePhase("review");
@@ -5236,6 +5259,18 @@ export function CaseProofPage({
                 <span>Next safe action</span>
                 <strong>{selectedSyntheticPacket.nextAction}</strong>
               </div>
+            </div>
+
+            <div className="caseproof-workbench-evidence-handoff">
+              <div>
+                <span>Selected-case review</span>
+                <strong>Carry this case into packet evidence</strong>
+                <small>Case Packets, Missing Info, Exchange Drafts, and Trial Readout will follow this selection.</small>
+              </div>
+              <button type="button" onClick={openSelectedPacketEvidence} disabled={!selectedPacketEvidence}>
+                <FolderOpen size={17} />
+                Review packet evidence
+              </button>
             </div>
 
             <div className="caseproof-workbench-boundary">
@@ -7568,10 +7603,12 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Case Packets</h2>
-            <span>Packet facts and requirement status are synthetic and read-only.</span>
+            <span>The selected workspace summary drives these minimized synthetic facts and requirements.</span>
           </div>
-          <StatusPill tone="warn">
-            {`${packetRequirementsSummary.ready} ready / ${packetRequirementsSummary.attention} review`}
+          <StatusPill tone={selectedPacketEvidence ? selectedSyntheticPacket.tone : "danger"}>
+            {selectedPacketEvidence
+              ? `${selectedPacketRequirementSummary.ready} present / ${selectedPacketRequirementSummary.attention} review`
+              : "Evidence unavailable"}
           </StatusPill>
         </div>
         <div className="caseproof-trial-path" role="region" aria-label="CaseProof case packet evidence preview">
@@ -7606,20 +7643,38 @@ export function CaseProofPage({
         </div>
         <div className="caseproof-two-column">
           <div className="caseproof-mini-list">
-            {packetDetails.map((item) => (
-              <MiniRow key={item.key} label={item.label} status={item.value} detail={item.detail} />
-            ))}
+            {selectedPacketEvidence ? (
+              selectedPacketEvidence.facts.map((item) => (
+                <MiniRow key={item.key} label={item.label} status={item.value} detail={item.detail} />
+              ))
+            ) : (
+              <MiniRow
+                label="Selected packet"
+                status="Unavailable"
+                detail="No fallback packet facts are shown when actor or workspace scope cannot be verified."
+                tone="danger"
+              />
+            )}
           </div>
           <div className="caseproof-mini-list">
-            {packetRequirements.map((item) => (
+            {selectedPacketEvidence ? (
+              selectedPacketEvidence.requirements.map((item) => (
+                <MiniRow
+                  key={item.key}
+                  label={item.label}
+                  status={item.statusLabel}
+                  detail={item.evidence}
+                  tone={item.tone}
+                />
+              ))
+            ) : (
               <MiniRow
-                key={item.key}
-                label={item.requirement}
-                status={item.statusLabel}
-                detail={`${item.sourceLabel}: ${item.detail}`}
-                tone={item.tone}
+                label="Requirement proof"
+                status="Unavailable"
+                detail="No fallback requirement rows are shown."
+                tone="danger"
               />
-            ))}
+            )}
           </div>
         </div>
       </section>
@@ -7634,25 +7689,27 @@ export function CaseProofPage({
           <div className="section-heading">
             <div>
               <h2>Missing Info</h2>
-              <span>Human-review gaps shown as draft-only staff work.</span>
+              <span>The selected packet's human-review cue stays draft-only and unsent.</span>
             </div>
-            <StatusPill tone={missingInfoRequirements.length ? "warn" : "good"}>
-              {countText(missingInfoRequirements.length, "open item")}
+            <StatusPill tone={selectedPacketEvidence?.missingInformation.tone ?? "danger"}>
+              {selectedPacketEvidence?.missingInformation.statusLabel ?? "Unavailable"}
             </StatusPill>
           </div>
           <div className="caseproof-mini-list">
-            {missingInfoRequirements.length ? (
-              missingInfoRequirements.map((item) => (
-                <MiniRow
-                  key={item.key}
-                  label={item.label}
-                  status={item.statusLabel}
-                  detail={`${item.evidence}; draft stays unsent.`}
-                  tone={item.tone}
-                />
-              ))
+            {selectedPacketEvidence ? (
+              <MiniRow
+                label={selectedPacketEvidence.packetLabel}
+                status={selectedPacketEvidence.missingInformation.statusLabel}
+                detail={selectedPacketEvidence.missingInformation.detail}
+                tone={selectedPacketEvidence.missingInformation.tone}
+              />
             ) : (
-              <MiniRow label="Draft state" status="No open items" detail="No missing-info rows are visible in the demo." tone="good" />
+              <MiniRow
+                label="Selected packet"
+                status="Unavailable"
+                detail="No fallback missing-information cue is shown."
+                tone="danger"
+              />
             )}
             <MiniRow label="Draft behavior" status={humanReviewPreview.draftStateLabel} detail="No backend write or delivery path is called." />
           </div>
@@ -7703,15 +7760,16 @@ export function CaseProofPage({
           </div>
           <div className="caseproof-mini-list">
             <MiniRow
-              label="Route choices"
-              status={`${routeChoicesSummary.clear} clear / ${routeChoicesSummary.blocked} blocked`}
-              detail="Synthetic routing posture only; no exchange draft persistence."
+              label={selectedPacketEvidence?.packetLabel ?? "Selected packet"}
+              status={selectedPacketEvidence?.routeDraft.statusLabel ?? "Unavailable"}
+              detail={selectedPacketEvidence?.routeDraft.detail ?? "No fallback route posture is shown."}
+              tone={selectedPacketEvidence?.routeDraft.tone ?? "danger"}
             />
             <MiniRow
-              label="Route blockers"
-              status={`${exchangeBlockersSummary.blocked} blocked / ${exchangeBlockersSummary.review} review`}
-              detail="Blocked states stay informational and cannot dispatch."
-              tone="warn"
+              label="Human owner"
+              status={selectedPacketEvidence?.humanReview.statusLabel ?? "Unavailable"}
+              detail={selectedPacketEvidence?.humanReview.detail ?? "Actor-scoped evidence could not be verified."}
+              tone={selectedPacketEvidence?.humanReview.tone ?? "danger"}
             />
           </div>
           <div

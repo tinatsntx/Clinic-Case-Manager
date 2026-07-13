@@ -186,6 +186,20 @@ type CaseProofTrialWorkspaceContinuation =
       targetId: string;
     };
 
+type CaseProofPrimaryTrialEntry = {
+  action: "create_workspace" | "continue_workspace" | "open_local_demo" | "blocked";
+  eyebrowLabel: string;
+  title: string;
+  detail: string;
+  progressLabel: string;
+  actionLabel: string;
+  contextLabel: string;
+  contextValue: string;
+  boundaryLabel: string;
+  tone: CaseProofTone;
+  disabled: boolean;
+};
+
 type CaseProofTrialCaseSummaryRuntimeState =
   | {
       status: "unavailable" | "loading" | "no_workspace" | "error";
@@ -5600,6 +5614,178 @@ export function CaseProofPage({
       tone: "neutral"
     };
   })();
+  const primaryTrialEntry: CaseProofPrimaryTrialEntry = (() => {
+    switch (currentTrialWorkspaceRuntime.status) {
+      case "loading":
+        return {
+          action: "blocked",
+          eyebrowLabel: "Your trial",
+          title: "Checking your synthetic workspace",
+          detail: "The signed-in actor and workspace scope must be verified before a trial action is available.",
+          progressLabel: "Checking workspace",
+          actionLabel: "Checking workspace",
+          contextLabel: "Workspace",
+          contextValue: trialWorkspaceRuntimeSummary.status,
+          boundaryLabel: "No fallback workspace or progress is shown while actor scope is loading.",
+          tone: "neutral",
+          disabled: true
+        };
+      case "error":
+        return {
+          action: "blocked",
+          eyebrowLabel: "Your trial",
+          title: "Trial workspace unavailable",
+          detail: "The backend did not return a safe actor-scoped workspace state, so the trial cannot advance.",
+          progressLabel: "Verification failed",
+          actionLabel: "Workspace unavailable",
+          contextLabel: "Workspace",
+          contextValue: trialWorkspaceRuntimeSummary.status,
+          boundaryLabel: "No local or cross-actor workspace fallback is used after a runtime error.",
+          tone: "danger",
+          disabled: true
+        };
+      case "empty":
+        if (!canManageTrialWorkspace) {
+          return {
+            action: "blocked",
+            eyebrowLabel: "Your trial",
+            title: "Trial workspace setup required",
+            detail: "An operator must create the isolated synthetic workspace before this role can review it.",
+            progressLabel: "Workspace not created",
+            actionLabel: "Operator access required",
+            contextLabel: "Workspace",
+            contextValue: trialWorkspaceRuntimeSummary.status,
+            boundaryLabel: "Viewer access remains read-only; no workspace or membership is created from this page.",
+            tone: "warn",
+            disabled: true
+          };
+        }
+        return {
+          action: "create_workspace",
+          eyebrowLabel: "Your trial",
+          title: "Create your synthetic trial workspace",
+          detail: "Start one isolated demo workspace, then continue through onboarding, packet review, report-back, and readout.",
+          progressLabel: "Workspace not created",
+          actionLabel: trialWorkspaceRuntimeBusy ? "Creating workspace" : "Create synthetic workspace",
+          contextLabel: "Workspace",
+          contextValue: trialWorkspaceRuntimeSummary.status,
+          boundaryLabel:
+            trialWorkspaceRuntimeFeedback ??
+            "Synthetic data only. No clinic case, invite, upload, route, approval, or send state is created.",
+          tone: "warn",
+          disabled: trialWorkspaceRuntimeBusy
+        };
+      case "ready": {
+        const continuationCopy: { title: string; detail: string; tone: CaseProofTone } = (() => {
+          switch (workspaceContinuation.kind) {
+            case "open_demo":
+              return {
+                title: "Continue your synthetic demo",
+                detail: "The persisted onboarding route is unavailable, so continue the fixed local walkthrough without inventing saved progress.",
+                tone: "good"
+              };
+            case "open_onboarding":
+              return {
+                title: "Continue Getting Started",
+                detail: "Resume the exact actor-scoped setup checklist before reviewing the three synthetic packets.",
+                tone: "good"
+              };
+            case "continue_packet_review":
+              return {
+                title: "Continue packet review",
+                detail: "Open the first unrecorded fixed checkpoint in the persisted three-packet review.",
+                tone: "good"
+              };
+            case "open_report_back":
+              return {
+                title: "Continue trial report-back",
+                detail: "Review the five fixed evaluator choices or the exact unavailable status after all 15 checkpoints are recorded.",
+                tone: "good"
+              };
+            case "open_follow_up":
+              return {
+                title: "Continue saved follow-up",
+                detail: "Open the deterministic first category from the persisted report-back worklist.",
+                tone: "warn"
+              };
+            case "start_evaluation":
+              return {
+                title: "Start self-guided evaluation",
+                detail: "All five saved evaluator categories are clear. Begin the six-step session-only evaluation.",
+                tone: "good"
+              };
+            case "resume_evaluation":
+              return {
+                title: "Continue self-guided evaluation",
+                detail: "Return to the exact active session-only evaluation step for this actor and workspace.",
+                tone: "good"
+              };
+            case "open_readout":
+              return {
+                title: "Open your Trial Readout",
+                detail: "The session-only evaluation is complete. Review the existing workspace readout and closed boundaries.",
+                tone: "good"
+              };
+            default:
+              return {
+                title: "Trial progress unavailable",
+                detail: "The active workspace remains visible, but the next safe step could not be verified.",
+                tone: workspaceContinuation.label.startsWith("Checking") ? "neutral" : "danger"
+              };
+          }
+        })();
+        return {
+          action: workspaceContinuation.kind === "blocked" ? "blocked" : "continue_workspace",
+          eyebrowLabel: "Your trial",
+          title: continuationCopy.title,
+          detail: continuationCopy.detail,
+          progressLabel: workspaceContinuation.label,
+          actionLabel: workspaceContinuation.label,
+          contextLabel: "Workspace",
+          contextValue: trialWorkspaceRuntimeSummary.status,
+          boundaryLabel:
+            workspaceContinuation.kind === "open_demo"
+              ? `${demoEntryStorageLabel}. The fixed local walkthrough creates no saved onboarding, route, approval, or send state.`
+              : trialWorkspaceRuntimeFeedback ??
+                "Actor-scoped synthetic state only. Protected sending, upload, exchange, AI, production, and PHI behavior remains closed.",
+          tone: continuationCopy.tone,
+          disabled: workspaceContinuation.disabled
+        };
+      }
+      default:
+        return {
+          action: syntheticWorkbenchReady ? "open_local_demo" : "blocked",
+          eyebrowLabel: "First visit",
+          title: demoEntry.title,
+          detail: demoEntry.detail,
+          progressLabel: demoEntry.progressLabel,
+          actionLabel: demoEntry.actionLabel,
+          contextLabel: "Demo preset",
+          contextValue: demoEntry.packetLabel,
+          boundaryLabel: `${demoEntryStorageLabel}. No clinic case, invite, route, approval, or send state is created.`,
+          tone: demoEntry.tone,
+          disabled: !syntheticWorkbenchReady
+        };
+    }
+  })();
+  const activatePrimaryTrialEntry = () => {
+    if (primaryTrialEntry.disabled) {
+      return;
+    }
+    switch (primaryTrialEntry.action) {
+      case "create_workspace":
+        void createSyntheticTrialWorkspace();
+        return;
+      case "continue_workspace":
+        continueSyntheticTrialWorkspace();
+        return;
+      case "open_local_demo":
+        openDemoFromEntryCue();
+        return;
+      default:
+        return;
+    }
+  };
   const trialReadoutHandoff: {
     readonly title: string;
     readonly detail: string;
@@ -5733,36 +5919,36 @@ export function CaseProofPage({
 
       <section className="caseproof-demo-entry" aria-label="CaseProof demo start">
         <div className="caseproof-demo-entry-copy">
-          <span>First visit</span>
-          <h2>{demoEntry.title}</h2>
-          <p>{demoEntry.detail}</p>
+          <span>{primaryTrialEntry.eyebrowLabel}</span>
+          <h2>{primaryTrialEntry.title}</h2>
+          <p>{primaryTrialEntry.detail}</p>
         </div>
         <div className="caseproof-demo-entry-action">
-          <StatusPill tone={demoEntry.tone}>{demoEntry.progressLabel}</StatusPill>
-          <button type="button" onClick={openDemoFromEntryCue} disabled={!syntheticWorkbenchReady}>
+          <StatusPill tone={primaryTrialEntry.tone}>{primaryTrialEntry.progressLabel}</StatusPill>
+          <button
+            type="button"
+            onClick={activatePrimaryTrialEntry}
+            disabled={primaryTrialEntry.disabled}
+          >
             <Play size={17} />
-            {demoEntry.actionLabel}
+            {primaryTrialEntry.actionLabel}
           </button>
         </div>
         <div className="caseproof-demo-entry-facts" aria-label="CaseProof demo start status">
           <div>
-            <span>Demo preset</span>
-            <strong>{demoEntry.packetLabel}</strong>
+            <span>{primaryTrialEntry.contextLabel}</span>
+            <strong>{primaryTrialEntry.contextValue}</strong>
           </div>
           <div>
             <span>Progress</span>
-            <strong>{demoEntry.progressLabel}</strong>
+            <strong>{primaryTrialEntry.progressLabel}</strong>
           </div>
           <div>
             <span>Data</span>
             <strong>Synthetic only</strong>
           </div>
         </div>
-        <small>
-          {demoEntryStorageLabel}. {currentTrialWorkspaceRuntime.status === "ready"
-            ? "The synthetic demo account, owner membership, and isolated read-only case summaries are active; no clinic case, invite, route, approval, or send state is created."
-            : "No clinic case, invite, route, approval, or send state is created."}
-        </small>
+        <small>{primaryTrialEntry.boundaryLabel}</small>
       </section>
 
       <section

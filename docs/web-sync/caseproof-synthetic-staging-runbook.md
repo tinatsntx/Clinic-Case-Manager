@@ -113,9 +113,9 @@ cd ..
 
 The standalone direct Playwright runner reuses the exact staging identity validation and allows browser requests only to `http://localhost:5174` and `http://localhost:8789`. It uses real synthetic OIDC/MFA and proves:
 
-- a 1440px operator journey through CaseProof readiness, actor-scoped workspace create/reset, persisted onboarding reload, the single runtime continuation across onboarding, packet review, Report-Back, saved follow-up, and the session-only evaluation, plus Staging And Pilot Review, Gates/Setup, Next Safe Action, and the closed internal invite preview;
+- a 1440px operator journey where the always-visible first CaseProof action creates the actor-scoped workspace and then remains the single continuation across onboarding, packet review, Report-Back, saved follow-up, the session-only evaluation, and completed Trial Readout, plus reset, persisted reload, Staging And Pilot Review, Gates/Setup, Next Safe Action, and the closed internal invite preview;
 - a 320px operator journey through the actor-scoped workbench, locked report-back prerequisites, persisted reload, fail-closed malformed-summary handling, and no horizontal overflow;
-- a 320px same-actor viewer journey through the same all-clear runtime continuation with workspace writes absent, report-back read-only, onboarding controls disabled, and no horizontal overflow;
+- a 320px same-actor viewer journey through the same all-clear first-visible continuation with workspace writes absent, report-back read-only, onboarding controls disabled, the legacy local demo absent from the primary action, and no horizontal overflow;
 - unchanged URL, history, local storage, and session storage plus zero non-read requests for every navigation-only runtime continuation;
 - no unexpected app console error, page error, HTTP 5xx response, or request outside the isolated loopback stack.
 

@@ -119,6 +119,12 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof module summary"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof module sections"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof demo start"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("CaseProofPrimaryTrialEntry");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("activatePrimaryTrialEntry");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Create your synthetic trial workspace");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue Getting Started");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue saved follow-up");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open your Trial Readout");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("openDemoFromEntryCue");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Start demo");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue saved demo");

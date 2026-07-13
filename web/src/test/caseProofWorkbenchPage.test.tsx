@@ -235,9 +235,13 @@ describe("CaseProof synthetic trial workbench page", () => {
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
     const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
     expect(await within(runtime).findByText("Ready to create")).toBeInTheDocument();
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Create your synthetic trial workspace" })
+    ).toBeInTheDocument();
 
-    fireEvent.click(within(runtime).getByRole("button", { name: "Create synthetic workspace" }));
+    fireEvent.click(within(trialEntry).getByRole("button", { name: "Create synthetic workspace" }));
     expect(await within(runtime).findByText("Workspace active")).toBeInTheDocument();
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).toHaveBeenCalledTimes(1);
     expect(
@@ -248,8 +252,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       screen.getByRole("region", { name: "Prepared synthetic workspace entry preview" })
     ).toBeInTheDocument();
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Continue your synthetic demo" })
+    ).toBeInTheDocument();
 
-    fireEvent.click(within(runtime).getByRole("button", { name: "Continue workspace" }));
+    fireEvent.click(within(trialEntry).getByRole("button", { name: "Continue workspace" }));
     expect(screen.getByRole("region", { name: "Guided synthetic packet review" })).toBeInTheDocument();
     expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Actor-scoped workspace");
 
@@ -268,6 +275,45 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Fixed local demo");
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Create your synthetic trial workspace" })
+    ).toBeInTheDocument();
+  });
+
+  it("keeps a viewer without a workspace read-only at the primary trial entry", async () => {
+    const createWorkspace = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null }),
+      createCaseProofSyntheticTrialWorkspace: createWorkspace,
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      await within(trialEntry).findByRole("heading", { name: "Trial workspace setup required" })
+    ).toBeInTheDocument();
+    expect(within(trialEntry).getByRole("button", { name: "Operator access required" })).toBeDisabled();
+    expect(within(trialEntry).getAllByText("Workspace not created")).toHaveLength(2);
+    expect(createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("uses the fixed local primary fallback only when the backend workspace lifecycle is unavailable", async () => {
+    const createWorkspace = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
+      createCaseProofSyntheticTrialWorkspace: createWorkspace,
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true, referenceView: false });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      await within(trialEntry).findByRole("heading", { name: "Start the synthetic demo" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(trialEntry).getByRole("button", { name: "Start demo" }));
+    expect(screen.getByRole("region", { name: "Guided synthetic packet review" })).toBeInTheDocument();
+    expect(createWorkspace).not.toHaveBeenCalled();
   });
 
   it("restores backend truth after a reset conflict", async () => {
@@ -391,8 +437,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(runtime).queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument();
     const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
-    expect(within(demoEntry).getByRole("heading", { name: "Demo temporarily unavailable" })).toBeInTheDocument();
-    expect(within(demoEntry).getByRole("button", { name: "Demo unavailable" })).toBeDisabled();
+    expect(
+      within(demoEntry).getByRole("heading", { name: "Checking your synthetic workspace" })
+    ).toBeInTheDocument();
+    expect(within(demoEntry).getByRole("button", { name: "Checking workspace" })).toBeDisabled();
     expect(within(demoEntry).queryByText(/Step \d of 5 open/u)).not.toBeInTheDocument();
 
     await act(async () => {
@@ -416,6 +464,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(await within(runtime).findByText("Status unavailable")).toBeInTheDocument();
     expect(screen.queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument();
     expect(screen.getByText("Demo packet inbox closed")).toBeInTheDocument();
+    expect(
+      within(demoEntry).getByRole("heading", { name: "Trial workspace unavailable" })
+    ).toBeInTheDocument();
+    expect(within(demoEntry).getByRole("button", { name: "Workspace unavailable" })).toBeDisabled();
   });
 
   it("does not carry runtime-create draft intent into a different actor workspace", async () => {
@@ -1379,9 +1431,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(readout).getByRole("button", { name: "Open Report-Back Checklist" })).toBeInTheDocument();
     expect(within(readout).queryByRole("button", { name: /Continue /u })).not.toBeInTheDocument();
 
-    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Continue trial report-back" })
+    ).toBeInTheDocument();
     fireEvent.click(
-      await within(runtime).findByRole("button", { name: "Review report-back status" })
+      await within(trialEntry).findByRole("button", { name: "Review report-back status" })
     );
     expect(screen.getByRole("region", { name: "CaseProof trial report-back checklist" })).toHaveFocus();
     expect(saveReviewProgress).not.toHaveBeenCalled();
@@ -1482,8 +1537,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     const runtime = screen.getByLabelText("Synthetic workspace runtime");
     const continueButton = await within(runtime).findByRole("button", { name: "Continue onboarding" });
     expect(continueButton).toBeInTheDocument();
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Continue Getting Started" })
+    ).toBeInTheDocument();
 
-    fireEvent.click(continueButton);
+    fireEvent.click(within(trialEntry).getByRole("button", { name: "Continue onboarding" }));
 
     const checklist = screen.getByRole("region", { name: "CaseProof getting started checklist" });
     expect(checklist).toHaveFocus();
@@ -2200,7 +2259,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     expect(within(staging).getByText("Summaries unavailable")).toBeInTheDocument();
     const demoEntry = screen.getByRole("region", { name: "CaseProof demo start" });
-    expect(within(demoEntry).getByRole("button", { name: "Demo unavailable" })).toBeDisabled();
+    expect(
+      within(demoEntry).getByRole("button", { name: "Workspace summaries unavailable" })
+    ).toBeDisabled();
     expect(document.body.textContent).not.toContain(activeWorkspaceCaseSummaries[0]!.summaryId);
   });
 
@@ -3229,8 +3290,11 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     expect(within(region).getByText("0 of 5 answered")).toBeInTheDocument();
     expect(within(synthesis).getByText("Not saved")).toBeInTheDocument();
-    const runtime = screen.getByLabelText("Synthetic workspace runtime");
-    const continueReportBack = await within(runtime).findByRole("button", {
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Continue trial report-back" })
+    ).toBeInTheDocument();
+    const continueReportBack = await within(trialEntry).findByRole("button", {
       name: "Continue report-back"
     });
     fireEvent.click(continueReportBack);
@@ -3270,7 +3334,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(savedWorklist).getByText("4 open items")).toBeInTheDocument();
     expect(within(savedWorklist).getAllByRole("listitem")).toHaveLength(4);
     expect(within(synthesis).queryByRole("button", { name: "Open Trial Readiness Questions" })).not.toBeInTheDocument();
-    const continueSavedFollowUp = await within(runtime).findByRole("button", {
+    const continueSavedFollowUp = await within(trialEntry).findByRole("button", {
       name: "Continue with Synthetic workflow entry"
     });
     expect(continueSavedFollowUp).toBeEnabled();
@@ -3351,12 +3415,15 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(synthesis).queryByRole("list", { name: "Saved report-back categories" })).not.toBeInTheDocument();
     expect(within(synthesis).queryByRole("button", { name: "Open Trial Readiness Questions" })).not.toBeInTheDocument();
     expect(within(synthesis).queryByRole("button")).not.toBeInTheDocument();
-    const runtimeReportBack = within(screen.getByLabelText("Synthetic workspace runtime")).getByRole(
-      "button",
-      { name: "Review report-back status" }
-    );
-    expect(runtimeReportBack).toBeEnabled();
-    fireEvent.click(runtimeReportBack);
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Continue trial report-back" })
+    ).toBeInTheDocument();
+    const reportBackStatus = within(trialEntry).getByRole("button", {
+      name: "Review report-back status"
+    });
+    expect(reportBackStatus).toBeEnabled();
+    fireEvent.click(reportBackStatus);
     expect(checklist).toHaveFocus();
     expect(saveReportBack).not.toHaveBeenCalled();
   });
@@ -3412,8 +3479,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(item).getByText("Needs follow-up")).toBeInTheDocument();
     expect(within(item).getByText("SYN-TRIAL-002")).toBeInTheDocument();
 
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Continue saved follow-up" })
+    ).toBeInTheDocument();
     fireEvent.click(
-      await within(screen.getByLabelText("Synthetic workspace runtime")).findByRole("button", {
+      await within(trialEntry).findByRole("button", {
         name: "Continue with Route and owner posture"
       })
     );
@@ -3696,9 +3767,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(worklist).getByText("All clear")).toBeInTheDocument();
     expect(within(worklist).getByText("No open follow-up items")).toBeInTheDocument();
 
-    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
     const readiness = screen.getByRole("region", { name: "CaseProof trial readiness questions" });
-    const continuation = await within(runtime).findByRole("button", {
+    expect(
+      within(trialEntry).getByRole("heading", { name: "Start self-guided evaluation" })
+    ).toBeInTheDocument();
+    const continuation = await within(trialEntry).findByRole("button", {
       name: "Start self-guided evaluation"
     });
     expect(continuation).toBeEnabled();
@@ -3765,7 +3839,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       ]
     ] as const) {
       fireEvent.click(
-        await within(runtime).findByRole("button", { name: `Continue ${activeStepLabel}` })
+        await within(trialEntry).findByRole("button", { name: `Continue ${activeStepLabel}` })
       );
       await waitFor(() => expect(screen.getByRole("region", { name: activeTargetLabel })).toHaveFocus());
       const runContinuation = screen.getByRole("region", { name: continuationLabel });
@@ -3790,7 +3864,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const navigator = screen.getByRole("region", { name: "CaseProof module sections" });
     fireEvent.click(within(navigator).getByRole("button", { name: "Trial Readiness Questions" }));
     await waitFor(() => expect(readiness).toHaveFocus());
-    fireEvent.click(await within(runtime).findByRole("button", { name: "Open Trial Readout" }));
+    fireEvent.click(await within(trialEntry).findByRole("button", { name: "Open Trial Readout" }));
     await waitFor(() => expect(readout).toHaveFocus());
     expect(window.location.href).toBe(locationBeforeRun);
     expect(window.history.state).toBe(historyStateBeforeRun);
@@ -3811,7 +3885,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       expect(screen.queryByText("Self-guided evaluation complete")).not.toBeInTheDocument()
     );
     expect(
-      await within(runtime).findByRole("button", { name: "Start self-guided evaluation" })
+      await within(trialEntry).findByRole("button", { name: "Start self-guided evaluation" })
     ).toBeEnabled();
     const invalidatedContinuations = [
       "Trial Readiness Questions to evaluation handoff",

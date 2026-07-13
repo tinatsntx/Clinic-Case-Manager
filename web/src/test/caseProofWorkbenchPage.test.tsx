@@ -1244,6 +1244,259 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(queue).queryByRole("button", { name: /^(Continue|View) /u })).not.toBeInTheDocument();
   });
 
+  it("continues incomplete onboarding from the runtime without saving onboarding or review state", async () => {
+    const saveOnboardingProgress = vi.fn();
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1)
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: saveOnboardingProgress,
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    const continueButton = await within(runtime).findByRole("button", { name: "Continue onboarding" });
+    expect(continueButton).toBeInTheDocument();
+
+    fireEvent.click(continueButton);
+
+    const checklist = screen.getByRole("region", { name: "CaseProof getting started checklist" });
+    expect(checklist).toHaveFocus();
+    expect(within(checklist).getByText("1 of 4 complete")).toBeInTheDocument();
+    expect(saveOnboardingProgress).not.toHaveBeenCalled();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing", "error"] as const)(
+    "fails closed when active-workspace onboarding progress is %s",
+    async (kind) => {
+      const saveOnboardingProgress = vi.fn();
+      const saveReviewProgress = vi.fn();
+      const getOnboardingProgress =
+        kind === "missing"
+          ? vi.fn().mockResolvedValue({ available: true, progress: null })
+          : vi.fn().mockRejectedValue(new Error("onboarding unavailable"));
+      const trialWorkspaceClient: TrialWorkspaceClient = {
+        getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+          available: true,
+          workspace: activeWorkspace
+        }),
+        getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+        getCaseProofSyntheticTrialOnboardingProgress: getOnboardingProgress,
+        saveCaseProofSyntheticTrialOnboardingProgress: saveOnboardingProgress,
+        getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(),
+        saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+        createCaseProofSyntheticTrialWorkspace: vi.fn(),
+        resetCaseProofSyntheticTrialWorkspace: vi.fn()
+      };
+      renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+      const onboarding = screen.getByLabelText("Synthetic workspace onboarding progress");
+      await within(onboarding).findByText(kind === "missing" ? "Workspace required" : "Progress unavailable");
+      const runtime = screen.getByLabelText("Synthetic workspace runtime");
+      const unavailableButton = within(runtime).getByRole("button", {
+        name: "Onboarding progress unavailable"
+      });
+      expect(unavailableButton).toBeDisabled();
+      fireEvent.click(unavailableButton);
+
+      expect(screen.queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
+      expect(saveOnboardingProgress).not.toHaveBeenCalled();
+      expect(saveReviewProgress).not.toHaveBeenCalled();
+    }
+  );
+
+  it("continues from completed onboarding into packet review without writing progress", async () => {
+    const saveOnboardingProgress = vi.fn();
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: saveOnboardingProgress,
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: ["intake", "evidence"]
+        })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const handoff = await screen.findByRole("region", { name: "Onboarding to packet review handoff" });
+    expect(within(handoff).getByText("SYN-TRIAL-002 | Missing information")).toBeInTheDocument();
+    fireEvent.click(within(handoff).getByRole("button", { name: "Continue SYN-TRIAL-002" }));
+
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(guidedReview).getByRole("heading", { name: "Check whether a human follow-up is needed." })).toHaveFocus();
+    expect(
+      within(guidedReview).getByRole("button", { name: "Open guided step 3: Missing information" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(guidedReview).getByRole("progressbar")).toHaveValue(3);
+    expect(saveOnboardingProgress).not.toHaveBeenCalled();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+  });
+
+  it("continues completed onboarding from the runtime into the first missing packet checkpoint", async () => {
+    const saveOnboardingProgress = vi.fn();
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: saveOnboardingProgress,
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: ["intake", "evidence"]
+        })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    fireEvent.click(await within(runtime).findByRole("button", { name: "Continue packet review" }));
+
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    expect(within(guidedReview).getByRole("heading", { name: "Check whether a human follow-up is needed." })).toHaveFocus();
+    expect(
+      within(guidedReview).getByRole("button", { name: "Open guided step 3: Missing information" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(saveOnboardingProgress).not.toHaveBeenCalled();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+  });
+
+  it("offers the trial readout from the completed onboarding handoff without writing progress", async () => {
+    const saveOnboardingProgress = vi.fn();
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      saveCaseProofSyntheticTrialOnboardingProgress: saveOnboardingProgress,
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const handoff = await screen.findByRole("region", { name: "Onboarding to packet review handoff" });
+    fireEvent.click(within(handoff).getByRole("button", { name: "Open Trial Readout" }));
+
+    expect(screen.getByRole("region", { name: "CaseProof trial readout section" })).toHaveFocus();
+    expect(saveOnboardingProgress).not.toHaveBeenCalled();
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+  });
+
+  it.each(["malformed", "unavailable"] as const)(
+    "disables the completed onboarding handoff when %s review progress cannot be verified",
+    async (kind) => {
+      const saveOnboardingProgress = vi.fn();
+      const saveReviewProgress = vi.fn();
+      const getReviewProgress =
+        kind === "malformed"
+          ? mockActiveWorkspaceReviewProgressRead(
+              reviewProgressRecords().map((entry, index) =>
+                index === 1 ? ({ ...entry, unexpected: "invalid" } as never) : entry
+              )
+            )
+          : vi.fn().mockResolvedValue({
+              available: false,
+              workspaceId: activeWorkspace.workspaceId,
+              progress: []
+            });
+      const trialWorkspaceClient: TrialWorkspaceClient = {
+        getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+          available: true,
+          workspace: activeWorkspace
+        }),
+        getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+        getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+          available: true,
+          progress: onboardingProgress(activeWorkspace.workspaceId, [
+            "review-demo-workflow",
+            "inspect-packet-readiness",
+            "review-closed-actions",
+            "identify-next-safe-action"
+          ], 4)
+        }),
+        saveCaseProofSyntheticTrialOnboardingProgress: saveOnboardingProgress,
+        getCaseProofSyntheticTrialReviewProgress: getReviewProgress,
+        saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+        createCaseProofSyntheticTrialWorkspace: vi.fn(),
+        resetCaseProofSyntheticTrialWorkspace: vi.fn()
+      };
+      renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+      const handoff = await screen.findByRole("region", { name: "Onboarding to packet review handoff" });
+      const unavailableButton = within(handoff).getByRole("button", {
+        name: "Review progress unavailable"
+      });
+      expect(unavailableButton).toBeDisabled();
+      expect(within(handoff).queryByRole("button", { name: "Continue SYN-TRIAL-002" })).not.toBeInTheDocument();
+      expect(within(handoff).queryByRole("button", { name: "Open Trial Readout" })).not.toBeInTheDocument();
+      expect(saveOnboardingProgress).not.toHaveBeenCalled();
+      expect(saveReviewProgress).not.toHaveBeenCalled();
+    }
+  );
+
   it("records per-packet review checkpoints, survives reload, and resumes the first unrecorded step", async () => {
     let persisted = reviewProgressRecords();
     const getReviewProgress = vi.fn().mockImplementation(() =>

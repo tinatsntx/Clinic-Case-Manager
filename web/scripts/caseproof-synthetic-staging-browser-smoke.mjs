@@ -70,6 +70,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "actor-scoped workspace create and reset",
       "selected actor-scoped packet evidence drill-in",
       "persisted onboarding reload",
+      "onboarding-to-packet-review handoff continuation",
       "persisted packet review reload and resume",
       "workspace review queue progress and continuation",
       "review staging and status navigation",
@@ -212,6 +213,48 @@ async function runOperatorJourney(page, stage) {
     await (await waitForVisible(create)).click();
     workspaceActive = true;
     await waitForVisible(workspace.getByText("Workspace active", { exact: true }));
+    stage.value = "operator onboarding continuation";
+    await waitForVisible(page.getByLabel("Synthetic workspace onboarding progress").getByText("0 of 4 complete", { exact: true }));
+    const onboardingContinuationUrl = page.url();
+    const onboardingContinuationStorage = await page.evaluate(() => ({
+      localStorage: Object.fromEntries(Object.entries(localStorage)),
+      sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
+    }));
+    const continueOnboarding = workspace.getByRole("button", { name: "Continue onboarding", exact: true });
+    await (await waitForEnabled(continueOnboarding)).click();
+    const gettingStarted = page.getByRole("region", {
+      name: "CaseProof getting started checklist",
+      exact: true
+    });
+    await waitForVisible(gettingStarted.getByRole("heading", { name: "Getting Started", exact: true }));
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "CaseProof getting started checklist",
+      undefined,
+      { timeout: ACTION_TIMEOUT_MS }
+    );
+    assert.equal(
+      await gettingStarted.evaluate((element) => element === document.activeElement),
+      true,
+      "Continue onboarding did not focus the existing Getting Started checklist."
+    );
+    assert.equal(page.url(), onboardingContinuationUrl, "Continue onboarding changed the browser URL.");
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        localStorage: Object.fromEntries(Object.entries(localStorage)),
+        sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
+      })),
+      onboardingContinuationStorage,
+      "Continue onboarding changed browser storage."
+    );
+    await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+    assert.equal(
+      await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
+      "true",
+      "Trial view was not restored after Continue onboarding."
+    );
+    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    await assertCaseProofReferenceReadiness(page, stage);
+    await waitForVisible(page.getByLabel("Synthetic workspace onboarding progress").getByText("0 of 4 complete", { exact: true }));
     stage.value = "operator account-scoped case summaries";
     const caseSummaries = page.getByRole("region", { name: "Workspace case summaries", exact: true });
     await waitForVisible(caseSummaries.getByText("3 isolated summaries", { exact: true }));
@@ -418,6 +461,46 @@ async function runOperatorJourney(page, stage) {
       await waitForVisible(page.getByText(/Onboarding completion was saved\./u));
     }
     await waitForVisible(reloadedOnboarding.getByText("4 of 4 complete", { exact: true }));
+    stage.value = "workspace review queue continuation";
+    await waitForVisible(reviewQueue.getByText("5 of 15 recorded", { exact: true }));
+    await waitForVisible(reviewQueue.getByText("1 of 3 fully reviewed", { exact: true }));
+    const onboardingHandoff = page.getByRole("region", {
+      name: "Onboarding to packet review handoff",
+      exact: true
+    });
+    await waitForVisible(onboardingHandoff);
+    await waitForVisible(onboardingHandoff.getByText("SYN-TRIAL-001 | Intake", { exact: true }));
+    const continuePacketReview = workspace.getByRole("button", { name: "Continue packet review", exact: true });
+    await (await waitForEnabled(continuePacketReview)).click();
+    await waitForVisible(reloadedGuidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
+    const guidedReviewHeading = reloadedGuidedReview.getByRole("heading", {
+      name: "Confirm the synthetic clinic, lab, case type, and intake stage.",
+      exact: true
+    });
+    await waitForVisible(guidedReviewHeading);
+    assert.equal(
+      await guidedReviewHeading.evaluate((element) => element === document.activeElement),
+      true,
+      "Completed runtime continuation did not focus the active guided review heading."
+    );
+    assert.equal(
+      await reloadedGuidedReview
+        .getByRole("button", { name: "Open guided step 1: Intake", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+      "Completed runtime continuation did not open SYN-TRIAL-001 at guided step 1."
+    );
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
+        .getByRole("heading", { name: "Demo crown readiness review", exact: true })
+    );
+    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    assert.equal(
+      await caseProofView.getByRole("button", { name: "Reference", exact: true }).getAttribute("aria-pressed"),
+      "true",
+      "Reference view was not restored after the onboarding packet handoff."
+    );
 
     stage.value = "staging and status navigation";
     const navigator = page.getByRole("region", { name: "CaseProof module sections" });

@@ -2136,6 +2136,53 @@ label {
   color: var(--ccm-secondary-text);
 }
 
+.caseproof-onboarding-handoff {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 14px;
+  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-onboarding-handoff > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-onboarding-handoff span,
+.caseproof-onboarding-handoff small {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+}
+
+.caseproof-onboarding-handoff p {
+  margin: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.caseproof-onboarding-handoff strong,
+.caseproof-onboarding-handoff p,
+.caseproof-onboarding-handoff small {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-onboarding-handoff button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.caseproof-onboarding-handoff small {
+  grid-column: 1 / -1;
+}
+
 .caseproof-trial-path {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4499,6 +4546,18 @@ textarea {
   .caseproof-invite-simulation-facts,
   .caseproof-guided-review-evidence {
     grid-template-columns: 1fr;
+  }
+
+  .caseproof-onboarding-handoff {
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-onboarding-handoff button {
+    width: 100%;
+  }
+
+  .caseproof-onboarding-handoff small {
+    grid-column: auto;
   }
 
   .caseproof-guided-review-steps {

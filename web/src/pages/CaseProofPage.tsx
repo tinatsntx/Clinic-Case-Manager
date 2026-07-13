@@ -1382,6 +1382,33 @@ export function CaseProofPage({
         };
     }
   })();
+  const workspaceContinuation: { label: string; disabled: boolean } = (() => {
+    if (currentOnboardingProgressRuntime.status === "loading") {
+      return { label: "Checking trial progress", disabled: true };
+    }
+    if (currentOnboardingProgressRuntime.status === "unavailable") {
+      return { label: "Continue workspace", disabled: trialWorkspaceRuntimeBusy };
+    }
+    if (currentOnboardingProgressRuntime.status !== "ready") {
+      return { label: "Onboarding progress unavailable", disabled: true };
+    }
+    if (onboardingCompletedCount < caseProofOnboardingSteps.length) {
+      return { label: "Continue onboarding", disabled: trialWorkspaceRuntimeBusy };
+    }
+    if (
+      actorScopedTrialReviewProgressRuntime.status === "loading" ||
+      actorScopedTrialCaseSummariesRuntime.status === "loading"
+    ) {
+      return { label: "Checking trial progress", disabled: true };
+    }
+    if (!syntheticTrialReviewQueue) {
+      return { label: "Review progress unavailable", disabled: true };
+    }
+    return {
+      label: syntheticTrialReviewQueue.allPacketsRecorded ? "Open Trial Readout" : "Continue packet review",
+      disabled: trialWorkspaceRuntimeBusy
+    };
+  })();
   const trialMilestoneMap: CaseProofSignal[] = [
     {
       label: "First visit",
@@ -4295,6 +4322,31 @@ export function CaseProofPage({
     if (currentTrialWorkspaceRuntime.status !== "ready" || !syntheticWorkbenchReady) {
       return;
     }
+    if (
+      currentOnboardingProgressRuntime.status === "ready" &&
+      onboardingCompletedCount < caseProofOnboardingSteps.length
+    ) {
+      setActiveModulePhase("start");
+      openModuleSection("caseproof-getting-started");
+      return;
+    }
+    if (
+      currentOnboardingProgressRuntime.status === "ready" &&
+      onboardingCompletedCount === caseProofOnboardingSteps.length &&
+      syntheticTrialReviewQueue
+    ) {
+      continueWorkspacePacketReview();
+      return;
+    }
+    if (
+      currentOnboardingProgressRuntime.status === "ready" &&
+      onboardingCompletedCount === caseProofOnboardingSteps.length
+    ) {
+      return;
+    }
+    if (currentOnboardingProgressRuntime.status !== "unavailable") {
+      return;
+    }
     openDemoFromEntryCue();
   };
   const resetSyntheticTrialWorkspace = async () => {
@@ -5183,10 +5235,10 @@ export function CaseProofPage({
                 <button
                   type="button"
                   onClick={continueSyntheticTrialWorkspace}
-                  disabled={trialWorkspaceRuntimeBusy}
+                  disabled={workspaceContinuation.disabled}
                 >
                   <Play size={17} />
-                  Continue workspace
+                  {workspaceContinuation.label}
                 </button>
               ) : null}
               {syntheticStagingRehearsalEnabled ? (
@@ -6177,6 +6229,53 @@ export function CaseProofPage({
             <span id="caseproof-onboarding-status" className="caseproof-onboarding-status">
               {onboardingProgressBusy ? "Saving backend progress..." : onboardingChecklistStatus.label}
             </span>
+            {onboardingCompletedCount === caseProofOnboardingSteps.length ? (
+              <div
+                className="caseproof-onboarding-handoff"
+                role="region"
+                aria-label="Onboarding to packet review handoff"
+              >
+                <div>
+                  <span>Next trial step</span>
+                  <strong>
+                    {syntheticTrialReviewQueue?.allPacketsRecorded
+                      ? "Review the workspace readout"
+                      : syntheticTrialReviewQueue && nextTrialReviewPacket && nextTrialReviewCheckpointLabel
+                        ? `${nextTrialReviewPacket.packetLabel} | ${nextTrialReviewCheckpointLabel}`
+                        : "Packet review progress unavailable"}
+                  </strong>
+                  <p>
+                    {syntheticTrialReviewQueue?.allPacketsRecorded
+                      ? "All fixed packet checkpoints are recorded. Open the derived readout without creating completion or approval state."
+                      : syntheticTrialReviewQueue
+                        ? "The checklist is recorded. Continue to the first missing packet checkpoint without changing saved review state."
+                        : "The complete actor-scoped three-packet review state could not be verified, so no fallback packet is opened."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={continueWorkspacePacketReview}
+                  disabled={!syntheticTrialReviewQueue}
+                >
+                  {syntheticTrialReviewQueue?.allPacketsRecorded ? (
+                    <FolderOpen size={17} aria-hidden="true" />
+                  ) : (
+                    <Play size={17} aria-hidden="true" />
+                  )}
+                  {syntheticTrialReviewQueue?.allPacketsRecorded
+                    ? "Open Trial Readout"
+                    : syntheticTrialReviewQueue
+                      ? `${canManageTrialWorkspace ? "Continue" : "View"} ${
+                          nextTrialReviewPacket?.packetLabel ?? "next packet"
+                        }`
+                      : "Review progress unavailable"}
+                </button>
+                <small>
+                  Navigation only. Onboarding and packet review remain separate actor-scoped records; no answer,
+                  decision, route, send, staging, or pilot state is created.
+                </small>
+              </div>
+            ) : null}
           </div>
           <div className="caseproof-getting-started-context">
             <h3>Readiness Context</h3>

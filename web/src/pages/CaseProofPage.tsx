@@ -53,6 +53,7 @@ import {
 } from "../domain/caseProofSyntheticTrialWorkbench";
 import { deriveCaseProofSyntheticTrialReviewQueue } from "../domain/caseProofSyntheticTrialReviewQueue";
 import { deriveCaseProofSyntheticTrialReportBackReadout } from "../domain/caseProofSyntheticTrialReportBackReadout";
+import { deriveCaseProofSyntheticTrialFollowUpWorklist } from "../domain/caseProofSyntheticTrialFollowUpWorklist";
 import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../domain/caseProofSyntheticTrialWorkspaceReadout";
 import {
   createSyntheticCaseProofTrialWorkspaceDraft,
@@ -1181,6 +1182,18 @@ export function CaseProofPage({
       ? deriveCaseProofSyntheticTrialReportBackReadout(
           currentReportBackRuntime.reportBack,
           currentTrialWorkspaceRuntime.workspace.workspaceId
+        )
+      : null;
+  const trialFollowUpWorklist =
+    currentTrialWorkspaceRuntime.status === "ready" &&
+    currentReportBackRuntime.status === "ready" &&
+    actorScopedTrialCaseSummariesRuntime.status === "ready" &&
+    actorScopedTrialReviewProgressRuntime.status === "ready"
+      ? deriveCaseProofSyntheticTrialFollowUpWorklist(
+          currentReportBackRuntime.reportBack,
+          currentTrialWorkspaceRuntime.workspace.workspaceId,
+          actorScopedTrialCaseSummariesRuntime.summaries,
+          actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
   const reportBackControlsDisabled =
@@ -4239,6 +4252,25 @@ export function CaseProofPage({
     selectSyntheticTrialPacket(packetLabel);
     setActiveModulePhase("demo");
     openModuleSection("caseproof-case-packets");
+  };
+  const openTrialFollowUpWorkItem = (itemKey: keyof CaseProofSyntheticTrialReportBackChoices) => {
+    if (
+      !trialFollowUpWorklist ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      trialFollowUpWorklist.workspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId
+    ) {
+      return;
+    }
+    const item = trialFollowUpWorklist.items.find((candidate) => candidate.key === itemKey);
+    const packet = item ? syntheticTrialWorkspaceReadout?.packets[item.packetDisplayOrder - 1] : null;
+    if (!item || !packet || packet.packetLabel !== item.packetLabel) {
+      return;
+    }
+
+    setSyntheticWorkbenchFilter("all");
+    selectSyntheticTrialPacket(item.packetLabel);
+    setActiveModulePhase(item.phase);
+    openModuleSection(item.targetId);
   };
   const continueWorkspaceReadout = () => {
     if (!syntheticTrialWorkspaceReadout) {
@@ -7694,6 +7726,56 @@ export function CaseProofPage({
                   </div>
                 ))}
               </div>
+              {trialFollowUpWorklist ? (
+                <div
+                  className="caseproof-trial-follow-up-worklist"
+                  role="region"
+                  aria-label="Saved trial follow-up worklist"
+                >
+                  <div className="caseproof-trial-follow-up-worklist-heading">
+                    <div>
+                      <span>Derived from saved choices</span>
+                      <h4>Follow-up worklist</h4>
+                    </div>
+                    <StatusPill tone={trialFollowUpWorklist.openItemCount > 0 ? "warn" : "good"}>
+                      {trialFollowUpWorklist.statusLabel}
+                    </StatusPill>
+                  </div>
+                  {trialFollowUpWorklist.items.length > 0 ? (
+                    <div
+                      className="caseproof-trial-follow-up-worklist-items"
+                      role="list"
+                      aria-label="Saved trial follow-up items"
+                    >
+                      {trialFollowUpWorklist.items.map((item) => (
+                        <div className="caseproof-trial-follow-up-worklist-item" role="listitem" key={item.key}>
+                          <div>
+                            <span>{item.choiceLabel}</span>
+                            <strong>{item.label}</strong>
+                            <p>{item.detail}</p>
+                            <small>{item.packetLabel}</small>
+                          </div>
+                          <button type="button" onClick={() => openTrialFollowUpWorkItem(item.key)}>
+                            <ChevronRight size={17} />
+                            {item.actionLabel}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="caseproof-trial-follow-up-worklist-empty">
+                      <strong>No open follow-up items</strong>
+                      <span>
+                        All five saved evaluator categories are clear. This does not grant approval or start staging.
+                      </span>
+                    </div>
+                  )}
+                  <small>
+                    Navigation only. Opening an item changes no saved report-back choice, review checkpoint, approval,
+                    route, send, staging, or production state.
+                  </small>
+                </div>
+              ) : null}
               <div className="caseproof-report-back-readout-action">
                 <div>
                   <span>Next safe question</span>

@@ -1966,6 +1966,82 @@ label {
   border-bottom: 1px solid var(--ccm-divider);
 }
 
+.caseproof-trial-follow-up-worklist {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-trial-follow-up-worklist-heading,
+.caseproof-trial-follow-up-worklist-item {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.caseproof-trial-follow-up-worklist-heading > div,
+.caseproof-trial-follow-up-worklist-item > div,
+.caseproof-trial-follow-up-worklist-empty {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-trial-follow-up-worklist-heading h4,
+.caseproof-trial-follow-up-worklist-item p {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.caseproof-trial-follow-up-worklist-heading h4 {
+  font-size: 0.95rem;
+}
+
+.caseproof-trial-follow-up-worklist-heading span,
+.caseproof-trial-follow-up-worklist-item span,
+.caseproof-trial-follow-up-worklist-item small,
+.caseproof-trial-follow-up-worklist > small,
+.caseproof-trial-follow-up-worklist-empty span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+}
+
+.caseproof-trial-follow-up-worklist-items {
+  min-width: 0;
+  display: grid;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-trial-follow-up-worklist-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ccm-divider);
+}
+
+.caseproof-trial-follow-up-worklist-item p,
+.caseproof-trial-follow-up-worklist-item strong,
+.caseproof-trial-follow-up-worklist-empty span,
+.caseproof-trial-follow-up-worklist > small {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-trial-follow-up-worklist-item button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: normal;
+}
+
+.caseproof-trial-follow-up-worklist-empty {
+  padding-left: 12px;
+  border-left: 3px solid var(--ccm-success);
+}
+
 .caseproof-report-back-readout-action {
   align-items: center;
 }
@@ -4973,8 +5049,11 @@ textarea {
   .caseproof-workspace-trial-readout-heading,
   .caseproof-workspace-trial-readout-action,
   .caseproof-report-back-readout-heading,
-  .caseproof-report-back-readout-action {
+  .caseproof-report-back-readout-action,
+  .caseproof-trial-follow-up-worklist-heading,
+  .caseproof-trial-follow-up-worklist-item {
     display: grid;
+    grid-template-columns: 1fr;
   }
 
   .caseproof-workspace-trial-readout-facts,
@@ -4984,7 +5063,8 @@ textarea {
   }
 
   .caseproof-workspace-trial-readout-action .primary-button,
-  .caseproof-report-back-readout-action .primary-button {
+  .caseproof-report-back-readout-action .primary-button,
+  .caseproof-trial-follow-up-worklist-item button {
     width: 100%;
   }
 

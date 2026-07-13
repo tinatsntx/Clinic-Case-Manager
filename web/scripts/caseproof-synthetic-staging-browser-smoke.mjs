@@ -81,7 +81,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "persisted packet review reload and resume",
       "workspace review queue progress and continuation",
       "synthetic workspace Trial Readout",
-      "persisted fixed-choice trial report-back reload and readout synthesis",
+      "persisted report-back readout synthesis and follow-up action",
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile operator actor-scoped workbench",
@@ -707,11 +707,11 @@ async function runOperatorJourney(page, stage) {
     const reportBack = await openTrialReportBack(page);
     await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
     const reportBackChoices = [
-      ["Synthetic workflow entry", "Clear"],
+      ["Synthetic workflow entry", "Needs follow-up"],
       ["Packet evidence", "Needs follow-up"],
-      ["Missing-information cue", "Clear"],
-      ["Route and owner posture", "Clear"],
-      ["Trial readout", "Clear"]
+      ["Missing-information cue", "Needs follow-up"],
+      ["Route and owner posture", "Needs follow-up"],
+      ["Trial readout", "Needs follow-up"]
     ];
     for (const [prompt, choice] of reportBackChoices) {
       await reportBack
@@ -721,7 +721,7 @@ async function runOperatorJourney(page, stage) {
     }
     await waitForVisible(reportBack.getByText("Complete", { exact: true }));
     await waitForVisible(
-      reportBack.getByText("What needs follow-up about packet evidence?", { exact: true })
+      reportBack.getByText("What needs follow-up about the synthetic workflow entry?", { exact: true })
     );
     const saveReportBack = reportBack.getByRole("button", { name: "Save report-back", exact: true });
     await (await waitForEnabled(saveReportBack)).click();
@@ -750,19 +750,19 @@ async function runOperatorJourney(page, stage) {
       );
     }
     await waitForVisible(
-      reloadedReportBack.getByText("What needs follow-up about packet evidence?", { exact: true })
+      reloadedReportBack.getByText("What needs follow-up about the synthetic workflow entry?", { exact: true })
     );
     stage.value = "persisted trial report-back synthesis";
     const reportBackSynthesis = page.getByRole("region", {
       name: "Saved trial report-back synthesis",
       exact: true
     });
-    await waitForVisible(reportBackSynthesis.getByText("1 needs follow-up", { exact: true }));
+    await waitForVisible(reportBackSynthesis.getByText("5 need follow-up", { exact: true }));
     const synthesisTotals = reportBackSynthesis.getByLabel("Saved report-back totals", { exact: true });
     for (const [label, value] of [
       ["Answered", "5 of 5"],
-      ["Clear", "4"],
-      ["Needs follow-up", "1"],
+      ["Clear", "0"],
+      ["Needs follow-up", "5"],
       ["Unanswered", "0"]
     ]) {
       await waitForVisible(
@@ -774,14 +774,23 @@ async function runOperatorJourney(page, stage) {
       exact: true
     });
     assert.equal(await synthesisCategories.getByRole("listitem").count(), 5);
-    await waitForVisible(
-      synthesisCategories
-        .getByRole("listitem")
-        .filter({ hasText: "Packet evidence" })
-        .getByText("Needs follow-up", { exact: true })
+    assert.equal(
+      await synthesisCategories.getByText("Needs follow-up", { exact: true }).count(),
+      5,
+      "Saved report-back synthesis did not show all five follow-up categories."
     );
     await waitForVisible(
-      reportBackSynthesis.getByText("What needs follow-up about packet evidence?", { exact: true })
+      reportBackSynthesis.getByText("What needs follow-up about the synthetic workflow entry?", { exact: true })
+    );
+    const followUpWorklist = reportBackSynthesis.getByRole("region", {
+      name: "Saved trial follow-up worklist",
+      exact: true
+    });
+    await waitForVisible(followUpWorklist.getByText("5 open items", { exact: true }));
+    assert.equal(
+      await followUpWorklist.getByRole("list", { name: "Saved trial follow-up items", exact: true }).getByRole("listitem").count(),
+      5,
+      "Saved report-back did not produce the exact five bounded follow-up items."
     );
     const desktopViewport = page.viewportSize();
     assert.ok(desktopViewport, "Browser viewport was unavailable before narrow synthesis proof.");
@@ -789,6 +798,36 @@ async function runOperatorJourney(page, stage) {
     await page.setViewportSize({ width: 320, height: desktopViewport.height });
     await assertNoHorizontalOverflow(page);
     await assertNoHorizontalOverflow(page, reportBackSynthesis);
+    await assertNoHorizontalOverflow(page, followUpWorklist);
+    const reviewNavigator = page.getByRole("region", { name: "CaseProof module sections" });
+    for (const [actionLabel, targetLabel, packetLabel] of [
+      ["Review workflow entry", "CaseProof synthetic trial workbench", "SYN-TRIAL-001"],
+      ["Review packet evidence", "CaseProof case packets section", "SYN-TRIAL-001"],
+      ["Review missing information", "CaseProof missing info section", "SYN-TRIAL-001"],
+      ["Review route and owner posture", "CaseProof external exchange drafts section", "SYN-TRIAL-002"],
+      ["Review trial readout", "CaseProof trial readout section", "SYN-TRIAL-003"]
+    ]) {
+      await followUpWorklist.getByRole("button", { name: actionLabel, exact: true }).click();
+      const target = page.getByRole("region", { name: targetLabel, exact: true });
+      await waitForVisible(target);
+      assert.equal(
+        await target.evaluate((element) => element === document.activeElement),
+        true,
+        `${actionLabel} did not focus ${targetLabel}.`
+      );
+      assert.equal(
+        await page
+          .getByLabel("Synthetic demo packet inbox", { exact: true })
+          .getByRole("button", { name: `Open ${packetLabel}`, exact: true })
+          .getAttribute("aria-pressed"),
+        "true",
+        `${actionLabel} did not select ${packetLabel}.`
+      );
+      await assertNoHorizontalOverflow(page, target);
+      await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
+      await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
+      await waitForVisible(reportBackSynthesis);
+    }
     const synthesisContinuation = reportBackSynthesis.getByRole("button", {
       name: "Open Trial Readiness Questions",
       exact: true

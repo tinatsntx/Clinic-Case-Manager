@@ -16,6 +16,13 @@ const ONBOARDING_LABELS = [
   "Review closed actions",
   "Identify next safe action"
 ];
+const REPORT_BACK_PROMPT_LABELS = [
+  "Synthetic workflow entry",
+  "Packet evidence",
+  "Missing-information cue",
+  "Route and owner posture",
+  "Trial readout"
+];
 const REVIEW_CHECKPOINT_LABELS = [
   "intake",
   "packet evidence",
@@ -161,7 +168,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "persisted report-back readout synthesis and follow-up action",
       "session-only all-clear self-guided evaluation",
       "owner-reviewed internal manual-code invitation lifecycle",
-      "distinct synthetic operator participant join and persisted workspace",
+      "distinct synthetic operator participant join and full persisted trial at 320px",
       "participant owner-control boundary at 320px",
       "same-actor viewer all-clear evaluation at 320px",
       "evaluation progress semantics and no-side-effect proof",
@@ -248,6 +255,18 @@ async function runNavigationOnlyAction(page, action, target, assertionLabel) {
 }
 
 async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
+  const packetControl = page.getByRole("button", { name: `Open ${packetLabel}`, exact: true });
+  await waitForVisible(packetControl);
+  assert.equal(
+    await packetControl.getAttribute("aria-pressed"),
+    "true",
+    `${packetLabel} was not the selected packet before its checkpoints were recorded.`
+  );
+  await waitForVisible(
+    page
+      .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
+      .getByText(`Selected workspace summary | ${packetLabel}`, { exact: true })
+  );
   const guidedReview = page.getByRole("region", {
     name: "Guided synthetic packet review",
     exact: true
@@ -1497,6 +1516,13 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
 
 async function runParticipantInvitationJourney(page, stage, claimCode) {
   requireSyntheticTrialClaimCode(claimCode, "Participant claim input was unavailable.");
+  const participantMutationRequests = [];
+  const recordParticipantMutation = (request) => {
+    if (!isBrowserMutation(request)) return;
+    const url = new URL(request.url());
+    participantMutationRequests.push(`${request.method()} ${url.pathname}`);
+  };
+  page.on("request", recordParticipantMutation);
   stage.value = "distinct synthetic operator participant sign-in";
   await signIn(page, "operator", "viewer");
   await openCaseProof(page, stage);
@@ -1542,15 +1568,8 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     0,
     "The participant workspace detail exposed a competing create action."
   );
-  const claimMutationRequests = [];
-  const recordClaimMutation = (request) => {
-    if (!isBrowserMutation(request)) return;
-    const url = new URL(request.url());
-    claimMutationRequests.push(`${request.method()} ${url.pathname}`);
-  };
-  page.on("request", recordClaimMutation);
-
   stage.value = "participant malformed manual-code validation";
+  const malformedClaimMutationStart = participantMutationRequests.length;
   await joinEntry.getByLabel("Synthetic trial code", { exact: true }).fill("not-a-claim-code");
   await joinEntry.getByRole("button", { name: "Join workspace", exact: true }).click();
   await waitForVisible(
@@ -1559,11 +1578,16 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
       { exact: true }
     )
   );
-  assert.deepEqual(claimMutationRequests, [], "Malformed claim input reached a mutation route.");
+  assert.deepEqual(
+    participantMutationRequests.slice(malformedClaimMutationStart),
+    [],
+    "Malformed claim input reached a mutation route."
+  );
   await waitForVisible(workspace.getByText("Ready to create or join", { exact: true }));
   await waitForVisible(joinEntry);
 
   stage.value = "distinct participant manual-code join";
+  const validClaimMutationStart = participantMutationRequests.length;
   const joinUrlBeforeMutation = page.url();
   const joinHistoryStateBeforeMutation = await page.evaluate(() => window.history.state);
   await joinEntry.getByLabel("Synthetic trial code", { exact: true }).fill(claimCode);
@@ -1575,11 +1599,10 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   stage.value = "participant Getting Started visibility after join";
   await waitForVisible(gettingStarted.getByRole("heading", { name: "Getting Started", exact: true }));
   assert.deepEqual(
-    claimMutationRequests,
+    participantMutationRequests.slice(validClaimMutationStart),
     ["POST /v1/caseproof/synthetic-trial-invitations/accept"],
     "The valid participant claim used a mutation outside the exact accept route."
   );
-  page.off("request", recordClaimMutation);
   assert.equal(page.url(), joinUrlBeforeMutation, "The one-time participant claim changed the browser URL.");
   assert.deepEqual(
     await page.evaluate(() => window.history.state),
@@ -1664,6 +1687,156 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     await reloadedOnboarding.getByRole("checkbox", { name: ONBOARDING_LABELS[0], exact: true }).isChecked(),
     true,
     "Participant onboarding state was not restored after reload."
+  );
+
+  stage.value = "participant completes independent onboarding at 320px";
+  for (let index = 1; index < ONBOARDING_LABELS.length; index += 1) {
+    const checkbox = reloadedOnboarding.getByRole("checkbox", {
+      name: ONBOARDING_LABELS[index],
+      exact: true
+    });
+    await waitForEnabled(checkbox);
+    if (!(await checkbox.isChecked())) await checkbox.click();
+    await waitForVisible(reloadedOnboarding.getByText(`${index + 1} of 4 complete`, { exact: true }));
+  }
+
+  const reviewQueue = page.getByRole("region", {
+    name: "Synthetic workspace packet review progress",
+    exact: true
+  });
+  await waitForVisible(reviewQueue.getByText("0 of 15 recorded", { exact: true }));
+  await waitForVisible(reviewQueue.getByText("0 of 3 fully reviewed", { exact: true }));
+  const guidedReview = page.getByRole("region", {
+    name: "Guided synthetic packet review",
+    exact: true
+  });
+  const firstCheckpointHeading = guidedReview.getByRole("heading", {
+    name: "Confirm the synthetic clinic, lab, case type, and intake stage.",
+    exact: true
+  });
+  await runNavigationOnlyAction(
+    page,
+    trialEntry.getByRole("button", { name: "Continue packet review", exact: true }),
+    firstCheckpointHeading,
+    "Participant continue packet review"
+  );
+
+  const participantReviewMutationPathByPacket = {};
+  for (const [index, packetLabel] of ["SYN-TRIAL-001", "SYN-TRIAL-002", "SYN-TRIAL-003"].entries()) {
+    stage.value = `participant completes ${packetLabel} review at 320px`;
+    const packetReviewMutationStart = participantMutationRequests.length;
+    await recordAllSelectedPacketCheckpoints(page, stage, packetLabel);
+    const packetReviewMutations = participantMutationRequests.slice(packetReviewMutationStart);
+    assert.equal(
+      packetReviewMutations.length,
+      REVIEW_CHECKPOINT_LABELS.length,
+      `${packetLabel} did not issue exactly five checkpoint mutations.`
+    );
+    assert.equal(
+      packetReviewMutations.every((signature) => ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)),
+      true,
+      `${packetLabel} issued a mutation outside its review-progress endpoint.`
+    );
+    assert.equal(
+      new Set(packetReviewMutations).size,
+      1,
+      `${packetLabel} wrote checkpoints to more than one review-progress record.`
+    );
+    participantReviewMutationPathByPacket[packetLabel] = packetReviewMutations[0];
+    await waitForVisible(reviewQueue.getByText(`${(index + 1) * 5} of 15 recorded`, { exact: true }));
+    await waitForVisible(reviewQueue.getByText(`${index + 1} of 3 fully reviewed`, { exact: true }));
+    const nextPacketLabel = ["SYN-TRIAL-002", "SYN-TRIAL-003"][index];
+    if (nextPacketLabel) {
+      await reviewQueue.getByRole("button", { name: `Continue ${nextPacketLabel}`, exact: true }).click();
+      await waitForVisible(guidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
+    }
+  }
+  assert.equal(
+    new Set(Object.values(participantReviewMutationPathByPacket)).size,
+    3,
+    "The distinct participant did not write five checkpoints to three distinct packet records."
+  );
+
+  stage.value = "participant saves independent all-clear report-back at 320px";
+  const reportBack = page.getByRole("region", {
+    name: "CaseProof trial report-back checklist",
+    exact: true
+  });
+  await runNavigationOnlyAction(
+    page,
+    trialEntry.getByRole("button", { name: /^(?:Continue report-back|Review report-back status)$/u }),
+    reportBack,
+    "Participant report-back continuation"
+  );
+  await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
+  for (const prompt of REPORT_BACK_PROMPT_LABELS) {
+    await reportBack
+      .getByRole("group", { name: prompt, exact: true })
+      .getByRole("radio", { name: "Clear", exact: true })
+      .click();
+  }
+  const saveReportBack = reportBack.getByRole("button", { name: "Save report-back", exact: true });
+  await (await waitForEnabled(saveReportBack)).click();
+  await waitForVisible(reportBack.getByText(/Synthetic report-back choices were saved\./u));
+  const reportBackSynthesis = page.getByRole("region", {
+    name: "Saved trial report-back synthesis",
+    exact: true
+  });
+  const followUpWorklist = reportBackSynthesis.getByRole("region", {
+    name: "Saved trial follow-up worklist",
+    exact: true
+  });
+  await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
+  await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
+  assert.equal(
+    await followUpWorklist.getByRole("list", { name: "Saved trial follow-up items", exact: true }).count(),
+    0,
+    "The distinct participant all-clear report-back retained an open follow-up list."
+  );
+
+  stage.value = "participant reloads completed persisted trial at 320px";
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+  await openCaseProof(page, stage);
+  const reloadedReportBack = await openTrialReportBack(page);
+  await waitForVisible(reloadedReportBack.getByText("Complete", { exact: true }));
+  for (const prompt of REPORT_BACK_PROMPT_LABELS) {
+    assert.equal(
+      await reloadedReportBack
+        .getByRole("group", { name: prompt, exact: true })
+        .getByRole("radio", { name: "Clear", exact: true })
+        .isChecked(),
+      true,
+      `${prompt} participant report-back choice was not restored after reload.`
+    );
+  }
+  await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
+  await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
+  await runSelfGuidedEvaluation(page, stage, "as a distinct participant at 320px");
+  stage.value = "participant completed primary trial entry at 320px";
+  await waitForVisible(trialEntry.getByRole("heading", { name: "Open your Trial Readout", exact: true }));
+  await waitForVisible(trialEntry.getByRole("button", { name: "Open Trial Readout", exact: true }));
+  assert.equal(await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(), 0);
+  assert.equal(await workspace.getByRole("button", { name: "Claim handoff", exact: true }).count(), 0);
+  assert.equal(await page.getByText(/^CPTRIAL-/u).count(), 0);
+  page.off("request", recordParticipantMutation);
+  const participantMutationCounts = participantMutationRequests.reduce((counts, signature) => {
+    const normalizedSignature = ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)
+      ? "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"
+      : signature;
+    counts[normalizedSignature] = (counts[normalizedSignature] ?? 0) + 1;
+    return counts;
+  }, {});
+  assert.deepEqual(
+    participantMutationCounts,
+    {
+      "POST /synthetic-oidc/token": 1,
+      "POST /v1/caseproof/synthetic-trial-invitations/accept": 1,
+      "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
+      "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
+      "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1
+    },
+    "The distinct participant lifecycle used an unexpected mutation route or count."
   );
 
   stage.value = "participant owner-control boundary at 320px";

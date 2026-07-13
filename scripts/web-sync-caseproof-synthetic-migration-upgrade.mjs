@@ -29,8 +29,8 @@ const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
   columns: "66d8dfbe901ff59c0c3cf6f13a78563ee316d1f83433fbc52aa5517f4034daea",
-  constraints: "9e574d5ab19d19d371f78964da004152d1cf165c9fc4b6f1e2ce07fb5a86c337",
-  indexes: "79ea36bc39c47361d061a4bcfb11284e17b671d8ef57ae4776091f42455c96e3",
+  constraints: "89ed54742fa1aa5df72abdd3ce56690409fbf681fea917aa471ccbcd2c40c578",
+  indexes: "00afd69aa59b47d88afce7803e9c01d9d89d7bceea98fd3440658718df4b351d",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
   owners: "e4ceb37204c50ca42b1e456f0f2587716246f7b171e36f7b26f1d88434f482d0"
 });

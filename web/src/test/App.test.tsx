@@ -1405,7 +1405,11 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(1));
     expect(within(readiness).getByText("No scopes")).toBeInTheDocument();
 
-    await userEvent.click(within(workbench).getByRole("button", { name: "Create synthetic workspace" }));
+    await userEvent.click(
+      within(screen.getByRole("region", { name: "CaseProof demo start" })).getByRole("button", {
+        name: "Create synthetic workspace"
+      })
+    );
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(2));
     expect(within(readiness).getByText("1 active")).toBeInTheDocument();
     expect(within(workbench).getByRole("button", { name: "Reset workspace" })).toBeInTheDocument();
@@ -1498,38 +1502,23 @@ describe("Clinic Case Manager web app", () => {
 
     const workbench = within(mainSurface).getByRole("region", { name: "CaseProof synthetic trial workbench" });
     expect(within(workbench).getByRole("heading", { name: "Synthetic Trial Workbench" })).toBeInTheDocument();
-    expect(within(workbench).getByText("3 demo packets")).toBeInTheDocument();
+    expect(within(workbench).getByText("0 demo packets")).toBeInTheDocument();
     expect(within(workbench).getByText("Disabled")).toBeInTheDocument();
     const packetFilters = within(workbench).getByRole("group", { name: "Synthetic packet filters" });
     expect(within(packetFilters).getAllByRole("button")).toHaveLength(4);
-    expect(within(packetFilters).getByRole("button", { name: "All 3" })).toHaveAttribute("aria-pressed", "true");
-    const inbox = within(workbench).getByLabelText("Synthetic demo packet inbox");
-    expect(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-001" })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    expect(within(inbox).getByRole("button", { name: "Open SYN-TRIAL-002" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
-    const selectedPacketDetail = within(workbench).getByRole("region", {
-      name: "Selected synthetic packet detail"
-    });
-    expect(
-      within(selectedPacketDetail).getByRole("heading", { name: "Demo crown readiness review" })
-    ).toBeInTheDocument();
-    expect(within(selectedPacketDetail).getByText("Trial reviewer follow-up")).toBeInTheDocument();
-    expect(within(selectedPacketDetail).getByText("Review the missing-information cue")).toBeInTheDocument();
-    const selectedPacketJourney = within(selectedPacketDetail).getByLabelText("Selected packet journey");
-    expect(within(selectedPacketJourney).getByRole("heading", { name: "Packet journey" })).toBeInTheDocument();
-    expect(within(selectedPacketJourney).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(packetFilters).getByRole("button", { name: "All 0" })).toHaveAttribute("aria-pressed", "true");
+    within(packetFilters).getAllByRole("button").forEach((filter) => expect(filter).toBeDisabled());
+    expect(within(workbench).queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument();
+    expect(within(workbench).queryByRole("region", { name: "Selected synthetic packet detail" })).not.toBeInTheDocument();
+    expect(within(workbench).getByText("Demo packet inbox closed")).toBeInTheDocument();
     const workspacePreview = within(workbench).getByRole("region", {
       name: "Synthetic trial workspace draft"
     });
-    expect(within(workspacePreview).getByText("Synthetic Lab Alpha")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Workspace summaries unavailable")).toBeInTheDocument();
+    expect(within(workspacePreview).getByText("Fail closed")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
-    expect(within(workspacePreview).getByRole("button", { name: "Prepare entry preview" })).toBeInTheDocument();
+    expect(within(workspacePreview).queryByRole("button", { name: "Prepare entry preview" })).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("button", { name: "Begin guided demo" })).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workbench).queryByRole("textbox")).not.toBeInTheDocument();
@@ -2316,13 +2305,20 @@ describe("Clinic Case Manager web app", () => {
     });
     expect(within(trialReadoutSurface).getByRole("heading", { name: "Demo Progress" })).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Selected packet")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("SYN-TRIAL-001")).toBeInTheDocument();
+    expect(
+      within(trialReadoutSurface).getByText("Actor and workspace scope could not be verified.")
+    ).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Review status")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Needs information")).toBeInTheDocument();
+    expect(
+      within(trialReadoutSurface).getByText("No selected-case review status is available.")
+    ).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Route posture")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Waiting for missing information")).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getByText("No fallback route posture is shown.")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Next safe action")).toBeInTheDocument();
-    expect(within(trialReadoutSurface).getByText("Trial reviewer follow-up")).toBeInTheDocument();
+    expect(
+      within(trialReadoutSurface).getByText("No action is suggested from unverified evidence.")
+    ).toBeInTheDocument();
+    expect(within(trialReadoutSurface).getAllByText("Unavailable").length).toBeGreaterThanOrEqual(4);
     expect(within(trialReadoutSurface).getByRole("heading", { name: "Owner Follow-Up" })).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Owner follow-up")).toBeInTheDocument();
     expect(within(trialReadoutSurface).getByText("Human-owned")).toBeInTheDocument();
@@ -3127,7 +3123,11 @@ describe("Clinic Case Manager web app", () => {
       within(casePacketEvidencePreview).getByRole("heading", { name: "Case Packet Evidence Preview" })
     ).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByText("Selected packet")).toBeInTheDocument();
-    expect(within(casePacketEvidencePreview).getByText("SYN-TRIAL-001")).toBeInTheDocument();
+    expect(
+      within(casePacketEvidencePreview).getByText(
+        "Actor and workspace scope could not be verified, so no packet evidence is shown."
+      )
+    ).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByText("Minimized facts")).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByText("Requirement proof")).toBeInTheDocument();
     expect(within(casePacketEvidencePreview).getByText("Human review cue")).toBeInTheDocument();
@@ -3145,16 +3145,19 @@ describe("Clinic Case Manager web app", () => {
     expect(within(casePacketEvidencePreview).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(casePacketEvidencePreview).queryByRole("combobox")).not.toBeInTheDocument();
     expect(casePacketEvidencePreview.querySelector("a,button,input,select,textarea,form")).toBeNull();
-    expect(within(casePackets).getByText("Selected scenario")).toBeInTheDocument();
-    expect(within(casePackets).getAllByText("Case type")).toHaveLength(2);
-    expect(within(casePackets).getByText("Crown", { exact: true })).toBeInTheDocument();
-    expect(within(casePackets).getByText("Packet readiness")).toBeInTheDocument();
+    expect(within(casePackets).getAllByText("Selected packet").length).toBeGreaterThanOrEqual(2);
+    expect(within(casePackets).getAllByText("Unavailable").length).toBeGreaterThanOrEqual(4);
+    expect(
+      within(casePackets).getByText("No fallback packet facts are shown when actor or workspace scope cannot be verified.")
+    ).toBeInTheDocument();
+    expect(within(casePackets).getByText("No fallback requirement rows are shown.")).toBeInTheDocument();
 
     const missingAndDrafts = within(mainSurface).getByRole("region", { name: "CaseProof missing info and exchange drafts" });
     const missingInfo = within(missingAndDrafts).getByRole("region", { name: "CaseProof missing info section" });
     expect(within(missingInfo).getByRole("heading", { name: "Missing Info" })).toBeInTheDocument();
-    expect(within(missingInfo).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
-    expect(within(missingInfo).getAllByText("Readiness detail needs review").length).toBeGreaterThan(0);
+    expect(within(missingInfo).getAllByText("Selected packet").length).toBeGreaterThan(0);
+    expect(within(missingInfo).getAllByText("Unavailable").length).toBeGreaterThan(0);
+    expect(within(missingInfo).getByText("No fallback missing-information cue is shown.")).toBeInTheDocument();
     expect(within(missingInfo).getByText("Missing-info draft only")).toBeInTheDocument();
     const missingInfoInterpretation = within(missingInfo).getByRole("region", {
       name: "CaseProof missing info interpretation surface"
@@ -3165,7 +3168,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(missingInfoInterpretation).getByText("Selected packet")).toBeInTheDocument();
     expect(within(missingInfoInterpretation).getByText("Missing information")).toBeInTheDocument();
     expect(within(missingInfoInterpretation).getByText("Reviewer action")).toBeInTheDocument();
-    expect(within(missingInfoInterpretation).getByText("Trial reviewer follow-up")).toBeInTheDocument();
+    expect(within(missingInfoInterpretation).getByText("Human-review scope could not be verified.")).toBeInTheDocument();
     expect(within(missingInfoInterpretation).getByText("Next safe action")).toBeInTheDocument();
     expect(
       within(missingInfoInterpretation).getByRole("heading", { name: "Interpretation Boundaries" })
@@ -3186,8 +3189,9 @@ describe("Clinic Case Manager web app", () => {
     expect(missingInfoInterpretation.querySelector("a,button,input,select,textarea,form")).toBeNull();
     const exchangeDrafts = within(missingAndDrafts).getByRole("region", { name: "CaseProof external exchange drafts section" });
     expect(within(exchangeDrafts).getByRole("heading", { name: "External Exchange Drafts" })).toBeInTheDocument();
-    expect(within(exchangeDrafts).getAllByText("SYN-TRIAL-001").length).toBeGreaterThan(0);
-    expect(within(exchangeDrafts).getAllByText("Waiting for missing information").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getAllByText("Selected packet").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getAllByText("Unavailable").length).toBeGreaterThan(0);
+    expect(within(exchangeDrafts).getAllByText("No fallback route posture is shown.").length).toBeGreaterThan(0);
     expect(within(exchangeDrafts).getByText("Human owner")).toBeInTheDocument();
     const exchangeDraftInterpretation = within(exchangeDrafts).getByRole("region", {
       name: "CaseProof external exchange draft interpretation surface"
@@ -3205,7 +3209,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(exchangeDraftInterpretation).getByText("Selected packet")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Route posture")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Reviewer action")).toBeInTheDocument();
-    expect(within(exchangeDraftInterpretation).getByText("Trial reviewer follow-up")).toBeInTheDocument();
+    expect(within(exchangeDraftInterpretation).getByText("Human-review scope could not be verified.")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Next safe action")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Draft state")).toBeInTheDocument();
     expect(within(exchangeDraftInterpretation).getByText("Delivery")).toBeInTheDocument();
@@ -3397,7 +3401,7 @@ describe("Clinic Case Manager web app", () => {
     }
     expect(within(mainSurface).queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(summary).getByRole("button", { name: "Open setup details" })).toBeInTheDocument();
-    expect(within(inbox).getAllByRole("button")).toHaveLength(3);
+    expect(within(mainSurface).queryByLabelText("Synthetic demo packet inbox")).not.toBeInTheDocument();
     expect(within(journeyStages).getAllByRole("button")).toHaveLength(5);
     expect(within(mainSurface).getByRole("button", { name: "Save report-back" })).toBeDisabled();
     expect(

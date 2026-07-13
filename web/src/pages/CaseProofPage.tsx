@@ -8,6 +8,7 @@ import {
   FlaskConical,
   FolderOpen,
   Gauge,
+  KeyRound,
   Play,
   Plus,
   RotateCcw,
@@ -175,7 +176,6 @@ type CaseProofTrialWorkspaceContinuation =
   | { kind: "blocked"; label: string; disabled: true }
   | {
       kind:
-        | "open_demo"
         | "open_onboarding"
         | "continue_packet_review"
         | "open_report_back"
@@ -210,6 +210,8 @@ type CaseProofPrimaryTrialEntry = {
   tone: CaseProofTone;
   disabled: boolean;
 };
+
+type CaseProofTrialWorkspacePath = "create" | "join";
 
 type CaseProofTrialCaseSummaryRuntimeState =
   | {
@@ -778,6 +780,7 @@ export function CaseProofPage({
   const [trialInvitationFeedback, setTrialInvitationFeedback] = useState<string | null>(null);
   const [createdInvitationClaimCode, setCreatedInvitationClaimCode] = useState<string | null>(null);
   const [claimCodeCopyFeedback, setClaimCodeCopyFeedback] = useState<string | null>(null);
+  const [trialWorkspacePath, setTrialWorkspacePath] = useState<CaseProofTrialWorkspacePath>("create");
   const [joinClaimCodeInput, setJoinClaimCodeInput] = useState("");
   const [joinClaimBusy, setJoinClaimBusy] = useState(false);
   const [joinClaimFeedback, setJoinClaimFeedback] = useState<string | null>(null);
@@ -795,6 +798,7 @@ export function CaseProofPage({
     );
   const [trialReviewProgressBusy, setTrialReviewProgressBusy] = useState(false);
   const [trialReviewProgressFeedback, setTrialReviewProgressFeedback] = useState<string | null>(null);
+  const trialWorkspaceLifecycleBusy = trialWorkspaceRuntimeBusy || joinClaimBusy;
   const [syntheticInvitePreview, setSyntheticInvitePreview] =
     useState<CaseProofSyntheticTrialInvitePreview | null>(null);
   const [syntheticInvitePreviewBusy, setSyntheticInvitePreviewBusy] = useState(false);
@@ -869,6 +873,7 @@ export function CaseProofPage({
   const reportBackSaveButtonRef = useRef<HTMLButtonElement>(null);
   const guidedReviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const trialTerminalReadoutRef = useRef<HTMLDivElement>(null);
+  const joinClaimCodeInputRef = useRef<HTMLInputElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
   const [moduleView, setModuleView] = useState<CaseProofModuleView>("guided");
   const [pendingModuleSectionTarget, setPendingModuleSectionTarget] = useState<string | null>(null);
@@ -902,11 +907,7 @@ export function CaseProofPage({
     actorScopedTrialCaseSummariesRuntime.status === "ready"
       ? mapSyntheticCaseProofTrialSummariesToPackets(actorScopedTrialCaseSummariesRuntime.summaries)
       : Object.freeze([]);
-  const fixedLocalSyntheticWorkbenchReady =
-    !trialWorkspaceClient ||
-    (trialWorkspaceRuntimeMatchesCurrentScope &&
-      (currentTrialWorkspaceRuntime.status === "empty" ||
-        currentTrialWorkspaceRuntime.status === "unavailable"));
+  const fixedLocalSyntheticWorkbenchReady = !trialWorkspaceClient;
   const syntheticWorkbenchReady = activeTrialWorkspaceId
     ? actorScopedSyntheticTrialPackets.length === 3
     : fixedLocalSyntheticWorkbenchReady;
@@ -1155,6 +1156,7 @@ export function CaseProofPage({
 
     joinClaimScopeKeyRef.current = joinClaimScopeKey;
     joinClaimGenerationRef.current += 1;
+    setTrialWorkspacePath("create");
     setJoinClaimCodeInput("");
     setJoinClaimBusy(false);
     setJoinClaimFeedback(null);
@@ -1943,7 +1945,7 @@ export function CaseProofPage({
       return { kind: "blocked", label: "Checking trial progress", disabled: true };
     }
     if (currentOnboardingProgressRuntime.status === "unavailable") {
-      return { kind: "open_demo", label: "Continue workspace", disabled: continuationBusy };
+      return { kind: "blocked", label: "Onboarding progress unavailable", disabled: true };
     }
     if (currentOnboardingProgressRuntime.status !== "ready") {
       return { kind: "blocked", label: "Onboarding progress unavailable", disabled: true };
@@ -5144,7 +5146,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !acceptInvitation ||
       !canManageTrialWorkspace ||
-      joinClaimBusy ||
+      trialWorkspaceLifecycleBusy ||
       currentTrialWorkspaceRuntime.status !== "empty"
     ) {
       return;
@@ -5207,7 +5209,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
       !trialWorkspaceRuntimeMatchesCurrentScope ||
-      trialWorkspaceRuntimeBusy
+      trialWorkspaceLifecycleBusy
     ) {
       return;
     }
@@ -5254,9 +5256,6 @@ export function CaseProofPage({
     }
 
     switch (workspaceContinuation.kind) {
-      case "open_demo":
-        openDemoFromEntryCue();
-        return;
       case "open_onboarding":
         setActiveModulePhase("start");
         openModuleSection("caseproof-getting-started");
@@ -6018,6 +6017,16 @@ export function CaseProofPage({
       tone: "neutral"
     };
   })();
+  const canChooseTrialWorkspacePath =
+    currentTrialWorkspaceRuntime.status === "empty" &&
+    canManageTrialWorkspace &&
+    Boolean(trialWorkspaceClient?.acceptCaseProofSyntheticTrialInvitation);
+  const joinTrialWorkspacePathActive = canChooseTrialWorkspacePath && trialWorkspacePath === "join";
+  useEffect(() => {
+    if (joinTrialWorkspacePathActive) {
+      joinClaimCodeInputRef.current?.focus();
+    }
+  }, [joinTrialWorkspacePathActive]);
   const primaryTrialEntry: CaseProofPrimaryTrialEntry = (() => {
     switch (currentTrialWorkspaceRuntime.status) {
       case "loading":
@@ -6064,6 +6073,23 @@ export function CaseProofPage({
             disabled: true
           };
         }
+        if (joinTrialWorkspacePathActive) {
+          return {
+            action: "blocked",
+            eyebrowLabel: "Your trial",
+            title: "Join a synthetic trial workspace",
+            detail:
+              "Enter the one-time manual code from a trial owner to join the same isolated synthetic workspace.",
+            progressLabel: joinClaimBusy ? "Checking code" : "Code required",
+            actionLabel: joinClaimBusy ? "Joining workspace" : "Join workspace",
+            contextLabel: "Access path",
+            contextValue: "Manual claim code",
+            boundaryLabel:
+              "Synthetic data only. No public link, delivery channel, recipient identity, clinic case, upload, route, approval, or send state is created.",
+            tone: "neutral",
+            disabled: true
+          };
+        }
         return {
           action: "create_workspace",
           eyebrowLabel: "Your trial",
@@ -6078,17 +6104,11 @@ export function CaseProofPage({
             trialWorkspaceRuntimeFeedback ??
             "Synthetic data only. Join is manual-code-only with no public link or delivery path, and no clinic case, upload, route, approval, or send state is created.",
           tone: "warn",
-          disabled: trialWorkspaceRuntimeBusy
+          disabled: trialWorkspaceLifecycleBusy
         };
       case "ready": {
         const continuationCopy: { title: string; detail: string; tone: CaseProofTone } = (() => {
           switch (workspaceContinuation.kind) {
-            case "open_demo":
-              return {
-                title: "Continue your synthetic demo",
-                detail: "The persisted onboarding route is unavailable, so continue the fixed local walkthrough without inventing saved progress.",
-                tone: "good"
-              };
             case "open_onboarding":
               return {
                 title: "Continue Getting Started",
@@ -6149,27 +6169,40 @@ export function CaseProofPage({
           contextLabel: "Workspace",
           contextValue: trialWorkspaceRuntimeSummary.status,
           boundaryLabel:
-            workspaceContinuation.kind === "open_demo"
-              ? `${demoEntryStorageLabel}. The fixed local walkthrough creates no saved onboarding, route, approval, or send state.`
-              : trialWorkspaceRuntimeFeedback ??
-                "Actor-scoped synthetic state only. Protected sending, upload, exchange, AI, production, and PHI behavior remains closed.",
+            trialWorkspaceRuntimeFeedback ??
+            "Actor-scoped synthetic state only. Protected sending, upload, exchange, AI, production, and PHI behavior remains closed.",
           tone: continuationCopy.tone,
           disabled: workspaceContinuation.disabled
         };
       }
-      default:
+      case "unavailable":
+        if (!trialWorkspaceClient) {
+          return {
+            action: "open_local_demo",
+            eyebrowLabel: "First visit",
+            title: demoEntry.title,
+            detail: demoEntry.detail,
+            progressLabel: demoEntry.progressLabel,
+            actionLabel: demoEntry.actionLabel,
+            contextLabel: "Demo preset",
+            contextValue: demoEntry.packetLabel,
+            boundaryLabel: `${demoEntryStorageLabel}. No clinic case, invite, route, approval, or send state is created.`,
+            tone: demoEntry.tone,
+            disabled: false
+          };
+        }
         return {
-          action: syntheticWorkbenchReady ? "open_local_demo" : "blocked",
-          eyebrowLabel: "First visit",
-          title: demoEntry.title,
-          detail: demoEntry.detail,
-          progressLabel: demoEntry.progressLabel,
-          actionLabel: demoEntry.actionLabel,
-          contextLabel: "Demo preset",
-          contextValue: demoEntry.packetLabel,
-          boundaryLabel: `${demoEntryStorageLabel}. No clinic case, invite, route, approval, or send state is created.`,
-          tone: demoEntry.tone,
-          disabled: !syntheticWorkbenchReady
+          action: "blocked",
+          eyebrowLabel: "Your trial",
+          title: "Trial workspace unavailable",
+          detail: "The authenticated workspace lifecycle is unavailable, so no local trial fallback is opened.",
+          progressLabel: "Runtime unavailable",
+          actionLabel: "Workspace unavailable",
+          contextLabel: "Workspace",
+          contextValue: trialWorkspaceRuntimeSummary.status,
+          boundaryLabel: "Create, join, local fallback, progress, and workspace actions remain closed until backend scope is verified.",
+          tone: "warn",
+          disabled: true
         };
     }
   })();
@@ -6191,10 +6224,7 @@ export function CaseProofPage({
         return;
     }
   };
-  const showJoinClaimEntry =
-    currentTrialWorkspaceRuntime.status === "empty" &&
-    canManageTrialWorkspace &&
-    Boolean(trialWorkspaceClient?.acceptCaseProofSyntheticTrialInvitation);
+  const showJoinClaimEntry = joinTrialWorkspacePathActive;
   const joinClaimStatusMessage =
     joinClaimFeedback ??
     "Manual code only. No public link, delivery channel, or account switcher is used for this join step.";
@@ -6337,15 +6367,47 @@ export function CaseProofPage({
         </div>
         <div className="caseproof-demo-entry-action">
           <StatusPill tone={primaryTrialEntry.tone}>{primaryTrialEntry.progressLabel}</StatusPill>
-          <button
-            type="button"
-            onClick={activatePrimaryTrialEntry}
-            disabled={primaryTrialEntry.disabled}
-          >
-            <Play size={17} />
-            {primaryTrialEntry.actionLabel}
-          </button>
+          {!joinTrialWorkspacePathActive ? (
+            <button
+              type="button"
+              onClick={activatePrimaryTrialEntry}
+              disabled={primaryTrialEntry.disabled}
+            >
+              <Play size={17} />
+              {primaryTrialEntry.actionLabel}
+            </button>
+          ) : null}
         </div>
+        {canChooseTrialWorkspacePath ? (
+          <div className="caseproof-demo-entry-mode" role="group" aria-label="Trial workspace path">
+            <button
+              type="button"
+              className={trialWorkspacePath === "create" ? "is-active" : ""}
+              aria-pressed={trialWorkspacePath === "create"}
+              disabled={trialWorkspaceLifecycleBusy}
+              onClick={() => {
+                setTrialWorkspacePath("create");
+                setJoinClaimFeedback(null);
+              }}
+            >
+              <Plus size={17} />
+              Create workspace
+            </button>
+            <button
+              type="button"
+              className={trialWorkspacePath === "join" ? "is-active" : ""}
+              aria-pressed={trialWorkspacePath === "join"}
+              disabled={trialWorkspaceLifecycleBusy}
+              onClick={() => {
+                setTrialWorkspacePath("join");
+                setJoinClaimFeedback(null);
+              }}
+            >
+              <KeyRound size={17} />
+              Join with code
+            </button>
+          </div>
+        ) : null}
         <div className="caseproof-demo-entry-facts" aria-label="CaseProof demo start status">
           <div>
             <span>{primaryTrialEntry.contextLabel}</span>
@@ -6361,17 +6423,18 @@ export function CaseProofPage({
           </div>
         </div>
         {showJoinClaimEntry ? (
-          <div className="caseproof-demo-entry-secondary" role="group" aria-label="Join synthetic trial code">
-            <div className="caseproof-demo-entry-secondary-copy">
-              <span>Join internal trial</span>
-              <strong>Use a manual synthetic trial code</strong>
-              <small>Manual code only. No public link, delivery channel, or recipient entry is used here.</small>
-            </div>
-            <div className="caseproof-demo-entry-secondary-form">
+          <div
+            className="caseproof-demo-entry-join"
+            role="group"
+            aria-label="Join synthetic trial code"
+            aria-busy={joinClaimBusy}
+          >
+            <div className="caseproof-demo-entry-join-form">
               <label htmlFor="caseproof-join-claim-code" className="sr-only">
                 Synthetic trial code
               </label>
               <input
+                ref={joinClaimCodeInputRef}
                 id="caseproof-join-claim-code"
                 type="text"
                 inputMode="text"
@@ -6390,14 +6453,18 @@ export function CaseProofPage({
                 }}
                 aria-describedby="caseproof-join-claim-status"
               />
-              <button type="button" onClick={() => void joinSyntheticTrialWithClaimCode()} disabled={joinClaimBusy}>
+              <button
+                type="button"
+                onClick={() => void joinSyntheticTrialWithClaimCode()}
+                disabled={trialWorkspaceLifecycleBusy}
+              >
                 <Play size={17} />
-                {joinClaimBusy ? "Joining code" : "Join with code"}
+                {joinClaimBusy ? "Joining workspace" : "Join workspace"}
               </button>
             </div>
             <p
               id="caseproof-join-claim-status"
-              className="caseproof-demo-entry-secondary-status"
+              className="caseproof-demo-entry-join-status"
               role="status"
               aria-live="polite"
             >
@@ -6542,16 +6609,6 @@ export function CaseProofPage({
               <small>{trialWorkspaceRuntimeFeedback ?? trialWorkspaceRuntimeSummary.detail}</small>
             </div>
             <div className="caseproof-workspace-runtime-actions">
-              {currentTrialWorkspaceRuntime.status === "empty" && canManageTrialWorkspace ? (
-                <button
-                  type="button"
-                  onClick={() => void createSyntheticTrialWorkspace()}
-                  disabled={trialWorkspaceRuntimeBusy}
-                >
-                  <Plus size={17} />
-                  {trialWorkspaceRuntimeBusy ? "Creating workspace" : "Create synthetic workspace"}
-                </button>
-              ) : null}
               {currentTrialWorkspaceRuntime.status === "ready" ? (
                 <button
                   type="button"

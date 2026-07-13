@@ -82,11 +82,36 @@ const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /v1/sync/task-items"
 ]);
 const SYNTHETIC_TRIAL_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
+const SAFE_BROWSER_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const ALLOWED_BROWSER_MUTATIONS = new Set([
+  "POST /synthetic-oidc/token",
+  "POST /v1/caseproof/synthetic-trial-workspace",
+  "DELETE /v1/caseproof/synthetic-trial-workspace",
+  "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress",
+  "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
+  "POST /v1/caseproof/synthetic-trial-workspace/invitation",
+  "DELETE /v1/caseproof/synthetic-trial-workspace/invitation",
+  "POST /v1/caseproof/synthetic-trial-invitations/accept"
+]);
+const ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN =
+  /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/review-progress\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 function isAllowedBrowserUrl(value) {
   const url = new URL(value);
   if (["about:", "blob:", "data:"].includes(url.protocol)) return true;
   return url.origin === SYNTHETIC_STAGING_WEB_URL || url.origin === SYNTHETIC_STAGING_BACKEND_URL;
+}
+
+function isBrowserMutation(request) {
+  return !SAFE_BROWSER_METHODS.has(request.method());
+}
+
+function isAllowedBrowserMutation(request) {
+  if (!isBrowserMutation(request)) return true;
+  const url = new URL(request.url());
+  if (url.origin !== SYNTHETIC_STAGING_BACKEND_URL) return false;
+  const signature = `${request.method()} ${url.pathname}`;
+  return ALLOWED_BROWSER_MUTATIONS.has(signature) || ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature);
 }
 
 function browserResult(ok, checks, failures = []) {
@@ -147,7 +172,8 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "mobile viewer write denial",
       "mobile patient drilldown and linked case",
       "mobile viewer completed primary trial entry",
-      "loopback-only browser network"
+      "loopback-only browser network",
+      "exact synthetic lifecycle mutation allowlist and one-time claim privacy"
     ]
   };
 }
@@ -677,6 +703,23 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(
       trialEntry.getByRole("heading", { name: "Create your synthetic trial workspace", exact: true })
     );
+    assert.equal(
+      await workspace.getByRole("button", { name: "Create synthetic workspace", exact: true }).count(),
+      0,
+      "The workspace detail duplicated the authoritative Trial create action."
+    );
+    const workspacePath = trialEntry.getByRole("group", { name: "Trial workspace path", exact: true });
+    await waitForVisible(workspacePath);
+    assert.equal(
+      await workspacePath.getByRole("button", { name: "Create workspace", exact: true }).getAttribute("aria-pressed"),
+      "true",
+      "The owner Trial front door did not default to workspace creation."
+    );
+    assert.equal(
+      await trialEntry.getByRole("group", { name: "Join synthetic trial code", exact: true }).count(),
+      0,
+      "The manual claim form was visible before the owner selected the join path."
+    );
     const create = trialEntry.getByRole("button", { name: "Create synthetic workspace", exact: true });
     await (await waitForVisible(create)).click();
     workspaceActive = true;
@@ -1003,9 +1046,9 @@ async function runOperatorJourney(page, stage) {
     });
     await runNavigationOnlyAction(
       page,
-      trialEntry.getByRole("button", { name: "Continue report-back", exact: true }),
+      trialEntry.getByRole("button", { name: /^(?:Continue report-back|Review report-back status)$/u }),
       reportBack,
-      "Continue report-back"
+      "Report-back continuation"
     );
     await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
     const reportBackChoices = [
@@ -1458,21 +1501,113 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   await signIn(page, "operator", "viewer");
   await openCaseProof(page, stage);
   const trialEntry = page.getByRole("region", { name: "CaseProof demo start", exact: true });
+  const workspacePath = trialEntry.getByRole("group", { name: "Trial workspace path", exact: true });
+  await waitForVisible(workspacePath);
+  assert.equal(
+    await workspacePath.getByRole("button", { name: "Create workspace", exact: true }).getAttribute("aria-pressed"),
+    "true",
+    "The participant Trial front door did not begin at an explicit path choice."
+  );
+  assert.equal(
+    await workspacePath.getByRole("button", { name: "Join with code", exact: true }).getAttribute("aria-pressed"),
+    "false",
+    "The participant Trial front door exposed Join as selected before the user chose it."
+  );
+  assert.equal(
+    await trialEntry.getByRole("group", { name: "Join synthetic trial code", exact: true }).count(),
+    0,
+    "The participant claim form was visible before Join with code was selected."
+  );
+  await workspacePath.getByRole("button", { name: "Join with code", exact: true }).click();
+  await waitForVisible(
+    trialEntry.getByRole("heading", { name: "Join a synthetic trial workspace", exact: true })
+  );
+  assert.equal(
+    await workspacePath.getByRole("button", { name: "Join with code", exact: true }).getAttribute("aria-pressed"),
+    "true",
+    "The participant Trial front door did not retain the selected join path."
+  );
+  assert.equal(
+    await workspacePath.getByRole("button", { name: "Create workspace", exact: true }).getAttribute("aria-pressed"),
+    "false",
+    "The participant Trial front door retained both paths as selected."
+  );
   const joinEntry = trialEntry.getByRole("group", { name: "Join synthetic trial code", exact: true });
+  await waitForVisible(joinEntry);
+  await waitForFocused(joinEntry.getByLabel("Synthetic trial code", { exact: true }));
+
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  assert.equal(
+    await workspace.getByRole("button", { name: "Create synthetic workspace", exact: true }).count(),
+    0,
+    "The participant workspace detail exposed a competing create action."
+  );
+  const claimMutationRequests = [];
+  const recordClaimMutation = (request) => {
+    if (!isBrowserMutation(request)) return;
+    const url = new URL(request.url());
+    claimMutationRequests.push(`${request.method()} ${url.pathname}`);
+  };
+  page.on("request", recordClaimMutation);
+
+  stage.value = "participant malformed manual-code validation";
+  await joinEntry.getByLabel("Synthetic trial code", { exact: true }).fill("not-a-claim-code");
+  await joinEntry.getByRole("button", { name: "Join workspace", exact: true }).click();
+  await waitForVisible(
+    joinEntry.getByText(
+      "Enter a valid internal synthetic trial code: CPTRIAL- followed by 24 uppercase letters or digits 2-9.",
+      { exact: true }
+    )
+  );
+  assert.deepEqual(claimMutationRequests, [], "Malformed claim input reached a mutation route.");
+  await waitForVisible(workspace.getByText("Ready to create or join", { exact: true }));
   await waitForVisible(joinEntry);
 
   stage.value = "distinct participant manual-code join";
+  const joinUrlBeforeMutation = page.url();
+  const joinHistoryStateBeforeMutation = await page.evaluate(() => window.history.state);
   await joinEntry.getByLabel("Synthetic trial code", { exact: true }).fill(claimCode);
-  await joinEntry.getByRole("button", { name: "Join with code", exact: true }).click();
+  await joinEntry.getByRole("button", { name: "Join workspace", exact: true }).click();
   const gettingStarted = page.getByRole("region", {
     name: "CaseProof getting started checklist",
     exact: true
   });
   stage.value = "participant Getting Started visibility after join";
   await waitForVisible(gettingStarted.getByRole("heading", { name: "Getting Started", exact: true }));
+  assert.deepEqual(
+    claimMutationRequests,
+    ["POST /v1/caseproof/synthetic-trial-invitations/accept"],
+    "The valid participant claim used a mutation outside the exact accept route."
+  );
+  page.off("request", recordClaimMutation);
+  assert.equal(page.url(), joinUrlBeforeMutation, "The one-time participant claim changed the browser URL.");
+  assert.deepEqual(
+    await page.evaluate(() => window.history.state),
+    joinHistoryStateBeforeMutation,
+    "The one-time participant claim changed browser history state."
+  );
+  const browserStorageAfterJoin = await page.evaluate(() => ({
+    local: Object.fromEntries(Object.entries(window.localStorage)),
+    session: Object.fromEntries(Object.entries(window.sessionStorage))
+  }));
+  const serializedBrowserStorage = JSON.stringify(browserStorageAfterJoin);
+  assert.equal(
+    serializedBrowserStorage.includes(claimCode),
+    false,
+    "The one-time participant claim was retained in browser storage."
+  );
+  assert.equal(
+    serializedBrowserStorage.includes("CPTRIAL-"),
+    false,
+    "Browser storage retained a synthetic trial claim-shaped value."
+  );
   stage.value = "participant Getting Started focus after join";
   await waitForFocused(gettingStarted);
-  const workspace = page.getByLabel("Synthetic workspace runtime");
+  stage.value = "participant authoritative continuation after join";
+  await waitForVisible(
+    trialEntry.getByRole("heading", { name: "Continue Getting Started", exact: true })
+  );
+  await waitForVisible(trialEntry.getByRole("button", { name: "Continue onboarding", exact: true }));
   stage.value = "participant joined-workspace feedback";
   await waitForVisible(
     workspace.getByText(
@@ -1499,6 +1634,9 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   assert.equal(await claimHandoff.getByLabel("Internal claim code management", { exact: true }).count(), 0);
   assert.equal(await claimHandoff.getByRole("button", { name: "Prepare owner review", exact: true }).count(), 0);
   assert.equal(await claimHandoff.getByRole("button", { name: "Create claim code", exact: true }).count(), 0);
+  assert.equal(await claimHandoff.getByText("Participant identity", { exact: true }).count(), 0);
+  assert.equal(await page.getByText(/^CPTRIAL-/u).count(), 0);
+  assert.equal(await page.getByText("synthetic-viewer-staff", { exact: true }).count(), 0);
 
   stage.value = "participant persisted onboarding state";
   const onboarding = page.getByLabel("Synthetic workspace onboarding progress");
@@ -1555,6 +1693,8 @@ async function runOwnerResetJourney(page, stage) {
     claimManagement.locator(".caseproof-invite-claim-heading").getByText("Accepted", { exact: true })
   );
   await waitForVisible(claimManagement.getByText("Not created", { exact: true }));
+  const participantIdentity = claimManagement.getByText("Participant identity", { exact: true }).locator("..");
+  await waitForVisible(participantIdentity.getByText("Hidden", { exact: true }));
   assert.equal(
     await claimManagement.getByText(/^CPTRIAL-/u).count(),
     0,
@@ -1572,15 +1712,24 @@ async function runParticipantResetProof(page, stage) {
   await openCaseProof(page, stage);
   const workspace = page.getByLabel("Synthetic workspace runtime");
   await waitForVisible(workspace.getByText(/^Ready to create(?: or join)?$/u));
-  const localInbox = page.getByLabel("Synthetic demo packet inbox", { exact: true });
-  await waitForVisible(localInbox.getByText("Fixed local demo", { exact: true }));
-  assert.equal(await localInbox.getByText("Actor-scoped workspace", { exact: true }).count(), 0);
-  await waitForVisible(
-    page
-      .getByRole("region", { name: "CaseProof demo start", exact: true })
-      .getByRole("group", { name: "Join synthetic trial code", exact: true })
+  assert.equal(
+    await page.getByLabel("Synthetic demo packet inbox", { exact: true }).count(),
+    0,
+    "The reset participant regained the legacy local packet inbox."
   );
+  await waitForVisible(page.getByText("Demo packet inbox closed", { exact: true }));
+  const trialEntry = page.getByRole("region", { name: "CaseProof demo start", exact: true });
+  const workspacePath = trialEntry.getByRole("group", { name: "Trial workspace path", exact: true });
+  await waitForVisible(workspacePath);
+  assert.equal(
+    await trialEntry.getByRole("group", { name: "Join synthetic trial code", exact: true }).count(),
+    0,
+    "The reset participant retained a stale claim form."
+  );
+  await workspacePath.getByRole("button", { name: "Join with code", exact: true }).click();
+  await waitForVisible(trialEntry.getByRole("group", { name: "Join synthetic trial code", exact: true }));
   await assertNoHorizontalOverflow(page);
+  await assertNoHorizontalOverflow(page, trialEntry);
   await assertNoHorizontalOverflow(page, workspace);
 }
 
@@ -1665,6 +1814,7 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
     reducedMotion: "reduce"
   });
   let blockedRequests = 0;
+  let blockedMutations = 0;
   let clientErrors = 0;
   let consoleErrors = 0;
   let pageErrors = 0;
@@ -1673,6 +1823,11 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
     await context.route("**/*", async (route) => {
       if (!isAllowedBrowserUrl(route.request().url())) {
         blockedRequests += 1;
+        await route.abort("blockedbyclient");
+        return;
+      }
+      if (!isAllowedBrowserMutation(route.request())) {
+        blockedMutations += 1;
         await route.abort("blockedbyclient");
         return;
       }
@@ -1702,6 +1857,7 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
     const journeyResult = await journey(page, stage);
     stage.value = "browser safety assertions";
     assert.equal(blockedRequests, 0, "Browser attempted a request outside the isolated loopback stack.");
+    assert.equal(blockedMutations, 0, "Browser attempted a mutation outside the synthetic lifecycle allowlist.");
     assert.equal(clientErrors, 0, "Browser received an unexpected client error response.");
     assert.equal(consoleErrors, 0, "Browser console emitted an error.");
     assert.equal(pageErrors, 0, "Browser page emitted an unhandled runtime error.");

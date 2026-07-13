@@ -26,4 +26,28 @@ final class LabCaseCardImagePrepServiceTests: XCTestCase {
         XCTAssertLessThanOrEqual(max(assistImage?.size.width ?? 0, assistImage?.size.height ?? 0), 2200)
         XCTAssertGreaterThanOrEqual(assistImage?.size.width ?? 0, 1900)
     }
+
+    func testUnrectifiedCardFocusRemovesSceneEdgesAndLowerContents() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 1500)).image { _ in }
+
+        let focused = LabCaseCardImagePrepService.focusedCardCrop(
+            from: image,
+            imageIsCardRectified: false
+        )
+
+        XCTAssertEqual(focused?.size.width ?? 0, 640, accuracy: 1)
+        XCTAssertEqual(focused?.size.height ?? 0, 900, accuracy: 1)
+    }
+
+    func testRectifiedCardFocusKeepsLeftIdentityFields() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 600)).image { _ in }
+
+        let focused = LabCaseCardImagePrepService.focusedCardCrop(
+            from: image,
+            imageIsCardRectified: true
+        )
+
+        XCTAssertEqual(focused?.size.width ?? 0, 720, accuracy: 1)
+        XCTAssertEqual(focused?.size.height ?? 0, 600, accuracy: 1)
+    }
 }

@@ -124,5 +124,6 @@ test("prompt directs lab-card extraction to header crop panels", async (t) => {
 
   assert.match(capturedPrompt, /PATIENT \+ SSN HEADER CROP/);
   assert.match(capturedPrompt, /CONTRAST-ENHANCED HEADER CROP/);
-  assert.match(capturedPrompt, /CARD FOCUS OCR FROM FULL\/HEADER\/LEFT PANELS/);
+  assert.match(capturedPrompt, /CARD FOCUS CROP/);
+  assert.match(capturedPrompt, /CARD FOCUS OCR FROM FULL\/CARD\/HEADER PANELS/);
 });

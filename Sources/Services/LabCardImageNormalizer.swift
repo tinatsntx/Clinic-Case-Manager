@@ -16,6 +16,16 @@ struct LabCardNormalizedImage {
     let metadata: LabCardNormalizationMetadata
 }
 
+struct LabCardRectangleSelectionCandidate: Equatable {
+    let boundingBox: CGRect
+    let confidence: Float
+}
+
+struct LabCardTextSelectionEvidence: Equatable {
+    let boundingBox: CGRect
+    let text: String
+}
+
 enum LabCardImageNormalizer {
     private static let ciContext = CIContext()
 
@@ -55,16 +65,116 @@ enum LabCardImageNormalizer {
     }
 
     private static func detectedCardRectangle(in cgImage: CGImage) -> VNRectangleObservation? {
-        let request = VNDetectRectanglesRequest()
-        request.maximumObservations = 1
-        request.minimumConfidence = 0.35
-        request.minimumAspectRatio = 0.35
-        request.maximumAspectRatio = 1.0
-        request.quadratureTolerance = 28
+        let rectangleRequest = VNDetectRectanglesRequest()
+        rectangleRequest.maximumObservations = 8
+        rectangleRequest.minimumConfidence = 0.30
+        rectangleRequest.minimumAspectRatio = 0.25
+        rectangleRequest.maximumAspectRatio = 1.0
+        rectangleRequest.quadratureTolerance = 30
+
+        let textRequest = VNRecognizeTextRequest()
+        textRequest.recognitionLevel = .accurate
+        textRequest.usesLanguageCorrection = false
+        textRequest.minimumTextHeight = 0.006
+        textRequest.recognitionLanguages = ["en-US"]
+        textRequest.customWords = [
+            "DENTAL", "LABORATORY", "Patient", "SSN", "Dentist", "Category", "Procedures"
+        ]
 
         let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
-        try? handler.perform([request])
-        return request.results?.first
+        try? handler.perform([rectangleRequest, textRequest])
+
+        let rectangles = rectangleRequest.results ?? []
+        let candidates = rectangles.map {
+            LabCardRectangleSelectionCandidate(
+                boundingBox: $0.boundingBox,
+                confidence: $0.confidence
+            )
+        }
+        let textEvidence = (textRequest.results ?? []).compactMap { observation -> LabCardTextSelectionEvidence? in
+            guard let text = observation.topCandidates(1).first?.string else { return nil }
+            return LabCardTextSelectionEvidence(
+                boundingBox: observation.boundingBox,
+                text: text
+            )
+        }
+
+        guard let selectedIndex = bestCardRectangleIndex(
+            rectangles: candidates,
+            textEvidence: textEvidence
+        ) else {
+            return nil
+        }
+        return rectangles[selectedIndex]
+    }
+
+    static func bestCardRectangleIndex(
+        rectangles: [LabCardRectangleSelectionCandidate],
+        textEvidence: [LabCardTextSelectionEvidence]
+    ) -> Int? {
+        let ranked = rectangles.indices.compactMap { index -> (index: Int, score: Double, area: CGFloat)? in
+            let rectangle = rectangles[index]
+            let rectangleArea = area(of: rectangle.boundingBox)
+            guard rectangleArea >= 0.02 else { return nil }
+
+            let containedText = textEvidence.compactMap { evidence -> (evidence: LabCardTextSelectionEvidence, overlapArea: CGFloat)? in
+                let textArea = area(of: evidence.boundingBox)
+                guard textArea > 0 else { return nil }
+                let overlapArea = area(of: rectangle.boundingBox.intersection(evidence.boundingBox))
+                guard overlapArea / textArea >= 0.55 else { return nil }
+                return (evidence, overlapArea)
+            }
+            guard !containedText.isEmpty else { return nil }
+
+            let anchorHits = containedText.filter { isLabCardAnchor($0.evidence.text) }.count
+            guard anchorHits > 0 || containedText.count >= 3 else { return nil }
+
+            let textBounds = containedText
+                .dropFirst()
+                .reduce(containedText[0].evidence.boundingBox) { partial, item in
+                    partial.union(item.evidence.boundingBox)
+                }
+            let textSpanRatio = area(of: textBounds) / rectangleArea
+            guard textSpanRatio >= 0.018 else { return nil }
+
+            let glyphCoverage = containedText.map { $0.overlapArea }.reduce(0, +) / rectangleArea
+            let score = Double(anchorHits) * 120
+                + Double(min(containedText.count, 24)) * 8
+                + Double(min(textSpanRatio, 1)) * 140
+                + Double(min(glyphCoverage, 0.25)) * 500
+                + Double(rectangle.confidence) * 10
+                - Double(rectangleArea) * 4
+            return (index, score, rectangleArea)
+        }
+
+        return ranked.max { lhs, rhs in
+            if abs(lhs.score - rhs.score) > 0.001 {
+                return lhs.score < rhs.score
+            }
+            return lhs.area > rhs.area
+        }?.index
+    }
+
+    private static func isLabCardAnchor(_ value: String) -> Bool {
+        let normalized = value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return [
+            "DENTAL LABORATORY",
+            "PATIENT NAME",
+            "PATIENT S NAME",
+            "LAB PROCEDURES",
+            "SSN",
+            "DENTIST",
+            "CATEGORY"
+        ].contains { normalized.contains($0) }
+    }
+
+    private static func area(of rect: CGRect) -> CGFloat {
+        guard !rect.isNull, !rect.isInfinite else { return 0 }
+        return max(0, rect.width) * max(0, rect.height)
     }
 
     private static func perspectiveCorrectedImage(

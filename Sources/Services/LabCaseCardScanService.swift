@@ -124,6 +124,7 @@ enum LabCaseCardScanService {
 
         let local = try await bestLocalImageScan(
             from: normalizedImage.cardImage,
+            imageIsCardRectified: normalizedImage.metadata.rectangleDetected,
             patients: patients,
             knownDoctors: knownDoctors
         )
@@ -137,7 +138,8 @@ enum LabCaseCardScanService {
 
         let fallback = await aiEnhancedScanResult(
             ocrText: local.ocrText,
-            image: local.image,
+            image: normalizedImage.cardImage,
+            imageIsCardRectified: normalizedImage.metadata.rectangleDetected,
             patients: patients,
             knownDoctors: knownDoctors,
             localPatientResolution: local.patientResolution,
@@ -314,15 +316,25 @@ enum LabCaseCardScanService {
 
     private static func bestLocalImageScan(
         from image: UIImage,
+        imageIsCardRectified: Bool,
         patients: [Patient],
         knownDoctors: [String]
     ) async throws -> LocalImageScan {
         var best = try await localImageScan(from: image, patients: patients, knownDoctors: knownDoctors)
         guard best.patientResolution == nil || best.doctorResolution == nil else { return best }
 
-        for rotatedImage in rotatedCardImageCandidates(from: image) {
+        var imageCandidates: [UIImage] = []
+        if let focusedImage = LabCaseCardImagePrepService.focusedCardCrop(
+            from: image,
+            imageIsCardRectified: imageIsCardRectified
+        ) {
+            imageCandidates.append(focusedImage)
+        }
+        imageCandidates += rotatedCardImageCandidates(from: image)
+
+        for candidateImage in imageCandidates {
             guard let candidate = try? await localImageScan(
-                from: rotatedImage,
+                from: candidateImage,
                 patients: patients,
                 knownDoctors: knownDoctors
             ) else {
@@ -436,6 +448,7 @@ enum LabCaseCardScanService {
     private static func aiEnhancedScanResult(
         ocrText: String,
         image: UIImage,
+        imageIsCardRectified: Bool,
         patients: [Patient],
         knownDoctors: [String],
         localPatientResolution: LabPatientResolution?,
@@ -461,7 +474,10 @@ enum LabCaseCardScanService {
             requiredFields.append(.doctor)
         }
 
-        let aiAssistImage = LabCaseCardImagePrepService.aiAssistImage(from: image) ?? image
+        let aiAssistImage = LabCaseCardImagePrepService.aiAssistImage(
+            from: image,
+            imageIsCardRectified: imageIsCardRectified
+        ) ?? image
         let aiOCRText = await focusedAIOCRText(originalOCRText: ocrText, aiAssistImage: aiAssistImage)
 
         do {
@@ -539,7 +555,7 @@ enum LabCaseCardScanService {
             "ORIGINAL OCR:",
             originalOCRText,
             "",
-            "CARD FOCUS OCR FROM FULL/HEADER/LEFT PANELS:",
+            "CARD FOCUS OCR FROM FULL/CARD/HEADER PANELS:",
             trimmedAssistOCRText
         ].joined(separator: "\n")
     }

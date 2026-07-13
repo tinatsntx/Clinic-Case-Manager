@@ -62,6 +62,47 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
         XCTAssertEqual(result?.detectedFamilyName, "Red")
     }
 
+    func testDetectsRedTrayAroundLargeBlueBowl() {
+        let image = makeRedTrayWithBlueBowlImage()
+
+        let result = LabCasePanColorDetectionService.detectPanColor(
+            in: image,
+            configuredColorNames: ["Blue", "Red"]
+        )
+
+        XCTAssertEqual(result?.panColorName, "Red")
+        XCTAssertEqual(result?.detectedFamilyName, "Red")
+    }
+
+    func testDoesNotTreatIsolatedBlueBowlAsPan() {
+        let size = CGSize(width: 260, height: 340)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            context.cgContext.setFillColor(UIColor(white: 0.92, alpha: 1).cgColor)
+            context.cgContext.fill(CGRect(origin: .zero, size: size))
+            context.cgContext.setFillColor(UIColor(red: 0.05, green: 0.50, blue: 0.92, alpha: 1).cgColor)
+            context.cgContext.fillEllipse(in: CGRect(x: 82, y: 164, width: 96, height: 92))
+        }
+
+        let result = LabCasePanColorDetectionService.detectPanColor(
+            in: image,
+            configuredColorNames: ["Blue"]
+        )
+
+        XCTAssertNil(result)
+    }
+
+    func testDetectsMetalPanAroundBlueBowl() {
+        let image = makeMetalPanImage(blueBowl: true)
+
+        let result = LabCasePanColorDetectionService.detectPanColor(
+            in: image,
+            configuredColorNames: ["Blue", "Metal"]
+        )
+
+        XCTAssertEqual(result?.panColorName, "Metal")
+        XCTAssertEqual(result?.detectedFamilyName, "Metal")
+    }
+
     private func makePanImage(panColor: UIColor) -> UIImage {
         let size = CGSize(width: 260, height: 340)
         return UIGraphicsImageRenderer(size: size).image { context in
@@ -80,7 +121,7 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
         }
     }
 
-    private func makeMetalPanImage() -> UIImage {
+    private func makeMetalPanImage(blueBowl: Bool = false) -> UIImage {
         let size = CGSize(width: 260, height: 340)
         return UIGraphicsImageRenderer(size: size).image { context in
             context.cgContext.setFillColor(UIColor(white: 0.88, alpha: 1).cgColor)
@@ -99,6 +140,11 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.cgContext.setStrokeColor(UIColor(white: 0.35, alpha: 1).cgColor)
             context.cgContext.setLineWidth(4)
             context.cgContext.stroke(panRect)
+
+            if blueBowl {
+                context.cgContext.setFillColor(UIColor(red: 0.05, green: 0.50, blue: 0.92, alpha: 1).cgColor)
+                context.cgContext.fillEllipse(in: CGRect(x: 72, y: 154, width: 116, height: 112))
+            }
         }
     }
 
@@ -116,6 +162,23 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
             context.cgContext.setFillColor(UIColor(red: 0.94, green: 0.12, blue: 0.68, alpha: 1).cgColor)
             context.cgContext.fillEllipse(in: CGRect(x: 84, y: 220, width: 92, height: 54))
+        }
+    }
+
+    private func makeRedTrayWithBlueBowlImage() -> UIImage {
+        let size = CGSize(width: 260, height: 340)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            context.cgContext.setFillColor(UIColor(white: 0.92, alpha: 1).cgColor)
+            context.cgContext.fill(CGRect(origin: .zero, size: size))
+
+            context.cgContext.setFillColor(UIColor(red: 0.88, green: 0.07, blue: 0.06, alpha: 1).cgColor)
+            context.cgContext.fill(CGRect(x: 16, y: 112, width: 228, height: 218))
+
+            context.cgContext.setFillColor(UIColor(red: 0.04, green: 0.52, blue: 0.94, alpha: 1).cgColor)
+            context.cgContext.fillEllipse(in: CGRect(x: 52, y: 148, width: 156, height: 132))
+
+            context.cgContext.setFillColor(UIColor.white.cgColor)
+            context.cgContext.fill(CGRect(x: 48, y: 54, width: 164, height: 90))
         }
     }
 }

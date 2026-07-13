@@ -8,28 +8,37 @@ enum LabCaseCardImagePrepService {
     private static let maxCellHeight: CGFloat = 760
     private static let leftVisibleRatio: CGFloat = 0.72
     private static let patientHeaderHeightRatio: CGFloat = 0.42
+    private static let sceneFocusHorizontalInsetRatio: CGFloat = 0.18
+    private static let sceneFocusTopRatio: CGFloat = 0.02
+    private static let sceneFocusHeightRatio: CGFloat = 0.60
     private static let labelHeight: CGFloat = 38
     private static let margin: CGFloat = 24
     private static let panelSpacing: CGFloat = 18
     private static let columnSpacing: CGFloat = 18
     private static let columnCount = 2
 
-    static func aiAssistImage(from image: UIImage) -> UIImage? {
+    static func aiAssistImage(
+        from image: UIImage,
+        imageIsCardRectified: Bool = false
+    ) -> UIImage? {
         let normalized = normalizedImage(image)
         let fullCard = resizedImage(normalized, maxPixelWidth: maxIntermediateWidth) ?? normalized
-        let leftCard = leftVisibleCrop(from: normalized).flatMap {
+        let cardFocus = focusedCardCrop(
+            from: normalized,
+            imageIsCardRectified: imageIsCardRectified
+        ).flatMap {
             resizedImage($0, maxPixelWidth: maxIntermediateWidth)
         } ?? fullCard
-        let patientHeader = patientHeaderCrop(from: normalized).flatMap {
+        let patientHeader = patientHeaderCrop(from: cardFocus).flatMap {
             resizedImage($0, maxPixelWidth: maxIntermediateWidth)
         } ?? fullCard
         let enhancedHeader = enhancedReadableImage(from: patientHeader) ?? patientHeader
 
         return contactSheet(panels: [
-            (label: "FULL CARD", image: fullCard),
+            (label: "FULL PHOTO / CARD", image: fullCard),
+            (label: "CARD FOCUS CROP", image: cardFocus),
             (label: "PATIENT + SSN HEADER CROP", image: patientHeader),
-            (label: "CONTRAST-ENHANCED HEADER CROP", image: enhancedHeader),
-            (label: "LEFT FOLDED CARD CROP", image: leftCard)
+            (label: "CONTRAST-ENHANCED HEADER CROP", image: enhancedHeader)
         ])
     }
 
@@ -48,6 +57,27 @@ enum LabCaseCardImagePrepService {
             y: 0,
             width: CGFloat(cgImage.width) * leftVisibleRatio,
             height: CGFloat(cgImage.height)
+        ).integral
+        guard let cropped = cgImage.cropping(to: cropRect) else { return nil }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: .up)
+    }
+
+    static func focusedCardCrop(
+        from image: UIImage,
+        imageIsCardRectified: Bool
+    ) -> UIImage? {
+        if imageIsCardRectified {
+            return leftVisibleCrop(from: image)
+        }
+
+        guard let cgImage = image.cgImage else { return nil }
+        let width = CGFloat(cgImage.width)
+        let height = CGFloat(cgImage.height)
+        let cropRect = CGRect(
+            x: width * sceneFocusHorizontalInsetRatio,
+            y: height * sceneFocusTopRatio,
+            width: width * (1 - sceneFocusHorizontalInsetRatio * 2),
+            height: height * sceneFocusHeightRatio
         ).integral
         guard let cropped = cgImage.cropping(to: cropRect) else { return nil }
         return UIImage(cgImage: cropped, scale: image.scale, orientation: .up)

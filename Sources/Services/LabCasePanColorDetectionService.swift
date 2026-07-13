@@ -44,7 +44,11 @@ enum LabCasePanColorDetectionService {
     }
 
     private static let broadPanRegion = SamplingRegion(xStart: 0.06, xEnd: 0.94, yStart: 0.16, yEnd: 0.97)
-    private static let lowerPanRegion = SamplingRegion(xStart: 0.04, xEnd: 0.96, yStart: 0.50, yEnd: 0.98)
+    private static let outerPanRegions = [
+        SamplingRegion(xStart: 0.03, xEnd: 0.30, yStart: 0.44, yEnd: 0.98),
+        SamplingRegion(xStart: 0.70, xEnd: 0.97, yStart: 0.44, yEnd: 0.98),
+        SamplingRegion(xStart: 0.03, xEnd: 0.97, yStart: 0.76, yEnd: 0.98)
+    ]
 
     static func detectPanColor(
         in image: UIImage,
@@ -69,38 +73,62 @@ enum LabCasePanColorDetectionService {
 
     private static func bestCandidate(from image: UIImage, configuredFamilies: Set<ColorFamily>) -> Candidate? {
         guard let bitmap = bitmapData(from: image) else { return nil }
-        let lowerMetrics = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, region: lowerPanRegion)
-        if let lowerColorCandidate = bestSaturatedColorCandidate(
-            lowerMetrics,
+        let outerMetrics = metrics(
+            from: bitmap.pixels,
+            width: bitmap.width,
+            height: bitmap.height,
+            regions: outerPanRegions
+        )
+        if let outerColorCandidate = bestSaturatedColorCandidate(
+            outerMetrics,
             preferredFamilies: configuredFamilies,
-            minimumCoverage: 0.055,
-            minimumPurity: 0.30
+            minimumCoverage: 0.12,
+            minimumPurity: 0.34
         ) {
-            return lowerColorCandidate
+            return outerColorCandidate
+        }
+        if let outerNeutralCandidate = bestNeutralCandidate(
+            outerMetrics,
+            preferredFamilies: configuredFamilies
+        ) {
+            return outerNeutralCandidate
         }
 
-        let metrics = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, region: broadPanRegion)
+        let broadMetrics = metrics(
+            from: bitmap.pixels,
+            width: bitmap.width,
+            height: bitmap.height,
+            regions: [broadPanRegion]
+        )
+        return bestNeutralCandidate(broadMetrics, preferredFamilies: configuredFamilies)
+    }
+
+    private static func bestNeutralCandidate(
+        _ metrics: PixelMetrics,
+        preferredFamilies: Set<ColorFamily>
+    ) -> Candidate? {
         guard metrics.sampledCount > 0 else { return nil }
-
-        if let colorCandidate = bestSaturatedColorCandidate(metrics, preferredFamilies: configuredFamilies) {
-            return colorCandidate
-        }
-
         let total = Double(metrics.sampledCount)
         let saturatedFraction = Double(metrics.saturatedCount) / total
         let blackFraction = Double(metrics.blackCount) / total
         let whiteFraction = Double(metrics.whiteCount) / total
         let neutralMidFraction = Double(metrics.neutralMidCount) / total
 
-        if blackFraction >= 0.18, blackFraction > whiteFraction * 1.8 {
+        if preferredFamilies.contains(.black),
+           blackFraction >= 0.18,
+           blackFraction > whiteFraction * 1.8 {
             return Candidate(family: .black, confidence: min(0.92, 0.45 + blackFraction * 1.5))
         }
 
-        if whiteFraction >= 0.38, saturatedFraction < 0.10 {
+        if preferredFamilies.contains(.white),
+           whiteFraction >= 0.38,
+           saturatedFraction < 0.10 {
             return Candidate(family: .white, confidence: min(0.86, 0.35 + whiteFraction))
         }
 
-        if neutralMidFraction >= 0.24, saturatedFraction < 0.14 {
+        if preferredFamilies.contains(.metal),
+           neutralMidFraction >= 0.24,
+           saturatedFraction < 0.14 {
             return Candidate(family: .metal, confidence: min(0.88, 0.42 + neutralMidFraction * 1.35))
         }
 
@@ -145,19 +173,26 @@ enum LabCasePanColorDetectionService {
         from pixels: [UInt8],
         width: Int,
         height: Int,
-        region: SamplingRegion
+        regions: [SamplingRegion]
     ) -> PixelMetrics {
         var metrics = PixelMetrics()
-        let xStart = max(0, Int(Double(width) * region.xStart))
-        let xEnd = min(width, Int(Double(width) * region.xEnd))
-        let yStart = max(0, Int(Double(height) * region.yStart))
-        let yEnd = min(height, Int(Double(height) * region.yEnd))
+        guard !regions.isEmpty else { return metrics }
         let step = max(1, min(width, height) / 120)
 
-        var y = yStart
-        while y < yEnd {
-            var x = xStart
-            while x < xEnd {
+        var y = 0
+        while y < height {
+            var x = 0
+            while x < width {
+                let normalizedX = Double(x) / Double(width)
+                let normalizedY = Double(y) / Double(height)
+                guard regions.contains(where: {
+                    normalizedX >= $0.xStart && normalizedX < $0.xEnd
+                        && normalizedY >= $0.yStart && normalizedY < $0.yEnd
+                }) else {
+                    x += step
+                    continue
+                }
+
                 let offset = ((y * width) + x) * 4
                 guard offset + 3 < pixels.count else {
                     x += step

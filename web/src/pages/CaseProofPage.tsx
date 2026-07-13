@@ -51,6 +51,7 @@ import {
   summarizeSyntheticCaseProofTrialPackets,
   type CaseProofSyntheticWorkbenchFilter
 } from "../domain/caseProofSyntheticTrialWorkbench";
+import { deriveCaseProofSyntheticTrialReviewQueue } from "../domain/caseProofSyntheticTrialReviewQueue";
 import {
   createSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraft
@@ -745,19 +746,20 @@ export function CaseProofPage({
     syntheticTrialPackets.findIndex(
       (packet) => packet.packetLabel === selectedSyntheticPacket.packetLabel
     ) + 1;
-  const actorScopedReviewProgressReady =
+  const syntheticTrialReviewQueue =
     actorScopedTrialReviewProgressRuntime.status === "ready" &&
     actorScopedTrialCaseSummariesRuntime.status === "ready" &&
-    actorScopedTrialReviewProgressRuntime.progress.length === 3 &&
-    actorScopedTrialReviewProgressRuntime.progress.every((progress, index) => {
-      const summary = actorScopedTrialCaseSummariesRuntime.summaries[index];
-      return (
-        summary !== undefined &&
-        progress.workspaceId === actorScopedTrialCaseSummariesRuntime.workspaceId &&
-        progress.summaryId === summary.summaryId &&
-        progress.displayOrder === summary.displayOrder
-      );
-    });
+    activeTrialWorkspaceId !== null &&
+    actorScopedTrialReviewProgressRuntime.workspaceId === activeTrialWorkspaceId &&
+    actorScopedTrialCaseSummariesRuntime.workspaceId === activeTrialWorkspaceId &&
+    actorScopedTrialReviewProgressRuntime.actorKey === trialWorkspaceActorKey &&
+    actorScopedTrialCaseSummariesRuntime.actorKey === trialWorkspaceActorKey
+      ? deriveCaseProofSyntheticTrialReviewQueue(
+          actorScopedTrialCaseSummariesRuntime.summaries,
+          actorScopedTrialReviewProgressRuntime.progress
+        )
+      : null;
+  const actorScopedReviewProgressReady = syntheticTrialReviewQueue !== null;
   const selectedActorScopedReviewProgress = actorScopedReviewProgressReady
     ? actorScopedTrialReviewProgressRuntime.progress.find(
         (progress) => progress.displayOrder === selectedSyntheticPacketDisplayOrder
@@ -913,6 +915,18 @@ export function CaseProofPage({
     ? selectedCompletedReviewCheckpointIds.includes(activeReviewCheckpointId)
     : false;
   const selectedReviewCheckpointCount = selectedCompletedReviewCheckpointIds.length;
+  const nextTrialReviewPacket = syntheticTrialReviewQueue?.firstIncompletePacketDisplayOrder
+    ? syntheticTrialPackets[syntheticTrialReviewQueue.firstIncompletePacketDisplayOrder - 1] ?? null
+    : null;
+  const nextTrialReviewCheckpointIndex = syntheticTrialReviewQueue?.firstMissingCheckpoint
+    ? CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.indexOf(
+        syntheticTrialReviewQueue.firstMissingCheckpoint
+      )
+    : -1;
+  const nextTrialReviewCheckpointLabel =
+    nextTrialReviewPacket && nextTrialReviewCheckpointIndex >= 0
+      ? getSyntheticCaseProofGuidedReviewSteps(nextTrialReviewPacket)[nextTrialReviewCheckpointIndex]?.label ?? null
+      : null;
   const reviewCheckpointControlDisabled =
     !selectedActorScopedReviewProgress ||
     !activeReviewCheckpointId ||
@@ -3698,6 +3712,30 @@ export function CaseProofPage({
     }
     setSelectedSyntheticPacketLabel(packetLabel);
   };
+  const continueWorkspacePacketReview = () => {
+    if (!syntheticTrialReviewQueue) {
+      return;
+    }
+    if (syntheticTrialReviewQueue.allPacketsRecorded) {
+      setActiveModulePhase("review");
+      openModuleSection("caseproof-trial-readout");
+      return;
+    }
+    if (!nextTrialReviewPacket || nextTrialReviewCheckpointIndex < 0) {
+      return;
+    }
+
+    setActiveModulePhase("demo");
+    setModuleView("guided");
+    setSyntheticWorkbenchFilter("all");
+    setSelectedSyntheticPacketLabel(nextTrialReviewPacket.packetLabel);
+    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(nextTrialReviewPacket));
+    setGuidedReviewPacketLabel(nextTrialReviewPacket.packetLabel);
+    setGuidedReviewStepIndex(nextTrialReviewCheckpointIndex);
+    setTrialWorkspacePersistenceFeedback(null);
+    setTrialReviewProgressBusy(false);
+    setTrialReviewProgressFeedback(null);
+  };
   const selectSyntheticWorkbenchFilter = (filter: CaseProofSyntheticWorkbenchFilter) => {
     const nextPackets = filterSyntheticCaseProofTrialPackets(syntheticTrialPackets, filter);
     const nextSelectedPacketLabel = nextPackets.some(
@@ -5363,6 +5401,111 @@ export function CaseProofPage({
           </small>
         </section>
 
+        <section
+          className="caseproof-workspace-review-queue"
+          role="region"
+          aria-label="Synthetic workspace packet review progress"
+        >
+          <div className="caseproof-workspace-review-queue-heading">
+            <div>
+              <Workflow size={19} aria-hidden="true" />
+              <div>
+                <span>Workspace review queue</span>
+                <h3>Three-packet review progress</h3>
+              </div>
+            </div>
+            <StatusPill
+              tone={
+                syntheticTrialReviewQueue
+                  ? syntheticTrialReviewQueue.allPacketsRecorded
+                    ? "good"
+                    : "warn"
+                  : activeTrialWorkspaceId
+                    ? actorScopedTrialReviewProgressRuntime.status === "loading" ||
+                      actorScopedTrialCaseSummariesRuntime.status === "loading"
+                      ? "neutral"
+                      : "danger"
+                    : "neutral"
+              }
+            >
+              {syntheticTrialReviewQueue
+                ? syntheticTrialReviewQueue.allPacketsRecorded
+                  ? "All recorded"
+                  : "Review in progress"
+                : activeTrialWorkspaceId
+                  ? actorScopedTrialReviewProgressRuntime.status === "loading" ||
+                    actorScopedTrialCaseSummariesRuntime.status === "loading"
+                    ? "Checking"
+                    : "Unavailable"
+                  : "Workspace required"}
+            </StatusPill>
+          </div>
+          {syntheticTrialReviewQueue ? (
+            <>
+              <progress
+                aria-label="Recorded workspace review checkpoints"
+                max={15}
+                value={syntheticTrialReviewQueue.recordedCheckpoints}
+              />
+              <div className="caseproof-workspace-review-queue-facts">
+                <div>
+                  <span>Review checkpoints</span>
+                  <strong>{`${syntheticTrialReviewQueue.recordedCheckpoints} of 15 recorded`}</strong>
+                </div>
+                <div>
+                  <span>Packets reviewed</span>
+                  <strong>{`${syntheticTrialReviewQueue.reviewedPackets} of 3 fully reviewed`}</strong>
+                </div>
+                <div>
+                  <span>Next review</span>
+                  <strong>
+                    {syntheticTrialReviewQueue.allPacketsRecorded
+                      ? "Open the trial readout"
+                      : nextTrialReviewPacket && nextTrialReviewCheckpointLabel
+                        ? `${nextTrialReviewPacket.packetLabel} | ${nextTrialReviewCheckpointLabel}`
+                        : "Unavailable"}
+                  </strong>
+                </div>
+              </div>
+              <div className="caseproof-workspace-review-queue-action">
+                <p>
+                  {syntheticTrialReviewQueue.allPacketsRecorded
+                    ? "All 15 fixed checkpoints are recorded across the three synthetic packets. This remains a human review handoff, not completion or approval."
+                    : `Continue at the first missing checkpoint without changing any saved review state.`}
+                </p>
+                <button type="button" onClick={continueWorkspacePacketReview}>
+                  {syntheticTrialReviewQueue.allPacketsRecorded ? (
+                    <FolderOpen size={17} aria-hidden="true" />
+                  ) : (
+                    <Play size={17} aria-hidden="true" />
+                  )}
+                  {syntheticTrialReviewQueue.allPacketsRecorded
+                    ? "Open Trial Readout"
+                    : `${canManageTrialWorkspace ? "Continue" : "View"} ${
+                        nextTrialReviewPacket?.packetLabel ?? "next packet"
+                      }`}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="caseproof-workspace-review-queue-unavailable" role="status">
+              <strong>{activeTrialWorkspaceId ? "Review progress unavailable" : "Synthetic workspace required"}</strong>
+              <span>
+                {activeTrialWorkspaceId
+                  ? actorScopedTrialReviewProgressRuntime.status === "loading" ||
+                    actorScopedTrialCaseSummariesRuntime.status === "loading"
+                    ? "Checking the complete actor-scoped three-packet review state. No fallback progress is shown."
+                    : "The complete actor-scoped three-packet review state could not be verified. No fallback count or continuation action is shown."
+                  : "Create or continue an isolated synthetic workspace to load its review queue."}
+              </span>
+            </div>
+          )}
+          <small>
+            Derived from fixed synthetic summary and checkpoint records only. Recording does not create completion,
+            acceptance, approval, routing, staging, or pilot state.
+          </small>
+        </section>
+
         {syntheticWorkbenchReady ? (
         <div className="caseproof-workbench-layout">
           <div className="caseproof-workbench-inbox" aria-label="Synthetic demo packet inbox">
@@ -5661,6 +5804,20 @@ export function CaseProofPage({
                         <FolderOpen size={17} />
                         Open reference readout
                       </button>
+                      {selectedReviewCheckpointCount ===
+                        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length &&
+                      syntheticTrialReviewQueue ? (
+                        <button type="button" onClick={continueWorkspacePacketReview}>
+                          {syntheticTrialReviewQueue.allPacketsRecorded ? (
+                            <FolderOpen size={17} aria-hidden="true" />
+                          ) : (
+                            <ChevronRight size={17} aria-hidden="true" />
+                          )}
+                          {syntheticTrialReviewQueue.allPacketsRecorded
+                            ? "Open Trial Readout"
+                            : `Continue ${nextTrialReviewPacket?.packetLabel ?? "next packet"}`}
+                        </button>
+                      ) : null}
                     </>
                   ) : (
                     <button
@@ -6870,6 +7027,18 @@ export function CaseProofPage({
               <span>Decision state</span>
               <strong>Not saved</strong>
             </div>
+            {syntheticTrialReviewQueue ? (
+              <>
+                <div>
+                  <span>Workspace checkpoints</span>
+                  <strong>{`${syntheticTrialReviewQueue.recordedCheckpoints} of 15 recorded`}</strong>
+                </div>
+                <div>
+                  <span>Packets reviewed</span>
+                  <strong>{`${syntheticTrialReviewQueue.reviewedPackets} of 3 fully reviewed`}</strong>
+                </div>
+              </>
+            ) : null}
           </div>
           <small>
             Synthetic proof only. Fixed checkpoint IDs may be saved; no answer, note, completion, approval, route, send,

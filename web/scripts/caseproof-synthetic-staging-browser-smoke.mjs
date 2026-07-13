@@ -71,6 +71,7 @@ export function buildCaseProofBrowserSmokePlan(inputEnv = process.env) {
       "selected actor-scoped packet evidence drill-in",
       "persisted onboarding reload",
       "persisted packet review reload and resume",
+      "workspace review queue progress and continuation",
       "review staging and status navigation",
       "closed internal invite preview",
       "mobile operator actor-scoped workbench",
@@ -344,13 +345,25 @@ async function runOperatorJourney(page, stage) {
     await evidenceCheckpoint.click();
     await waitForVisible(reloadedGuidedReview.getByText(/Step 2 of 5 \| 2 of 5 recorded/u));
 
+    const remainingPacketCheckpoints = [
+      "Missing information",
+      "Route draft",
+      "Human review"
+    ];
     for (let step = 3; step <= 5; step += 1) {
       await reloadedGuidedReview.getByRole("button", { name: "Next step", exact: true }).click();
-      if (step < 5) {
-        await waitForVisible(
-          reloadedGuidedReview.getByText(new RegExp(`Step ${step} of 5 \\| 2 of 5 recorded`, "u"))
-        );
-      }
+      await waitForVisible(
+        reloadedGuidedReview.getByText(new RegExp(`Step ${step} of 5 \\| ${step - 1} of 5 recorded`, "u"))
+      );
+      const checkpoint = reloadedGuidedReview.getByRole("checkbox", {
+        name: `Record ${remainingPacketCheckpoints[step - 3].toLowerCase()} as reviewed`,
+        exact: true
+      });
+      await waitForEnabled(checkpoint);
+      await checkpoint.click();
+      await waitForVisible(
+        reloadedGuidedReview.getByText(new RegExp(`Step ${step} of 5 \\| ${step} of 5 recorded`, "u"))
+      );
     }
     await waitForVisible(page.getByText("Final guided checkpoint reached", { exact: true }));
     const terminalReadout = page.getByRole("region", { name: "Synthetic trial terminal readout" });
@@ -359,7 +372,39 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(terminalReadout.getByText("Bridge", { exact: true }));
     await waitForVisible(terminalReadout.getByText("Routine", { exact: true }));
     await waitForVisible(terminalReadout.getByText("Ready for review", { exact: true }).first());
-    await waitForVisible(terminalReadout.getByText("2 of 5 recorded", { exact: true }));
+    await waitForVisible(terminalReadout.getByText("5 of 5 recorded", { exact: true }));
+    const reviewQueue = page.getByRole("region", {
+      name: "Synthetic workspace packet review progress",
+      exact: true
+    });
+    stage.value = "workspace review queue continuation";
+    await waitForVisible(reviewQueue.getByText("5 of 15 recorded", { exact: true }));
+    await waitForVisible(reviewQueue.getByText("1 of 3 fully reviewed", { exact: true }));
+    await reviewQueue.getByRole("button", { name: "Continue SYN-TRIAL-001", exact: true }).click();
+    await waitForVisible(reloadedGuidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
+    assert.equal(
+      await reloadedGuidedReview
+        .getByRole("button", { name: "Open guided step 1: Intake", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+      "Workspace review queue did not open SYN-TRIAL-001 at guided step 1."
+    );
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
+        .getByRole("heading", { name: "Demo crown readiness review", exact: true })
+    );
+
+    stage.value = "restored packet2 terminal readout";
+    await reloadedScopedInbox.getByRole("button", { name: "Open SYN-TRIAL-002", exact: true }).click();
+    await waitForVisible(
+      reloadedSelectedSummary.getByRole("heading", { name: "Demo bridge route review", exact: true })
+    );
+    await page.getByRole("button", { name: "Prepare entry preview", exact: true }).click();
+    await (await waitForVisible(
+      page.getByRole("button", { name: "Review recorded checkpoints", exact: true })
+    )).click();
+    await waitForVisible(reloadedGuidedReview.getByText(/Step 5 of 5 \| 5 of 5 recorded/u));
     await assertNoHorizontalOverflow(page);
     stage.value = "trial readout navigation";
     await page.getByRole("button", { name: "Open reference readout", exact: true }).click();

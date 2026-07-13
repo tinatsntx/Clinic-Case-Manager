@@ -1144,6 +1144,102 @@ label {
   font-size: 0.8rem;
 }
 
+.caseproof-workspace-review-queue {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 16px 0;
+  border-block: 1px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-review-queue-heading,
+.caseproof-workspace-review-queue-heading > div,
+.caseproof-workspace-review-queue-action {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.caseproof-workspace-review-queue-heading,
+.caseproof-workspace-review-queue-action {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.caseproof-workspace-review-queue-heading > div {
+  gap: 9px;
+}
+
+.caseproof-workspace-review-queue-heading > div > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.caseproof-workspace-review-queue-heading span,
+.caseproof-workspace-review-queue-facts span,
+.caseproof-workspace-review-queue > small,
+.caseproof-workspace-review-queue-unavailable span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+}
+
+.caseproof-workspace-review-queue-heading h3,
+.caseproof-workspace-review-queue-action p {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.caseproof-workspace-review-queue progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--ccm-primary-blue);
+}
+
+.caseproof-workspace-review-queue-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.caseproof-workspace-review-queue-facts > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 3px solid var(--ccm-divider);
+}
+
+.caseproof-workspace-review-queue-facts strong,
+.caseproof-workspace-review-queue-action p,
+.caseproof-workspace-review-queue-unavailable span,
+.caseproof-workspace-review-queue > small {
+  overflow-wrap: anywhere;
+}
+
+.caseproof-workspace-review-queue-action p {
+  max-width: 760px;
+  color: var(--ccm-secondary-text);
+  line-height: 1.45;
+}
+
+.caseproof-workspace-review-queue-action button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.caseproof-workspace-review-queue-unavailable {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding-left: 12px;
+  border-left: 3px solid var(--ccm-divider);
+}
+
 .caseproof-workbench-layout {
   display: grid;
   grid-template-columns: minmax(260px, 0.82fr) minmax(0, 1.38fr);
@@ -4333,6 +4429,19 @@ textarea {
 
   .caseproof-workspace-preview-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .caseproof-workspace-review-queue-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-workspace-review-queue-heading,
+  .caseproof-workspace-review-queue-action {
+    display: grid;
+  }
+
+  .caseproof-workspace-review-queue-action button {
+    width: 100%;
   }
 
   .caseproof-workspace-draft-facts,

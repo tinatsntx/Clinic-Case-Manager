@@ -12,6 +12,7 @@ import type {
   CaseProofSyntheticTrialReviewProgress,
   CaseProofSyntheticTrialWorkspace
 } from "../types";
+import { CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS } from "../types";
 
 type TrialWorkspaceClient = Pick<
   ApiClient,
@@ -1126,6 +1127,121 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
     expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).not.toHaveBeenCalled();
+  });
+
+  it("continues valid review progress at the first missing checkpoint without writing or saving", async () => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const storageClear = vi.spyOn(Storage.prototype, "clear");
+    const fetchRequest = vi.spyOn(globalThis, "fetch");
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
+    const historyPush = vi.spyOn(window.history, "pushState");
+    const historyReplace = vi.spyOn(window.history, "replaceState");
+    const openWindow = vi.spyOn(window, "open");
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: ["intake", "evidence"]
+        })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const queue = screen.getByRole("region", { name: "Synthetic workspace packet review progress" });
+    expect(await within(queue).findByText("7 of 15 recorded")).toBeInTheDocument();
+    expect(within(queue).getByText("1 of 3 fully reviewed")).toBeInTheDocument();
+    expect(within(queue).getByText("SYN-TRIAL-002 | Missing information")).toBeInTheDocument();
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Continue SYN-TRIAL-002" }));
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    expect(
+      within(workbench).getByRole("button", { name: "Open SYN-TRIAL-002" })
+    ).toHaveAttribute("aria-pressed", "true");
+    const guidedReview = within(workbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    expect(
+      within(guidedReview).getByRole("button", { name: "Open guided step 3: Missing information" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+    expect(storageSet).not.toHaveBeenCalled();
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(storageClear).not.toHaveBeenCalled();
+    expect(fetchRequest).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+    expect(historyPush).not.toHaveBeenCalled();
+    expect(historyReplace).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  it("offers the trial readout after all fifteen checkpoints without claiming completion", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const queue = screen.getByRole("region", { name: "Synthetic workspace packet review progress" });
+    expect(await within(queue).findByText("15 of 15 recorded")).toBeInTheDocument();
+    expect(within(queue).getByText("3 of 3 fully reviewed")).toBeInTheDocument();
+    expect(within(queue).getByText("All recorded")).toBeInTheDocument();
+    expect(within(queue).getByRole("button", { name: "Open Trial Readout" })).toBeInTheDocument();
+    expect(within(queue).queryByText(/review complete|workflow complete|completed review/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Open Trial Readout" }));
+    expect(screen.getByRole("region", { name: "CaseProof trial readout section" })).toHaveFocus();
+  });
+
+  it.each([
+    ["partial", reviewProgressRecords().slice(0, 2)],
+    [
+      "malformed",
+      reviewProgressRecords().map((entry, index) =>
+        index === 1 ? ({ ...entry, unexpected: "invalid" } as never) : entry
+      )
+    ]
+  ] as const)("fails closed when %s review progress cannot be verified", async (_kind, progress) => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(progress),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const queue = screen.getByRole("region", { name: "Synthetic workspace packet review progress" });
+    expect(await within(queue).findByText("Review progress unavailable")).toBeInTheDocument();
+    expect(within(queue).queryByText(/0 of 15 recorded/u)).not.toBeInTheDocument();
+    expect(within(queue).queryByRole("button", { name: /^(Continue|View) /u })).not.toBeInTheDocument();
   });
 
   it("records per-packet review checkpoints, survives reload, and resumes the first unrecorded step", async () => {

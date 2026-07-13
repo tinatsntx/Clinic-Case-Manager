@@ -20,7 +20,7 @@ function upgradeSqlSources(): string[] {
 }
 
 describe("CaseProof synthetic migration upgrade contract", () => {
-  it("requires migrations through the synthetic invitation claim table", async () => {
+  it("requires migrations through the synthetic handoff rehearsal tables", async () => {
     const { buildSyntheticMigrationUpgradePlan } = await loadMigration();
     const plan = buildSyntheticMigrationUpgradePlan(migrationFiles());
 
@@ -34,6 +34,9 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     );
     expect(plan.migrations.upgrade).toContain(
       "026_caseproof_synthetic_trial_invitations.sql"
+    );
+    expect(plan.migrations.upgrade).toContain(
+      "027_caseproof_synthetic_trial_handoff_rehearsals.sql"
     );
   });
 
@@ -122,6 +125,36 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         "caseproof_synthetic_trial_invitations_workspace_active_idx",
         "caseproof_synthetic_trial_invitations_claim_code_sha256_idx",
         "caseproof_synthetic_trial_invitations_workspace_status_idx"
+      ])
+    );
+  });
+
+  it("derives handoff current-state and immutable-event schema contracts", async () => {
+    const { caseProofSchemaContractFromMigrationSql } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+
+    expect(contract.tableNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_handoff_rehearsals",
+        "caseproof_synthetic_trial_handoff_rehearsal_events"
+      ])
+    );
+    expect(contract.columnKeys).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_handoff_rehearsals.summary_id",
+        "caseproof_synthetic_trial_handoff_rehearsals.lab_directory_entry_id",
+        "caseproof_synthetic_trial_handoff_rehearsals.state",
+        "caseproof_synthetic_trial_handoff_rehearsals.follow_up_required",
+        "caseproof_synthetic_trial_handoff_rehearsal_events.from_state",
+        "caseproof_synthetic_trial_handoff_rehearsal_events.to_state",
+        "caseproof_synthetic_trial_handoff_rehearsal_events.revision"
+      ])
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_handoff_rehearsals_state_revision",
+        "caseproof_synthetic_trial_handoff_rehearsal_events_transition",
+        "caseproof_handoff_event_actor_packet_revision_unique"
       ])
     );
   });

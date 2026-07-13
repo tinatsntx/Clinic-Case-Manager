@@ -388,6 +388,47 @@ function savedReviewProgressRow(
   };
 }
 
+function handoffRehearsalRow(
+  displayOrder: number,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    user_id: actorId,
+    summary_id: caseSummaryRow(displayOrder).summary_id,
+    lab_directory_entry_id: syntheticLabId,
+    schema_version: 1,
+    revision: 1,
+    state: "rehearsal_prepared",
+    follow_up_required: true,
+    created_at: now,
+    updated_at: now,
+    ...overrides
+  };
+}
+
+function handoffRehearsalEventRow(
+  displayOrder: number,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    user_id: actorId,
+    summary_id: caseSummaryRow(displayOrder).summary_id,
+    lab_directory_entry_id: syntheticLabId,
+    from_state: "not_started",
+    to_state: "rehearsal_prepared",
+    follow_up_required: true,
+    revision: 1,
+    created_at: now,
+    ...overrides
+  };
+}
+
 function reportBackPrerequisitesRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     summary_count: 3,
@@ -401,6 +442,22 @@ function reportBackPrerequisitesRow(overrides: Record<string, unknown> = {}): Re
     review_complete: true,
     ...overrides
   };
+}
+
+function reportBackHandoffPrerequisitesRow(
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return reportBackPrerequisitesRow({
+    handoff_lab_count: 1,
+    handoff_lab_exact: true,
+    actor_handoff_count: 3,
+    actor_handoff_summary_count: 3,
+    handoff_count: 3,
+    handoff_summary_count: 3,
+    handoff_bound_lab_count: 1,
+    handoff_recorded: true,
+    ...overrides
+  });
 }
 
 function reportBackRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -439,9 +496,11 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "getOnboardingProgressForActor",
       "getReportBackForActor",
       "listCaseSummariesForActor",
+      "listHandoffRehearsalsForActor",
       "listReviewProgressForActor",
       "resetForActor",
       "revokeInvitationForOwnerActor",
+      "saveHandoffRehearsalForActor",
       "saveOnboardingProgressForActor",
       "saveReportBackForActor",
       "saveReviewProgressForActor"
@@ -1838,5 +1897,469 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     ]);
     const malformedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool, options);
     await expect(malformedStore.getReportBackForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+  });
+
+  it("projects exactly three actor-scoped handoff rehearsals with revision-zero defaults", async () => {
+    const pool = new QueueingPool([
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()],
+      [
+        handoffRehearsalRow(1),
+        handoffRehearsalRow(3, {
+          revision: 2,
+          state: "rehearsal_recorded",
+          follow_up_required: false
+        })
+      ]
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    });
+
+    await expect(store.listHandoffRehearsalsForActor(actorId)).resolves.toEqual({
+      status: "ready",
+      workspaceId,
+      rehearsals: [
+        {
+          workspaceId,
+          summaryId: caseSummaryRow(1).summary_id,
+          displayOrder: 1,
+          labDirectoryEntryId: syntheticLabId,
+          state: "rehearsal_prepared",
+          followUpRequired: true,
+          revision: 1
+        },
+        {
+          workspaceId,
+          summaryId: caseSummaryRow(2).summary_id,
+          displayOrder: 2,
+          labDirectoryEntryId: syntheticLabId,
+          state: "not_started",
+          followUpRequired: false,
+          revision: 0
+        },
+        {
+          workspaceId,
+          summaryId: caseSummaryRow(3).summary_id,
+          displayOrder: 3,
+          labDirectoryEntryId: syntheticLabId,
+          state: "rehearsal_recorded",
+          followUpRequired: false,
+          revision: 2
+        }
+      ]
+    });
+    expect(normalizedSql(pool.queries[3].text)).toContain(
+      "FROM caseproof_synthetic_trial_handoff_rehearsals"
+    );
+    expect(pool.queries[3].values).toEqual([workspaceId, actorId]);
+  });
+
+  it("persists each handoff transition and its fixed metadata event in one transaction", async () => {
+    const summaryId = String(caseSummaryRow(1).summary_id);
+    const completedReview = joinedReviewProgressRow(1, {
+      intake_reviewed: true,
+      evidence_reviewed: true,
+      missing_information_reviewed: true,
+      route_posture_reviewed: true,
+      human_ownership_reviewed: true
+    });
+    const preparePool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()],
+      [completedReview],
+      [],
+      [handoffRehearsalRow(1)],
+      [handoffRehearsalEventRow(1)],
+      []
+    ]);
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    };
+    const prepareStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(preparePool, options);
+    await expect(
+      prepareStore.saveHandoffRehearsalForActor(
+        actorId,
+        summaryId,
+        "rehearsal_prepared",
+        true,
+        workspaceId,
+        0
+      )
+    ).resolves.toMatchObject({
+      status: "saved",
+      rehearsal: { summaryId, state: "rehearsal_prepared", revision: 1 }
+    });
+    expect(normalizedSql(preparePool.queries[7].text)).toContain(
+      "INSERT INTO caseproof_synthetic_trial_handoff_rehearsals"
+    );
+    expect(normalizedSql(preparePool.queries[8].text)).toContain(
+      "INSERT INTO caseproof_synthetic_trial_handoff_rehearsal_events"
+    );
+    expect(preparePool.queries[8].values).toEqual([
+      workspaceId,
+      actorId,
+      summaryId,
+      syntheticLabId,
+      "not_started",
+      "rehearsal_prepared",
+      true,
+      1
+    ]);
+    expect(normalizedSql(preparePool.queries[9].text)).toBe("COMMIT");
+
+    const recordPool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()],
+      [completedReview],
+      [handoffRehearsalRow(1)],
+      [handoffRehearsalRow(1, { revision: 2, state: "rehearsal_recorded" })],
+      [
+        handoffRehearsalEventRow(1, {
+          from_state: "rehearsal_prepared",
+          to_state: "rehearsal_recorded",
+          revision: 2
+        })
+      ],
+      []
+    ]);
+    const recordStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(recordPool, options);
+    await expect(
+      recordStore.saveHandoffRehearsalForActor(
+        actorId,
+        summaryId,
+        "rehearsal_recorded",
+        true,
+        workspaceId,
+        1
+      )
+    ).resolves.toMatchObject({
+      status: "saved",
+      rehearsal: { summaryId, state: "rehearsal_recorded", revision: 2 }
+    });
+    expect(normalizedSql(recordPool.queries[7].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_handoff_rehearsals"
+    );
+    expect(recordPool.queries[8].values).toEqual([
+      workspaceId,
+      actorId,
+      summaryId,
+      syntheticLabId,
+      "rehearsal_prepared",
+      "rehearsal_recorded",
+      true,
+      2
+    ]);
+  });
+
+  it("rejects handoff skips, incomplete review, stale revisions, and malformed packet bindings", async () => {
+    const summaryId = String(caseSummaryRow(1).summary_id);
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    };
+    const base = [
+      [],
+      [],
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()]
+    ];
+    const incompleteStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([...base, [joinedReviewProgressRow(1)], []]),
+      options
+    );
+    await expect(
+      incompleteStore.saveHandoffRehearsalForActor(
+        actorId,
+        summaryId,
+        "rehearsal_prepared",
+        false,
+        workspaceId,
+        0
+      )
+    ).resolves.toEqual({ status: "prerequisite_required" });
+
+    const completedReview = joinedReviewProgressRow(1, {
+      intake_reviewed: true,
+      evidence_reviewed: true,
+      missing_information_reviewed: true,
+      route_posture_reviewed: true,
+      human_ownership_reviewed: true
+    });
+    const skipStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([...base, [completedReview], [], []]),
+      options
+    );
+    await expect(
+      skipStore.saveHandoffRehearsalForActor(
+        actorId,
+        summaryId,
+        "rehearsal_recorded",
+        false,
+        workspaceId,
+        0
+      )
+    ).resolves.toEqual({ status: "invalid_transition" });
+
+    const secondSummaryId = String(caseSummaryRow(2).summary_id);
+    const secondCompletedReview = joinedReviewProgressRow(2, {
+      intake_reviewed: true,
+      evidence_reviewed: true,
+      missing_information_reviewed: true,
+      route_posture_reviewed: true,
+      human_ownership_reviewed: true
+    });
+    const outOfOrderPool = new QueueingPool([
+      ...base,
+      [secondCompletedReview],
+      [],
+      []
+    ]);
+    const outOfOrderStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      outOfOrderPool,
+      options
+    );
+    await expect(
+      outOfOrderStore.saveHandoffRehearsalForActor(
+        actorId,
+        secondSummaryId,
+        "rehearsal_prepared",
+        false,
+        workspaceId,
+        0
+      )
+    ).resolves.toEqual({ status: "invalid_transition" });
+    expect(normalizedSql(outOfOrderPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const staleStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([...base, [completedReview], [handoffRehearsalRow(1)], []]),
+      options
+    );
+    await expect(
+      staleStore.saveHandoffRehearsalForActor(
+        actorId,
+        summaryId,
+        "rehearsal_recorded",
+        false,
+        workspaceId,
+        0
+      )
+    ).resolves.toEqual({ status: "stale" });
+
+    const malformedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([
+        [candidateRow()],
+        [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+        [syntheticLabRow()],
+        [handoffRehearsalRow(1, { lab_directory_entry_id: invitationId })]
+      ]),
+      options
+    );
+    await expect(malformedStore.listHandoffRehearsalsForActor(actorId)).resolves.toEqual({
+      status: "ambiguous"
+    });
+  });
+
+  it("deletes current handoff state before retiring packets and lab while retaining events", async () => {
+    const pool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ table_exists: true }],
+      [
+        {
+          user_id: actorId,
+          summary_id: caseSummaryRow(1).summary_id,
+          lab_directory_entry_id: syntheticLabId
+        }
+      ],
+      [syntheticLabRow()],
+      [{ id: syntheticLabId, connection_status: "inactive", deleted_at: now }],
+      [{ table_exists: false }],
+      [{ table_exists: false }],
+      [],
+      [{ table_exists: false }],
+      [
+        { summary_id: caseSummaryRow(1).summary_id },
+        { summary_id: caseSummaryRow(2).summary_id },
+        { summary_id: caseSummaryRow(3).summary_id }
+      ],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ id: workspaceId }],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    });
+
+    await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
+    const statements = pool.queries.map((query) => normalizedSql(query.text));
+    const handoffDeleteIndex = statements.findIndex((sql) =>
+      sql.startsWith("DELETE FROM caseproof_synthetic_trial_handoff_rehearsals")
+    );
+    const labRetireIndex = statements.findIndex((sql) =>
+      sql.startsWith("UPDATE caseproof_lab_directory_entries")
+    );
+    const summaryRetireIndex = statements.findIndex((sql) =>
+      sql.startsWith("UPDATE caseproof_synthetic_trial_case_summaries")
+    );
+    expect(handoffDeleteIndex).toBeGreaterThan(-1);
+    expect(handoffDeleteIndex).toBeLessThan(labRetireIndex);
+    expect(handoffDeleteIndex).toBeLessThan(summaryRetireIndex);
+    expect(statements.some((sql) => /handoff_rehearsal_events/iu.test(sql))).toBe(false);
+  });
+
+  it("conditionally requires three current recorded handoff rehearsals before Report-Back", async () => {
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    };
+    const completePool = new QueueingPool([
+      [candidateRow()],
+      [reportBackHandoffPrerequisitesRow()],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        completePool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toMatchObject({ status: "ready", reportBack: { revision: 0 } });
+    const prerequisiteSql = normalizedSql(completePool.queries[1].text);
+    expect(prerequisiteSql).toContain(
+      "FROM caseproof_synthetic_trial_handoff_rehearsals"
+    );
+    expect(prerequisiteSql).toContain("state = 'rehearsal_recorded' AND revision = 2");
+    expect(prerequisiteSql).toContain("display_name = 'Synthetic Review Lab'");
+    expect(prerequisiteSql).toContain("WHERE workspace_id = $1 AND user_id = $2");
+    expect(prerequisiteSql).toContain("lab.id = rehearsal.lab_directory_entry_id");
+    expect(prerequisiteSql).toContain("lab.exact_manual_route = TRUE");
+    expect(prerequisiteSql).toContain(
+      "COUNT(DISTINCT display_order)::integer FROM active_summaries"
+    );
+
+    const incompletePool = new QueueingPool([
+      [candidateRow()],
+      [
+        reportBackHandoffPrerequisitesRow({
+          actor_handoff_count: 2,
+          actor_handoff_summary_count: 2,
+          handoff_count: 2,
+          handoff_summary_count: 2,
+          handoff_recorded: false
+        })
+      ]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        incompletePool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toEqual({ status: "prerequisite_required" });
+
+    const incompletePacketPool = new QueueingPool([
+      [candidateRow()],
+      [
+        reportBackHandoffPrerequisitesRow({
+          summary_count: 2,
+          summary_order_count: 2,
+          maximum_display_order: 2
+        })
+      ]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        incompletePacketPool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toEqual({ status: "prerequisite_required" });
+
+    const duplicateOrderPool = new QueueingPool([
+      [candidateRow()],
+      [reportBackHandoffPrerequisitesRow({ summary_count: 2, summary_order_count: 1 })]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        duplicateOrderPool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const duplicateActorBindingPool = new QueueingPool([
+      [candidateRow()],
+      [reportBackHandoffPrerequisitesRow({ actor_handoff_summary_count: 2 })]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        duplicateActorBindingPool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const malformedLabPool = new QueueingPool([
+      [candidateRow()],
+      [reportBackHandoffPrerequisitesRow({ handoff_lab_exact: false })]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        malformedLabPool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const historicalLabPool = new QueueingPool([
+      [candidateRow()],
+      [
+        reportBackHandoffPrerequisitesRow({
+          actor_handoff_count: 3,
+          actor_handoff_summary_count: 3,
+          handoff_count: 2,
+          handoff_summary_count: 2
+        })
+      ]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        historicalLabPool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const historicalBehaviorPool = new QueueingPool([
+      [candidateRow()],
+      [reportBackPrerequisitesRow()],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(historicalBehaviorPool, {
+        caseSummariesEnabled: true,
+        reviewProgressEnabled: true
+      }).getReportBackForActor(actorId)
+    ).resolves.toMatchObject({ status: "ready" });
+    expect(normalizedSql(historicalBehaviorPool.queries[1].text)).not.toContain(
+      "caseproof_synthetic_trial_handoff_rehearsals"
+    );
   });
 });

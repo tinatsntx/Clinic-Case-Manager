@@ -58,6 +58,7 @@ export interface AppConfig {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
+  caseProofSyntheticTrialHandoffRehearsalEnabled: boolean;
   caseProofSyntheticStagingEnabled: boolean;
   caseProofSyntheticStagingProfile: CaseProofSyntheticStagingProfile;
   aiExtractEnabled: boolean;
@@ -377,6 +378,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED,
     false
   );
+  const caseProofSyntheticTrialHandoffRehearsalEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED,
+    false
+  );
   const caseProofSyntheticStagingEnabled = boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED, false);
   const caseProofSyntheticStagingProfile = caseProofSyntheticStagingProfileEnv(
     env.CASEPROOF_SYNTHETIC_STAGING_PROFILE
@@ -432,6 +437,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!caseProofSyntheticTrialReviewProgressEnabled) {
       throw new Error(
         "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=true."
+      );
+    }
+    if (!caseProofSyntheticTrialHandoffRehearsalEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED=true."
       );
     }
     if (!caseProofLabDirectoryEnabled) {
@@ -565,6 +575,39 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  if (caseProofSyntheticTrialHandoffRehearsalEnabled) {
+    if (!caseProofSyntheticTrialWorkspaceEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED requires the synthetic trial workspace runtime gate."
+      );
+    }
+    if (!caseProofSyntheticCaseSummariesEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED requires the synthetic case summaries runtime gate."
+      );
+    }
+    if (!caseProofSyntheticTrialReviewProgressEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED requires the synthetic trial review progress runtime gate."
+      );
+    }
+    if (!caseProofLabDirectoryEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED requires the CaseProof lab directory runtime gate."
+      );
+    }
+    if (!databaseUrl) {
+      throw new Error(
+        "DATABASE_URL is required when CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED=true."
+      );
+    }
+    if (nodeEnv === "production") {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED must be false in production."
+      );
+    }
+  }
+
   if (nodeEnv === "production") {
     if (devAuthEnabled) {
       throw new Error("DEV_AUTH_ENABLED must be false in production.");
@@ -645,6 +688,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticTrialWorkspaceEnabled,
     caseProofSyntheticCaseSummariesEnabled,
     caseProofSyntheticTrialReviewProgressEnabled,
+    caseProofSyntheticTrialHandoffRehearsalEnabled,
     caseProofSyntheticStagingEnabled,
     caseProofSyntheticStagingProfile,
     aiExtractEnabled,
@@ -701,6 +745,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticTrialWorkspaceEnabled: false,
     caseProofSyntheticCaseSummariesEnabled: false,
     caseProofSyntheticTrialReviewProgressEnabled: false,
+    caseProofSyntheticTrialHandoffRehearsalEnabled: false,
     caseProofSyntheticStagingEnabled: false,
     caseProofSyntheticStagingProfile: "exact_local",
     aiExtractEnabled: false,

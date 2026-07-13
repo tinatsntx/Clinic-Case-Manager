@@ -65,6 +65,9 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "syntheticLabRoutesRead",
       "packetReviewRecordsRead",
       "packetReviewCheckpointsCompleted",
+      "handoffRehearsalRecordsRead",
+      "handoffRehearsalTransitionsPersisted",
+      "handoffRehearsalAuditEventsRetained",
       "trialReportBackFixedChoicesPersisted"
     ]);
     expect(Object.keys(evidence.checkpoints)).toEqual([
@@ -82,6 +85,15 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "stalePacketReviewWriteRejected",
       "viewerPacketReviewWriteDenied",
       "actorScopedPacketReview",
+      "handoffRehearsalPrerequisiteFailure",
+      "invalidHandoffRehearsalTransitionRejected",
+      "persistedHandoffRehearsal",
+      "staleHandoffRehearsalWriteRejected",
+      "viewerHandoffRehearsalWriteDenied",
+      "actorScopedHandoffRehearsal",
+      "reportBackBlockedUntilHandoffRecorded",
+      "handoffRehearsalResetCleanup",
+      "handoffRehearsalAuditRetention",
       "trialReportBackPrerequisiteFailure",
       "exactTrialCompletion",
       "defaultTrialReportBack",
@@ -111,6 +123,9 @@ describe("CaseProof synthetic staging rehearsal", () => {
         syntheticLabRoutesRead: 3,
         packetReviewRecordsRead: 6,
         packetReviewCheckpointsCompleted: 15,
+        handoffRehearsalRecordsRead: 6,
+        handoffRehearsalTransitionsPersisted: 6,
+        handoffRehearsalAuditEventsRetained: 6,
         trialReportBackFixedChoicesPersisted: 5
       },
       roleMfaPosture: {
@@ -122,7 +137,7 @@ describe("CaseProof synthetic staging rehearsal", () => {
       supportRole: "generic_support_placeholder_not_hosted_on_call",
       rollbackPosture: "close_app_and_discard_in_memory_state"
     });
-    expect(Object.values(evidence.checkpoints)).toEqual(Array(26).fill("passed"));
+    expect(Object.values(evidence.checkpoints)).toEqual(Array(35).fill("passed"));
     expect(evidence.killCriteria).toEqual([
       "unsafe_rehearsal_environment",
       "health_check_failure",
@@ -137,6 +152,13 @@ describe("CaseProof synthetic staging rehearsal", () => {
       "viewer_review_write_allowed",
       "review_scope_isolation_failure",
       "review_reset_cleanup_failure",
+      "handoff_rehearsal_prerequisite_bypassed",
+      "invalid_handoff_rehearsal_transition_accepted",
+      "stale_handoff_rehearsal_write_accepted",
+      "viewer_handoff_rehearsal_write_allowed",
+      "handoff_rehearsal_scope_isolation_failure",
+      "handoff_rehearsal_reset_cleanup_failure",
+      "handoff_rehearsal_audit_retention_failure",
       "report_back_prerequisite_bypassed",
       "inexact_trial_completion_accepted",
       "non_fixed_report_back_choice_accepted",

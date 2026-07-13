@@ -9,6 +9,8 @@ import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialInvitation,
   CaseProofSyntheticTrialInvitePreviewContract,
+  CaseProofRuntimePosture,
+  CaseProofSyntheticTrialHandoffRehearsal,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialReportBack,
@@ -37,6 +39,8 @@ type TrialWorkspaceClient = Pick<
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
+      | "getCaseProofSyntheticTrialHandoffRehearsals"
+      | "saveCaseProofSyntheticTrialHandoffRehearsal"
       | "revokeCaseProofSyntheticTrialInvitation"
     >
   >;
@@ -113,6 +117,29 @@ const activeWorkspaceLabRoute: CaseProofSyntheticTrialLabRoute = {
   }))
 };
 
+const handoffEnabledRuntimePosture: CaseProofRuntimePosture = {
+  contractVersion: 1,
+  environment: "synthetic_staging",
+  dataBoundary: "synthetic_only",
+  auth: { mode: "oidc", mfa: "verified" },
+  gates: {
+    accountsEnabled: true,
+    labDirectoryEnabled: true,
+    externalExchangeEnabled: false,
+    syntheticTrialWorkspaceEnabled: true,
+    syntheticCaseSummariesEnabled: true,
+    syntheticTrialReviewProgressEnabled: true,
+    syntheticTrialHandoffRehearsalEnabled: true,
+    productionEnabled: false
+  },
+  actions: {
+    workspaceResetAvailable: true,
+    sendingAvailable: false,
+    uploadsAvailable: false,
+    aiAvailable: false
+  }
+};
+
 function mockActiveWorkspaceCaseSummaryRead(workspaceId = activeWorkspace.workspaceId) {
   return vi.fn().mockResolvedValue({
     available: true,
@@ -140,6 +167,64 @@ function mockActiveWorkspaceReviewProgressRead(
     available: true,
     workspaceId: activeWorkspace.workspaceId,
     progress
+  });
+}
+
+function handoffRehearsalRecords(
+  states: readonly CaseProofSyntheticTrialHandoffRehearsal["state"][] = [
+    "not_started",
+    "not_started",
+    "not_started"
+  ],
+  followUpByDisplayOrder: Readonly<Record<number, boolean>> = {}
+): readonly CaseProofSyntheticTrialHandoffRehearsal[] {
+  return activeWorkspaceCaseSummaries.map((summary, index) => ({
+    workspaceId: activeWorkspace.workspaceId,
+    summaryId: summary.summaryId,
+    displayOrder: summary.displayOrder,
+    labDirectoryEntryId: activeWorkspaceLabRoute.labRoute.labDirectoryEntryId,
+    state: states[index] ?? "not_started",
+    followUpRequired: followUpByDisplayOrder[summary.displayOrder] ?? false,
+    revision:
+      states[index] === "rehearsal_recorded"
+        ? 2
+        : states[index] === "rehearsal_prepared"
+          ? 1
+          : 0
+  }));
+}
+
+function mockActiveWorkspaceHandoffRehearsalRead(
+  rehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[] = handoffRehearsalRecords()
+) {
+  return vi.fn().mockResolvedValue({
+    available: true,
+    workspaceId: activeWorkspace.workspaceId,
+    rehearsals
+  });
+}
+
+function fullyRecordedReviewProgress() {
+  return reviewProgressRecords({
+    1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+    2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+    3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+  });
+}
+
+function mockCompletedOnboardingProgressRead() {
+  return vi.fn().mockResolvedValue({
+    available: true,
+    progress: onboardingProgress(
+      activeWorkspace.workspaceId,
+      [
+        "review-demo-workflow",
+        "inspect-packet-readiness",
+        "review-closed-actions",
+        "identify-next-safe-action"
+      ],
+      4
+    )
   });
 }
 
@@ -215,6 +300,7 @@ type RenderCaseProofPageOptions = {
   canManageTrialWorkspace?: boolean;
   syntheticTrialLabRoute?: CaseProofSyntheticTrialLabRoute | null;
   syntheticTrialLabRouteError?: boolean;
+  runtimePosture?: CaseProofRuntimePosture;
 };
 
 function caseProofPage({
@@ -224,7 +310,8 @@ function caseProofPage({
   trialWorkspaceActorKey = "synthetic-operator",
   canManageTrialWorkspace = false,
   syntheticTrialLabRoute = activeWorkspaceLabRoute,
-  syntheticTrialLabRouteError = false
+  syntheticTrialLabRouteError = false,
+  runtimePosture
 }: RenderCaseProofPageOptions = {}) {
   return (
     <CaseProofPage
@@ -235,6 +322,7 @@ function caseProofPage({
       labDirectoryError={false}
       syntheticTrialLabRoute={syntheticTrialLabRoute}
       syntheticTrialLabRouteError={syntheticTrialLabRouteError}
+      runtimePosture={runtimePosture}
       lastRefreshedAt="2026-07-09T20:00:00.000Z"
       webBuildLabel="synthetic-build"
       onOpenSettings={vi.fn()}
@@ -4447,5 +4535,463 @@ describe("CaseProof synthetic trial workbench page", () => {
     );
     expect(screen.queryByText(/Self-guided evaluation \| Step/u)).not.toBeInTheDocument();
     expect(screen.queryByText("Self-guided evaluation complete")).not.toBeInTheDocument();
+  });
+
+  it("keeps the handoff loader and Report-Back closed until the exact lab route is verified", async () => {
+    const getHandoffRehearsals = mockActiveWorkspaceHandoffRehearsalRead();
+    const getReportBack = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialOnboardingProgress: mockCompletedOnboardingProgressRead(),
+      getCaseProofSyntheticTrialHandoffRehearsals: getHandoffRehearsals,
+      getCaseProofSyntheticTrialReportBack: getReportBack,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture,
+      syntheticTrialLabRoute: null
+    });
+
+    const checklist = screen.getByRole("region", { name: "CaseProof trial report-back checklist" });
+    expect(
+      await within(checklist).findByText(
+        "The exact three-packet rehearsal state could not be verified. Report-Back remains locked."
+      )
+    ).toBeInTheDocument();
+    expect(getHandoffRehearsals).not.toHaveBeenCalled();
+    expect(getReportBack).not.toHaveBeenCalled();
+    expect(within(checklist).getByRole("button", { name: "Save report-back" })).toBeDisabled();
+  });
+
+  it("lets an operator prepare then record one packet rehearsal with a fixed follow-up choice", async () => {
+    const initial = handoffRehearsalRecords();
+    const saveHandoffRehearsal = vi.fn().mockImplementation(
+      (
+        state: "rehearsal_prepared" | "rehearsal_recorded",
+        followUpRequired: boolean,
+        expected: CaseProofSyntheticTrialHandoffRehearsal
+      ) =>
+        Promise.resolve({
+          ...expected,
+          state,
+          followUpRequired,
+          revision: expected.revision + 1
+        })
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(initial),
+      saveCaseProofSyntheticTrialHandoffRehearsal: saveHandoffRehearsal,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    const followUp = await within(guidedReview).findByRole("checkbox", {
+      name: "Mark follow-up as required for this rehearsal"
+    });
+    fireEvent.click(followUp);
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Prepare rehearsal" }));
+
+    await waitFor(() => expect(saveHandoffRehearsal).toHaveBeenCalledTimes(1));
+    expect(saveHandoffRehearsal).toHaveBeenLastCalledWith(
+      "rehearsal_prepared",
+      true,
+      initial[0]
+    );
+    expect(await within(guidedReview).findAllByText("Prepared")).toHaveLength(2);
+    expect(within(guidedReview).getByRole("checkbox", {
+      name: "Mark follow-up as required for this rehearsal"
+    })).toBeChecked();
+    fireEvent.click(within(guidedReview).getByRole("button", { name: "Record rehearsal" }));
+
+    await waitFor(() => expect(saveHandoffRehearsal).toHaveBeenCalledTimes(2));
+    expect(saveHandoffRehearsal.mock.calls[1]?.[0]).toBe("rehearsal_recorded");
+    expect(saveHandoffRehearsal.mock.calls[1]?.[1]).toBe(true);
+    expect(await within(guidedReview).findAllByText("Recorded")).toHaveLength(2);
+    expect(within(guidedReview).queryByRole("button", { name: "Prepare rehearsal" })).not.toBeInTheDocument();
+    expect(within(guidedReview).queryByRole("button", { name: "Record rehearsal" })).not.toBeInTheDocument();
+    expect(
+      within(guidedReview).getByRole("button", { name: "Prepare SYN-TRIAL-002 rehearsal" })
+    ).toBeEnabled();
+  });
+
+  it("keeps later packet rehearsal controls locked until the first pending packet is recorded", async () => {
+    const saveHandoffRehearsal = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(),
+      saveCaseProofSyntheticTrialHandoffRehearsal: saveHandoffRehearsal,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-003" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
+
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    const rehearsal = await within(guidedReview).findByRole("group", {
+      name: "Synthetic manual-handoff rehearsal"
+    });
+    const followUp = within(rehearsal).getByRole("checkbox", {
+      name: "Mark follow-up as required for this rehearsal"
+    });
+    const prepare = within(rehearsal).getByRole("button", { name: "Prepare rehearsal" });
+    expect(followUp).toBeDisabled();
+    expect(prepare).toBeDisabled();
+    expect(
+      within(rehearsal).getByText("Complete SYN-TRIAL-001 before this rehearsal.")
+    ).toBeInTheDocument();
+    fireEvent.click(followUp);
+    fireEvent.click(prepare);
+    expect(saveHandoffRehearsal).not.toHaveBeenCalled();
+  });
+
+  it("shows viewer rehearsal state and follow-up without mutation controls", async () => {
+    const saveHandoffRehearsal = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(
+        handoffRehearsalRecords(["rehearsal_prepared", "not_started", "not_started"], { 1: true })
+      ),
+      saveCaseProofSyntheticTrialHandoffRehearsal: saveHandoffRehearsal,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: false,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    const readout = screen.getByRole("region", { name: "Synthetic workspace Trial Readout" });
+    const firstReadoutPacket = within(
+      within(readout).getByRole("list", { name: "Workspace Trial Readout packets" })
+    ).getAllByRole("listitem")[0]!;
+    expect(within(firstReadoutPacket).getByText("Prepared")).toBeInTheDocument();
+    expect(within(firstReadoutPacket).getByText(/Follow-up required/u)).toBeInTheDocument();
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    expect(await within(guidedReview).findAllByText("Prepared")).toHaveLength(2);
+    const followUp = within(guidedReview).getByRole("checkbox", {
+      name: "Mark follow-up as required for this rehearsal"
+    });
+    expect(followUp).toBeChecked();
+    expect(followUp).toBeDisabled();
+    expect(within(guidedReview).getByText("View only. Follow-up is required.")).toBeInTheDocument();
+    expect(within(guidedReview).queryByRole("button", { name: "Record rehearsal" })).not.toBeInTheDocument();
+    expect(saveHandoffRehearsal).not.toHaveBeenCalled();
+  });
+
+  it("disables rehearsal controls in flight and reconciles a stale save from backend truth", async () => {
+    const initial = handoffRehearsalRecords();
+    const refreshed = handoffRehearsalRecords([
+      "rehearsal_prepared",
+      "not_started",
+      "not_started"
+    ]);
+    let rejectSave: ((reason?: unknown) => void) | undefined;
+    const saveHandoffRehearsal = vi.fn().mockImplementation(
+      () =>
+        new Promise<CaseProofSyntheticTrialHandoffRehearsal>((_resolve, reject) => {
+          rejectSave = reject;
+        })
+    );
+    const getHandoffRehearsals = vi
+      .fn()
+      .mockResolvedValueOnce({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        rehearsals: initial
+      })
+      .mockResolvedValueOnce({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        rehearsals: refreshed
+      });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialHandoffRehearsals: getHandoffRehearsals,
+      saveCaseProofSyntheticTrialHandoffRehearsal: saveHandoffRehearsal,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    const prepare = await within(guidedReview).findByRole("button", { name: "Prepare rehearsal" });
+    fireEvent.click(prepare);
+    await waitFor(() => expect(saveHandoffRehearsal).toHaveBeenCalledTimes(1));
+    expect(prepare).toBeDisabled();
+    expect(within(guidedReview).getByRole("checkbox", {
+      name: "Mark follow-up as required for this rehearsal"
+    })).toBeDisabled();
+
+    await act(async () => {
+      rejectSave?.(new Error("stale"));
+    });
+    expect(
+      await within(guidedReview).findByText(
+        "Backend truth was refreshed. The requested rehearsal state is recorded."
+      )
+    ).toBeInTheDocument();
+    expect(within(guidedReview).getAllByText("Prepared")).toHaveLength(2);
+    expect(getHandoffRehearsals).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores rehearsal save failure and recovery reads after the signed-in actor changes", async () => {
+    let rejectSave: ((reason?: unknown) => void) | undefined;
+    const saveHandoffRehearsal = vi.fn().mockImplementation(
+      () =>
+        new Promise<CaseProofSyntheticTrialHandoffRehearsal>((_resolve, reject) => {
+          rejectSave = reject;
+        })
+    );
+    const actorAWorkspaceRead = vi.fn().mockResolvedValue({
+      available: true,
+      workspace: activeWorkspace
+    });
+    const actorAHandoffRead = mockActiveWorkspaceHandoffRehearsalRead();
+    const actorAClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: actorAWorkspaceRead,
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialHandoffRehearsals: actorAHandoffRead,
+      saveCaseProofSyntheticTrialHandoffRehearsal: saveHandoffRehearsal,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const actorBClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: null
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    const view = renderCaseProofPage({
+      trialWorkspaceClient: actorAClient,
+      trialWorkspaceActorKey: "actor-a",
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Actor-scoped workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    fireEvent.click(
+      await within(guidedReview).findByRole("button", { name: "Prepare rehearsal" })
+    );
+    await waitFor(() => expect(saveHandoffRehearsal).toHaveBeenCalledTimes(1));
+
+    view.rerender(
+      caseProofPage({
+        trialWorkspaceClient: actorBClient,
+        trialWorkspaceActorKey: "actor-b",
+        canManageTrialWorkspace: true,
+        runtimePosture: handoffEnabledRuntimePosture
+      })
+    );
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    expect(await within(runtime).findByText("Ready to create or join")).toBeInTheDocument();
+
+    await act(async () => {
+      rejectSave?.(new Error("stale actor save"));
+    });
+    expect(actorAWorkspaceRead).toHaveBeenCalledTimes(1);
+    expect(actorAHandoffRead).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Backend truth was (refreshed|restored)/u)).not.toBeInTheDocument();
+    expect(within(runtime).getByText("Ready to create or join")).toBeInTheDocument();
+  });
+
+  it("fails closed on partial rehearsal state and keeps direct Report-Back unavailable", async () => {
+    const getReportBack = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialOnboardingProgress: mockCompletedOnboardingProgressRead(),
+      getCaseProofSyntheticTrialHandoffRehearsals: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        rehearsals: handoffRehearsalRecords().slice(0, 2)
+      }),
+      getCaseProofSyntheticTrialReportBack: getReportBack,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const checklist = screen.getByRole("region", { name: "CaseProof trial report-back checklist" });
+    expect(
+      await within(checklist).findByText(
+        "The exact three-packet rehearsal state could not be verified. Report-Back remains locked."
+      )
+    ).toBeInTheDocument();
+    const readout = screen.getByRole("region", { name: "Synthetic workspace Trial Readout" });
+    expect(await within(readout).findByText("Rehearsal progress unavailable")).toBeInTheDocument();
+    expect(within(readout).queryByRole("button", { name: "Open Report-Back Checklist" })).not.toBeInTheDocument();
+    expect(getReportBack).not.toHaveBeenCalled();
+  });
+
+  it("continues all three packet rehearsals in order before loading Report-Back", async () => {
+    const initial = handoffRehearsalRecords();
+    const saveHandoffRehearsal = vi.fn().mockImplementation(
+      (
+        state: "rehearsal_prepared" | "rehearsal_recorded",
+        followUpRequired: boolean,
+        expected: CaseProofSyntheticTrialHandoffRehearsal
+      ) =>
+        Promise.resolve({
+          ...expected,
+          state,
+          followUpRequired,
+          revision: expected.revision + 1
+        })
+    );
+    const getReportBack = vi.fn().mockResolvedValue({
+      available: true,
+      reportBack: reportBack()
+    });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialOnboardingProgress: mockCompletedOnboardingProgressRead(),
+      getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(initial),
+      saveCaseProofSyntheticTrialHandoffRehearsal: saveHandoffRehearsal,
+      getCaseProofSyntheticTrialReportBack: getReportBack,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    const sequence = [
+      ["Prepare SYN-TRIAL-001 rehearsal", "Prepare rehearsal"],
+      ["Record SYN-TRIAL-001 rehearsal", "Record rehearsal"],
+      ["Prepare SYN-TRIAL-002 rehearsal", "Prepare rehearsal"],
+      ["Record SYN-TRIAL-002 rehearsal", "Record rehearsal"],
+      ["Prepare SYN-TRIAL-003 rehearsal", "Prepare rehearsal"],
+      ["Record SYN-TRIAL-003 rehearsal", "Record rehearsal"]
+    ] as const;
+    for (const [continuationLabel, actionLabel] of sequence) {
+      expect(getReportBack).not.toHaveBeenCalled();
+      fireEvent.click(await within(trialEntry).findByRole("button", { name: continuationLabel }));
+      const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+      await waitFor(() =>
+        expect(
+          within(guidedReview).getByRole("region", { name: "Synthetic trial terminal readout" })
+        ).toHaveFocus()
+      );
+      fireEvent.click(await within(guidedReview).findByRole("button", { name: actionLabel }));
+      await waitFor(() =>
+        expect(saveHandoffRehearsal).toHaveBeenCalledTimes(
+          sequence.findIndex((entry) => entry[0] === continuationLabel) + 1
+        )
+      );
+    }
+
+    await waitFor(() => expect(getReportBack).toHaveBeenCalledTimes(1));
+    expect(saveHandoffRehearsal.mock.calls.map((call) => call[2].displayOrder)).toEqual([
+      1,
+      1,
+      2,
+      2,
+      3,
+      3
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Reference" }));
+    const checklist = screen.getByRole("region", { name: "CaseProof trial report-back checklist" });
+    expect(await within(checklist).findByText("Only these five fixed synthetic choices can be saved. No note, approval, or decision is captured.")).toBeInTheDocument();
+    expect(within(checklist).getByRole("button", { name: "Save report-back" })).toBeEnabled();
   });
 });

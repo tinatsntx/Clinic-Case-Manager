@@ -52,6 +52,8 @@ export function registerCaseProofRuntimePostureRoute(app: FastifyInstance, confi
           syntheticCaseSummariesEnabled: config.caseProofSyntheticCaseSummariesEnabled,
           syntheticTrialReviewProgressEnabled:
             config.caseProofSyntheticTrialReviewProgressEnabled,
+          syntheticTrialHandoffRehearsalEnabled:
+            config.caseProofSyntheticTrialHandoffRehearsalEnabled,
           productionEnabled: false
         },
         actions: {

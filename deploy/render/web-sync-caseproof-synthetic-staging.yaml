@@ -81,6 +81,8 @@ services:
         value: "true"
       - key: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED
         value: "true"
+      - key: CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED
+        value: "true"
       - key: CASEPROOF_SYNTHETIC_STAGING_ENABLED
         value: "true"
       - key: IPHONE_BACKUP_IMPORT_ENABLED

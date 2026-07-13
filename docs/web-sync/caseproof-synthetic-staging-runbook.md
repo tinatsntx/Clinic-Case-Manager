@@ -6,7 +6,7 @@ Status: repeatable local and GitHub Actions staging for synthetic data only. Thi
 
 ## Current Mission Evidence
 
-The published hosted-synthetic preparation baseline is `5eecc39abe1e129ade2e6d30f78be21b28544e8b`; exact-SHA Web Sync CI run `29268471501` passed all six jobs. It created no vendor resource and left the hosted target list empty and all hosted ingress deny-all. The CURRENT candidate adds one exact synthetic manual-review lab entry per trial workspace and proves its account isolation, private/no-store read-only display, closed HTTP write methods, reset access removal, distinct-workspace retirement accounting, and backup fingerprint. Local proof passed the full backend/web suites and builds plus the exact stack; treat it as published only after the containing `main` commit's exact-SHA Web Sync CI is green. Neither baseline is production/PHI approval or real lab exchange.
+The published synthetic lab-review baseline is `c40ebb66642aa692cd96dc1c79d9f4e9facc575d`; exact-SHA Web Sync CI run `29282476124` passed all six jobs. The CURRENT locally verified candidate adds a fixed, metadata-only manual-handoff rehearsal for each of the three synthetic trial packets. Each packet must be reviewed, prepared, and then recorded against the actor's exact synthetic lab route before Report-Back can open. Local proof passed `229` backend files / `2,018` tests, `40` web files / `599` tests, both builds, the ten-check controlled-pilot rehearsal with external gates still `BLOCKED`, clean API/browser rehearsal with exactly `12 + 12` events, exact-24-event destructive rollback with live restored-guard probes, restored/reset smoke, three nonempty privacy-safe log captures, and scoped teardown. It records no recipient, address, message, payload, delivery, approval, acceptance, or send state. Treat the candidate as published only after the containing `main` commit's exact-SHA Web Sync CI is green. Neither baseline nor candidate is production/PHI approval or real lab exchange.
 
 ## What This Runs
 
@@ -16,7 +16,7 @@ The published hosted-synthetic preparation baseline is `5eecc39abe1e129ade2e6d30
 - the compiled sync backend on loopback-only `http://localhost:8789`;
 - the production web build on loopback-only `http://localhost:5174`;
 - the built-in synthetic OIDC provider with PKCE and exact `amr=mfa` enforcement;
-- CaseProof accounts, the synthetic trial-workspace runtime, and one actor-scoped synthetic manual-review lab entry per workspace;
+- CaseProof accounts, the synthetic trial-workspace runtime, one actor-scoped synthetic manual-review lab entry per workspace, and the three-packet manual-handoff rehearsal;
 - migrations and synthetic seed data.
 
 The backend refuses the master flag if its database, OIDC, audience, client, redirect, JWKS, or web origin differs from this exact local stack identity. The stack explicitly disables iPhone imports/sync, lab work-log imports/sync, synced patient/task/asset surfaces, backend export, external CaseProof exchange, AI extraction, and production behavior.
@@ -79,7 +79,7 @@ The runner first verifies the exact running service set, Compose-resolved contai
 
 The real migration runner executes every ordered SQL file in its own transaction and issues `ROLLBACK` before stopping on failure. The rehearsal uses the same per-file transaction boundary. Five checks use the live isolated database, three checks inject bounded monitor responses without mutating the stack, and the final monitor uses the live web/backend/OIDC path.
 
-The result remains `BLOCKED` after all nine checks pass because hosted synthetic staging, named support ownership, and production/PHI owner approval are external gates. The command never targets another Compose project, service, volume, user, or database; emits no URL, token, identity, row, payload, or raw log; and does not deploy, enable production, enter PHI, send, upload, exchange, or call AI.
+The result remains `BLOCKED` after all ten checks pass because hosted synthetic staging, named support ownership, and production/PHI owner approval are external gates. The command never targets another Compose project, service, volume, user, or database; emits no URL, token, identity, row, payload, or raw log; and does not deploy, enable production, enter PHI, send, upload, exchange, or call AI.
 
 ## Smoke
 
@@ -103,8 +103,12 @@ The smoke runner produces minimized pass/fail labels only. It does not print acc
 - private/no-store cache isolation and live POST/PUT/PATCH/DELETE 404s for both lab-directory paths, followed by an unchanged GET;
 - persisted four-step onboarding;
 - GET-only closed invite preview;
+- packet-review completion as a prerequisite for each packet's handoff rehearsal;
+- exact monotonic `not_started` to `rehearsal_prepared` to `rehearsal_recorded` transitions for all three packets, bound to the same actor, workspace, packet, and synthetic lab route;
+- stale, skipped, repeated, cross-actor, and viewer-write transition denial while same-actor viewers retain read-only visibility;
+- Report-Back remaining closed until all three rehearsals are recorded, with exactly 12 metadata-only transition events across the operator and participant API journeys alone;
 - cross-actor workspace read and reset isolation;
-- actor-scoped workspace reset and fail-closed lab-directory reads after reset.
+- actor-scoped workspace reset, fail-closed lab-directory and rehearsal reads after reset, current rehearsal-state deletion, and retained immutable transition events.
 
 ## Browser Rehearsal
 
@@ -120,9 +124,9 @@ cd ..
 
 The standalone direct Playwright runner reuses the exact staging identity validation and allows browser requests only to `http://localhost:5174` and `http://localhost:8789`. It uses real synthetic OIDC/MFA and proves:
 
-- a 1440px operator journey where the always-visible first CaseProof action creates the actor-scoped workspace, Settings shows exactly one `Synthetic Review Lab` with manual-only/no-seamless posture and no action controls, and the first action then remains the single continuation across onboarding, packet review, Report-Back, saved follow-up, the session-only evaluation, and completed Trial Readout, plus reset, persisted reload, Staging And Pilot Review, Gates/Setup, Next Safe Action, and the closed internal invite preview;
-- a 320px operator journey through the actor-scoped workbench, locked report-back prerequisites, persisted reload, fail-closed malformed-summary handling, and no horizontal overflow;
-- a 320px same-actor viewer journey through the same all-clear first-visible continuation with workspace writes absent, report-back read-only, onboarding controls disabled, the legacy local demo absent from the primary action, and no horizontal overflow;
+- a 1440px operator journey where the always-visible first CaseProof action creates the actor-scoped workspace, Settings shows exactly one `Synthetic Review Lab` with manual-only/no-seamless posture and no action controls, and the first action then remains the single continuation across onboarding, packet review, all three two-step manual-handoff rehearsals, Report-Back, saved follow-up, the session-only evaluation, and completed Trial Readout, plus reset, persisted reload, Staging And Pilot Review, Gates/Setup, Next Safe Action, and the closed internal invite preview;
+- a 320px operator journey through the actor-scoped workbench, locked review and handoff prerequisites, a distinct six-transition participant rehearsal, persisted reload, fail-closed malformed-summary handling, and no horizontal overflow;
+- a 320px same-actor viewer journey through the same all-clear first-visible continuation with workspace writes absent, recorded handoff state and follow-up markers read-only, report-back read-only, onboarding controls disabled, the legacy local demo absent from the primary action, and no horizontal overflow;
 - unchanged URL, history, local storage, and session storage plus zero non-read requests for every navigation-only runtime continuation;
 - no unexpected app console error, page error, HTTP 5xx response, or request outside the isolated loopback stack.
 
@@ -130,10 +134,13 @@ Chromium's own fixed resource-console line for expected local 4xx capability pro
 
 ## Backup And Rollback
 
-Run the smoke first so the isolated database contains synthetic CaseProof account, membership, onboarding, case, and metadata-only audit evidence. Then execute the destructive rollback drill and smoke the restored runtime:
+Run both the API smoke and browser rehearsal first so the isolated database contains the exact synthetic CaseProof account, membership, onboarding, case, manual-handoff, and metadata-only audit ledger. The API and browser journeys each add 12 handoff transition events, for an exact retained total of 24 before rollback. Then execute the destructive rollback drill and smoke the restored runtime:
 
 ```powershell
 node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
+Push-Location web
+npm run smoke:caseproof-synthetic-staging
+Pop-Location
 node scripts/web-sync-caseproof-synthetic-staging.mjs rollback
 node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
 ```
@@ -141,13 +148,13 @@ node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
 The rollback runner refuses any stack whose Compose project, service labels, Postgres volume, database, user, URLs, or environment label differs from the exact isolated contract. It then:
 
 - quiesces the web and backend writers;
-- captures counts plus one-way schema/account/membership/lab-directory/onboarding/audit fingerprints;
-- requires zero active synthetic lab entries after rehearsal reset, at least two retired exact fixtures, exact total-to-retired equality, and one distinct workspace per retired fixture;
+- captures counts plus one-way schema/account/membership/lab-directory/onboarding/handoff-state/handoff-event/audit fingerprints;
+- requires zero active synthetic lab and handoff-state rows after rehearsal reset, at least two retired exact lab fixtures, exact total-to-retired equality, one distinct workspace per retired lab fixture, and exactly 24 retained metadata-only handoff transition events;
 - creates a custom-format candidate dump inside the synthetic Postgres container;
-- verifies every current CaseProof table is present, then promotes the validated candidate over any older retained recovery dump;
+- verifies every current CaseProof table plus both handoff guard functions and all three handoff triggers are present, then promotes the validated candidate over any older retained recovery dump;
 - drops and recreates only `caseproof_synthetic_staging`;
-- restores the dump and compares the minimized snapshot before restarting runtime services;
-- attempts a second restore and repeats the metadata comparison if the first restore or comparison fails;
+- restores the dump, compares the minimized snapshot, verifies the restored trigger/function/index/actor-packet-revision uniqueness bindings, and actively proves missing-state inserts, duplicate transitions, updates, deletes, and truncation remain blocked before restarting runtime services;
+- attempts a second restore and repeats both the metadata comparison and live handoff-guard probes if the first restore or comparison fails;
 - restarts web/backend in every handled path and waits for backend health plus web readiness;
 - removes the temporary in-container dump only after restored metadata and runtime recovery are both verified;
 - preserves the dump inside the isolated Postgres container when restore equality or runtime recovery cannot be verified.

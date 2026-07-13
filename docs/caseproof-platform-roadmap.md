@@ -14,7 +14,9 @@ Published M4 route foundation: commit `c611296985cfe9bfbf0451878956307f93ec8d7d`
 
 Published Lab-to-Packet Review Handoff: commit `d0fcb6dd86fc9a56e46b41f93564839256660ccc`; exact-SHA Web Sync CI run `29280643921` passed all six jobs. The backend-joined read projection binds the active workspace, exact three hidden summary IDs, and exact synthetic lab ID before existing review surfaces may name the lab. Invalid or cross-workspace bindings show no route or historical fixture fallback.
 
-CURRENT M4 candidate (locally verified; not yet committed, pushed, or CI-verified): one Synthetic Lab Review Session starts or resumes the verified selected packet at its first unfinished fixed checkpoint, then uses the existing next-packet queue through the 15/15 Trial Readout. Opening the session writes nothing. Local proof passed 38 web files / 570 tests, 227 backend files / 1,991 tests, both builds and Compose configs, controlled-pilot rehearsal, exact-stack API and responsive production-browser journeys, rollback/restore/reset, privacy-log scanning, and teardown. It adds no new route, migration, persistence model, connection approval, routing decision, send, exchange, upload, public link, AI, production, real identifier, or PHI behavior.
+Published M4 Synthetic Lab Review Session: commit `c40ebb66642aa692cd96dc1c79d9f4e9facc575d`; exact-SHA Web Sync CI run `29282476124` passed all six jobs. One Labs action starts or resumes the verified selected packet at its first unfinished fixed checkpoint, then uses the existing next-packet queue through the 15/15 Trial Readout. Opening the session writes nothing.
+
+Locally verified M4 candidate: one packet-scoped Synthetic Manual-Handoff Rehearsal now extends the existing guided workflow. The dedicated non-production gate permits only fixed monotonic rehearsal state, one follow-up boolean, revision metadata, and append-only metadata transition events bound to the backend-derived actor/workspace/packet/exact synthetic lab. Exact lab binding and 5/5 packet review are write prerequisites; all three recorded rehearsals are a Report-Back prerequisite only while the gate is enabled. Local evidence passed `229` backend files / `2,018` tests, `40` web files / `599` tests, both production builds, the ten-check controlled-pilot rehearsal with external gates still `BLOCKED`, clean API/browser rehearsal with exactly `12 + 12` events, exact-24-event destructive rollback with live restored-guard probes, restored/reset smoke, privacy-log review, and scoped teardown. Exact-SHA Web Sync CI remains the publication gate. No recipient, address, free text, delivery, acceptance, approval, send, upload, public link, real exchange, AI, production, real identifier, or PHI behavior is in scope.
 
 Current Trial Report-Back result: migration 025 plus authenticated `GET`/optimistic `PUT /v1/caseproof/synthetic-trial-workspace/report-back` persist exactly five enumerated synthetic evaluator choices only after exact onboarding `4/4` and review `15/15`. The row is actor/workspace scoped, schema-versioned, revision-ETag protected, readable by same-actor viewers, writable only by operator/admin, and deleted on workspace reset. It adds no free text, identity, approval, route, send, upload, exchange, AI, public link, production enablement, or PHI behavior. The capability is proven/published at commit `9391926c7ee7099e9232399368eaa380fa9c91ad`; exact-SHA Web Sync CI run `29230310746` passed all six jobs, including startup/activity/final runtime-log privacy evidence.
 
@@ -30,7 +32,7 @@ Published unified trial continuation result: commit `4904167f6039de1dc2f61d9704d
 
 Published authoritative front-door result: commit `1ebd164a4dda0421d6cd5374b5c5d6fdfac4a97a`; exact-SHA Web Sync CI run `29261620979` passed all six jobs. The first visible Trial action is the single role-aware create/join/continue entry; exact verified state determines continuation and invalid state fails closed. It added no new route, migration, storage, permission, production state, send, upload, exchange, AI, public link, or PHI behavior.
 
-The M4 exact-one manual lab route is published at `c611296985cfe9bfbf0451878956307f93ec8d7d` with exact-SHA CI run `29277135712` green. The packet-to-lab handoff is published at `d0fcb6dd86fc9a56e46b41f93564839256660ccc` with exact-SHA CI run `29280643921` green. The current review-session continuation still requires local proof, one batched commit, guarded push, and exact-SHA CI. Production rehearsal and PHI production must continue to require `CASEPROOF_LAB_DIRECTORY_ENABLED=false`; external exchange remains false everywhere in this mission.
+The M4 exact-one manual lab route is published at `c611296985cfe9bfbf0451878956307f93ec8d7d` with exact-SHA CI run `29277135712` green. The packet-to-lab handoff is published at `d0fcb6dd86fc9a56e46b41f93564839256660ccc` with exact-SHA CI run `29280643921` green. The Synthetic Lab Review Session is published at `c40ebb66642aa692cd96dc1c79d9f4e9facc575d` with exact-SHA CI run `29282476124` green. Production rehearsal and PHI production must continue to require `CASEPROOF_LAB_DIRECTORY_ENABLED=false`; external exchange remains false everywhere in this mission.
 
 Current M2 capability update: the M2 lifecycle foundation was proven/published at commit `156f78ca706685e55e94171a42dc322261c59141`; exact-SHA Web Sync CI run `29138183325` passed `web`, `backend`, `compose-config`, `security-scan`, and `artifact-guard`. The lifecycle plus persisted four-step onboarding and internal synthetic invite simulation are complete; full M2 closeout still requires the current two-evaluator acceptance evidence to publish. M3 is active, not complete. The exact-stack local/ephemeral-CI rollback capability is proven/published at commit `aaaa621ac72b4c914319bca159299068eeba20a8`; exact-SHA Web Sync CI run `29208999361` passed `web`, `backend`, `compose-config`, `security-scan`, `artifact-guard`, and `synthetic-staging`. The synthetic-staging job passed exact-stack validation/start, OIDC/MFA smoke, validate-then-promote backup, destructive drop/recreate/restore, exact metadata equality, restored-runtime smoke, scoped reset/reseed smoke, fail-closed nonempty log review, and teardown. Final local gates passed: backend 216 files/1,850 tests; web 31 files/458 tests; backend/web builds and both Compose configs; four destructive rollback executions with post-restore smoke, dump-absence checks, and privacy log scans. This is not hosted Render staging, production approval, PHI readiness, or real exchange. Remaining M3 gaps are separately authorized hosted synthetic staging/browser smoke and hosted monitoring/named support ownership.
 
@@ -356,7 +358,7 @@ Unmanaged lab behavior:
 
 - create packet-readiness preview;
 - prepare blocked packet export posture for review;
-- track synthetic handoff states without real delivery.
+- track fixed synthetic handoff-rehearsal states without real delivery;
 - keep email handoff, public/no-login links, real packet export, and production delivery blocked until separate owner, PHI, production, and safety gates approve them.
 
 CaseProof lab behavior:
@@ -396,11 +398,12 @@ Exit criteria:
 Deliverables:
 
 - Case packet preview.
+- Packet-scoped Synthetic Manual-Handoff Rehearsal with fixed monotonic state, one follow-up boolean, optimistic revision, exact synthetic-lab binding, and metadata-only transition evidence.
 - Blocked download/copy/export posture until explicit export/PHI gates approve that behavior.
 - Manual delivery concept held behind gates.
 - Manual status concept held behind gates.
 - Follow-up reminder concept held behind gates.
-- Audit event concept held behind gates.
+- Broader or production audit behavior held behind gates; the synthetic rehearsal may retain only its immutable fixed-field transition metadata.
 
 Owner gates:
 

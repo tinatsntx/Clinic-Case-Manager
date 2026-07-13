@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-staging.yml");
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
-const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24, 25, 26]);
+const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24, 25, 26, 27]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
   "caseproof-synthetic-staging-postgres",
@@ -28,11 +28,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "cdac09e22f29dc35f666eea48d7c7e3720f4c8a4d37683b82c7faea1c53e0481",
-  constraints: "499e092b1a3a07041fbb2cadd4dec49c883ed48b6aee6b65902984a9192c10cf",
-  indexes: "a2a292fbfdc8d16cde638af220d9255313d938aa0b48989aabdffee158981987",
+  columns: "66d8dfbe901ff59c0c3cf6f13a78563ee316d1f83433fbc52aa5517f4034daea",
+  constraints: "9e574d5ab19d19d371f78964da004152d1cf165c9fc4b6f1e2ce07fb5a86c337",
+  indexes: "79ea36bc39c47361d061a4bcfb11284e17b671d8ef57ae4776091f42455c96e3",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "ecaf80d1ef0516eeca8b0af7719fb975f067b322f2ab4f1c8573b73e4e08c7fc"
+  owners: "e4ceb37204c50ca42b1e456f0f2587716246f7b171e36f7b26f1d88434f482d0"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),
@@ -41,6 +41,8 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["lab", "directory", "entries"]),
   Object.freeze(["synthetic", "trial", "case", "summaries"]),
   Object.freeze(["synthetic", "trial", "invitations"]),
+  Object.freeze(["synthetic", "trial", "handoff", "rehearsals"]),
+  Object.freeze(["synthetic", "trial", "handoff", "rehearsal", "events"]),
   Object.freeze(["synthetic", "trial", "onboarding", "progress"]),
   Object.freeze(["synthetic", "trial", "report", "back"]),
   Object.freeze(["synthetic", "trial", "review", "progress"])
@@ -48,12 +50,16 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
 const FIXED_CHECKS = Object.freeze([
   "pre_caseproof_baseline",
   "caseproof_upgrade",
+  "handoff_rehearsal_schema_catalog",
   "idempotent_replay",
   "failed_migration_rollback",
   "rehearsal_cleanup"
 ]);
+const FORBIDDEN_HANDOFF_COLUMN_PATTERN =
+  /(?:^|_)(?:recipient|delivery|approval|approved|payload|message|note|notes|free_text)(?:_|$)/u;
 const MAX_CAPTURE_BYTES = 64 * 1024;
 const COMMAND_TIMEOUT_MS = 120_000;
+const POSTGRES_IDENTIFIER_MAX_BYTES = 63;
 const SAFE_FAILURE_CODES = new Set([
   "synthetic_migration_command_failed",
   "synthetic_migration_failure_not_detected",
@@ -76,6 +82,7 @@ const SAFE_FAILURE_CODES = new Set([
   "caseproof_upgrade_altered_column_mismatch",
   "caseproof_upgrade_catalog_fingerprint_mismatch",
   "caseproof_invitation_race_mismatch",
+  "caseproof_handoff_rehearsal_schema_contract_changed",
   "failed_migration_left_partial_schema"
 ]);
 
@@ -344,6 +351,71 @@ function requiredCaseProofTableNames() {
   return REQUIRED_TABLE_PARTS.map((parts) => `caseproof_${parts.join("_")}`).sort();
 }
 
+export function assertHandoffRehearsalSchemaContract(contract) {
+  const stateTable = "caseproof_synthetic_trial_handoff_rehearsals";
+  const eventTable = "caseproof_synthetic_trial_handoff_rehearsal_events";
+  const expectedColumns = [
+    ...[
+      "workspace_id",
+      "account_kind",
+      "synthetic",
+      "user_id",
+      "summary_id",
+      "lab_directory_entry_id",
+      "schema_version",
+      "revision",
+      "state",
+      "follow_up_required",
+      "created_at",
+      "updated_at"
+    ].map((column) => `${stateTable}.${column}`),
+    ...[
+      "event_id",
+      "workspace_id",
+      "account_kind",
+      "synthetic",
+      "user_id",
+      "summary_id",
+      "lab_directory_entry_id",
+      "from_state",
+      "to_state",
+      "follow_up_required",
+      "revision",
+      "created_at"
+    ].map((column) => `${eventTable}.${column}`)
+  ].sort();
+  const actualColumns = contract.columnKeys
+    .filter((key) => key.startsWith(`${stateTable}.`) || key.startsWith(`${eventTable}.`))
+    .sort();
+  const forbiddenColumns = actualColumns.filter((key) =>
+    FORBIDDEN_HANDOFF_COLUMN_PATTERN.test(key.slice(key.indexOf(".") + 1))
+  );
+  const requiredConstraints = [
+    "caseproof_synthetic_trial_handoff_rehearsals_workspace_fk",
+    "caseproof_synthetic_trial_handoff_rehearsals_summary_fk",
+    "caseproof_synthetic_trial_handoff_rehearsals_lab_fk",
+    "caseproof_synthetic_trial_handoff_rehearsals_state_revision",
+    "caseproof_synthetic_trial_handoff_rehearsal_events_workspace_fk",
+    "caseproof_synthetic_trial_handoff_rehearsal_events_summary_fk",
+    "caseproof_synthetic_trial_handoff_rehearsal_events_lab_fk",
+    "caseproof_synthetic_trial_handoff_rehearsal_events_transition",
+    "caseproof_handoff_event_actor_packet_revision_unique"
+  ];
+  const requiredIndexes = [
+    "caseproof_lab_directory_entries_id_creator_synthetic_unique",
+    "caseproof_synthetic_trial_handoff_rehearsals_workspace_user_idx",
+    "caseproof_synthetic_trial_handoff_rehearsal_events_workspace_user_idx"
+  ];
+  if (
+    actualColumns.join("|") !== expectedColumns.join("|") ||
+    forbiddenColumns.length > 0 ||
+    requiredConstraints.some((name) => !contract.constraintNames.includes(name)) ||
+    requiredIndexes.some((name) => !contract.indexNames.includes(name))
+  ) {
+    throw new Error("caseproof_handoff_rehearsal_schema_contract_changed");
+  }
+}
+
 async function expectedCaseProofSchema(upgradeFiles) {
   const sources = await Promise.all(
     upgradeFiles.map((fileName) => readFile(resolve(MIGRATIONS_DIR, fileName), "utf8"))
@@ -360,6 +432,7 @@ async function expectedCaseProofSchema(upgradeFiles) {
   ) {
     throw new Error("caseproof_upgrade_schema_contract_incomplete");
   }
+  assertHandoffRehearsalSchemaContract(contract);
   return contract;
 }
 
@@ -393,6 +466,10 @@ function sqlValues(values) {
     throw new Error("unsafe_schema_contract_value");
   }
   return values.map((value) => `'${value}'`).join(",");
+}
+
+function postgresCatalogIdentifier(value) {
+  return value.slice(0, POSTGRES_IDENTIFIER_MAX_BYTES);
 }
 
 function schemaFingerprint(value) {
@@ -499,6 +576,130 @@ ROLLBACK;`;
   );
   if (result !== marker) {
     throw new Error("caseproof_upgrade_constraint_mismatch");
+  }
+}
+
+async function assertHandoffEventConstraints(executor, containerId) {
+  const marker = "caseproof_handoff_event_constraints_verified";
+  const probeSql = `BEGIN;
+INSERT INTO caseproof_accounts (
+  id, kind, display_name, environment, synthetic, status, created_at, updated_at, deleted_at
+) VALUES (
+  '00000000-0000-4000-8000-000000000d01', 'demo', 'Handoff Constraint Probe',
+  'demo', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
+);
+INSERT INTO caseproof_lab_directory_entries (
+  id, created_by_account_id, entry_kind, display_name, connection_status,
+  caseproof_verification_status, owning_account_id, linked_caseproof_account_id,
+  synthetic, created_at, updated_at, deleted_at
+) VALUES (
+  '00000000-0000-4000-8000-000000000d02',
+  '00000000-0000-4000-8000-000000000d01',
+  'unmanaged_lab', 'Synthetic Review Lab', 'active', 'not_applicable',
+  NULL, NULL, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
+);
+INSERT INTO caseproof_synthetic_trial_case_summaries (
+  workspace_id, summary_id, display_order, summary_label, case_type,
+  workflow_status, priority, readiness_status
+) VALUES (
+  '00000000-0000-4000-8000-000000000d01',
+  '00000000-0000-4000-8000-000000000d03',
+  1, 'Handoff constraint packet', 'Crown', 'ready', 'routine', 'ready_for_review'
+);
+INSERT INTO caseproof_synthetic_trial_handoff_rehearsals (
+  workspace_id, user_id, summary_id, lab_directory_entry_id,
+  revision, state, follow_up_required
+) VALUES (
+  '00000000-0000-4000-8000-000000000d01', 'handoff_constraint_actor',
+  '00000000-0000-4000-8000-000000000d03',
+  '00000000-0000-4000-8000-000000000d02',
+  1, 'rehearsal_prepared', FALSE
+);
+INSERT INTO caseproof_synthetic_trial_handoff_rehearsal_events (
+  workspace_id, user_id, summary_id, lab_directory_entry_id,
+  from_state, to_state, follow_up_required, revision
+) VALUES (
+  '00000000-0000-4000-8000-000000000d01', 'handoff_constraint_actor',
+  '00000000-0000-4000-8000-000000000d03',
+  '00000000-0000-4000-8000-000000000d02',
+  'not_started', 'rehearsal_prepared', FALSE, 1
+);
+DO $caseproof$
+BEGIN
+  BEGIN
+    UPDATE caseproof_synthetic_trial_handoff_rehearsal_events
+    SET follow_up_required = TRUE
+    WHERE workspace_id = '00000000-0000-4000-8000-000000000d01';
+    RAISE EXCEPTION 'caseproof_handoff_event_update_guard_not_enforced';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM caseproof_synthetic_trial_handoff_rehearsal_events
+    WHERE workspace_id = '00000000-0000-4000-8000-000000000d01';
+    RAISE EXCEPTION 'caseproof_handoff_event_delete_guard_not_enforced';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL;
+  END;
+  BEGIN
+    TRUNCATE TABLE caseproof_synthetic_trial_handoff_rehearsal_events;
+    RAISE EXCEPTION 'caseproof_handoff_event_truncate_guard_not_enforced';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL;
+  END;
+END
+$caseproof$;
+UPDATE caseproof_synthetic_trial_handoff_rehearsals
+SET revision = 2, state = 'rehearsal_recorded', follow_up_required = TRUE
+WHERE workspace_id = '00000000-0000-4000-8000-000000000d01'
+  AND user_id = 'handoff_constraint_actor'
+  AND summary_id = '00000000-0000-4000-8000-000000000d03';
+INSERT INTO caseproof_synthetic_trial_handoff_rehearsal_events (
+  workspace_id, user_id, summary_id, lab_directory_entry_id,
+  from_state, to_state, follow_up_required, revision
+) VALUES (
+  '00000000-0000-4000-8000-000000000d01', 'handoff_constraint_actor',
+  '00000000-0000-4000-8000-000000000d03',
+  '00000000-0000-4000-8000-000000000d02',
+  'rehearsal_prepared', 'rehearsal_recorded', TRUE, 2
+);
+INSERT INTO caseproof_synthetic_trial_handoff_rehearsals (
+  workspace_id, user_id, summary_id, lab_directory_entry_id,
+  revision, state, follow_up_required
+) VALUES (
+  '00000000-0000-4000-8000-000000000d01', 'handoff_constraint_missing_prior',
+  '00000000-0000-4000-8000-000000000d03',
+  '00000000-0000-4000-8000-000000000d02',
+  2, 'rehearsal_recorded', FALSE
+);
+DO $caseproof$
+BEGIN
+  BEGIN
+    INSERT INTO caseproof_synthetic_trial_handoff_rehearsal_events (
+      workspace_id, user_id, summary_id, lab_directory_entry_id,
+      from_state, to_state, follow_up_required, revision
+    ) VALUES (
+      '00000000-0000-4000-8000-000000000d01', 'handoff_constraint_missing_prior',
+      '00000000-0000-4000-8000-000000000d03',
+      '00000000-0000-4000-8000-000000000d02',
+      'rehearsal_prepared', 'rehearsal_recorded', FALSE, 2
+    );
+    RAISE EXCEPTION 'caseproof_handoff_event_prior_guard_not_enforced';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END
+$caseproof$;
+SELECT CASE
+  WHEN (SELECT count(*) FROM caseproof_synthetic_trial_handoff_rehearsal_events) = 2
+  THEN '${marker}'
+  ELSE 'caseproof_handoff_event_constraint_count_mismatch'
+END;
+ROLLBACK;`;
+  const result = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    probeSql
+  );
+  if (result !== marker) {
+    throw new Error("caseproof_handoff_rehearsal_schema_contract_changed");
   }
 }
 
@@ -734,9 +935,12 @@ async function assertCaseProofSchema(
     executor,
     containerId,
     SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
-    `SELECT conname FROM pg_constraint WHERE conname IN (${sqlValues(expectedSchema.constraintNames)}) ORDER BY conname;`
+    `SELECT conname FROM pg_constraint WHERE conname IN (${sqlValues(expectedSchema.constraintNames.map(postgresCatalogIdentifier))}) ORDER BY conname;`
   );
-  if (constraints.split(/\r?\n/u).filter(Boolean).join("|") !== expectedSchema.constraintNames.join("|")) {
+  const expectedConstraintNames = expectedSchema.constraintNames
+    .map(postgresCatalogIdentifier)
+    .sort();
+  if (constraints.split(/\r?\n/u).filter(Boolean).join("|") !== expectedConstraintNames.join("|")) {
     throw new Error("caseproof_upgrade_constraint_mismatch");
   }
   const constraintDefinitions = await executeSql(
@@ -751,9 +955,12 @@ async function assertCaseProofSchema(
     executor,
     containerId,
     SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
-    `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN (${sqlValues(expectedSchema.indexNames)}) ORDER BY indexname;`
+    `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN (${sqlValues(expectedSchema.indexNames.map(postgresCatalogIdentifier))}) ORDER BY indexname;`
   );
-  if (indexes.split(/\r?\n/u).filter(Boolean).join("|") !== expectedSchema.indexNames.join("|")) {
+  const expectedIndexNames = expectedSchema.indexNames
+    .map(postgresCatalogIdentifier)
+    .sort();
+  if (indexes.split(/\r?\n/u).filter(Boolean).join("|") !== expectedIndexNames.join("|")) {
     throw new Error("caseproof_upgrade_index_mismatch");
   }
   const indexDefinitions = await executeSql(
@@ -789,6 +996,7 @@ async function assertCaseProofSchema(
   );
   assertSchemaFingerprint("owners", owners, expectedFingerprints);
   await assertInvitationConstraints(executor, containerId);
+  await assertHandoffEventConstraints(executor, containerId);
   await assertInvitationConcurrency(executor, containerId);
 }
 
@@ -797,12 +1005,16 @@ async function assertFailedMigrationRollsBack(
   containerId,
   expectedSchema,
   expectedFingerprints,
-  invitationMigrationSql
+  invitationMigrationSql,
+  handoffRehearsalMigrationSql
 ) {
   const expectedMarker = "caseproof_rehearsal_expected_failure";
   const failedSql = transactionalMigrationSql([
+    "DROP TABLE caseproof_synthetic_trial_handoff_rehearsal_events;",
+    "DROP TABLE caseproof_synthetic_trial_handoff_rehearsals;",
     "DROP TABLE caseproof_synthetic_trial_invitations;",
     invitationMigrationSql,
+    handoffRehearsalMigrationSql,
     "CREATE TABLE caseproof_rehearsal_partial_marker (id integer PRIMARY KEY);",
     `DO $$ BEGIN RAISE EXCEPTION '${expectedMarker}'; END $$;`
   ].join("\n"));
@@ -843,11 +1055,16 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
   try {
     const expectedSchema = await expectedCaseProofSchema(plan.migrations.upgrade);
     const invitationMigrationFile = plan.migrations.upgrade.find((fileName) => fileName.startsWith("026_"));
-    if (!invitationMigrationFile) {
+    const handoffRehearsalMigrationFile = plan.migrations.upgrade.find((fileName) => fileName.startsWith("027_"));
+    if (!invitationMigrationFile || !handoffRehearsalMigrationFile) {
       throw new Error("caseproof_upgrade_schema_contract_incomplete");
     }
     const invitationMigrationSql = await readFile(
       resolve(MIGRATIONS_DIR, invitationMigrationFile),
+      "utf8"
+    );
+    const handoffRehearsalMigrationSql = await readFile(
+      resolve(MIGRATIONS_DIR, handoffRehearsalMigrationFile),
       "utf8"
     );
     containerId = await assertContainerIdentity(executor);
@@ -861,6 +1078,7 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
     await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.upgrade);
     await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
     checks.push("caseproof_upgrade");
+    checks.push("handoff_rehearsal_schema_catalog");
 
     await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.all);
     await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
@@ -871,7 +1089,8 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
       containerId,
       expectedSchema,
       expectedFingerprints,
-      invitationMigrationSql
+      invitationMigrationSql,
+      handoffRehearsalMigrationSql
     );
     checks.push("failed_migration_rollback");
   } catch (error) {

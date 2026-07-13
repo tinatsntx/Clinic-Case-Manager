@@ -228,6 +228,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     const allowedTableReferences = new Set([
       migrationPath,
       "scripts/web-sync-db-restore-drill.mjs",
+      "scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs",
       "scripts/web-sync-caseproof-synthetic-staging-rollback.mjs",
       "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts",
       "sync-backend/src/platform/caseProofPostgresSyntheticTrialWorkspaceStore.ts"
@@ -254,6 +255,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
           "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts",
           "web/src/App.tsx",
           "web/src/api/client.ts",
+          "web/src/domain/caseProofSyntheticTrialHandoffRehearsal.ts",
           "web/src/pages/DashboardPage.tsx",
           "web/src/pages/CaseProofPage.tsx",
           "web/src/pages/SettingsPage.tsx",

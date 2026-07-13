@@ -46,6 +46,14 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredCaseProofSyntheticTrialReviewProgressCount: "0",
     sourceCaseProofReviewProgressAssociationFingerprint: associationFingerprint,
     restoredCaseProofReviewProgressAssociationFingerprint: associationFingerprint,
+    sourceCaseProofSyntheticTrialHandoffRehearsalCount: "0",
+    restoredCaseProofSyntheticTrialHandoffRehearsalCount: "0",
+    sourceCaseProofHandoffRehearsalAssociationFingerprint: associationFingerprint,
+    restoredCaseProofHandoffRehearsalAssociationFingerprint: associationFingerprint,
+    sourceCaseProofSyntheticTrialHandoffRehearsalEventCount: "0",
+    restoredCaseProofSyntheticTrialHandoffRehearsalEventCount: "0",
+    sourceCaseProofHandoffRehearsalEventAssociationFingerprint: associationFingerprint,
+    restoredCaseProofHandoffRehearsalEventAssociationFingerprint: associationFingerprint,
     sourceCaseProofSyntheticCaseSummaryCount: "0",
     restoredCaseProofSyntheticCaseSummaryCount: "0",
     sourceCaseProofCaseSummaryAssociationFingerprint: associationFingerprint,
@@ -313,6 +321,14 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceCaseProofReviewProgressAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialReviewProgressCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofReviewProgressAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofSyntheticTrialHandoffRehearsalCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofHandoffRehearsalAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialHandoffRehearsalCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofHandoffRehearsalAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofSyntheticTrialHandoffRehearsalEventCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofHandoffRehearsalEventAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialHandoffRehearsalEventCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofHandoffRehearsalEventAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "sourceCaseProofSyntheticCaseSummaryCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticCaseSummaryCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofCaseSummaryAssociationFingerprint" }),
@@ -346,6 +362,10 @@ describe("web sync database restore drill", () => {
       restoredCaseProofSyntheticTrialOnboardingProgressCount: "4",
       sourceCaseProofSyntheticTrialReviewProgressCount: "5",
       restoredCaseProofSyntheticTrialReviewProgressCount: "5",
+      sourceCaseProofSyntheticTrialHandoffRehearsalCount: "6",
+      restoredCaseProofSyntheticTrialHandoffRehearsalCount: "6",
+      sourceCaseProofSyntheticTrialHandoffRehearsalEventCount: "12",
+      restoredCaseProofSyntheticTrialHandoffRehearsalEventCount: "12",
       sourceCaseProofSyntheticCaseSummaryCount: "6",
       restoredCaseProofSyntheticCaseSummaryCount: "6",
       sourceCaseProofSyntheticTrialReportBackCount: "7",
@@ -367,13 +387,21 @@ describe("web sync database restore drill", () => {
     expect(formatRestoreVerificationResult(result)).toContain(
       "CaseProof synthetic trial review progress count 5"
     );
+    expect(formatRestoreVerificationResult(result)).toContain(
+      "CaseProof synthetic trial handoff rehearsal count 6"
+    );
+    expect(formatRestoreVerificationResult(result)).toContain(
+      "CaseProof synthetic trial handoff rehearsal event count 12"
+    );
     expect(formatRestoreVerificationResult(result)).toContain("CaseProof synthetic case summary count 6");
     expect(formatRestoreVerificationResult(result)).toContain("CaseProof synthetic trial report-back count 7");
     expect(formatRestoreVerificationResult(result)).toContain("CaseProof synthetic trial invitation count 1");
     expect(formatRestoreVerificationResult(result)).toContain(
       "metadata-only audit action summary create:1,update:2"
     );
-    expect(formatRestoreVerificationResult(result)).toContain("privacy-safe membership/onboarding/review-progress/case-summary/report-back/invitation/audit association fingerprints");
+    expect(formatRestoreVerificationResult(result)).toContain(
+      "privacy-safe membership/onboarding/review-progress/handoff-rehearsal/handoff-event/case-summary/report-back/invitation/audit association fingerprints"
+    );
   });
 
   it("fails closed for empty, nonnumeric, malformed, or mismatched report-back evidence", async () => {

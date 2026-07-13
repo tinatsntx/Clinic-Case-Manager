@@ -28,6 +28,8 @@ const caseProofTables = [
   "caseproof_external_exchange_drafts",
   "caseproof_lab_directory_entries",
   "caseproof_synthetic_trial_case_summaries",
+  "caseproof_synthetic_trial_handoff_rehearsal_events",
+  "caseproof_synthetic_trial_handoff_rehearsals",
   "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_report_back",
@@ -115,6 +117,9 @@ function successfulMigrationExecutor(contract: {
     if (input.includes("caseproof_invitation_constraints_verified")) {
       return { code: 0, stdout: "caseproof_invitation_constraints_verified\n", stderr: "" };
     }
+    if (input.includes("caseproof_handoff_event_constraints_verified")) {
+      return { code: 0, stdout: "caseproof_handoff_event_constraints_verified\n", stderr: "" };
+    }
     if (
       input.includes("00000000-0000-4000-8000-000000000b31") ||
       input.includes("00000000-0000-4000-8000-000000000b32")
@@ -162,7 +167,10 @@ function successfulMigrationExecutor(contract: {
     if (input.includes("data_type") && input.includes("table_name LIKE 'caseproof_%'")) {
       return { code: 0, stdout: `${catalogOutputs.columns}\n`, stderr: "" };
     }
-    if (input.includes("pg_get_constraintdef")) {
+    if (
+      input.includes("pg_get_constraintdef") &&
+      !input.includes("FROM pg_constraint WHERE conname IN")
+    ) {
       return { code: 0, stdout: `${catalogOutputs.constraints}\n`, stderr: "" };
     }
     if (input.includes("indexdef")) {
@@ -175,10 +183,18 @@ function successfulMigrationExecutor(contract: {
       return { code: 0, stdout: `${catalogOutputs.owners}\n`, stderr: "" };
     }
     if (input.includes("FROM pg_constraint WHERE conname IN")) {
-      return { code: 0, stdout: `${contract.constraintNames.join("\n")}\n`, stderr: "" };
+      return {
+        code: 0,
+        stdout: `${contract.constraintNames.map((name) => name.slice(0, 63)).join("\n")}\n`,
+        stderr: ""
+      };
     }
     if (input.includes("FROM pg_indexes")) {
-      return { code: 0, stdout: `${contract.indexNames.join("\n")}\n`, stderr: "" };
+      return {
+        code: 0,
+        stdout: `${contract.indexNames.map((name) => name.slice(0, 63)).join("\n")}\n`,
+        stderr: ""
+      };
     }
     if (input.includes("table_name || '.' || column_name") && input.includes(" IN (")) {
       return { code: 0, stdout: `${contract.alteredColumnKeys.join("\n")}\n`, stderr: "" };
@@ -234,7 +250,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(plan.ok).toBe(true);
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 9)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 10)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -243,11 +259,13 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "023_caseproof_synthetic_trial_case_summaries.sql",
       "024_caseproof_synthetic_trial_review_progress.sql",
       "025_caseproof_synthetic_trial_report_back.sql",
-      "026_caseproof_synthetic_trial_invitations.sql"
+      "026_caseproof_synthetic_trial_invitations.sql",
+      "027_caseproof_synthetic_trial_handoff_rehearsals.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",
       "caseproof_upgrade",
+      "handoff_rehearsal_schema_catalog",
       "idempotent_replay",
       "failed_migration_rollback",
       "rehearsal_cleanup"
@@ -295,6 +313,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       checks: [
         "pre_caseproof_baseline",
         "caseproof_upgrade",
+        "handoff_rehearsal_schema_catalog",
         "idempotent_replay",
         "failed_migration_rollback",
         "rehearsal_cleanup"
@@ -310,6 +329,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       call.input.includes("CREATE TABLE IF NOT EXISTS caseproof_synthetic_trial_invitations")
     )).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_constraints_verified"))).toBe(true);
+    expect(calls.some((call) => call.input.includes("caseproof_handoff_event_constraints_verified"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_accept_lost"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_revoke_lost"))).toBe(true);
     expect(calls.at(-1)?.input).toContain("DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal");
@@ -407,6 +427,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       checks: [
         "pre_caseproof_baseline",
         "caseproof_upgrade",
+        "handoff_rehearsal_schema_catalog",
         "idempotent_replay",
         "rehearsal_cleanup"
       ],
@@ -422,6 +443,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       checks: [
         "pre_caseproof_baseline",
         "caseproof_upgrade",
+        "handoff_rehearsal_schema_catalog",
         "idempotent_replay",
         "failed_migration_rollback",
         "rehearsal_cleanup"
@@ -457,7 +479,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
 
     expect(result.ok).toBe(true);
     expect(result.decision).toBe("BLOCKED");
-    expect(result.checks).toHaveLength(9);
+    expect(result.checks).toHaveLength(10);
     expect(monitorRunner).toHaveBeenCalledTimes(4);
     expect(output).toContain("PASS: CaseProof controlled-pilot synthetic rehearsal passed.");
     expect(output).toContain("- pilot decision: BLOCKED");

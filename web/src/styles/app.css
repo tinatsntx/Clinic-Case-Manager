@@ -1716,6 +1716,39 @@ label {
   overflow-wrap: anywhere;
 }
 
+.caseproof-handoff-rehearsal-heading,
+.caseproof-handoff-rehearsal-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.caseproof-handoff-rehearsal-heading > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-handoff-rehearsal-heading span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.78rem;
+}
+
+.caseproof-handoff-rehearsal-actions small {
+  flex: 1 1 auto;
+}
+
+.caseproof-handoff-rehearsal-actions button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
 .caseproof-trial-terminal-readout {
   min-width: 0;
   display: grid;
@@ -5222,6 +5255,16 @@ textarea {
   .caseproof-trial-terminal-readout-heading,
   .caseproof-trial-terminal-readout-facts {
     grid-template-columns: 1fr;
+  }
+
+  .caseproof-handoff-rehearsal-heading,
+  .caseproof-handoff-rehearsal-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .caseproof-handoff-rehearsal-actions button {
+    width: 100%;
   }
 
   .caseproof-trial-terminal-readout-facts > div:last-child {

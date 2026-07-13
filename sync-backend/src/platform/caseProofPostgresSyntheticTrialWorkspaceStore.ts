@@ -6,6 +6,7 @@ import {
 } from "./caseProofAccountStoreContract";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT,
+  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
   CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
@@ -14,6 +15,10 @@ import {
 import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialCaseSummaryLookupResult,
+  CaseProofSyntheticTrialHandoffRehearsal,
+  CaseProofSyntheticTrialHandoffRehearsalLookupResult,
+  CaseProofSyntheticTrialHandoffRehearsalSaveResult,
+  CaseProofSyntheticTrialHandoffRehearsalState,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialLabRouteLookupResult,
   CaseProofSyntheticTrialLabRouteSummaryBinding,
@@ -65,6 +70,7 @@ type CaseProofSyntheticTrialWorkspaceStoreClient =
 const DEMO_ACCOUNT_DISPLAY_NAME = "CaseProof Trial Workspace";
 const SYNTHETIC_LAB_DISPLAY_NAME = "Synthetic Review Lab";
 const INVITATION_TABLE = "caseproof_synthetic_trial_invitations";
+const HANDOFF_REHEARSAL_TABLE = "caseproof_synthetic_trial_handoff_rehearsals";
 const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
 const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -142,6 +148,20 @@ const REVIEW_PROGRESS_COLUMNS = [
   "created_at",
   "updated_at"
 ].join(", ");
+const HANDOFF_REHEARSAL_COLUMNS = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "user_id",
+  "summary_id",
+  "lab_directory_entry_id",
+  "schema_version",
+  "revision",
+  "state",
+  "follow_up_required",
+  "created_at",
+  "updated_at"
+].join(", ");
 const REPORT_BACK_COLUMNS = [
   "workspace_id",
   "account_kind",
@@ -211,11 +231,13 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     private readonly client: CaseProofSyntheticTrialWorkspaceStoreClient,
     private readonly options: Readonly<{
       caseSummariesEnabled: boolean;
+      handoffRehearsalEnabled?: boolean;
       reviewProgressEnabled?: boolean;
       syntheticLabRouteEnabled?: boolean;
       generateInvitationClaimCode?: () => string;
     }> = {
       caseSummariesEnabled: false,
+      handoffRehearsalEnabled: false,
       reviewProgressEnabled: false
     }
   ) {}
@@ -347,6 +369,46 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return rollbackTransaction(resetResult("stale"));
       }
 
+      let membershipSet: ReturnType<typeof mapWorkspaceResetMembershipRows> = null;
+      if (this.options.handoffRehearsalEnabled) {
+        const activeMemberships = await transactionClient.query(
+          workspaceActiveSyntheticMembershipsSql(),
+          [ownerAccess.workspace.workspaceId]
+        );
+        membershipSet = mapWorkspaceResetMembershipRows(
+          activeMemberships.rows,
+          ownerAccess.workspace.workspaceId
+        );
+        if (membershipSet === null) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
+
+        const handoffTableRows = await transactionClient.query(
+          handoffRehearsalTablePresenceSql()
+        );
+        const handoffTablePresent = mapHandoffRehearsalTablePresence(handoffTableRows.rows);
+        if (handoffTablePresent !== true) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
+
+        const removedHandoffRehearsals = await transactionClient.query(
+          `DELETE FROM caseproof_synthetic_trial_handoff_rehearsals
+           WHERE workspace_id = $1
+             AND account_kind = 'demo'
+             AND synthetic = TRUE
+           RETURNING user_id, summary_id, lab_directory_entry_id`,
+          [ownerAccess.workspace.workspaceId]
+        );
+        if (
+          !matchesWorkspaceScopedHandoffRows(
+            removedHandoffRehearsals.rows,
+            membershipSet.userIds
+          )
+        ) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
+      }
+
       if (this.options.syntheticLabRouteEnabled) {
         const labRows = await transactionClient.query(
           syntheticLabRouteSelectSql(),
@@ -365,16 +427,18 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         }
       }
 
-      const activeMemberships = await transactionClient.query(
-        workspaceActiveSyntheticMembershipsSql(),
-        [ownerAccess.workspace.workspaceId]
-      );
-      const membershipSet = mapWorkspaceResetMembershipRows(
-        activeMemberships.rows,
-        ownerAccess.workspace.workspaceId
-      );
       if (membershipSet === null) {
-        return rollbackTransaction(resetResult("ambiguous"));
+        const activeMemberships = await transactionClient.query(
+          workspaceActiveSyntheticMembershipsSql(),
+          [ownerAccess.workspace.workspaceId]
+        );
+        membershipSet = mapWorkspaceResetMembershipRows(
+          activeMemberships.rows,
+          ownerAccess.workspace.workspaceId
+        );
+        if (membershipSet === null) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       const invitationTableRows = await transactionClient.query(invitationTablePresenceSql());
@@ -1029,6 +1093,202 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }, reviewProgressSaveResult("unavailable"));
   }
 
+  async listHandoffRehearsalsForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialHandoffRehearsalLookupResult> {
+    if (!this.options.handoffRehearsalEnabled) {
+      return handoffRehearsalLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return handoffRehearsalLookupResult("ambiguous");
+    }
+
+    try {
+      const scope = await loadHandoffRehearsalScope(this.client, actorId);
+      if (scope.status !== "ready") {
+        return handoffRehearsalLookupResult(scope.status);
+      }
+      const rehearsals = mapHandoffRehearsalRows(
+        (
+          await this.client.query(handoffRehearsalSelectSql(), [
+            scope.workspaceId,
+            actorId
+          ])
+        ).rows,
+        scope.workspaceId,
+        actorId,
+        scope.summaries,
+        scope.labDirectoryEntryId
+      );
+      return rehearsals === null
+        ? handoffRehearsalLookupResult("ambiguous")
+        : handoffRehearsalLookupResult("ready", scope.workspaceId, rehearsals);
+    } catch {
+      return handoffRehearsalLookupResult("unavailable");
+    }
+  }
+
+  async saveHandoffRehearsalForActor(
+    actorId: string,
+    summaryId: string,
+    state: string,
+    followUpRequired: boolean,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ): Promise<CaseProofSyntheticTrialHandoffRehearsalSaveResult> {
+    if (!this.options.handoffRehearsalEnabled) {
+      return handoffRehearsalSaveResult("not_found");
+    }
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(summaryId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isValidExpectedRevision(expectedRevision) ||
+      typeof followUpRequired !== "boolean"
+    ) {
+      return handoffRehearsalSaveResult("ambiguous");
+    }
+    const requestedState = canonicalPersistedHandoffRehearsalState(state);
+    if (requestedState === null) {
+      return handoffRehearsalSaveResult("invalid_transition");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+
+      const scope = await loadHandoffRehearsalScope(transactionClient, actorId);
+      if (scope.status !== "ready") {
+        return rollbackTransaction(handoffRehearsalSaveResult(scope.status));
+      }
+      if (scope.workspaceId !== expectedWorkspaceId) {
+        return rollbackTransaction(handoffRehearsalSaveResult("stale"));
+      }
+      const summary = scope.summaries.find((candidate) => candidate.summaryId === summaryId);
+      if (!summary) {
+        return rollbackTransaction(handoffRehearsalSaveResult("not_found"));
+      }
+
+      const reviewRows = await transactionClient.query(reviewProgressSelectSql(), [
+        scope.workspaceId,
+        actorId,
+        summaryId
+      ]);
+      const reviewProgress = mapSingleReviewProgressRows(
+        reviewRows.rows,
+        scope.workspaceId,
+        actorId,
+        summaryId
+      );
+      if (reviewProgress === null) {
+        return rollbackTransaction(handoffRehearsalSaveResult("ambiguous"));
+      }
+      if (
+        !exactStringSelection(
+          reviewProgress.completedCheckpointIds,
+          CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        )
+      ) {
+        return rollbackTransaction(handoffRehearsalSaveResult("prerequisite_required"));
+      }
+
+      const rehearsals = mapHandoffRehearsalRows(
+        (
+          await transactionClient.query(handoffRehearsalSelectSql(), [
+            scope.workspaceId,
+            actorId
+          ])
+        ).rows,
+        scope.workspaceId,
+        actorId,
+        scope.summaries,
+        scope.labDirectoryEntryId
+      );
+      if (rehearsals === null) {
+        return rollbackTransaction(handoffRehearsalSaveResult("ambiguous"));
+      }
+      const firstPending = rehearsals.find(
+        (rehearsal) => rehearsal.state !== "rehearsal_recorded"
+      );
+      if (!firstPending || firstPending.summaryId !== summaryId) {
+        return rollbackTransaction(handoffRehearsalSaveResult("invalid_transition"));
+      }
+      const current = rehearsals.find((rehearsal) => rehearsal.summaryId === summaryId);
+      if (!current) {
+        return rollbackTransaction(handoffRehearsalSaveResult("ambiguous"));
+      }
+      if (current.revision !== expectedRevision) {
+        return rollbackTransaction(handoffRehearsalSaveResult("stale"));
+      }
+      if (!isAllowedHandoffRehearsalTransition(current.state, requestedState)) {
+        return rollbackTransaction(handoffRehearsalSaveResult("invalid_transition"));
+      }
+
+      const nextRevision = current.revision + 1;
+      const savedRows =
+        current.state === "not_started"
+          ? await transactionClient.query(handoffRehearsalInsertSql(), [
+              scope.workspaceId,
+              actorId,
+              summaryId,
+              scope.labDirectoryEntryId,
+              requestedState,
+              followUpRequired
+            ])
+          : await transactionClient.query(handoffRehearsalUpdateSql(), [
+              scope.workspaceId,
+              actorId,
+              summaryId,
+              scope.labDirectoryEntryId,
+              current.revision,
+              requestedState,
+              followUpRequired
+            ]);
+      const saved = mapSavedHandoffRehearsalRows(
+        savedRows.rows,
+        scope.workspaceId,
+        actorId,
+        summary,
+        scope.labDirectoryEntryId,
+        requestedState,
+        followUpRequired,
+        nextRevision
+      );
+      if (saved === null) {
+        return rollbackTransaction(
+          handoffRehearsalSaveResult(current.state === "not_started" ? "ambiguous" : "stale")
+        );
+      }
+
+      const eventRows = await transactionClient.query(handoffRehearsalEventInsertSql(), [
+        scope.workspaceId,
+        actorId,
+        summaryId,
+        scope.labDirectoryEntryId,
+        current.state,
+        requestedState,
+        followUpRequired,
+        nextRevision
+      ]);
+      if (
+        !isExactHandoffRehearsalEventRow(
+          eventRows.rows,
+          scope.workspaceId,
+          actorId,
+          summaryId,
+          scope.labDirectoryEntryId,
+          current.state,
+          requestedState,
+          followUpRequired,
+          nextRevision
+        )
+      ) {
+        return rollbackTransaction(handoffRehearsalSaveResult("ambiguous"));
+      }
+
+      return commitTransaction(handoffRehearsalSaveResult("saved", saved));
+    }, handoffRehearsalSaveResult("unavailable"));
+  }
+
   async getReportBackForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialReportBackLookupResult> {
@@ -1047,7 +1307,13 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
 
       const prerequisites = mapReportBackPrerequisitesRows(
-        (await this.client.query(reportBackPrerequisitesSql(), [lookup.workspace.workspaceId, actorId])).rows
+        (
+          await this.client.query(
+            reportBackPrerequisitesSql(Boolean(this.options.handoffRehearsalEnabled)),
+            [lookup.workspace.workspaceId, actorId]
+          )
+        ).rows,
+        Boolean(this.options.handoffRehearsalEnabled)
       );
       if (prerequisites === null) {
         return reportBackLookupResult("ambiguous");
@@ -1109,7 +1375,13 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
 
       const prerequisites = mapReportBackPrerequisitesRows(
-        (await transactionClient.query(reportBackPrerequisitesSql(), [lookup.workspace.workspaceId, actorId])).rows
+        (
+          await transactionClient.query(
+            reportBackPrerequisitesSql(Boolean(this.options.handoffRehearsalEnabled)),
+            [lookup.workspace.workspaceId, actorId]
+          )
+        ).rows,
+        Boolean(this.options.handoffRehearsalEnabled)
       );
       if (prerequisites === null) {
         return rollbackTransaction(reportBackSaveResult("ambiguous"));
@@ -1153,6 +1425,50 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         : commitTransaction(reportBackSaveResult("saved", saved));
     }, reportBackSaveResult("unavailable"));
   }
+}
+
+type HandoffRehearsalScopeResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      summaries: readonly CaseProofSyntheticTrialCaseSummary[];
+      labDirectoryEntryId: string;
+    }
+  | { status: "not_found" | "ambiguous" | "unavailable" };
+
+async function loadHandoffRehearsalScope(
+  client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
+  actorId: string
+): Promise<HandoffRehearsalScopeResult> {
+  const candidates = await client.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+  const lookup = lookupForActorFromRows(candidates.rows, actorId);
+  if (lookup.status !== "ready") {
+    return Object.freeze({ status: lookup.status });
+  }
+
+  const summaries = mapCaseSummaryRows(
+    (await client.query(caseSummarySelectSql(), [lookup.workspace.workspaceId])).rows,
+    lookup.workspace.workspaceId
+  );
+  if (summaries === null) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+
+  const labRows = await client.query(syntheticLabRouteSelectSql(), [lookup.workspace.workspaceId]);
+  if (!isExactActiveSyntheticLabRoute(labRows.rows, lookup.workspace.workspaceId)) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const labDirectoryEntryId = labRows.rows[0]?.id;
+  if (typeof labDirectoryEntryId !== "string" || !UUID_PATTERN.test(labDirectoryEntryId)) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+
+  return Object.freeze({
+    status: "ready",
+    workspaceId: lookup.workspace.workspaceId,
+    summaries,
+    labDirectoryEntryId
+  });
 }
 
 async function ensureCaseSummaries(
@@ -1631,6 +1947,87 @@ function reviewProgressSelectSql(): string {
           ORDER BY summary.display_order ASC, summary.summary_id ASC`;
 }
 
+function handoffRehearsalSelectSql(): string {
+  return `SELECT ${HANDOFF_REHEARSAL_COLUMNS}
+          FROM caseproof_synthetic_trial_handoff_rehearsals
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY summary_id ASC`;
+}
+
+function handoffRehearsalInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_handoff_rehearsals (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            summary_id,
+            lab_directory_entry_id,
+            schema_version,
+            revision,
+            state,
+            follow_up_required,
+            created_at,
+            updated_at
+          ) VALUES (
+            $1, 'demo', TRUE, $2, $3, $4, 1, 1, $5, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          RETURNING ${HANDOFF_REHEARSAL_COLUMNS}`;
+}
+
+function handoffRehearsalUpdateSql(): string {
+  return `UPDATE caseproof_synthetic_trial_handoff_rehearsals
+          SET revision = revision + 1,
+              state = $6,
+              follow_up_required = $7,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND summary_id = $3
+            AND lab_directory_entry_id = $4
+            AND revision = $5
+            AND state = 'rehearsal_prepared'
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+            AND schema_version = 1
+          RETURNING ${HANDOFF_REHEARSAL_COLUMNS}`;
+}
+
+function handoffRehearsalEventInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_handoff_rehearsal_events (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            summary_id,
+            lab_directory_entry_id,
+            from_state,
+            to_state,
+            follow_up_required,
+            revision,
+            created_at
+          ) VALUES (
+            $1, 'demo', TRUE, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP
+          )
+          RETURNING workspace_id,
+                    account_kind,
+                    synthetic,
+                    user_id,
+                    summary_id,
+                    lab_directory_entry_id,
+                    from_state,
+                    to_state,
+                    follow_up_required,
+                    revision,
+                    created_at`;
+}
+
+function handoffRehearsalTablePresenceSql(): string {
+  return `SELECT to_regclass('public.${HANDOFF_REHEARSAL_TABLE}') IS NOT NULL AS table_exists`;
+}
+
 function reviewProgressTablePresenceSql(): string {
   return `SELECT to_regclass('public.${REVIEW_PROGRESS_TABLE}') IS NOT NULL AS table_exists`;
 }
@@ -1755,7 +2152,57 @@ function workspaceActiveSyntheticMembershipsSql(): string {
           ORDER BY role ASC, id ASC`;
 }
 
-function reportBackPrerequisitesSql(): string {
+function reportBackPrerequisitesSql(handoffRehearsalEnabled: boolean): string {
+  const handoffCtes = handoffRehearsalEnabled
+    ? `, active_lab_rows AS (
+            SELECT id,
+                   (
+                     entry_kind = 'unmanaged_lab'
+                     AND display_name = '${SYNTHETIC_LAB_DISPLAY_NAME}'
+                     AND caseproof_verification_status = 'not_applicable'
+                     AND owning_account_id IS NULL
+                     AND linked_caseproof_account_id IS NULL
+                     AND synthetic = TRUE
+                   ) AS exact_manual_route
+            FROM caseproof_lab_directory_entries
+            WHERE created_by_account_id = $1
+              AND connection_status = 'active'
+              AND deleted_at IS NULL
+          ), actor_handoff AS (
+            SELECT summary_id,
+                   lab_directory_entry_id,
+                   state,
+                   revision
+            FROM caseproof_synthetic_trial_handoff_rehearsals
+            WHERE workspace_id = $1
+              AND user_id = $2
+              AND account_kind = 'demo'
+              AND synthetic = TRUE
+              AND schema_version = 1
+          ), handoff AS (
+            SELECT rehearsal.summary_id,
+                   rehearsal.lab_directory_entry_id,
+                   rehearsal.state,
+                   rehearsal.revision
+            FROM actor_handoff rehearsal
+             INNER JOIN active_summaries summary
+               ON summary.summary_id = rehearsal.summary_id
+             INNER JOIN active_lab_rows lab
+               ON lab.id = rehearsal.lab_directory_entry_id
+              AND lab.exact_manual_route = TRUE
+           )`
+    : "";
+  const handoffProjection = handoffRehearsalEnabled
+    ? `,
+                 (SELECT COUNT(*)::integer FROM active_lab_rows) AS handoff_lab_count,
+                 COALESCE((SELECT bool_and(exact_manual_route) FROM active_lab_rows), FALSE) AS handoff_lab_exact,
+                 (SELECT COUNT(*)::integer FROM actor_handoff) AS actor_handoff_count,
+                 (SELECT COUNT(DISTINCT summary_id)::integer FROM actor_handoff) AS actor_handoff_summary_count,
+                 (SELECT COUNT(*)::integer FROM handoff) AS handoff_count,
+                 (SELECT COUNT(DISTINCT summary_id)::integer FROM handoff) AS handoff_summary_count,
+                 (SELECT COUNT(DISTINCT lab_directory_entry_id)::integer FROM handoff) AS handoff_bound_lab_count,
+                 COALESCE((SELECT bool_and(state = 'rehearsal_recorded' AND revision = 2) FROM handoff), FALSE) AS handoff_recorded`
+    : "";
   return `WITH active_summaries AS (
             SELECT summary_id, display_order
             FROM caseproof_synthetic_trial_case_summaries
@@ -1790,7 +2237,7 @@ function reportBackPrerequisitesSql(): string {
               AND progress.account_kind = 'demo'
               AND progress.synthetic = TRUE
               AND progress.schema_version = 1
-          )
+          )${handoffCtes}
           SELECT (SELECT COUNT(*)::integer FROM active_summaries) AS summary_count,
                  (SELECT COUNT(DISTINCT display_order)::integer FROM active_summaries) AS summary_order_count,
                  (SELECT MIN(display_order)::integer FROM active_summaries) AS minimum_display_order,
@@ -1799,7 +2246,7 @@ function reportBackPrerequisitesSql(): string {
                  COALESCE((SELECT bool_and(review_demo_workflow AND inspect_packet_readiness AND review_closed_actions AND identify_next_safe_action) FROM onboarding), FALSE) AS onboarding_complete,
                  (SELECT COUNT(*)::integer FROM review) AS review_count,
                  (SELECT COUNT(DISTINCT summary_id)::integer FROM review) AS review_summary_count,
-                 COALESCE((SELECT bool_and(intake_reviewed AND evidence_reviewed AND missing_information_reviewed AND route_posture_reviewed AND human_ownership_reviewed) FROM review), FALSE) AS review_complete`;
+                 COALESCE((SELECT bool_and(intake_reviewed AND evidence_reviewed AND missing_information_reviewed AND route_posture_reviewed AND human_ownership_reviewed) FROM review), FALSE) AS review_complete${handoffProjection}`;
 }
 
 function reportBackSelectSql(): string {
@@ -2163,12 +2610,164 @@ function mapReviewProgressTablePresence(rows: readonly QueryRow[]): boolean | nu
   return rows[0].table_exists;
 }
 
+function mapHandoffRehearsalTablePresence(rows: readonly QueryRow[]): boolean | null {
+  return mapReviewProgressTablePresence(rows);
+}
+
 function mapReportBackTablePresence(rows: readonly QueryRow[]): boolean | null {
   return mapReviewProgressTablePresence(rows);
 }
 
 function mapInvitationTablePresence(rows: readonly QueryRow[]): boolean | null {
   return mapReviewProgressTablePresence(rows);
+}
+
+function mapHandoffRehearsalRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  summaries: readonly CaseProofSyntheticTrialCaseSummary[],
+  labDirectoryEntryId: string
+): readonly CaseProofSyntheticTrialHandoffRehearsal[] | null {
+  if (
+    summaries.length !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    rows.length > CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT
+  ) {
+    return null;
+  }
+
+  const summaryById = new Map(summaries.map((summary) => [summary.summaryId, summary]));
+  const persistedBySummaryId = new Map<string, CaseProofSyntheticTrialHandoffRehearsal>();
+  for (const row of rows) {
+    const summaryId = row.summary_id;
+    const summary = typeof summaryId === "string" ? summaryById.get(summaryId) : undefined;
+    if (!summary || persistedBySummaryId.has(summary.summaryId)) {
+      return null;
+    }
+    const rehearsal = mapPersistedHandoffRehearsalRow(
+      row,
+      workspaceId,
+      actorId,
+      summary,
+      labDirectoryEntryId
+    );
+    if (rehearsal === null) {
+      return null;
+    }
+    persistedBySummaryId.set(summary.summaryId, rehearsal);
+  }
+
+  return Object.freeze(
+    summaries.map(
+      (summary) =>
+        persistedBySummaryId.get(summary.summaryId) ??
+        handoffRehearsal(
+          workspaceId,
+          summary.summaryId,
+          summary.displayOrder,
+          labDirectoryEntryId,
+          "not_started",
+          false,
+          0
+        )
+    )
+  );
+}
+
+function mapPersistedHandoffRehearsalRow(
+  row: QueryRow,
+  workspaceId: string,
+  actorId: string,
+  summary: CaseProofSyntheticTrialCaseSummary,
+  labDirectoryEntryId: string
+): CaseProofSyntheticTrialHandoffRehearsal | null {
+  const state = canonicalPersistedHandoffRehearsalState(row.state);
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.user_id !== actorId ||
+    row.summary_id !== summary.summaryId ||
+    row.lab_directory_entry_id !== labDirectoryEntryId ||
+    row.schema_version !== 1 ||
+    state === null ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    !(
+      (state === "rehearsal_prepared" && row.revision === 1) ||
+      (state === "rehearsal_recorded" && row.revision === 2)
+    ) ||
+    typeof row.follow_up_required !== "boolean" ||
+    !isTimestamp(row.created_at) ||
+    !isTimestamp(row.updated_at)
+  ) {
+    return null;
+  }
+  return handoffRehearsal(
+    workspaceId,
+    summary.summaryId,
+    summary.displayOrder,
+    labDirectoryEntryId,
+    state,
+    row.follow_up_required,
+    row.revision
+  );
+}
+
+function mapSavedHandoffRehearsalRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  summary: CaseProofSyntheticTrialCaseSummary,
+  labDirectoryEntryId: string,
+  state: Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started">,
+  followUpRequired: boolean,
+  revision: number
+): CaseProofSyntheticTrialHandoffRehearsal | null {
+  const mapped =
+    rows.length === 1
+      ? mapPersistedHandoffRehearsalRow(
+          rows[0],
+          workspaceId,
+          actorId,
+          summary,
+          labDirectoryEntryId
+        )
+      : null;
+  return mapped !== null &&
+    mapped.state === state &&
+    mapped.followUpRequired === followUpRequired &&
+    mapped.revision === revision
+    ? mapped
+    : null;
+}
+
+function isExactHandoffRehearsalEventRow(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  summaryId: string,
+  labDirectoryEntryId: string,
+  fromState: CaseProofSyntheticTrialHandoffRehearsalState,
+  toState: Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started">,
+  followUpRequired: boolean,
+  revision: number
+): boolean {
+  const row = rows[0];
+  return (
+    rows.length === 1 &&
+    row?.workspace_id === workspaceId &&
+    row.account_kind === "demo" &&
+    row.synthetic === true &&
+    row.user_id === actorId &&
+    row.summary_id === summaryId &&
+    row.lab_directory_entry_id === labDirectoryEntryId &&
+    row.from_state === fromState &&
+    row.to_state === toState &&
+    row.follow_up_required === followUpRequired &&
+    row.revision === revision &&
+    isTimestamp(row.created_at)
+  );
 }
 
 function mapOwnerInvitationRows(
@@ -2459,6 +3058,34 @@ function matchesWorkspaceScopedReviewRows(
   return true;
 }
 
+function matchesWorkspaceScopedHandoffRows(
+  rows: readonly QueryRow[],
+  allowedUserIds: ReadonlySet<string>
+): boolean {
+  if (rows.length > allowedUserIds.size * CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT) {
+    return false;
+  }
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (
+      typeof row.user_id !== "string" ||
+      !allowedUserIds.has(row.user_id) ||
+      typeof row.summary_id !== "string" ||
+      !UUID_PATTERN.test(row.summary_id) ||
+      typeof row.lab_directory_entry_id !== "string" ||
+      !UUID_PATTERN.test(row.lab_directory_entry_id)
+    ) {
+      return false;
+    }
+    const key = `${row.user_id}:${row.summary_id}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+  }
+  return true;
+}
+
 function matchesRevokedWorkspaceMembershipRows(
   rows: readonly QueryRow[],
   membershipSet: Readonly<{
@@ -2487,7 +3114,10 @@ function matchesRevokedWorkspaceMembershipRows(
   return true;
 }
 
-function mapReportBackPrerequisitesRows(rows: readonly QueryRow[]): boolean | null {
+function mapReportBackPrerequisitesRows(
+  rows: readonly QueryRow[],
+  handoffRehearsalEnabled: boolean
+): boolean | null {
   if (rows.length !== 1) {
     return null;
   }
@@ -2509,7 +3139,7 @@ function mapReportBackPrerequisitesRows(rows: readonly QueryRow[]): boolean | nu
   ) {
     return null;
   }
-  return (
+  const baseComplete =
     row.summary_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
     row.summary_order_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
     row.minimum_display_order === 1 &&
@@ -2518,7 +3148,82 @@ function mapReportBackPrerequisitesRows(rows: readonly QueryRow[]): boolean | nu
     row.onboarding_complete === true &&
     row.review_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
     row.review_summary_count === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
-    row.review_complete === true
+    row.review_complete === true;
+  if (!handoffRehearsalEnabled) {
+    return baseComplete;
+  }
+
+  const handoffCountValues = [
+    row.handoff_lab_count,
+    row.actor_handoff_count,
+    row.actor_handoff_summary_count,
+    row.handoff_count,
+    row.handoff_summary_count,
+    row.handoff_bound_lab_count
+  ];
+  if (
+    !handoffCountValues.every(
+      (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ) ||
+    typeof row.handoff_lab_exact !== "boolean" ||
+    typeof row.handoff_recorded !== "boolean"
+  ) {
+    return null;
+  }
+
+  const summaryCount = row.summary_count as number;
+  const summaryOrderCount = row.summary_order_count as number;
+  const minimumDisplayOrder = row.minimum_display_order as number | null;
+  const maximumDisplayOrder = row.maximum_display_order as number | null;
+  const onboardingCount = row.onboarding_count as number;
+  const reviewCount = row.review_count as number;
+  const reviewSummaryCount = row.review_summary_count as number;
+  const handoffLabCount = row.handoff_lab_count as number;
+  const actorHandoffCount = row.actor_handoff_count as number;
+  const actorHandoffSummaryCount = row.actor_handoff_summary_count as number;
+  const handoffCount = row.handoff_count as number;
+  const handoffSummaryCount = row.handoff_summary_count as number;
+  const handoffBoundLabCount = row.handoff_bound_lab_count as number;
+
+  if (
+    countValues.some((value) => (value as number) < 0) ||
+    summaryCount > CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    summaryOrderCount !== summaryCount ||
+    (summaryCount === 0 && (minimumDisplayOrder !== null || maximumDisplayOrder !== null)) ||
+    (summaryCount > 0 &&
+      (minimumDisplayOrder === null ||
+        maximumDisplayOrder === null ||
+        minimumDisplayOrder < 1 ||
+        maximumDisplayOrder > CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+        minimumDisplayOrder > maximumDisplayOrder)) ||
+    onboardingCount > 1 ||
+    reviewCount > CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    reviewSummaryCount !== reviewCount ||
+    handoffLabCount > 1 ||
+    (handoffLabCount === 0 && row.handoff_lab_exact !== false) ||
+    (handoffLabCount === 1 && row.handoff_lab_exact !== true) ||
+    actorHandoffCount > CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    actorHandoffSummaryCount !== actorHandoffCount ||
+    handoffCount !== actorHandoffCount ||
+    handoffSummaryCount !== handoffCount ||
+    handoffBoundLabCount > 1 ||
+    (handoffCount === 0 && handoffBoundLabCount !== 0) ||
+    (handoffCount > 0 && handoffBoundLabCount !== 1) ||
+    (handoffCount === 0 && row.handoff_recorded !== false)
+  ) {
+    return null;
+  }
+
+  return (
+    baseComplete &&
+    handoffLabCount === 1 &&
+    row.handoff_lab_exact === true &&
+    actorHandoffCount === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    actorHandoffSummaryCount === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    handoffCount === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    handoffSummaryCount === CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT &&
+    handoffBoundLabCount === 1 &&
+    row.handoff_recorded === true
   );
 }
 
@@ -2782,6 +3487,59 @@ function reviewProgress(
     completedCheckpointIds: Object.freeze([...completedCheckpointIds]),
     revision
   });
+}
+
+function canonicalPersistedHandoffRehearsalState(
+  value: unknown
+): Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started"> | null {
+  if (
+    typeof value !== "string" ||
+    value === "not_started" ||
+    !CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES.includes(
+      value as CaseProofSyntheticTrialHandoffRehearsalState
+    )
+  ) {
+    return null;
+  }
+  return value as Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started">;
+}
+
+function isAllowedHandoffRehearsalTransition(
+  current: CaseProofSyntheticTrialHandoffRehearsalState,
+  requested: Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started">
+): boolean {
+  return (
+    (current === "not_started" && requested === "rehearsal_prepared") ||
+    (current === "rehearsal_prepared" && requested === "rehearsal_recorded")
+  );
+}
+
+function handoffRehearsal(
+  workspaceId: string,
+  summaryId: string,
+  displayOrder: number,
+  labDirectoryEntryId: string,
+  state: CaseProofSyntheticTrialHandoffRehearsalState,
+  followUpRequired: boolean,
+  revision: number
+): CaseProofSyntheticTrialHandoffRehearsal {
+  return Object.freeze({
+    workspaceId,
+    summaryId,
+    displayOrder,
+    labDirectoryEntryId,
+    state,
+    followUpRequired,
+    revision
+  });
+}
+
+function exactStringSelection(values: readonly string[], expected: readonly string[]): boolean {
+  return (
+    values.length === expected.length &&
+    new Set(values).size === expected.length &&
+    expected.every((value) => values.includes(value))
+  );
 }
 
 function isStoredRevision(value: unknown): value is number {
@@ -3441,6 +4199,53 @@ function reviewProgressSaveResult(
           progress.displayOrder,
           progress.completedCheckpointIds,
           progress.revision
+        )
+      })
+    : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
+}
+
+function handoffRehearsalLookupResult(
+  status: CaseProofSyntheticTrialHandoffRehearsalLookupResult["status"],
+  workspaceId?: string,
+  rehearsals?: readonly CaseProofSyntheticTrialHandoffRehearsal[]
+): CaseProofSyntheticTrialHandoffRehearsalLookupResult {
+  if (status === "ready" && workspaceId && rehearsals) {
+    return Object.freeze({
+      status,
+      workspaceId,
+      rehearsals: Object.freeze(
+        rehearsals.map((rehearsal) =>
+          handoffRehearsal(
+            rehearsal.workspaceId,
+            rehearsal.summaryId,
+            rehearsal.displayOrder,
+            rehearsal.labDirectoryEntryId,
+            rehearsal.state,
+            rehearsal.followUpRequired,
+            rehearsal.revision
+          )
+        )
+      )
+    });
+  }
+  return Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function handoffRehearsalSaveResult(
+  status: CaseProofSyntheticTrialHandoffRehearsalSaveResult["status"],
+  rehearsal?: CaseProofSyntheticTrialHandoffRehearsal
+): CaseProofSyntheticTrialHandoffRehearsalSaveResult {
+  return status === "saved" && rehearsal !== undefined
+    ? Object.freeze({
+        status,
+        rehearsal: handoffRehearsal(
+          rehearsal.workspaceId,
+          rehearsal.summaryId,
+          rehearsal.displayOrder,
+          rehearsal.labDirectoryEntryId,
+          rehearsal.state,
+          rehearsal.followUpRequired,
+          rehearsal.revision
         )
       })
     : Object.freeze({ status: status === "saved" ? "ambiguous" : status });

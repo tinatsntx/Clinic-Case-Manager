@@ -21,7 +21,7 @@ function safeEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 const sourceSnapshot = {
-  contractVersion: 3,
+  contractVersion: 4,
   cdlCases: 3,
   auditEvents: 7,
   caseProofAccounts: 2,
@@ -33,6 +33,9 @@ const sourceSnapshot = {
   caseProofExternalExchangeDrafts: 0,
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
+  caseProofHandoffRehearsalRows: 0,
+  caseProofHandoffRehearsalEventRows: 24,
+  caseProofValidHandoffRehearsalEventRows: 24,
   caseProofReportBackRows: 0,
   caseProofInvitationRows: 2,
   caseProofPendingInvitationRows: 0,
@@ -47,6 +50,8 @@ const sourceSnapshot = {
   labDirectoryFingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   onboardingFingerprint: "44444444444444444444444444444444",
   reviewProgressFingerprint: "77777777777777777777777777777777",
+  handoffRehearsalFingerprint: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  handoffRehearsalEventFingerprint: "cccccccccccccccccccccccccccccccc",
   reportBackFingerprint: "88888888888888888888888888888888",
   invitationFingerprint: "99999999999999999999999999999999",
   caseSummaryFingerprint: "66666666666666666666666666666666",
@@ -62,9 +67,18 @@ const requiredArchiveTables = [
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_trial_handoff_rehearsals",
+  "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
+];
+const requiredArchiveObjects = [
+  "FUNCTION public caseproof_enforce_handoff_event_insert()",
+  "FUNCTION public caseproof_block_handoff_event_mutation()",
+  "TRIGGER public caseproof_synthetic_trial_handoff_rehearsal_events caseproof_handoff_event_insert_guard",
+  "TRIGGER public caseproof_synthetic_trial_handoff_rehearsal_events caseproof_handoff_event_append_only",
+  "TRIGGER public caseproof_synthetic_trial_handoff_rehearsal_events caseproof_handoff_event_no_truncate"
 ];
 
 type SpawnCall = {
@@ -86,6 +100,7 @@ function callKind(call: SpawnCall): string {
   if (args.includes("up")) return "restart";
   const sql = args[args.indexOf("-c") + 1] ?? "";
   if (sql.includes("json_build_object")) return "snapshot";
+  if (sql.includes("caseproof_restored_handoff_guards_verified")) return "handoff-guard";
   if (sql.includes("pg_terminate_backend")) return "terminate";
   if (sql.includes("DROP DATABASE")) return "drop";
   if (sql.includes("CREATE DATABASE")) return "create";
@@ -99,6 +114,7 @@ function createFakeDirectSpawnRunner(options: {
   failDump?: boolean;
   failQuiesce?: boolean;
   failRestart?: boolean;
+  failHandoffGuardProbe?: boolean;
   snapshots?: Array<typeof sourceSnapshot>;
 } = {}) {
   const calls: SpawnCall[] = [];
@@ -160,9 +176,18 @@ function createFakeDirectSpawnRunner(options: {
     if (callKind(call) === "archive-list") {
       return {
         code: 0,
-        stdout: requiredArchiveTables.map((table) => `TABLE public ${table}`).join("\n"),
+        stdout: [
+          ...requiredArchiveTables.map((table) => `TABLE public ${table}`),
+          ...requiredArchiveObjects
+        ].join("\n"),
         stderr: ""
       };
+    }
+    if (callKind(call) === "handoff-guard") {
+      if (options.failHandoffGuardProbe) {
+        return { code: 1, stdout: "", stderr: "handoff guard probe failed" };
+      }
+      return { code: 0, stdout: "caseproof_restored_handoff_guards_verified\n", stderr: "" };
     }
     if (callKind(call) === "restore") {
       restoreAttempts += 1;
@@ -212,7 +237,7 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(kinds).toEqual([
       "identity", "identity", "identity", "identity", "identity",
       "quiesce", "snapshot", "candidate-cleanup", "dump", "archive-list", "backup-promote",
-      "terminate", "drop", "create", "restore", "snapshot", "restart", "backup-cleanup",
+      "terminate", "drop", "create", "restore", "snapshot", "handoff-guard", "restart", "backup-cleanup",
       "candidate-cleanup"
     ]);
     expect(fake.calls.find((call) => callKind(call) === "quiesce")?.args).toEqual([
@@ -234,6 +259,15 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(fake.calls.find((call) => callKind(call) === "restore")?.args).toEqual(expect.arrayContaining([
       "pg_restore", "/tmp/ccm-caseproof-synthetic-staging-rollback.dump"
     ]));
+    const handoffGuardSql = fake.calls.find((call) => callKind(call) === "handoff-guard")?.args[
+      fake.calls.find((call) => callKind(call) === "handoff-guard")!.args.indexOf("-c") + 1
+    ];
+    expect(handoffGuardSql).toContain(
+      "caseproof_handoff_event_actor_packet_revision_unique"
+    );
+    expect(handoffGuardSql).toContain("FROM pg_constraint schema_constraint");
+    expect(handoffGuardSql).toContain("EXCEPTION WHEN unique_violation THEN NULL");
+    expect(handoffGuardSql).toContain("caseproof_restored_handoff_duplicate_guard_not_enforced");
     expect(kinds.indexOf("quiesce")).toBeLessThan(kinds.indexOf("snapshot"));
     expect(kinds.indexOf("quiesce")).toBeLessThan(kinds.indexOf("dump"));
     expect(kinds.slice(kinds.indexOf("terminate"), kinds.indexOf("snapshot", kinds.indexOf("terminate")))).toEqual([
@@ -253,6 +287,7 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(report).toContain("required tables present in backup");
     expect(report).toContain("post-rehearsal trial-progress reset evidence");
     expect(report).toContain("synthetic lab-route retirement evidence");
+    expect(report).toContain("restored handoff event guards enforced");
     expect(report).not.toMatch(/https?:\/\//u);
     expect(report).not.toContain("abcdef0123456789");
     expect(report).not.toContain("11111111111111111111111111111111");
@@ -413,7 +448,7 @@ describe("CaseProof synthetic staging rollback", () => {
     ]);
     expect(kinds.filter((kind) => kind === "backup-cleanup")).toHaveLength(1);
     expect(kinds.slice(secondRestore, kinds.length)).toEqual([
-      "restore", "snapshot", "restart", "backup-cleanup", "candidate-cleanup"
+      "restore", "snapshot", "handoff-guard", "restart", "backup-cleanup", "candidate-cleanup"
     ]);
     expect(report).toContain("FAIL: CaseProof synthetic staging backup/restore rollback failed.");
     expect(report).not.toMatch(/https?:\/\//u);
@@ -458,6 +493,23 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(result.failures).toContain("Restored metadata differed for: auditEvents.");
     expect(result.checks).toContain("rollback backup preserved for recovery");
     expect(kinds.filter((kind) => kind === "snapshot")).toHaveLength(3);
+    expect(kinds.filter((kind) => kind === "backup-cleanup")).toHaveLength(0);
+  });
+
+  it("preserves the backup when restored handoff event guards are not enforced", async () => {
+    const { runSyntheticStagingRollback } = await loadRollback();
+    const fake = createFakeDirectSpawnRunner({ failHandoffGuardProbe: true });
+
+    const result = await runSyntheticStagingRollback(safeEnv(), fake.run, readyFetch, async (fetchImpl) => {
+      await fetchImpl("http://localhost:8789/health");
+    });
+    const kinds = fake.calls.map(callKind);
+
+    expect(result.ok).toBe(false);
+    expect(result.failures).toContain("Synthetic staging restored handoff event guard probe failed.");
+    expect(result.checks).toContain("rollback backup preserved for recovery");
+    expect(kinds.filter((kind) => kind === "restore")).toHaveLength(2);
+    expect(kinds.filter((kind) => kind === "handoff-guard")).toHaveLength(2);
     expect(kinds.filter((kind) => kind === "backup-cleanup")).toHaveLength(0);
   });
 

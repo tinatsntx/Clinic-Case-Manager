@@ -178,7 +178,8 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   databaseUrl: string,
   caseSummariesEnabled: boolean,
   reviewProgressEnabled: boolean,
-  syntheticLabRouteEnabled: boolean
+  syntheticLabRouteEnabled: boolean,
+  handoffRehearsalEnabled: boolean
 ): ClosableCaseProofSyntheticTrialWorkspaceStore {
   const pool = new Pool({
     connectionString: databaseUrl,
@@ -186,7 +187,12 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   });
   const workspaceStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
     pool,
-    { caseSummariesEnabled, reviewProgressEnabled, syntheticLabRouteEnabled }
+    {
+      caseSummariesEnabled,
+      reviewProgressEnabled,
+      syntheticLabRouteEnabled,
+      handoffRehearsalEnabled
+    }
   ) as ClosableCaseProofSyntheticTrialWorkspaceStore;
   workspaceStore.close = () => pool.end();
   return workspaceStore;
@@ -226,12 +232,17 @@ export function buildApp({
       : undefined);
   const resolvedCaseProofSyntheticTrialWorkspaceStore =
     caseProofSyntheticTrialWorkspaceStore ??
-    ((config.caseProofSyntheticTrialWorkspaceEnabled || config.caseProofSyntheticCaseSummariesEnabled) && config.databaseUrl
+    ((config.caseProofSyntheticTrialWorkspaceEnabled ||
+      config.caseProofSyntheticCaseSummariesEnabled ||
+      config.caseProofSyntheticTrialHandoffRehearsalEnabled) && config.databaseUrl
       ? postgresCaseProofSyntheticTrialWorkspaceStore(
           config.databaseUrl,
           config.caseProofSyntheticCaseSummariesEnabled,
           config.caseProofSyntheticTrialReviewProgressEnabled,
-          config.caseProofSyntheticStagingEnabled && config.caseProofLabDirectoryEnabled
+          (config.caseProofSyntheticStagingEnabled ||
+            config.caseProofSyntheticTrialHandoffRehearsalEnabled) &&
+            config.caseProofLabDirectoryEnabled,
+          config.caseProofSyntheticTrialHandoffRehearsalEnabled
         )
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =

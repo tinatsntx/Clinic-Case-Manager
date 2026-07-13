@@ -8,6 +8,7 @@ const invitationPath = `${path}/invitation`;
 const acceptInvitationPath = "http://test.local/v1/caseproof/synthetic-trial-invitations/accept";
 const caseSummariesPath = `${path}/case-summaries`;
 const reviewProgressPath = `${path}/review-progress`;
+const handoffRehearsalsPath = `${path}/handoff-rehearsals`;
 const reportBackPath = `${path}/report-back`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
@@ -94,6 +95,16 @@ const reviewProgress = caseSummaries.map((summary, index) => ({
   completedCheckpointIds:
     index === 0 ? (["intake", "evidence"] as const) : ([] as const),
   revision: index === 0 ? 2 : 0
+}));
+
+const handoffRehearsals = caseSummaries.map((summary, index) => ({
+  workspaceId: workspace.workspaceId,
+  summaryId: summary.summaryId,
+  displayOrder: summary.displayOrder,
+  labDirectoryEntryId: "33333333-3333-4333-8333-333333333333",
+  state: index === 0 ? ("rehearsal_prepared" as const) : ("not_started" as const),
+  followUpRequired: index === 0,
+  revision: index === 0 ? 1 : 0
 }));
 
 const reportBack = {
@@ -613,6 +624,140 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
         reviewProgress[0]
       )
     ).rejects.toThrow("Invalid synthetic trial review progress request");
+  });
+
+  it("gets exact actor-scoped handoff rehearsals and returns unavailable for 404", async () => {
+    fetchMock.mockResolvedValueOnce(
+      response(200, { workspaceId: workspace.workspaceId, rehearsals: handoffRehearsals })
+    );
+    await expect(makeClient().getCaseProofSyntheticTrialHandoffRehearsals!()).resolves.toEqual({
+      available: true,
+      workspaceId: workspace.workspaceId,
+      rehearsals: handoffRehearsals
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      handoffRehearsalsPath,
+      expect.objectContaining({ credentials: "omit" })
+    );
+
+    fetchMock.mockResolvedValueOnce(response(404, { error: "not_found" }));
+    await expect(makeClient().getCaseProofSyntheticTrialHandoffRehearsals!()).resolves.toEqual({
+      available: false,
+      workspaceId: null,
+      rehearsals: []
+    });
+  });
+
+  it("saves one canonical handoff transition with the exact body and optimistic ETag", async () => {
+    const expected = handoffRehearsals[0];
+    const saved = {
+      ...expected,
+      state: "rehearsal_recorded" as const,
+      followUpRequired: false,
+      revision: 2
+    };
+    fetchMock.mockResolvedValue(response(200, { rehearsal: saved }));
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialHandoffRehearsal!(
+        "rehearsal_recorded",
+        false,
+        expected
+      )
+    ).resolves.toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${handoffRehearsalsPath}/${expected.summaryId}`,
+      expect.objectContaining({ method: "PUT" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBe(
+      JSON.stringify({ state: "rehearsal_recorded", followUpRequired: false })
+    );
+    expect((request.headers as Headers).get("If-Match")).toBe(
+      `"${workspace.workspaceId}:${expected.summaryId}:1"`
+    );
+  });
+
+  it.each([
+    ["not-started revision drift", { ...handoffRehearsals[1], revision: 1 }],
+    ["prepared revision drift", { ...handoffRehearsals[0], revision: 0 }],
+    [
+      "recorded revision drift",
+      { ...handoffRehearsals[2], state: "rehearsal_recorded", revision: 3 }
+    ]
+  ])("rejects %s in a handoff rehearsal response", async (_label, malformed) => {
+    fetchMock.mockResolvedValue(
+      response(200, {
+        workspaceId: workspace.workspaceId,
+        rehearsals: handoffRehearsals.map((entry, index) => (index === malformed.displayOrder - 1 ? malformed : entry))
+      })
+    );
+
+    await expect(makeClient().getCaseProofSyntheticTrialHandoffRehearsals!()).rejects.toThrow(
+      "Malformed synthetic trial handoff rehearsal response"
+    );
+  });
+
+  it("rejects partial, unordered, duplicate, cross-workspace, and cross-lab handoff projections", async () => {
+    const bodies = [
+      { workspaceId: workspace.workspaceId, rehearsals: handoffRehearsals.slice(0, 2) },
+      {
+        workspaceId: workspace.workspaceId,
+        rehearsals: [handoffRehearsals[1], handoffRehearsals[0], handoffRehearsals[2]]
+      },
+      {
+        workspaceId: workspace.workspaceId,
+        rehearsals: [handoffRehearsals[0], handoffRehearsals[0], handoffRehearsals[2]]
+      },
+      {
+        workspaceId: "22222222-2222-4222-8222-222222222222",
+        rehearsals: handoffRehearsals
+      },
+      {
+        workspaceId: workspace.workspaceId,
+        rehearsals: handoffRehearsals.map((entry, index) =>
+          index === 1
+            ? { ...entry, labDirectoryEntryId: "44444444-4444-4444-8444-444444444444" }
+            : entry
+        )
+      }
+    ];
+    fetchMock.mockImplementation(() => Promise.resolve(response(200, bodies.shift())));
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(makeClient().getCaseProofSyntheticTrialHandoffRehearsals!()).rejects.toThrow(
+        "Malformed synthetic trial handoff rehearsal response"
+      );
+    }
+  });
+
+  it("rejects skipped transitions and non-canonical successful save revisions", async () => {
+    const expected = handoffRehearsals[1];
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialHandoffRehearsal!(
+        "rehearsal_recorded",
+        false,
+        expected
+      )
+    ).rejects.toThrow("Invalid synthetic trial handoff rehearsal request");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValue(
+      response(200, {
+        rehearsal: {
+          ...expected,
+          state: "rehearsal_prepared",
+          revision: 2
+        }
+      })
+    );
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialHandoffRehearsal!(
+        "rehearsal_prepared",
+        false,
+        expected
+      )
+    ).rejects.toThrow("Malformed synthetic trial handoff rehearsal response");
   });
 
   it("propagates non-404 failures", async () => {

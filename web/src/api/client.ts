@@ -1,7 +1,8 @@
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
-  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES
 } from "../types";
 import type {
   AuditEvent,
@@ -20,6 +21,8 @@ import type {
   CaseProofSyntheticTrialReportBackChoices,
   CaseProofSyntheticTrialReviewCheckpointId,
   CaseProofSyntheticTrialReviewProgress,
+  CaseProofSyntheticTrialHandoffRehearsal,
+  CaseProofSyntheticTrialHandoffRehearsalState,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
   ExtractCasePayload,
@@ -120,6 +123,16 @@ export interface ApiClient {
     completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[],
     expectedProgress: CaseProofSyntheticTrialReviewProgress
   ): Promise<CaseProofSyntheticTrialReviewProgress>;
+  getCaseProofSyntheticTrialHandoffRehearsals?(): Promise<{
+    available: boolean;
+    workspaceId: string | null;
+    rehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[];
+  }>;
+  saveCaseProofSyntheticTrialHandoffRehearsal?(
+    state: Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started">,
+    followUpRequired: boolean,
+    expectedRehearsal: CaseProofSyntheticTrialHandoffRehearsal
+  ): Promise<CaseProofSyntheticTrialHandoffRehearsal>;
   exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -298,6 +311,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
     typeof (gates as Record<string, unknown>).syntheticTrialWorkspaceEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticCaseSummariesEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialReviewProgressEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).syntheticTrialHandoffRehearsalEnabled !== "boolean" ||
     (gates as Record<string, unknown>).productionEnabled !== false ||
     typeof actions !== "object" ||
     actions === null ||
@@ -328,6 +342,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
       syntheticTrialWorkspaceEnabled: typedGates.syntheticTrialWorkspaceEnabled,
       syntheticCaseSummariesEnabled: typedGates.syntheticCaseSummariesEnabled,
       syntheticTrialReviewProgressEnabled: typedGates.syntheticTrialReviewProgressEnabled,
+      syntheticTrialHandoffRehearsalEnabled: typedGates.syntheticTrialHandoffRehearsalEnabled,
       productionEnabled: false
     },
     actions: {
@@ -713,6 +728,59 @@ function parseCaseProofSyntheticTrialReviewProgress(
     ),
     revision: source.revision
   };
+}
+
+function parseCaseProofSyntheticTrialHandoffRehearsal(
+  value: unknown
+): CaseProofSyntheticTrialHandoffRehearsal {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial handoff rehearsal response");
+  }
+  const source = value as Record<string, unknown>;
+  const expectedKeys = [
+    "workspaceId",
+    "summaryId",
+    "displayOrder",
+    "labDirectoryEntryId",
+    "state",
+    "followUpRequired",
+    "revision"
+  ];
+  const canonicalRevision =
+    source.state === "not_started"
+      ? 0
+      : source.state === "rehearsal_prepared"
+        ? 1
+        : source.state === "rehearsal_recorded"
+          ? 2
+          : null;
+  if (
+    Object.keys(source).length !== expectedKeys.length ||
+    !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
+    !isUuid(source.workspaceId) ||
+    !isUuid(source.summaryId) ||
+    !Number.isSafeInteger(source.displayOrder) ||
+    (source.displayOrder as number) < 1 ||
+    (source.displayOrder as number) > 3 ||
+    !isUuid(source.labDirectoryEntryId) ||
+    !CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES.includes(
+      source.state as CaseProofSyntheticTrialHandoffRehearsalState
+    ) ||
+    typeof source.followUpRequired !== "boolean" ||
+    !Number.isSafeInteger(source.revision) ||
+    source.revision !== canonicalRevision
+  ) {
+    throw new Error("Malformed synthetic trial handoff rehearsal response");
+  }
+  return Object.freeze({
+    workspaceId: source.workspaceId as string,
+    summaryId: source.summaryId as string,
+    displayOrder: source.displayOrder as number,
+    labDirectoryEntryId: source.labDirectoryEntryId as string,
+    state: source.state as CaseProofSyntheticTrialHandoffRehearsalState,
+    followUpRequired: source.followUpRequired,
+    revision: source.revision as number
+  });
 }
 
 export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode }: CreateApiClientOptions): ApiClient {
@@ -1295,9 +1363,103 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         saved.workspaceId !== expected.workspaceId ||
         saved.summaryId !== expected.summaryId ||
         saved.displayOrder !== expected.displayOrder ||
-        saved.revision <= expected.revision
+        saved.revision !== expected.revision + 1
       ) {
         throw new Error("Malformed synthetic trial review progress response");
+      }
+      return saved;
+    },
+    getCaseProofSyntheticTrialHandoffRehearsals: async () => {
+      try {
+        const response = await request<unknown>(
+          "/v1/caseproof/synthetic-trial-workspace/handoff-rehearsals"
+        );
+        if (typeof response !== "object" || response === null || Array.isArray(response)) {
+          throw new Error("Malformed synthetic trial handoff rehearsal response");
+        }
+        const source = response as Record<string, unknown>;
+        if (
+          Object.keys(source).length !== 2 ||
+          !Object.prototype.hasOwnProperty.call(source, "workspaceId") ||
+          !Object.prototype.hasOwnProperty.call(source, "rehearsals") ||
+          !isUuid(source.workspaceId) ||
+          !Array.isArray(source.rehearsals) ||
+          source.rehearsals.length !== 3
+        ) {
+          throw new Error("Malformed synthetic trial handoff rehearsal response");
+        }
+        const rehearsals = source.rehearsals.map(parseCaseProofSyntheticTrialHandoffRehearsal);
+        if (
+          rehearsals.some(
+            (rehearsal, index) =>
+              rehearsal.workspaceId !== source.workspaceId || rehearsal.displayOrder !== index + 1
+          ) ||
+          new Set(rehearsals.map((rehearsal) => rehearsal.summaryId)).size !== rehearsals.length ||
+          new Set(rehearsals.map((rehearsal) => rehearsal.labDirectoryEntryId)).size !== 1
+        ) {
+          throw new Error("Malformed synthetic trial handoff rehearsal response");
+        }
+        return {
+          available: true,
+          workspaceId: source.workspaceId as string,
+          rehearsals: Object.freeze(rehearsals)
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspaceId: null, rehearsals: [] };
+        }
+        throw error;
+      }
+    },
+    saveCaseProofSyntheticTrialHandoffRehearsal: async (
+      state,
+      followUpRequired,
+      expectedRehearsal
+    ) => {
+      const expected = parseCaseProofSyntheticTrialHandoffRehearsal(expectedRehearsal);
+      const expectedNextState =
+        expected.state === "not_started"
+          ? "rehearsal_prepared"
+          : expected.state === "rehearsal_prepared"
+            ? "rehearsal_recorded"
+            : null;
+      if (
+        state !== expectedNextState ||
+        typeof followUpRequired !== "boolean"
+      ) {
+        throw new Error("Invalid synthetic trial handoff rehearsal request");
+      }
+      const response = await request<unknown>(
+        `/v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/${encodeURIComponent(expected.summaryId)}`,
+        {
+          method: "PUT",
+          headers: {
+            "If-Match": `"${expected.workspaceId}:${expected.summaryId}:${expected.revision}"`
+          },
+          body: JSON.stringify({ state, followUpRequired })
+        }
+      );
+      if (typeof response !== "object" || response === null || Array.isArray(response)) {
+        throw new Error("Malformed synthetic trial handoff rehearsal response");
+      }
+      const source = response as Record<string, unknown>;
+      if (
+        Object.keys(source).length !== 1 ||
+        !Object.prototype.hasOwnProperty.call(source, "rehearsal")
+      ) {
+        throw new Error("Malformed synthetic trial handoff rehearsal response");
+      }
+      const saved = parseCaseProofSyntheticTrialHandoffRehearsal(source.rehearsal);
+      if (
+        saved.workspaceId !== expected.workspaceId ||
+        saved.summaryId !== expected.summaryId ||
+        saved.displayOrder !== expected.displayOrder ||
+        saved.labDirectoryEntryId !== expected.labDirectoryEntryId ||
+        saved.state !== state ||
+        saved.followUpRequired !== followUpRequired ||
+        saved.revision <= expected.revision
+      ) {
+        throw new Error("Malformed synthetic trial handoff rehearsal response");
       }
       return saved;
     },

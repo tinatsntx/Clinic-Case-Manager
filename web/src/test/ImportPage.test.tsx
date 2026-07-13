@@ -69,6 +69,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         syntheticTrialWorkspaceEnabled: true,
         syntheticCaseSummariesEnabled: false,
         syntheticTrialReviewProgressEnabled: false,
+        syntheticTrialHandoffRehearsalEnabled: false,
         productionEnabled: false
       },
       actions: {

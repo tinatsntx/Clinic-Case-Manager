@@ -19,6 +19,7 @@ const REQUIRED_KILL_SCENARIOS = Object.freeze([
 const PASS_CHECKS = Object.freeze([
   "pre_caseproof_baseline",
   "caseproof_upgrade",
+  "handoff_rehearsal_schema_catalog",
   "idempotent_replay",
   "failed_migration_rollback",
   "rehearsal_cleanup",
@@ -69,6 +70,7 @@ function faultFetch(baseFetch, scenario) {
           syntheticTrialWorkspaceEnabled: true,
           syntheticCaseSummariesEnabled: true,
           syntheticTrialReviewProgressEnabled: true,
+          syntheticTrialHandoffRehearsalEnabled: true,
           productionEnabled: false
         },
         actions: {

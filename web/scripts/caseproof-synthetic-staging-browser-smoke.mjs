@@ -14,6 +14,11 @@ import {
 
 const currentFile = fileURLToPath(import.meta.url);
 const ACTION_TIMEOUT_MS = 20_000;
+export const SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6;
+export const SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 2;
+export const SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT =
+  SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR *
+  SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT;
 const ONBOARDING_LABELS = [
   "Review synthetic demo workflow",
   "Inspect packet readiness",
@@ -88,6 +93,7 @@ const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /favicon.ico",
   "403 /v1/caseproof/lab-directory",
   "404 /v1/caseproof/synthetic-trial-workspace/lab-route",
+  "409 /v1/caseproof/synthetic-trial-workspace/report-back",
   "404 /v1/sync/doctor-contacts",
   "404 /v1/sync/iphone-dashboard",
   "404 /v1/sync/patients",
@@ -107,6 +113,8 @@ const ALLOWED_BROWSER_MUTATIONS = new Set([
 ]);
 const ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/review-progress\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN =
+  /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/handoff-rehearsals\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 let activeWebOrigin = SYNTHETIC_STAGING_WEB_URL;
 let activeBackendOrigin = SYNTHETIC_STAGING_BACKEND_URL;
 
@@ -130,7 +138,11 @@ function isAllowedBrowserMutation(request) {
   const url = new URL(request.url());
   if (url.origin !== activeBackendOrigin) return false;
   const signature = `${request.method()} ${url.pathname}`;
-  return ALLOWED_BROWSER_MUTATIONS.has(signature) || ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature);
+  return (
+    ALLOWED_BROWSER_MUTATIONS.has(signature) ||
+    ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature) ||
+    ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
+  );
 }
 
 function browserResult(ok, checks, failures = []) {
@@ -179,6 +191,7 @@ export function buildCaseProofBrowserSmokePlan(
       "single first-visible continuation through the persisted trial lifecycle",
       "persisted packet review reload and resume",
       "workspace review queue progress and continuation",
+      "three-packet manual-handoff rehearsal and follow-up marker",
       "synthetic workspace Trial Readout",
       "persisted report-back readout synthesis and follow-up action",
       "session-only all-clear self-guided evaluation",
@@ -186,6 +199,7 @@ export function buildCaseProofBrowserSmokePlan(
       "distinct synthetic operator participant join and full persisted trial at 320px",
       "participant owner-control boundary at 320px",
       "same-actor viewer all-clear evaluation at 320px",
+      "same-actor viewer read-only handoff rehearsal state",
       "evaluation progress semantics and no-side-effect proof",
       "review staging and status navigation",
       "owner reset removes the participant workspace",
@@ -316,6 +330,136 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
       .getByRole("region", { name: "Synthetic trial terminal readout", exact: true })
       .getByRole("heading", { name: "Synthetic Trial Readout", exact: true })
   );
+}
+
+async function recordAllSyntheticManualHandoffRehearsals(
+  page,
+  stage,
+  { followUpPacketLabel = null, viewportLabel = "desktop" } = {}
+) {
+  const packetLabels = ["SYN-TRIAL-001", "SYN-TRIAL-002", "SYN-TRIAL-003"];
+  const mutationRequests = [];
+  const recordMutation = (request) => {
+    if (isBrowserMutation(request)) {
+      const url = new URL(request.url());
+      mutationRequests.push(`${request.method()} ${url.pathname}`);
+    }
+  };
+  const trialEntry = page.getByRole("region", { name: "CaseProof demo start", exact: true });
+  const guidedReview = page.getByRole("region", {
+    name: "Guided synthetic packet review",
+    exact: true
+  });
+  page.on("request", recordMutation);
+  try {
+    for (const packetLabel of packetLabels) {
+      stage.value = `${packetLabel} manual-handoff rehearsal navigation ${viewportLabel}`;
+      const terminalReadout = guidedReview.getByRole("region", {
+        name: "Synthetic trial terminal readout",
+        exact: true
+      });
+      const rehearsal = terminalReadout.getByRole("group", {
+        name: "Synthetic manual-handoff rehearsal",
+        exact: true
+      });
+      await runNavigationOnlyAction(
+        page,
+        trialEntry.getByRole("button", { name: `Prepare ${packetLabel} rehearsal`, exact: true }),
+        terminalReadout,
+        `${packetLabel} handoff rehearsal continuation`
+      );
+      await waitForVisible(rehearsal);
+      await waitForVisible(
+        page
+          .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
+          .getByText(`Selected workspace summary | ${packetLabel}`, { exact: true })
+      );
+      const state = rehearsal.locator(".caseproof-handoff-rehearsal-heading strong").first();
+      await waitForVisible(state.getByText("Not started", { exact: true }));
+      const followUp = rehearsal.getByRole("checkbox", {
+        name: "Mark follow-up as required for this rehearsal",
+        exact: true
+      });
+      assert.equal(await followUp.isChecked(), false, `${packetLabel} rehearsal did not begin without follow-up.`);
+      const browserStateBeforeMutation = await page.evaluate(() => ({
+        url: window.location.href,
+        historyState: window.history.state,
+        localStorage: Object.fromEntries(Object.entries(window.localStorage)),
+        sessionStorage: Object.fromEntries(Object.entries(window.sessionStorage))
+      }));
+      if (packetLabel === followUpPacketLabel) {
+        await followUp.click();
+        assert.equal(await followUp.isChecked(), true, `${packetLabel} follow-up marker was not selected.`);
+      }
+
+      const mutationStart = mutationRequests.length;
+      stage.value = `${packetLabel} manual-handoff rehearsal prepared ${viewportLabel}`;
+      await (await waitForEnabled(
+        rehearsal.getByRole("button", { name: "Prepare rehearsal", exact: true })
+      )).click();
+      await waitForVisible(state.getByText("Prepared", { exact: true }));
+      await waitForVisible(
+        rehearsal.getByText("Synthetic manual-handoff rehearsal state saved. No delivery occurred.", {
+          exact: true
+        })
+      );
+
+      stage.value = `${packetLabel} manual-handoff rehearsal recorded ${viewportLabel}`;
+      await (await waitForEnabled(
+        rehearsal.getByRole("button", { name: "Record rehearsal", exact: true })
+      )).click();
+      await waitForVisible(state.getByText("Recorded", { exact: true }));
+      await waitForVisible(
+        rehearsal.getByText("Synthetic manual-handoff rehearsal state saved. No delivery occurred.", {
+          exact: true
+        })
+      );
+      assert.equal(
+        await followUp.isChecked(),
+        packetLabel === followUpPacketLabel,
+        `${packetLabel} follow-up marker changed across the two fixed transitions.`
+      );
+      assert.equal(await followUp.isDisabled(), true, `${packetLabel} recorded follow-up marker remained editable.`);
+
+      const packetMutations = mutationRequests.slice(mutationStart);
+      assert.equal(packetMutations.length, 2, `${packetLabel} did not issue exactly two rehearsal mutations.`);
+      assert.equal(
+        packetMutations.every((signature) => ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)),
+        true,
+        `${packetLabel} issued a mutation outside its handoff-rehearsal endpoint.`
+      );
+      assert.equal(
+        new Set(packetMutations).size,
+        1,
+        `${packetLabel} prepare and record transitions did not target one exact rehearsal record.`
+      );
+      const browserStateAfterMutation = await page.evaluate(() => ({
+        url: window.location.href,
+        historyState: window.history.state,
+        localStorage: Object.fromEntries(Object.entries(window.localStorage)),
+        sessionStorage: Object.fromEntries(Object.entries(window.sessionStorage))
+      }));
+      assert.deepEqual(
+        browserStateAfterMutation,
+        browserStateBeforeMutation,
+        `${packetLabel} rehearsal changed the URL, history state, or browser storage.`
+      );
+      await assertNoHorizontalOverflow(page, rehearsal);
+    }
+  } finally {
+    page.off("request", recordMutation);
+  }
+  assert.equal(
+    mutationRequests.length,
+    SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
+    "The three-packet handoff flow did not issue exactly six transitions."
+  );
+  assert.equal(
+    new Set(mutationRequests).size,
+    3,
+    "The three-packet handoff flow did not use three distinct packet-scoped endpoints."
+  );
+  return mutationRequests;
 }
 
 async function signIn(page, role, identityRole) {
@@ -480,6 +624,7 @@ async function assertSyntheticLabDirectoryProof(page, stage) {
   const labDirectory = page.getByRole("region", { name: "CaseProof lab directory", exact: true });
   await waitForVisible(labDirectory);
   const rows = labDirectory.locator("tbody tr");
+  await waitForVisible(rows.first());
   assert.equal(await rows.count(), 1, "Synthetic staging did not expose exactly one lab-directory entry.");
   const row = rows.first();
   await waitForVisible(row.getByText("Synthetic Review Lab", { exact: true }));
@@ -1147,6 +1292,30 @@ async function runOperatorJourney(page, stage) {
     await recordAllSelectedPacketCheckpoints(page, stage, "SYN-TRIAL-003");
     await waitForVisible(reviewQueue.getByText("15 of 15 recorded", { exact: true }));
     await waitForVisible(reviewQueue.getByText("3 of 3 fully reviewed", { exact: true }));
+    stage.value = "report-back remains locked after review and before handoff rehearsal";
+    await assertTrialReportBackWriteLocked(page, {
+      statusLabel: "0 of 3 rehearsals recorded",
+      detailText:
+        "Report-Back remains locked until all three synthetic manual-handoff rehearsals are recorded. 0 of 3 are recorded."
+    });
+    await page
+      .getByRole("group", { name: "CaseProof view", exact: true })
+      .getByRole("button", { name: "Trial", exact: true })
+      .click();
+    stage.value = "owner records exact three-packet manual-handoff rehearsal";
+    const ownerHandoffMutations = await recordAllSyntheticManualHandoffRehearsals(page, stage, {
+      followUpPacketLabel: "SYN-TRIAL-002",
+      viewportLabel: "desktop"
+    });
+    assert.deepEqual(
+      ownerHandoffMutations.map((signature) =>
+        ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
+          ? "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"
+          : signature
+      ),
+      Array(6).fill("PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"),
+      "Owner handoff rehearsal used an unexpected mutation route or count."
+    );
     stage.value = "runtime continuation to fixed-choice trial report-back";
     const reportBack = page.getByRole("region", {
       name: "CaseProof trial report-back checklist",
@@ -1401,7 +1570,10 @@ async function runOperatorJourney(page, stage) {
 
     stage.value = "owner workspace retained for participant claim";
     preserveWorkspaceForViewer = true;
-    return claimCode;
+    return {
+      claimCode,
+      handoffTransitionEventCount: ownerHandoffMutations.length
+    };
   } finally {
     if (workspaceActive && !preserveWorkspaceForViewer) {
       await resetWorkspaceIfPresent(page).catch(() => undefined);
@@ -1922,6 +2094,25 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     "The distinct participant did not write five checkpoints to three distinct packet records."
   );
 
+  stage.value = "participant report-back locked before handoff rehearsal at 320px";
+  await assertTrialReportBackWriteLocked(page, {
+    statusLabel: "0 of 3 rehearsals recorded",
+    detailText:
+      "Report-Back remains locked until all three synthetic manual-handoff rehearsals are recorded. 0 of 3 are recorded."
+  });
+  await page
+    .getByRole("group", { name: "CaseProof view", exact: true })
+    .getByRole("button", { name: "Trial", exact: true })
+    .click();
+  const participantHandoffMutations = await recordAllSyntheticManualHandoffRehearsals(page, stage, {
+    viewportLabel: "participant 320px"
+  });
+  assert.equal(
+    participantHandoffMutations.length,
+    SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
+    "Participant browser journey did not add exactly six handoff transition events."
+  );
+
   stage.value = "participant saves independent all-clear report-back at 320px";
   const reportBack = page.getByRole("region", {
     name: "CaseProof trial report-back checklist",
@@ -1988,7 +2179,9 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   const participantMutationCounts = participantMutationRequests.reduce((counts, signature) => {
     const normalizedSignature = ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)
       ? "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"
-      : signature;
+      : ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
+        ? "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"
+        : signature;
     counts[normalizedSignature] = (counts[normalizedSignature] ?? 0) + 1;
     return counts;
   }, {});
@@ -1999,6 +2192,7 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
       "POST /v1/caseproof/synthetic-trial-invitations/accept": 1,
       "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
       "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
+      "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
       "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1
     },
     "The distinct participant lifecycle used an unexpected mutation route or count."
@@ -2009,6 +2203,7 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   await assertNoHorizontalOverflow(page, trialEntry);
   await assertNoHorizontalOverflow(page, gettingStarted);
   await assertNoHorizontalOverflow(page, claimHandoff);
+  return participantHandoffMutations.length;
 }
 
 async function runOwnerResetJourney(page, stage) {
@@ -2116,6 +2311,41 @@ async function runViewerJourney(page, stage) {
     true,
     "Viewer onboarding controls were not disabled."
   );
+
+  stage.value = "mobile viewer read-only handoff rehearsal follow-up marker";
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await page
+    .getByLabel("Synthetic demo packet inbox", { exact: true })
+    .getByRole("button", { name: "Open SYN-TRIAL-002", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Prepare entry preview", exact: true }).click();
+  await (await waitForVisible(
+    page.getByRole("button", { name: "Review recorded checkpoints", exact: true })
+  )).click();
+  const viewerHandoffRehearsal = page
+    .getByRole("region", { name: "Guided synthetic packet review", exact: true })
+    .getByRole("group", { name: "Synthetic manual-handoff rehearsal", exact: true });
+  await waitForVisible(
+    viewerHandoffRehearsal
+      .locator(".caseproof-handoff-rehearsal-heading strong")
+      .first()
+      .getByText("Recorded", { exact: true })
+  );
+  const viewerFollowUp = viewerHandoffRehearsal.getByRole("checkbox", {
+    name: "Mark follow-up as required for this rehearsal",
+    exact: true
+  });
+  assert.equal(await viewerFollowUp.isChecked(), true, "Viewer did not receive the persisted follow-up marker.");
+  assert.equal(await viewerFollowUp.isDisabled(), true, "Viewer could edit the persisted follow-up marker.");
+  await waitForVisible(
+    viewerHandoffRehearsal.getByText("View only. Follow-up is required.", { exact: true })
+  );
+  assert.equal(
+    await viewerHandoffRehearsal.getByRole("button", { name: /rehearsal/iu }).count(),
+    0,
+    "Viewer received a handoff rehearsal mutation control."
+  );
+  await assertNoHorizontalOverflow(page, viewerHandoffRehearsal);
 
   stage.value = "mobile viewer read-only trial report-back";
   await assertTrialReportBackWriteLocked(page, {
@@ -2243,13 +2473,32 @@ export async function runCaseProofBrowserSmoke(
       stage.value = "browser launch";
     }
     browser = await browserType.launch(launchOptions);
-    const claimCode = await runGuardedJourney(browser, { width: 1440, height: 900 }, runOperatorJourney, stage);
-    requireSyntheticTrialClaimCode(claimCode, "Owner manual claim code was unavailable for participant browser proof.");
-    await runGuardedJourney(
+    const ownerEvidence = await runGuardedJourney(browser, { width: 1440, height: 900 }, runOperatorJourney, stage);
+    requireSyntheticTrialClaimCode(
+      ownerEvidence?.claimCode,
+      "Owner manual claim code was unavailable for participant browser proof."
+    );
+    assert.equal(
+      ownerEvidence?.handoffTransitionEventCount,
+      SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
+      "Owner browser journey did not add exactly six handoff transition events."
+    );
+    const participantHandoffTransitionEventCount = await runGuardedJourney(
       browser,
       { width: 320, height: 740 },
-      (page, participantStage) => runParticipantInvitationJourney(page, participantStage, claimCode),
+      (page, participantStage) =>
+        runParticipantInvitationJourney(page, participantStage, ownerEvidence.claimCode),
       stage
+    );
+    assert.equal(
+      participantHandoffTransitionEventCount,
+      SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
+      "Participant browser journey did not add exactly six handoff transition events."
+    );
+    assert.equal(
+      ownerEvidence.handoffTransitionEventCount + participantHandoffTransitionEventCount,
+      SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT,
+      "Browser rehearsal did not add exactly 12 handoff transition events before rollback."
     );
     await runGuardedJourney(browser, { width: 320, height: 740 }, runViewerJourney, stage);
     await runGuardedJourney(browser, { width: 1440, height: 900 }, runOwnerResetJourney, stage);

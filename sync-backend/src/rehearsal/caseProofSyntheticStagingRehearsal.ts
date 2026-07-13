@@ -3,10 +3,13 @@ import { testConfig } from "../config";
 import { MemoryCaseStore } from "../db/memoryStore";
 import { syntheticSeedCases } from "../db/seedData";
 import {
+  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   type CaseProofSyntheticTrialCaseSummary,
+  type CaseProofSyntheticTrialHandoffRehearsal,
+  type CaseProofSyntheticTrialHandoffRehearsalState,
   type CaseProofSyntheticTrialOnboardingProgress,
   type CaseProofSyntheticTrialOnboardingStepId,
   type CaseProofSyntheticTrialReportBack,
@@ -24,6 +27,7 @@ const ONBOARDING_ROUTE = `${WORKSPACE_ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${WORKSPACE_ROUTE}/case-summaries`;
 const LAB_ROUTE = `${WORKSPACE_ROUTE}/lab-route`;
 const REVIEW_PROGRESS_ROUTE = `${WORKSPACE_ROUTE}/review-progress`;
+const HANDOFF_REHEARSALS_ROUTE = `${WORKSPACE_ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${WORKSPACE_ROUTE}/report-back`;
 const ACTOR_A = "caseproof-rehearsal-operator-a";
 const ACTOR_B = "caseproof-rehearsal-operator-b";
@@ -121,6 +125,9 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     syntheticLabRoutesRead: 3;
     packetReviewRecordsRead: 6;
     packetReviewCheckpointsCompleted: 15;
+    handoffRehearsalRecordsRead: 6;
+    handoffRehearsalTransitionsPersisted: 6;
+    handoffRehearsalAuditEventsRetained: 6;
     trialReportBackFixedChoicesPersisted: 5;
   }>;
   readonly checkpoints: Readonly<{
@@ -138,6 +145,15 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     stalePacketReviewWriteRejected: CheckpointStatus;
     viewerPacketReviewWriteDenied: CheckpointStatus;
     actorScopedPacketReview: CheckpointStatus;
+    handoffRehearsalPrerequisiteFailure: CheckpointStatus;
+    invalidHandoffRehearsalTransitionRejected: CheckpointStatus;
+    persistedHandoffRehearsal: CheckpointStatus;
+    staleHandoffRehearsalWriteRejected: CheckpointStatus;
+    viewerHandoffRehearsalWriteDenied: CheckpointStatus;
+    actorScopedHandoffRehearsal: CheckpointStatus;
+    reportBackBlockedUntilHandoffRecorded: CheckpointStatus;
+    handoffRehearsalResetCleanup: CheckpointStatus;
+    handoffRehearsalAuditRetention: CheckpointStatus;
     trialReportBackPrerequisiteFailure: CheckpointStatus;
     exactTrialCompletion: CheckpointStatus;
     defaultTrialReportBack: CheckpointStatus;
@@ -173,6 +189,13 @@ export interface CaseProofSyntheticStagingRehearsalEvidence {
     "viewer_review_write_allowed",
     "review_scope_isolation_failure",
     "review_reset_cleanup_failure",
+    "handoff_rehearsal_prerequisite_bypassed",
+    "invalid_handoff_rehearsal_transition_accepted",
+    "stale_handoff_rehearsal_write_accepted",
+    "viewer_handoff_rehearsal_write_allowed",
+    "handoff_rehearsal_scope_isolation_failure",
+    "handoff_rehearsal_reset_cleanup_failure",
+    "handoff_rehearsal_audit_retention_failure",
     "report_back_prerequisite_bypassed",
     "inexact_trial_completion_accepted",
     "non_fixed_report_back_choice_accepted",
@@ -199,11 +222,27 @@ type WorkspaceEntry = {
   workspace: CaseProofSyntheticTrialWorkspaceRecord;
   progress: CaseProofSyntheticTrialOnboardingProgress;
   reviewProgress: CaseProofSyntheticTrialReviewProgress[];
+  handoffRehearsals: CaseProofSyntheticTrialHandoffRehearsal[];
   reportBack: CaseProofSyntheticTrialReportBack;
 };
 
+type HandoffRehearsalEvent = Readonly<{
+  workspaceId: string;
+  accountKind: "demo";
+  synthetic: true;
+  userId: string;
+  summaryId: string;
+  labDirectoryEntryId: string;
+  fromState: "not_started" | "rehearsal_prepared";
+  toState: "rehearsal_prepared" | "rehearsal_recorded";
+  followUpRequired: boolean;
+  revision: 1 | 2;
+  createdAt: string;
+}>;
+
 class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
   private readonly entries = new Map<string, WorkspaceEntry>();
+  private readonly handoffEvents: HandoffRehearsalEvent[] = [];
   private readonly workspaceByActor = new Map([
     [ACTOR_A, WORKSPACE_A],
     [ACTOR_B, WORKSPACE_B]
@@ -216,7 +255,8 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
 
   async createForActor(actorId: string) {
     const workspaceId = this.workspaceByActor.get(actorId);
-    if (!workspaceId) return { status: "unavailable" as const };
+    const labDirectoryEntryId = LAB_ROUTE_BY_ACTOR.get(actorId);
+    if (!workspaceId || !labDirectoryEntryId) return { status: "unavailable" as const };
 
     const existing = this.entries.get(actorId);
     if (existing) return { status: "existing" as const, workspace: cloneWorkspace(existing.workspace) };
@@ -228,14 +268,24 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
       synthetic: true,
       membershipRole: "owner"
     };
+    const summaries = rehearsalCaseSummaries(actorId);
     this.entries.set(actorId, {
       workspace,
       progress: { workspaceId, completedStepIds: [], revision: 0 },
-      reviewProgress: rehearsalCaseSummaries(actorId).map((summary) => ({
+      reviewProgress: summaries.map((summary) => ({
         workspaceId,
         summaryId: summary.summaryId,
         displayOrder: summary.displayOrder,
         completedCheckpointIds: [],
+        revision: 0
+      })),
+      handoffRehearsals: summaries.map((summary) => ({
+        workspaceId,
+        summaryId: summary.summaryId,
+        displayOrder: summary.displayOrder,
+        labDirectoryEntryId,
+        state: "not_started",
+        followUpRequired: false,
         revision: 0
       })),
       reportBack: trialReportBack(workspaceId, UNANSWERED_REPORT_BACK_CHOICES, 0)
@@ -355,6 +405,93 @@ class RehearsalWorkspaceStore implements CaseProofSyntheticTrialWorkspaceStore {
     return { status: "saved" as const, progress: cloneReviewProgress(saved) };
   }
 
+  async listHandoffRehearsalsForActor(actorId: string) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    return {
+      status: "ready" as const,
+      workspaceId: entry.workspace.workspaceId,
+      rehearsals: entry.handoffRehearsals.map(cloneHandoffRehearsal)
+    };
+  }
+
+  async saveHandoffRehearsalForActor(
+    actorId: string,
+    summaryId: string,
+    state: string,
+    followUpRequired: boolean,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    const entry = this.entries.get(actorId);
+    if (!entry) return { status: "not_found" as const };
+    if (entry.workspace.workspaceId !== expectedWorkspaceId) {
+      return { status: "stale" as const };
+    }
+    const index = entry.handoffRehearsals.findIndex(
+      (rehearsal) => rehearsal.summaryId === summaryId
+    );
+    const current = entry.handoffRehearsals[index];
+    const review = entry.reviewProgress.find((progress) => progress.summaryId === summaryId);
+    if (!current || !review || typeof followUpRequired !== "boolean") {
+      return { status: "ambiguous" as const };
+    }
+    if (
+      !exactSelection(
+        review.completedCheckpointIds,
+        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+      )
+    ) {
+      return { status: "prerequisite_required" as const };
+    }
+    if (current.revision !== expectedRevision) {
+      return { status: "stale" as const };
+    }
+    if (
+      typeof state !== "string" ||
+      !CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES.includes(
+        state as CaseProofSyntheticTrialHandoffRehearsalState
+      ) ||
+      !(
+        (current.state === "not_started" && state === "rehearsal_prepared") ||
+        (current.state === "rehearsal_prepared" && state === "rehearsal_recorded")
+      )
+    ) {
+      return { status: "invalid_transition" as const };
+    }
+
+    const nextRevision = (current.revision + 1) as 1 | 2;
+    const saved: CaseProofSyntheticTrialHandoffRehearsal = {
+      ...current,
+      state: state as "rehearsal_prepared" | "rehearsal_recorded",
+      followUpRequired,
+      revision: nextRevision
+    };
+    entry.handoffRehearsals[index] = saved;
+    this.handoffEvents.push(
+      Object.freeze({
+        workspaceId: entry.workspace.workspaceId,
+        accountKind: "demo",
+        synthetic: true,
+        userId: actorId,
+        summaryId,
+        labDirectoryEntryId: current.labDirectoryEntryId,
+        fromState: current.state as "not_started" | "rehearsal_prepared",
+        toState: saved.state as "rehearsal_prepared" | "rehearsal_recorded",
+        followUpRequired,
+        revision: nextRevision,
+        createdAt: new Date().toISOString()
+      })
+    );
+    return { status: "saved" as const, rehearsal: cloneHandoffRehearsal(saved) };
+  }
+
+  handoffEventsForActor(actorId: string): readonly HandoffRehearsalEvent[] {
+    return this.handoffEvents
+      .filter((event) => event.userId === actorId)
+      .map((event) => Object.freeze({ ...event }));
+  }
+
   async getReportBackForActor(actorId: string) {
     const entry = this.entries.get(actorId);
     if (!entry) return { status: "not_found" as const };
@@ -460,6 +597,12 @@ function cloneReviewProgress(
   return { ...progress, completedCheckpointIds: [...progress.completedCheckpointIds] };
 }
 
+function cloneHandoffRehearsal(
+  rehearsal: CaseProofSyntheticTrialHandoffRehearsal
+): CaseProofSyntheticTrialHandoffRehearsal {
+  return { ...rehearsal };
+}
+
 function cloneReportBack(reportBack: CaseProofSyntheticTrialReportBack): CaseProofSyntheticTrialReportBack {
   return { ...reportBack };
 }
@@ -478,6 +621,10 @@ function reportBackPrerequisitesComplete(entry: WorkspaceEntry): boolean {
     entry.reviewProgress.length === 3 &&
     entry.reviewProgress.every((progress) =>
       exactSelection(progress.completedCheckpointIds, CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS)
+    ) &&
+    entry.handoffRehearsals.length === 3 &&
+    entry.handoffRehearsals.every(
+      (rehearsal) => rehearsal.state === "rehearsal_recorded" && rehearsal.revision === 2
     )
   );
 }
@@ -626,6 +773,31 @@ function reviewProgress(
   };
 }
 
+function handoffRehearsal(
+  actorId: string,
+  displayOrder: number,
+  state: CaseProofSyntheticTrialHandoffRehearsalState,
+  followUpRequired: boolean,
+  revision: number
+): CaseProofSyntheticTrialHandoffRehearsal {
+  const summary = rehearsalCaseSummaries(actorId).find(
+    (candidate) => candidate.displayOrder === displayOrder
+  );
+  const labDirectoryEntryId = LAB_ROUTE_BY_ACTOR.get(actorId);
+  if (!summary || !labDirectoryEntryId) {
+    throw new RehearsalFailure("handoff_rehearsal_fixture");
+  }
+  return {
+    workspaceId: actorId === ACTOR_A ? WORKSPACE_A : WORKSPACE_B,
+    summaryId: summary.summaryId,
+    displayOrder,
+    labDirectoryEntryId,
+    state,
+    followUpRequired,
+    revision
+  };
+}
+
 function trialReportBack(
   workspaceId: string,
   choices: TrialReportBackChoices,
@@ -681,6 +853,59 @@ function assertMetadataOnlyAudit(checkpoint: string, body: unknown, cloned: CDLC
   }
 }
 
+function assertHandoffRehearsalAuditEvents(
+  checkpoint: string,
+  events: readonly HandoffRehearsalEvent[],
+  rehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[]
+): void {
+  const expectedKeys = [
+    "workspaceId",
+    "accountKind",
+    "synthetic",
+    "userId",
+    "summaryId",
+    "labDirectoryEntryId",
+    "fromState",
+    "toState",
+    "followUpRequired",
+    "revision",
+    "createdAt"
+  ].sort();
+  if (events.length !== rehearsals.length * 2) {
+    throw new RehearsalFailure(checkpoint);
+  }
+  for (const [index, rehearsal] of rehearsals.entries()) {
+    const prepared = events[index * 2];
+    const recorded = events[index * 2 + 1];
+    for (const event of [prepared, recorded]) {
+      if (
+        !event ||
+        !jsonEqual(Object.keys(event).sort(), expectedKeys) ||
+        event.workspaceId !== WORKSPACE_A ||
+        event.accountKind !== "demo" ||
+        event.synthetic !== true ||
+        event.userId !== ACTOR_A ||
+        event.summaryId !== rehearsal.summaryId ||
+        event.labDirectoryEntryId !== rehearsal.labDirectoryEntryId ||
+        event.followUpRequired !== rehearsal.followUpRequired ||
+        Number.isNaN(Date.parse(event.createdAt))
+      ) {
+        throw new RehearsalFailure(checkpoint);
+      }
+    }
+    if (
+      prepared.fromState !== "not_started" ||
+      prepared.toState !== "rehearsal_prepared" ||
+      prepared.revision !== 1 ||
+      recorded.fromState !== "rehearsal_prepared" ||
+      recorded.toState !== "rehearsal_recorded" ||
+      recorded.revision !== 2
+    ) {
+      throw new RehearsalFailure(checkpoint);
+    }
+  }
+}
+
 function freezeEvidence<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
     for (const child of Object.values(value as Record<string, unknown>)) freezeEvidence(child);
@@ -693,16 +918,18 @@ export async function runCaseProofSyntheticStagingRehearsal(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<CaseProofSyntheticStagingRehearsalEvidence> {
   const label = environmentLabel(env);
+  const rehearsalWorkspaceStore = new RehearsalWorkspaceStore();
   const app = buildApp({
     config: testConfig({
       caseProofAccountsEnabled: true,
       caseProofLabDirectoryEnabled: true,
       caseProofSyntheticTrialWorkspaceEnabled: true,
       caseProofSyntheticCaseSummariesEnabled: true,
-      caseProofSyntheticTrialReviewProgressEnabled: true
+      caseProofSyntheticTrialReviewProgressEnabled: true,
+      caseProofSyntheticTrialHandoffRehearsalEnabled: true
     }),
     store: new MemoryCaseStore(syntheticSeedCases),
-    caseProofSyntheticTrialWorkspaceStore: new RehearsalWorkspaceStore()
+    caseProofSyntheticTrialWorkspaceStore: rehearsalWorkspaceStore
   });
 
   try {
@@ -823,6 +1050,69 @@ export async function runCaseProofSyntheticStagingRehearsal(
       { error: "report_back_prerequisite_required" }
     );
 
+    const actorAHandoffInitial = [
+      handoffRehearsal(ACTOR_A, 1, "not_started", false, 0),
+      handoffRehearsal(ACTOR_A, 2, "not_started", false, 0),
+      handoffRehearsal(ACTOR_A, 3, "not_started", false, 0)
+    ];
+    expectResponse(
+      "actor_a_handoff_rehearsal_initial",
+      await app.inject({
+        method: "GET",
+        url: HANDOFF_REHEARSALS_ROUTE,
+        headers: headers(ACTOR_A, "viewer")
+      }),
+      200,
+      { workspaceId: WORKSPACE_A, rehearsals: actorAHandoffInitial }
+    );
+    expectResponse(
+      "actor_b_handoff_rehearsal_isolated",
+      await app.inject({
+        method: "GET",
+        url: HANDOFF_REHEARSALS_ROUTE,
+        headers: headers(ACTOR_B, "viewer")
+      }),
+      200,
+      {
+        workspaceId: WORKSPACE_B,
+        rehearsals: [
+          handoffRehearsal(ACTOR_B, 1, "not_started", false, 0),
+          handoffRehearsal(ACTOR_B, 2, "not_started", false, 0),
+          handoffRehearsal(ACTOR_B, 3, "not_started", false, 0)
+        ]
+      }
+    );
+    expectResponse(
+      "viewer_handoff_rehearsal_write_denied",
+      await app.inject({
+        method: "PUT",
+        url: `${HANDOFF_REHEARSALS_ROUTE}/${actorAHandoffInitial[0].summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "viewer"),
+          "if-match": `"${WORKSPACE_A}:${actorAHandoffInitial[0].summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: true })
+      }),
+      403,
+      { error: "insufficient_role" }
+    );
+    expectResponse(
+      "handoff_rehearsal_prerequisite_failure",
+      await app.inject({
+        method: "PUT",
+        url: `${HANDOFF_REHEARSALS_ROUTE}/${actorAHandoffInitial[0].summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "operator"),
+          "if-match": `"${WORKSPACE_A}:${actorAHandoffInitial[0].summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: true })
+      }),
+      409,
+      { error: "handoff_rehearsal_prerequisite_required" }
+    );
+
     const actorAReviewSummary = reviewProgress(ACTOR_A, 1, [], 0);
     expectResponse(
       "actor_a_packet_review_get",
@@ -934,6 +1224,142 @@ export async function runCaseProofSyntheticStagingRehearsal(
           reviewProgress(ACTOR_B, 3, [], 0)
         ]
       }
+    );
+
+    expectResponse(
+      "report_back_blocked_until_handoff_recorded",
+      await app.inject({ method: "GET", url: REPORT_BACK_ROUTE, headers: headers(ACTOR_A, "operator") }),
+      409,
+      { error: "report_back_prerequisite_required" }
+    );
+    expectResponse(
+      "invalid_handoff_rehearsal_transition_rejected",
+      await app.inject({
+        method: "PUT",
+        url: `${HANDOFF_REHEARSALS_ROUTE}/${actorAHandoffInitial[0].summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "operator"),
+          "if-match": `"${WORKSPACE_A}:${actorAHandoffInitial[0].summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: true })
+      }),
+      409,
+      { error: "handoff_rehearsal_transition_invalid" }
+    );
+
+    const handoffFollowUpByOrder = new Map<number, boolean>([
+      [1, true],
+      [2, false],
+      [3, true]
+    ]);
+    for (const displayOrder of [1, 2, 3] as const) {
+      const initial = actorAHandoffInitial[displayOrder - 1];
+      const followUpRequired = handoffFollowUpByOrder.get(displayOrder) ?? false;
+      const preparedResponse = await app.inject({
+        method: "PUT",
+        url: `${HANDOFF_REHEARSALS_ROUTE}/${initial.summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "operator"),
+          "if-match": `"${WORKSPACE_A}:${initial.summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ state: "rehearsal_prepared", followUpRequired })
+      });
+      expectResponse("handoff_rehearsal_prepared", preparedResponse, 200, {
+        rehearsal: handoffRehearsal(
+          ACTOR_A,
+          displayOrder,
+          "rehearsal_prepared",
+          followUpRequired,
+          1
+        )
+      });
+      expectEtag(
+        "handoff_rehearsal_prepared_etag",
+        preparedResponse,
+        `"${WORKSPACE_A}:${initial.summaryId}:1"`
+      );
+
+      if (displayOrder === 1) {
+        expectResponse(
+          "stale_handoff_rehearsal_write_rejected",
+          await app.inject({
+            method: "PUT",
+            url: `${HANDOFF_REHEARSALS_ROUTE}/${initial.summaryId}`,
+            headers: {
+              ...headers(ACTOR_A, "operator"),
+              "if-match": `"${WORKSPACE_A}:${initial.summaryId}:0"`,
+              "content-type": "application/json"
+            },
+            payload: JSON.stringify({ state: "rehearsal_recorded", followUpRequired })
+          }),
+          412,
+          { error: "precondition_failed" }
+        );
+      }
+
+      const recordedResponse = await app.inject({
+        method: "PUT",
+        url: `${HANDOFF_REHEARSALS_ROUTE}/${initial.summaryId}`,
+        headers: {
+          ...headers(ACTOR_A, "operator"),
+          "if-match": `"${WORKSPACE_A}:${initial.summaryId}:1"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ state: "rehearsal_recorded", followUpRequired })
+      });
+      expectResponse("handoff_rehearsal_recorded", recordedResponse, 200, {
+        rehearsal: handoffRehearsal(
+          ACTOR_A,
+          displayOrder,
+          "rehearsal_recorded",
+          followUpRequired,
+          2
+        )
+      });
+      expectEtag(
+        "handoff_rehearsal_recorded_etag",
+        recordedResponse,
+        `"${WORKSPACE_A}:${initial.summaryId}:2"`
+      );
+    }
+    const recordedHandoffRehearsals = [
+      handoffRehearsal(ACTOR_A, 1, "rehearsal_recorded", true, 2),
+      handoffRehearsal(ACTOR_A, 2, "rehearsal_recorded", false, 2),
+      handoffRehearsal(ACTOR_A, 3, "rehearsal_recorded", true, 2)
+    ];
+    expectResponse(
+      "actor_a_handoff_rehearsal_persisted",
+      await app.inject({
+        method: "GET",
+        url: HANDOFF_REHEARSALS_ROUTE,
+        headers: headers(ACTOR_A, "viewer")
+      }),
+      200,
+      { workspaceId: WORKSPACE_A, rehearsals: recordedHandoffRehearsals }
+    );
+    expectResponse(
+      "actor_b_handoff_rehearsal_remains_isolated",
+      await app.inject({
+        method: "GET",
+        url: HANDOFF_REHEARSALS_ROUTE,
+        headers: headers(ACTOR_B, "viewer")
+      }),
+      200,
+      {
+        workspaceId: WORKSPACE_B,
+        rehearsals: [
+          handoffRehearsal(ACTOR_B, 1, "not_started", false, 0),
+          handoffRehearsal(ACTOR_B, 2, "not_started", false, 0),
+          handoffRehearsal(ACTOR_B, 3, "not_started", false, 0)
+        ]
+      }
+    );
+    assertHandoffRehearsalAuditEvents(
+      "handoff_rehearsal_audit_evidence",
+      rehearsalWorkspaceStore.handoffEventsForActor(ACTOR_A),
+      recordedHandoffRehearsals
     );
 
     const defaultReportBackResponse = await app.inject({
@@ -1100,6 +1526,21 @@ export async function runCaseProofSyntheticStagingRehearsal(
       { error: "not_found" }
     );
     expectResponse(
+      "actor_a_reset_handoff_rehearsal_empty",
+      await app.inject({
+        method: "GET",
+        url: HANDOFF_REHEARSALS_ROUTE,
+        headers: headers(ACTOR_A, "viewer")
+      }),
+      404,
+      { error: "not_found" }
+    );
+    assertHandoffRehearsalAuditEvents(
+      "handoff_rehearsal_audit_retained_after_reset",
+      rehearsalWorkspaceStore.handoffEventsForActor(ACTOR_A),
+      recordedHandoffRehearsals
+    );
+    expectResponse(
       "actor_a_reset_report_back_empty",
       await app.inject({ method: "GET", url: REPORT_BACK_ROUTE, headers: headers(ACTOR_A, "viewer") }),
       404,
@@ -1149,6 +1590,23 @@ export async function runCaseProofSyntheticStagingRehearsal(
       }
     );
     expectResponse(
+      "actor_b_handoff_rehearsal_survives_actor_a_reset",
+      await app.inject({
+        method: "GET",
+        url: HANDOFF_REHEARSALS_ROUTE,
+        headers: headers(ACTOR_B, "viewer")
+      }),
+      200,
+      {
+        workspaceId: WORKSPACE_B,
+        rehearsals: [
+          handoffRehearsal(ACTOR_B, 1, "not_started", false, 0),
+          handoffRehearsal(ACTOR_B, 2, "not_started", false, 0),
+          handoffRehearsal(ACTOR_B, 3, "not_started", false, 0)
+        ]
+      }
+    );
+    expectResponse(
       "actor_b_report_back_scope_survives_actor_a_reset",
       await app.inject({ method: "GET", url: REPORT_BACK_ROUTE, headers: headers(ACTOR_B, "viewer") }),
       409,
@@ -1170,6 +1628,9 @@ export async function runCaseProofSyntheticStagingRehearsal(
         syntheticLabRoutesRead: 3,
         packetReviewRecordsRead: 6,
         packetReviewCheckpointsCompleted: 15,
+        handoffRehearsalRecordsRead: 6,
+        handoffRehearsalTransitionsPersisted: 6,
+        handoffRehearsalAuditEventsRetained: 6,
         trialReportBackFixedChoicesPersisted: 5
       },
       checkpoints: {
@@ -1187,6 +1648,15 @@ export async function runCaseProofSyntheticStagingRehearsal(
         stalePacketReviewWriteRejected: "passed",
         viewerPacketReviewWriteDenied: "passed",
         actorScopedPacketReview: "passed",
+        handoffRehearsalPrerequisiteFailure: "passed",
+        invalidHandoffRehearsalTransitionRejected: "passed",
+        persistedHandoffRehearsal: "passed",
+        staleHandoffRehearsalWriteRejected: "passed",
+        viewerHandoffRehearsalWriteDenied: "passed",
+        actorScopedHandoffRehearsal: "passed",
+        reportBackBlockedUntilHandoffRecorded: "passed",
+        handoffRehearsalResetCleanup: "passed",
+        handoffRehearsalAuditRetention: "passed",
         trialReportBackPrerequisiteFailure: "passed",
         exactTrialCompletion: "passed",
         defaultTrialReportBack: "passed",
@@ -1222,6 +1692,13 @@ export async function runCaseProofSyntheticStagingRehearsal(
         "viewer_review_write_allowed",
         "review_scope_isolation_failure",
         "review_reset_cleanup_failure",
+        "handoff_rehearsal_prerequisite_bypassed",
+        "invalid_handoff_rehearsal_transition_accepted",
+        "stale_handoff_rehearsal_write_accepted",
+        "viewer_handoff_rehearsal_write_allowed",
+        "handoff_rehearsal_scope_isolation_failure",
+        "handoff_rehearsal_reset_cleanup_failure",
+        "handoff_rehearsal_audit_retention_failure",
         "report_back_prerequisite_bypassed",
         "inexact_trial_completion_accepted",
         "non_fixed_report_back_choice_accepted",

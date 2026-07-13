@@ -56,6 +56,12 @@ import {
 } from "../domain/caseProofSyntheticTrialWorkbench";
 import { projectCaseProofSyntheticTrialManualLabRoute } from "../domain/caseProofSyntheticTrialLabRoute";
 import { deriveCaseProofSyntheticTrialReviewQueue } from "../domain/caseProofSyntheticTrialReviewQueue";
+import {
+  deriveCaseProofSyntheticTrialHandoffRehearsalQueue,
+  getCaseProofSyntheticTrialHandoffRehearsalNextState,
+  getCaseProofSyntheticTrialHandoffRehearsalStateLabel,
+  isCaseProofSyntheticTrialHandoffRehearsalContext
+} from "../domain/caseProofSyntheticTrialHandoffRehearsal";
 import { deriveCaseProofSyntheticTrialReportBackReadout } from "../domain/caseProofSyntheticTrialReportBackReadout";
 import { deriveCaseProofSyntheticTrialFollowUpWorklist } from "../domain/caseProofSyntheticTrialFollowUpWorklist";
 import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../domain/caseProofSyntheticTrialWorkspaceReadout";
@@ -113,7 +119,8 @@ import type {
   CaseProofSyntheticTrialReportBackChoice,
   CaseProofSyntheticTrialReportBackChoices,
   CaseProofSyntheticTrialReviewCheckpointId,
-  CaseProofSyntheticTrialReviewProgress
+  CaseProofSyntheticTrialReviewProgress,
+  CaseProofSyntheticTrialHandoffRehearsal
 } from "../types";
 
 type CaseProofTone = "neutral" | "good" | "warn" | "danger";
@@ -146,6 +153,8 @@ type CaseProofTrialWorkspaceClient = Pick<
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
+      | "getCaseProofSyntheticTrialHandoffRehearsals"
+      | "saveCaseProofSyntheticTrialHandoffRehearsal"
     >
   >;
 
@@ -181,6 +190,7 @@ type CaseProofTrialWorkspaceContinuation =
       kind:
         | "open_onboarding"
         | "continue_packet_review"
+        | "continue_handoff_rehearsal"
         | "open_report_back"
         | "start_evaluation"
         | "open_readout";
@@ -241,6 +251,34 @@ type CaseProofTrialReviewProgressRuntimeState =
       workspaceId: string;
       progress: readonly CaseProofSyntheticTrialReviewProgress[];
     };
+
+type CaseProofTrialHandoffRehearsalRuntimeState =
+  | {
+      status:
+        | "disabled"
+        | "unavailable"
+        | "loading"
+        | "no_workspace"
+        | "prerequisite_required"
+        | "error";
+      workspaceId: null;
+      rehearsals: readonly [];
+    }
+  | {
+      status: "ready";
+      actorKey: string | null;
+      workspaceId: string;
+      rehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[];
+    };
+
+type CaseProofTrialHandoffFollowUpDraft = {
+  client: CaseProofTrialWorkspaceClient;
+  actorKey: string | null;
+  workspaceId: string;
+  summaryId: string;
+  revision: number;
+  followUpRequired: boolean;
+};
 
 const caseProofOnboardingSteps: ReadonlyArray<{
   id: CaseProofSyntheticTrialOnboardingStepId;
@@ -742,6 +780,7 @@ export function CaseProofPage({
     );
   const [focusWorkspacePrepareAfterReset, setFocusWorkspacePrepareAfterReset] = useState(false);
   const [focusWorkspaceDraftAfterPersistence, setFocusWorkspaceDraftAfterPersistence] = useState(false);
+  const [focusTrialHandoffAfterOpen, setFocusTrialHandoffAfterOpen] = useState(false);
   const [pendingRuntimeCreateDraft, setPendingRuntimeCreateDraft] = useState<{
     client: CaseProofTrialWorkspaceClient;
     actorKey: string | null;
@@ -805,7 +844,18 @@ export function CaseProofPage({
     );
   const [trialReviewProgressBusy, setTrialReviewProgressBusy] = useState(false);
   const [trialReviewProgressFeedback, setTrialReviewProgressFeedback] = useState<string | null>(null);
-  const trialWorkspaceLifecycleBusy = trialWorkspaceRuntimeBusy || joinClaimBusy;
+  const [trialHandoffRehearsalRuntime, setTrialHandoffRehearsalRuntime] =
+    useState<CaseProofTrialHandoffRehearsalRuntimeState>({
+      status: "disabled",
+      workspaceId: null,
+      rehearsals: []
+    });
+  const [trialHandoffRehearsalBusy, setTrialHandoffRehearsalBusy] = useState(false);
+  const [trialHandoffRehearsalFeedback, setTrialHandoffRehearsalFeedback] = useState<string | null>(null);
+  const [trialHandoffFollowUpDraft, setTrialHandoffFollowUpDraft] =
+    useState<CaseProofTrialHandoffFollowUpDraft | null>(null);
+  const trialWorkspaceLifecycleBusy =
+    trialWorkspaceRuntimeBusy || joinClaimBusy || trialHandoffRehearsalBusy;
   const [syntheticInvitePreview, setSyntheticInvitePreview] =
     useState<CaseProofSyntheticTrialInvitePreview | null>(null);
   const [syntheticInvitePreviewBusy, setSyntheticInvitePreviewBusy] = useState(false);
@@ -826,6 +876,13 @@ export function CaseProofPage({
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
   canManageTrialWorkspaceRef.current = canManageTrialWorkspace;
+  const syntheticTrialHandoffRehearsalGateEnabled =
+    runtimePosture?.gates.syntheticTrialWorkspaceEnabled === true &&
+    runtimePosture.gates.syntheticCaseSummariesEnabled === true &&
+    runtimePosture.gates.syntheticTrialReviewProgressEnabled === true &&
+    runtimePosture.gates.syntheticTrialHandoffRehearsalEnabled === true &&
+    runtimePosture.gates.labDirectoryEnabled === true &&
+    runtimePosture.gates.productionEnabled === false;
   const trialWorkspaceRuntimeMatchesCurrentScope =
     trialWorkspaceRuntimeScope.client === trialWorkspaceClient &&
     trialWorkspaceRuntimeScope.actorKey === trialWorkspaceActorKey;
@@ -910,6 +967,13 @@ export function CaseProofPage({
       trialReviewProgressRuntime.workspaceId !== activeTrialWorkspaceId)
       ? { status: "loading", workspaceId: null, progress: [] }
       : trialReviewProgressRuntime;
+  const actorScopedTrialHandoffRehearsalRuntime: CaseProofTrialHandoffRehearsalRuntimeState =
+    trialHandoffRehearsalRuntime.status === "ready" &&
+    (trialHandoffRehearsalRuntime.actorKey !== trialWorkspaceActorKey ||
+      activeTrialWorkspaceId === null ||
+      trialHandoffRehearsalRuntime.workspaceId !== activeTrialWorkspaceId)
+      ? { status: "loading", workspaceId: null, rehearsals: [] }
+      : trialHandoffRehearsalRuntime;
   const actorScopedSyntheticTrialPackets =
     actorScopedTrialCaseSummariesRuntime.status === "ready"
       ? mapSyntheticCaseProofTrialSummariesToPackets(actorScopedTrialCaseSummariesRuntime.summaries)
@@ -993,11 +1057,31 @@ export function CaseProofPage({
           actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
+  const syntheticTrialHandoffRehearsalQueue =
+    syntheticTrialHandoffRehearsalGateEnabled &&
+    actorScopedTrialHandoffRehearsalRuntime.status === "ready" &&
+    actorScopedTrialCaseSummariesRuntime.status === "ready" &&
+    activeTrialWorkspaceId !== null &&
+    actorScopedTrialHandoffRehearsalRuntime.workspaceId === activeTrialWorkspaceId &&
+    actorScopedTrialCaseSummariesRuntime.workspaceId === activeTrialWorkspaceId &&
+    actorScopedTrialHandoffRehearsalRuntime.actorKey === trialWorkspaceActorKey &&
+    actorScopedTrialCaseSummariesRuntime.actorKey === trialWorkspaceActorKey &&
+    !syntheticTrialLabRouteError &&
+    syntheticTrialLabRoute
+      ? deriveCaseProofSyntheticTrialHandoffRehearsalQueue(
+          activeTrialWorkspaceId,
+          actorScopedTrialCaseSummariesRuntime.summaries,
+          syntheticTrialLabRoute,
+          actorScopedTrialHandoffRehearsalRuntime.rehearsals
+        )
+      : null;
   const reportBackReviewCount = syntheticTrialWorkspaceReadout?.recordedCheckpoints ?? 0;
   const reportBackPrerequisitesMet =
     currentOnboardingProgressRuntime.status === "ready" &&
     currentOnboardingProgressRuntime.progress.completedStepIds.length === caseProofOnboardingSteps.length &&
-    reportBackReviewCount === 15;
+    reportBackReviewCount === 15 &&
+    (!syntheticTrialHandoffRehearsalGateEnabled ||
+      syntheticTrialHandoffRehearsalQueue?.allRecorded === true);
   useEffect(() => {
     const activeWorkspace =
       currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
@@ -1098,6 +1182,97 @@ export function CaseProofPage({
         (progress) => progress.displayOrder === selectedSyntheticPacketDisplayOrder
       ) ?? null
     : null;
+  const selectedTrialHandoffRehearsal = syntheticTrialHandoffRehearsalQueue
+    ? syntheticTrialHandoffRehearsalQueue.rehearsals.find(
+        (rehearsal) => rehearsal.displayOrder === selectedSyntheticPacketDisplayOrder
+      ) ?? null
+    : null;
+  const selectedTrialHandoffNextState = selectedTrialHandoffRehearsal
+    ? getCaseProofSyntheticTrialHandoffRehearsalNextState(selectedTrialHandoffRehearsal.state)
+    : null;
+  const selectedTrialHandoffFollowUpDraft =
+    trialHandoffFollowUpDraft &&
+    trialHandoffFollowUpDraft.client === trialWorkspaceClient &&
+    trialHandoffFollowUpDraft.actorKey === trialWorkspaceActorKey &&
+    trialHandoffFollowUpDraft.workspaceId === activeTrialWorkspaceId &&
+    selectedTrialHandoffRehearsal !== null &&
+    trialHandoffFollowUpDraft.summaryId === selectedTrialHandoffRehearsal.summaryId &&
+    trialHandoffFollowUpDraft.revision === selectedTrialHandoffRehearsal.revision
+      ? trialHandoffFollowUpDraft
+      : null;
+  const selectedTrialHandoffFollowUpRequired =
+    selectedTrialHandoffFollowUpDraft?.followUpRequired ??
+    selectedTrialHandoffRehearsal?.followUpRequired ??
+    false;
+  const firstPendingTrialHandoffRehearsal = syntheticTrialHandoffRehearsalQueue?.firstPendingDisplayOrder
+    ? syntheticTrialHandoffRehearsalQueue.rehearsals[
+        syntheticTrialHandoffRehearsalQueue.firstPendingDisplayOrder - 1
+      ] ?? null
+    : null;
+  const firstPendingTrialHandoffPacket = firstPendingTrialHandoffRehearsal
+    ? syntheticTrialPackets[firstPendingTrialHandoffRehearsal.displayOrder - 1] ?? null
+    : null;
+  const syntheticTrialWorkspaceReadoutContinuation = (() => {
+    if (!syntheticTrialWorkspaceReadout) {
+      return null;
+    }
+    if (syntheticTrialWorkspaceReadout.nextAction.kind !== "open_report_back") {
+      return {
+        kind: "continue_review" as const,
+        label: `${syntheticTrialWorkspaceReadout.nextAction.packetLabel} | ${syntheticTrialWorkspaceReadout.nextAction.checkpointLabel}`,
+        detail: syntheticTrialWorkspaceReadout.nextAction.detail,
+        buttonLabel: `${canManageTrialWorkspace ? "Continue" : "View"} ${syntheticTrialWorkspaceReadout.nextAction.packetLabel}`,
+        displayOrder: syntheticTrialWorkspaceReadout.nextAction.packetDisplayOrder
+      };
+    }
+    if (!syntheticTrialHandoffRehearsalGateEnabled) {
+      return {
+        kind: "open_report_back" as const,
+        label: "Prepare the trial report-back",
+        detail: syntheticTrialWorkspaceReadout.nextAction.detail,
+        buttonLabel: "Open Report-Back Checklist"
+      };
+    }
+    if (!syntheticTrialHandoffRehearsalQueue) {
+      return {
+        kind: "blocked" as const,
+        label: "Rehearsal progress unavailable",
+        detail:
+          "The exact three-packet rehearsal state could not be verified, so Report-Back remains locked.",
+        buttonLabel: null
+      };
+    }
+    if (
+      !syntheticTrialHandoffRehearsalQueue.allRecorded &&
+      firstPendingTrialHandoffRehearsal &&
+      firstPendingTrialHandoffPacket
+    ) {
+      const nextState = getCaseProofSyntheticTrialHandoffRehearsalNextState(
+        firstPendingTrialHandoffRehearsal.state
+      );
+      if (!nextState) {
+        return {
+          kind: "blocked" as const,
+          label: "Rehearsal progress unavailable",
+          detail: "The next fixed rehearsal transition could not be verified.",
+          buttonLabel: null
+        };
+      }
+      return {
+        kind: "continue_handoff" as const,
+        label: `${firstPendingTrialHandoffPacket.packetLabel} | Manual-handoff rehearsal`,
+        detail: `${nextState === "rehearsal_prepared" ? "Prepare" : "Record"} the next synthetic rehearsal state. No delivery occurs.`,
+        buttonLabel: `${nextState === "rehearsal_prepared" ? "Prepare" : "Record"} ${firstPendingTrialHandoffPacket.packetLabel} rehearsal`,
+        displayOrder: firstPendingTrialHandoffRehearsal.displayOrder
+      };
+    }
+    return {
+      kind: "open_report_back" as const,
+      label: "Prepare the trial report-back",
+      detail: "All three synthetic manual-handoff rehearsals are recorded. Report-Back can now be reviewed.",
+      buttonLabel: "Open Report-Back Checklist"
+    };
+  })();
   const selectedPacketRequirementSummary = selectedPacketEvidence
     ? {
         ready: selectedPacketEvidence.requirements.filter((item) => item.statusLabel === "Present").length,
@@ -1149,8 +1324,10 @@ export function CaseProofPage({
   const selectedReviewSummaryIdRef = useRef(
     selectedActorScopedReviewProgress?.summaryId ?? null
   );
+  const selectedHandoffSummaryIdRef = useRef(selectedTrialHandoffRehearsal?.summaryId ?? null);
   selectedSyntheticPacketLabelRef.current = selectedSyntheticPacket.packetLabel;
   selectedReviewSummaryIdRef.current = selectedActorScopedReviewProgress?.summaryId ?? null;
+  selectedHandoffSummaryIdRef.current = selectedTrialHandoffRehearsal?.summaryId ?? null;
   const syntheticWorkbenchScopeKey = activeTrialWorkspaceId
     ? `${trialWorkspaceActorKey ?? "anonymous"}:${activeTrialWorkspaceId}`
     : "fixed-local-demo";
@@ -1334,7 +1511,32 @@ export function CaseProofPage({
     !activeReviewCheckpointId ||
     !canManageTrialWorkspace ||
     trialReviewProgressBusy ||
+    trialHandoffRehearsalBusy ||
     reportBackBusy;
+  const selectedPacketReviewFullyRecorded =
+    selectedReviewCheckpointCount === CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length;
+  const selectedTrialHandoffIsFirstPending =
+    selectedTrialHandoffRehearsal !== null &&
+    syntheticTrialHandoffRehearsalQueue?.firstPendingDisplayOrder ===
+      selectedTrialHandoffRehearsal.displayOrder;
+  const selectedTrialHandoffControlsDisabled =
+    !canManageTrialWorkspace ||
+    !selectedPacketReviewFullyRecorded ||
+    !selectedTrialHandoffIsFirstPending ||
+    !selectedManualLabRoute ||
+    !selectedTrialHandoffRehearsal ||
+    selectedTrialHandoffNextState === null ||
+    trialReviewProgressBusy ||
+    trialHandoffRehearsalBusy ||
+    reportBackBusy ||
+    !trialWorkspaceClient?.saveCaseProofSyntheticTrialHandoffRehearsal ||
+    !trialWorkspaceClient?.getCaseProofSyntheticTrialHandoffRehearsals;
+  const selectedTrialHandoffActionLabel =
+    selectedTrialHandoffNextState === "rehearsal_prepared"
+      ? "Prepare rehearsal"
+      : selectedTrialHandoffNextState === "rehearsal_recorded"
+        ? "Record rehearsal"
+        : null;
   const reportBackChoices: CaseProofSyntheticTrialReportBackChoices =
     currentReportBackDraft ??
     (currentReportBackRuntime.status === "ready"
@@ -1435,25 +1637,41 @@ export function CaseProofPage({
         : null;
     });
   }, [syntheticTrialEvaluationRunScope?.actorKey, syntheticTrialEvaluationRunScope?.workspaceId]);
+  const reportBackReviewPrerequisitesMet =
+    currentOnboardingProgressRuntime.status === "ready" &&
+    currentOnboardingProgressRuntime.progress.completedStepIds.length === caseProofOnboardingSteps.length &&
+    reportBackReviewCount === 15;
   const reportBackControlsDisabled =
     !canManageTrialWorkspace ||
     !reportBackPrerequisitesMet ||
     currentReportBackRuntime.status !== "ready" ||
     onboardingProgressBusy ||
     trialReviewProgressBusy ||
+    trialHandoffRehearsalBusy ||
     reportBackBusy;
-  const reportBackStatus: { label: string; tone: CaseProofTone; detail: string } = !canManageTrialWorkspace
-    ? {
-        label: "View only",
-        tone: "neutral",
-        detail: "View only. Operators or admins can save fixed synthetic evaluator feedback."
-      }
-    : !reportBackPrerequisitesMet
+  const reportBackStatus: { label: string; tone: CaseProofTone; detail: string } = !reportBackPrerequisitesMet
       ? {
-          label: `${reportBackAnsweredCount} of 5 answered`,
+          label:
+            syntheticTrialHandoffRehearsalGateEnabled &&
+            reportBackReviewPrerequisitesMet
+              ? `${syntheticTrialHandoffRehearsalQueue?.recordedCount ?? 0} of 3 rehearsals recorded`
+              : `${reportBackAnsweredCount} of 5 answered`,
           tone: "warn",
-          detail: "Save remains locked until exact onboarding 4 of 4 and review 15 of 15 are recorded."
+          detail:
+            !reportBackReviewPrerequisitesMet
+              ? "Save remains locked until exact onboarding 4 of 4 and review 15 of 15 are recorded."
+              : actorScopedTrialHandoffRehearsalRuntime.status === "loading"
+                ? "Checking the exact three-packet rehearsal state. Report-Back remains locked."
+                : syntheticTrialHandoffRehearsalQueue
+                  ? `Report-Back remains locked until all three synthetic manual-handoff rehearsals are recorded. ${syntheticTrialHandoffRehearsalQueue.recordedCount} of 3 are recorded.`
+                  : "The exact three-packet rehearsal state could not be verified. Report-Back remains locked."
         }
+      : !canManageTrialWorkspace
+        ? {
+            label: "View only",
+            tone: "neutral",
+            detail: "View only. Operators or admins can save fixed synthetic evaluator feedback."
+          }
       : currentReportBackRuntime.status === "ready"
         ? {
             label: reportBackAnsweredCount === caseProofReportBackPrompts.length
@@ -1684,6 +1902,8 @@ export function CaseProofPage({
     if (!loadReviewProgress) {
       setTrialReviewProgressBusy(false);
       setTrialReviewProgressFeedback(null);
+      setTrialHandoffFollowUpDraft(null);
+      setTrialHandoffRehearsalFeedback(null);
       setTrialReviewProgressRuntime({ status: "unavailable", workspaceId: null, progress: [] });
       return;
     }
@@ -1791,6 +2011,115 @@ export function CaseProofPage({
     activeTrialWorkspaceId
   ]);
   useEffect(() => {
+    const activeWorkspace =
+      currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
+    const loadRehearsals = trialWorkspaceClient?.getCaseProofSyntheticTrialHandoffRehearsals;
+    setTrialHandoffRehearsalBusy(false);
+    setTrialHandoffFollowUpDraft(null);
+    setTrialHandoffRehearsalFeedback(null);
+    if (!syntheticTrialHandoffRehearsalGateEnabled) {
+      setTrialHandoffRehearsalRuntime({ status: "disabled", workspaceId: null, rehearsals: [] });
+      return;
+    }
+    if (!activeWorkspace) {
+      const status =
+        currentTrialWorkspaceRuntime.status === "loading"
+          ? "loading"
+          : currentTrialWorkspaceRuntime.status === "error"
+            ? "error"
+            : "no_workspace";
+      setTrialHandoffRehearsalRuntime({ status, workspaceId: null, rehearsals: [] });
+      return;
+    }
+    if (!loadRehearsals || !trialWorkspaceClient) {
+      setTrialHandoffRehearsalRuntime({ status: "unavailable", workspaceId: null, rehearsals: [] });
+      return;
+    }
+    if (
+      actorScopedTrialCaseSummariesRuntime.status === "loading" ||
+      actorScopedTrialReviewProgressRuntime.status === "loading" ||
+      syntheticTrialLabRoute === undefined
+    ) {
+      setTrialHandoffRehearsalRuntime({ status: "loading", workspaceId: null, rehearsals: [] });
+      return;
+    }
+    if (
+      actorScopedTrialCaseSummariesRuntime.status !== "ready" ||
+      actorScopedTrialReviewProgressRuntime.status !== "ready" ||
+      syntheticTrialReviewQueue === null ||
+      syntheticTrialLabRouteError ||
+      !syntheticTrialLabRoute ||
+      !isCaseProofSyntheticTrialHandoffRehearsalContext(
+        activeWorkspace.workspaceId,
+        actorScopedTrialCaseSummariesRuntime.summaries,
+        syntheticTrialLabRoute
+      )
+    ) {
+      setTrialHandoffRehearsalRuntime({
+        status: "prerequisite_required",
+        workspaceId: null,
+        rehearsals: []
+      });
+      return;
+    }
+
+    const actorKey = trialWorkspaceActorKey;
+    const summaries = actorScopedTrialCaseSummariesRuntime.summaries;
+    const labRoute = syntheticTrialLabRoute;
+    let cancelled = false;
+    setTrialHandoffRehearsalRuntime({ status: "loading", workspaceId: null, rehearsals: [] });
+    void loadRehearsals()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        const queue =
+          result.available && result.workspaceId === activeWorkspace.workspaceId
+            ? deriveCaseProofSyntheticTrialHandoffRehearsalQueue(
+                activeWorkspace.workspaceId,
+                summaries,
+                labRoute,
+                result.rehearsals
+              )
+            : null;
+        if (!queue) {
+          setTrialHandoffRehearsalRuntime({ status: "error", workspaceId: null, rehearsals: [] });
+          setTrialHandoffRehearsalFeedback(
+            "Rehearsal state could not be verified for all three synthetic packets. No rehearsal state is shown."
+          );
+          return;
+        }
+        setTrialHandoffRehearsalRuntime({
+          status: "ready",
+          actorKey,
+          workspaceId: queue.workspaceId,
+          rehearsals: queue.rehearsals
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrialHandoffRehearsalRuntime({ status: "error", workspaceId: null, rehearsals: [] });
+          setTrialHandoffRehearsalFeedback(
+            "Rehearsal state could not be loaded. No local state is treated as saved."
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTrialWorkspaceId,
+    actorScopedTrialCaseSummariesRuntime,
+    actorScopedTrialReviewProgressRuntime,
+    currentTrialWorkspaceRuntime.status,
+    syntheticTrialHandoffRehearsalGateEnabled,
+    syntheticTrialLabRoute,
+    syntheticTrialLabRouteError,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
+  useEffect(() => {
     syntheticInvitePreviewGenerationRef.current += 1;
     setSyntheticInvitePreview(null);
     setSyntheticInvitePreviewBusy(false);
@@ -1837,11 +2166,14 @@ export function CaseProofPage({
     if (guidedReviewActive) {
       if (guidedReviewAtFinalStep) {
         trialTerminalReadoutRef.current?.focus();
+        if (focusTrialHandoffAfterOpen) {
+          setFocusTrialHandoffAfterOpen(false);
+        }
         return;
       }
       guidedReviewHeadingRef.current?.focus();
     }
-  }, [guidedReviewActive, guidedReviewAtFinalStep, guidedReviewStepIndex]);
+  }, [focusTrialHandoffAfterOpen, guidedReviewActive, guidedReviewAtFinalStep, guidedReviewStepIndex]);
   useEffect(() => {
     if (!trialWorkspaceDraft && focusWorkspacePrepareAfterReset) {
       prepareTrialWorkspaceButtonRef.current?.focus();
@@ -2002,6 +2334,7 @@ export function CaseProofPage({
       trialWorkspaceRuntimeBusy ||
       onboardingProgressBusy ||
       trialReviewProgressBusy ||
+      trialHandoffRehearsalBusy ||
       reportBackBusy;
     if (!syntheticWorkbenchReady) {
       return { kind: "blocked", label: "Workspace summaries unavailable", disabled: true };
@@ -2042,6 +2375,27 @@ export function CaseProofPage({
       syntheticTrialWorkspaceReadout.nextAction.kind !== "open_report_back"
     ) {
       return { kind: "blocked", label: "Review progress unavailable", disabled: true };
+    }
+    if (syntheticTrialHandoffRehearsalGateEnabled) {
+      if (actorScopedTrialHandoffRehearsalRuntime.status === "loading") {
+        return { kind: "blocked", label: "Checking rehearsal progress", disabled: true };
+      }
+      if (!syntheticTrialHandoffRehearsalQueue) {
+        return { kind: "blocked", label: "Rehearsal progress unavailable", disabled: true };
+      }
+      if (!syntheticTrialHandoffRehearsalQueue.allRecorded) {
+        const nextState = firstPendingTrialHandoffRehearsal
+          ? getCaseProofSyntheticTrialHandoffRehearsalNextState(firstPendingTrialHandoffRehearsal.state)
+          : null;
+        if (!firstPendingTrialHandoffPacket || !nextState) {
+          return { kind: "blocked", label: "Rehearsal progress unavailable", disabled: true };
+        }
+        return {
+          kind: "continue_handoff_rehearsal",
+          label: `${nextState === "rehearsal_prepared" ? "Prepare" : "Record"} ${firstPendingTrialHandoffPacket.packetLabel} rehearsal`,
+          disabled: continuationBusy
+        };
+      }
     }
     if (currentReportBackRuntime.status === "loading") {
       return { kind: "blocked", label: "Checking report-back", disabled: true };
@@ -4438,7 +4792,8 @@ export function CaseProofPage({
       !selectedManualLabRoute ||
       !selectedPacketEvidence ||
       !selectedActorScopedReviewProgress ||
-      trialReviewProgressBusy
+      trialReviewProgressBusy ||
+      trialHandoffRehearsalBusy
     ) {
       return;
     }
@@ -4461,6 +4816,29 @@ export function CaseProofPage({
     setTrialWorkspaceDraft(null);
     resetGuidedReview();
   };
+  const openTrialHandoffRehearsal = (displayOrder: number) => {
+    const rehearsal = syntheticTrialHandoffRehearsalQueue?.rehearsals[displayOrder - 1];
+    const packet = syntheticTrialPackets[displayOrder - 1];
+    if (
+      !rehearsal ||
+      !packet ||
+      rehearsal.displayOrder !== displayOrder ||
+      rehearsal.state === "rehearsal_recorded"
+    ) {
+      return;
+    }
+    setActiveModulePhase("demo");
+    setModuleView("guided");
+    setSyntheticWorkbenchFilter("all");
+    setSelectedSyntheticPacketLabel(packet.packetLabel);
+    setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(packetForCurrentLabPresentation(packet)));
+    setGuidedReviewPacketLabel(packet.packetLabel);
+    setGuidedReviewStepIndex(CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length - 1);
+    setTrialWorkspacePersistenceFeedback(null);
+    setTrialReviewProgressFeedback(null);
+    setTrialHandoffRehearsalFeedback(null);
+    setFocusTrialHandoffAfterOpen(true);
+  };
   const selectSyntheticTrialPacket = (packetLabel: string) => {
     if (packetLabel !== selectedSyntheticPacketLabel) {
       resetTrialWorkspaceFlow();
@@ -4475,6 +4853,20 @@ export function CaseProofPage({
       return;
     }
     if (syntheticTrialReviewQueue.allPacketsRecorded) {
+      if (syntheticTrialHandoffRehearsalGateEnabled) {
+        if (!syntheticTrialHandoffRehearsalQueue) {
+          return;
+        }
+        if (
+          !syntheticTrialHandoffRehearsalQueue.allRecorded &&
+          syntheticTrialHandoffRehearsalQueue.firstPendingDisplayOrder
+        ) {
+          openTrialHandoffRehearsal(
+            syntheticTrialHandoffRehearsalQueue.firstPendingDisplayOrder
+          );
+          return;
+        }
+      }
       setActiveModulePhase("review");
       openModuleSection("caseproof-trial-readout");
       return;
@@ -4749,14 +5141,22 @@ export function CaseProofPage({
     openModuleSection(item.targetId);
   };
   const continueWorkspaceReadout = () => {
-    if (!syntheticTrialWorkspaceReadout) {
+    if (!syntheticTrialWorkspaceReadoutContinuation) {
       return;
     }
-    if (syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back") {
-      openTrialReportBackFromReadout();
-      return;
+    switch (syntheticTrialWorkspaceReadoutContinuation.kind) {
+      case "open_report_back":
+        openTrialReportBackFromReadout();
+        return;
+      case "continue_handoff":
+        openTrialHandoffRehearsal(syntheticTrialWorkspaceReadoutContinuation.displayOrder);
+        return;
+      case "continue_review":
+        continueWorkspacePacketReview();
+        return;
+      default:
+        return;
     }
-    continueWorkspacePacketReview();
   };
   const openTrialReadinessQuestionsFromReportBack = () => {
     setActiveModulePhase("review");
@@ -4976,6 +5376,17 @@ export function CaseProofPage({
     onboardingWorkspaceIdRef.current === workspaceId &&
     selectedSyntheticPacketLabelRef.current === packetLabel &&
     selectedReviewSummaryIdRef.current === summaryId;
+  const isCurrentTrialHandoffRehearsalOperation = (
+    client: CaseProofTrialWorkspaceClient,
+    actorKey: string | null,
+    workspaceId: string,
+    summaryId: string,
+    packetLabel: string
+  ) =>
+    isCurrentTrialWorkspaceOperation(client, actorKey) &&
+    onboardingWorkspaceIdRef.current === workspaceId &&
+    selectedSyntheticPacketLabelRef.current === packetLabel &&
+    selectedHandoffSummaryIdRef.current === summaryId;
   const isCurrentInvitePreviewOperation = (
     client: CaseProofTrialWorkspaceClient,
     actorKey: string | null,
@@ -5360,6 +5771,13 @@ export function CaseProofPage({
       case "continue_packet_review":
         continueWorkspacePacketReview();
         return;
+      case "continue_handoff_rehearsal":
+        if (syntheticTrialHandoffRehearsalQueue?.firstPendingDisplayOrder) {
+          openTrialHandoffRehearsal(
+            syntheticTrialHandoffRehearsalQueue.firstPendingDisplayOrder
+          );
+        }
+        return;
       case "open_report_back":
         openTrialReportBackFromReadout();
         return;
@@ -5412,6 +5830,9 @@ export function CaseProofPage({
       setClaimCodeCopyFeedback(null);
       setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
       setTrialReviewProgressFeedback(null);
+      setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
+      setTrialHandoffFollowUpDraft(null);
+      setTrialHandoffRehearsalFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
         "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; any browser-local demo draft was left unchanged."
       );
@@ -5429,6 +5850,7 @@ export function CaseProofPage({
           resetTrialWorkspaceFlow();
           setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
           setTrialReviewProgressRuntime({ status: "unavailable", workspaceId: null, progress: [] });
+          setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
         } else {
           if (!refreshed.workspace) {
             resetTrialWorkspaceFlow();
@@ -5440,6 +5862,7 @@ export function CaseProofPage({
           );
           if (!refreshed.workspace) {
             setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
+            setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
           }
         }
         setTrialWorkspaceRuntimeFeedback(
@@ -5466,6 +5889,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
       onboardingProgressBusy ||
+      trialHandoffRehearsalBusy ||
       reportBackBusy ||
       currentOnboardingProgressRuntime.status !== "ready" ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
@@ -5602,6 +6026,7 @@ export function CaseProofPage({
       !reportBackPrerequisitesMet ||
       onboardingProgressBusy ||
       trialReviewProgressBusy ||
+      trialHandoffRehearsalBusy ||
       reportBackBusy ||
       currentReportBackRuntime.status !== "ready" ||
       !save ||
@@ -5734,6 +6159,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
       trialReviewProgressBusy ||
+      trialHandoffRehearsalBusy ||
       reportBackBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       !selectedActorScopedReviewProgress ||
@@ -5873,6 +6299,174 @@ export function CaseProofPage({
     } finally {
       if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         setTrialReviewProgressBusy(false);
+      }
+    }
+  };
+  const updateTrialHandoffFollowUpRequired = (followUpRequired: boolean) => {
+    if (
+      selectedTrialHandoffControlsDisabled ||
+      !trialWorkspaceClient ||
+      !selectedTrialHandoffRehearsal
+    ) {
+      return;
+    }
+    setTrialHandoffFollowUpDraft({
+      client: trialWorkspaceClient,
+      actorKey: trialWorkspaceActorKey,
+      workspaceId: selectedTrialHandoffRehearsal.workspaceId,
+      summaryId: selectedTrialHandoffRehearsal.summaryId,
+      revision: selectedTrialHandoffRehearsal.revision,
+      followUpRequired
+    });
+    setTrialHandoffRehearsalFeedback(
+      "Follow-up choice is ready for the next rehearsal action and is not yet saved."
+    );
+  };
+  const saveSelectedTrialHandoffRehearsal = async () => {
+    const saveRehearsal = trialWorkspaceClient?.saveCaseProofSyntheticTrialHandoffRehearsal;
+    const loadRehearsals = trialWorkspaceClient?.getCaseProofSyntheticTrialHandoffRehearsals;
+    if (
+      !trialWorkspaceClient ||
+      selectedTrialHandoffControlsDisabled ||
+      !selectedTrialHandoffRehearsal ||
+      !selectedTrialHandoffNextState ||
+      !selectedManualLabRoute ||
+      !syntheticTrialHandoffRehearsalQueue ||
+      actorScopedTrialCaseSummariesRuntime.status !== "ready" ||
+      !syntheticTrialLabRoute ||
+      !saveRehearsal ||
+      !loadRehearsals
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedRehearsal = selectedTrialHandoffRehearsal;
+    const expectedWorkspaceId = expectedRehearsal.workspaceId;
+    const expectedPacketLabel = selectedSyntheticPacket.packetLabel;
+    const requestedFollowUpRequired = selectedTrialHandoffFollowUpRequired;
+    const requestedState = selectedTrialHandoffNextState;
+    const summaries = actorScopedTrialCaseSummariesRuntime.summaries;
+    const labRoute = syntheticTrialLabRoute;
+    const operationMatchesCurrentPacket = () =>
+      isCurrentTrialHandoffRehearsalOperation(
+        operationClient,
+        operationActorKey,
+        expectedWorkspaceId,
+        expectedRehearsal.summaryId,
+        expectedPacketLabel
+      );
+    setTrialHandoffRehearsalBusy(true);
+    setTrialHandoffRehearsalFeedback(null);
+    try {
+      const saved = await saveRehearsal(
+        requestedState,
+        requestedFollowUpRequired,
+        expectedRehearsal
+      );
+      if (!isCurrentOnboardingProgressOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+        return;
+      }
+      const nextRehearsals = syntheticTrialHandoffRehearsalQueue.rehearsals.map((rehearsal) =>
+        rehearsal.summaryId === saved.summaryId ? saved : rehearsal
+      );
+      const nextQueue = deriveCaseProofSyntheticTrialHandoffRehearsalQueue(
+        expectedWorkspaceId,
+        summaries,
+        labRoute,
+        nextRehearsals
+      );
+      if (!nextQueue || saved.revision !== expectedRehearsal.revision + 1) {
+        throw new Error("Mismatched rehearsal state");
+      }
+      setTrialHandoffRehearsalRuntime({
+        status: "ready",
+        actorKey: operationActorKey,
+        workspaceId: nextQueue.workspaceId,
+        rehearsals: nextQueue.rehearsals
+      });
+      if (operationMatchesCurrentPacket()) {
+        setTrialHandoffFollowUpDraft(null);
+        setTrialHandoffRehearsalFeedback(
+          "Synthetic manual-handoff rehearsal state saved. No delivery occurred."
+        );
+      }
+    } catch {
+      if (!isCurrentOnboardingProgressOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
+        return;
+      }
+      try {
+        const refreshedWorkspace = await operationClient.getCaseProofSyntheticTrialWorkspace();
+        if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          return;
+        }
+        if (
+          !refreshedWorkspace.available ||
+          !refreshedWorkspace.workspace ||
+          refreshedWorkspace.workspace.workspaceId !== expectedWorkspaceId
+        ) {
+          setTrialHandoffFollowUpDraft(null);
+          setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
+          setTrialHandoffRehearsalFeedback(
+            "The rehearsal state changed with the workspace. No local state is treated as saved."
+          );
+          return;
+        }
+        setTrialWorkspaceRuntime({ status: "ready", workspace: refreshedWorkspace.workspace });
+        const refreshed = await loadRehearsals();
+        if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          return;
+        }
+        const refreshedQueue =
+          refreshed.available && refreshed.workspaceId === expectedWorkspaceId
+            ? deriveCaseProofSyntheticTrialHandoffRehearsalQueue(
+                expectedWorkspaceId,
+                summaries,
+                labRoute,
+                refreshed.rehearsals
+              )
+            : null;
+        if (!refreshedQueue) {
+          setTrialHandoffFollowUpDraft(null);
+          setTrialHandoffRehearsalRuntime({ status: "error", workspaceId: null, rehearsals: [] });
+          setTrialHandoffRehearsalFeedback(
+            "Backend rehearsal state changed during recovery and could not be verified."
+          );
+          return;
+        }
+        setTrialHandoffRehearsalRuntime({
+          status: "ready",
+          actorKey: operationActorKey,
+          workspaceId: refreshedQueue.workspaceId,
+          rehearsals: refreshedQueue.rehearsals
+        });
+        const latest = refreshedQueue.rehearsals.find(
+          (rehearsal) => rehearsal.summaryId === expectedRehearsal.summaryId
+        );
+        if (operationMatchesCurrentPacket()) {
+          setTrialHandoffFollowUpDraft(null);
+          setTrialHandoffRehearsalFeedback(
+            latest?.state === requestedState &&
+              latest.followUpRequired === requestedFollowUpRequired
+              ? "Backend truth was refreshed. The requested rehearsal state is recorded."
+              : "Backend truth was restored. The requested rehearsal state was not recorded."
+          );
+        }
+      } catch {
+        if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+          setTrialHandoffFollowUpDraft(null);
+          setTrialHandoffRehearsalRuntime({ status: "error", workspaceId: null, rehearsals: [] });
+          if (operationMatchesCurrentPacket()) {
+            setTrialHandoffRehearsalFeedback(
+              "The rehearsal state could not be saved and backend truth could not be restored."
+            );
+          }
+        }
+      }
+    } finally {
+      if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setTrialHandoffRehearsalBusy(false);
       }
     }
   };
@@ -6989,7 +7583,13 @@ export function CaseProofPage({
                   <span>Next review</span>
                   <strong>
                     {syntheticTrialReviewQueue.allPacketsRecorded
-                      ? "Open the trial readout"
+                      ? syntheticTrialHandoffRehearsalGateEnabled
+                        ? syntheticTrialHandoffRehearsalQueue?.allRecorded
+                          ? "Open the trial readout"
+                          : firstPendingTrialHandoffPacket && firstPendingTrialHandoffRehearsal
+                            ? `${firstPendingTrialHandoffPacket.packetLabel} | Manual-handoff rehearsal`
+                            : "Rehearsal progress unavailable"
+                        : "Open the trial readout"
                       : nextTrialReviewPacket && nextTrialReviewCheckpointLabel
                         ? `${nextTrialReviewPacket.packetLabel} | ${nextTrialReviewCheckpointLabel}`
                         : "Unavailable"}
@@ -6999,17 +7599,41 @@ export function CaseProofPage({
               <div className="caseproof-workspace-review-queue-action">
                 <p>
                   {syntheticTrialReviewQueue.allPacketsRecorded
-                    ? "All 15 fixed checkpoints are recorded across the three synthetic packets. This remains a human review handoff, not completion or approval."
+                    ? syntheticTrialHandoffRehearsalGateEnabled
+                      ? syntheticTrialHandoffRehearsalQueue?.allRecorded
+                        ? "All 15 fixed checkpoints and all three synthetic rehearsals are recorded. Continue to the readout."
+                        : syntheticTrialHandoffRehearsalQueue
+                          ? "All 15 fixed checkpoints are recorded. Continue through each synthetic manual-handoff rehearsal before Report-Back."
+                          : "All 15 fixed checkpoints are recorded, but the exact three-packet rehearsal state is unavailable."
+                      : "All 15 fixed checkpoints are recorded across the three synthetic packets. This remains a human review handoff, not completion or approval."
                     : `Continue at the first missing checkpoint without changing any saved review state.`}
                 </p>
-                <button type="button" onClick={continueWorkspacePacketReview}>
+                <button
+                  type="button"
+                  disabled={
+                    trialHandoffRehearsalBusy ||
+                    (syntheticTrialReviewQueue.allPacketsRecorded &&
+                      syntheticTrialHandoffRehearsalGateEnabled &&
+                      !syntheticTrialHandoffRehearsalQueue)
+                  }
+                  onClick={continueWorkspacePacketReview}
+                >
                   {syntheticTrialReviewQueue.allPacketsRecorded ? (
                     <FolderOpen size={17} aria-hidden="true" />
                   ) : (
                     <Play size={17} aria-hidden="true" />
                   )}
                   {syntheticTrialReviewQueue.allPacketsRecorded
-                    ? "Open Trial Readout"
+                    ? syntheticTrialHandoffRehearsalGateEnabled &&
+                      !syntheticTrialHandoffRehearsalQueue?.allRecorded
+                      ? firstPendingTrialHandoffPacket && firstPendingTrialHandoffRehearsal
+                        ? `${
+                            firstPendingTrialHandoffRehearsal.state === "not_started"
+                              ? "Prepare"
+                              : "Record"
+                          } ${firstPendingTrialHandoffPacket.packetLabel} rehearsal`
+                        : "Rehearsal progress unavailable"
+                      : "Open Trial Readout"
                     : `${canManageTrialWorkspace ? "Continue" : "View"} ${
                         nextTrialReviewPacket?.packetLabel ?? "next packet"
                       }`}
@@ -7317,6 +7941,88 @@ export function CaseProofPage({
                           <strong>{selectedSyntheticPacket.nextAction}</strong>
                         </div>
                       </div>
+                      {syntheticTrialHandoffRehearsalGateEnabled ? (
+                        selectedTrialHandoffRehearsal && selectedManualLabRoute ? (
+                          <fieldset
+                            className="caseproof-guided-review-checkpoint caseproof-handoff-rehearsal"
+                            disabled={selectedTrialHandoffControlsDisabled}
+                          >
+                            <legend>Synthetic manual-handoff rehearsal</legend>
+                            <div className="caseproof-handoff-rehearsal-heading">
+                              <div>
+                                <span>Rehearsal state</span>
+                                <strong>
+                                  {getCaseProofSyntheticTrialHandoffRehearsalStateLabel(
+                                    selectedTrialHandoffRehearsal.state
+                                  )}
+                                </strong>
+                              </div>
+                              <StatusPill
+                                tone={
+                                  selectedTrialHandoffRehearsal.state === "rehearsal_recorded"
+                                    ? "good"
+                                    : selectedTrialHandoffRehearsal.state === "rehearsal_prepared"
+                                      ? "warn"
+                                      : "neutral"
+                                }
+                              >
+                                {getCaseProofSyntheticTrialHandoffRehearsalStateLabel(
+                                  selectedTrialHandoffRehearsal.state
+                                )}
+                              </StatusPill>
+                            </div>
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={selectedTrialHandoffFollowUpRequired}
+                                onChange={(event) =>
+                                  updateTrialHandoffFollowUpRequired(event.currentTarget.checked)
+                                }
+                                aria-label="Mark follow-up as required for this rehearsal"
+                              />
+                              <span>Follow-up required</span>
+                            </label>
+                            <div className="caseproof-handoff-rehearsal-actions">
+                              <small role="status" aria-live="polite">
+                                {trialHandoffRehearsalBusy
+                                  ? "Saving rehearsal state..."
+                                  : trialHandoffRehearsalFeedback ??
+                                    (!selectedPacketReviewFullyRecorded
+                                      ? "Record all five fixed packet checkpoints before using the rehearsal action."
+                                      : selectedTrialHandoffNextState !== null &&
+                                          !selectedTrialHandoffIsFirstPending
+                                        ? `Complete ${firstPendingTrialHandoffPacket?.packetLabel ?? "the first pending packet"} before this rehearsal.`
+                                      : canManageTrialWorkspace
+                                        ? "This is a synthetic manual-handoff rehearsal. No delivery occurs."
+                                        : `View only. Follow-up is ${
+                                            selectedTrialHandoffRehearsal.followUpRequired
+                                              ? "required"
+                                              : "not required"
+                                          }.`)}
+                              </small>
+                              {canManageTrialWorkspace && selectedTrialHandoffActionLabel ? (
+                                <button
+                                  type="button"
+                                  className="primary-button"
+                                  disabled={selectedTrialHandoffControlsDisabled}
+                                  onClick={() => void saveSelectedTrialHandoffRehearsal()}
+                                >
+                                  <ClipboardCheck size={17} aria-hidden="true" />
+                                  {selectedTrialHandoffActionLabel}
+                                </button>
+                              ) : null}
+                            </div>
+                          </fieldset>
+                        ) : (
+                          <div className="caseproof-workspace-trial-readout-unavailable" role="status">
+                            <strong>Rehearsal state unavailable</strong>
+                            <span>
+                              The exact actor, workspace, packet, lab binding, and three-packet rehearsal state could
+                              not be verified. No fallback state is shown.
+                            </span>
+                          </div>
+                        )
+                      ) : null}
                       <small>
                         {selectedActorScopedReviewProgress
                           ? `${selectedReviewCheckpointCount} fixed review checkpoints are stored for this synthetic packet. `
@@ -7354,14 +8060,32 @@ export function CaseProofPage({
                       {selectedReviewCheckpointCount ===
                         CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length &&
                       syntheticTrialReviewQueue ? (
-                        <button type="button" onClick={continueWorkspacePacketReview}>
+                        <button
+                          type="button"
+                          disabled={
+                            trialHandoffRehearsalBusy ||
+                            (syntheticTrialReviewQueue.allPacketsRecorded &&
+                              syntheticTrialHandoffRehearsalGateEnabled &&
+                              !syntheticTrialHandoffRehearsalQueue)
+                          }
+                          onClick={continueWorkspacePacketReview}
+                        >
                           {syntheticTrialReviewQueue.allPacketsRecorded ? (
                             <FolderOpen size={17} aria-hidden="true" />
                           ) : (
                             <ChevronRight size={17} aria-hidden="true" />
                           )}
                           {syntheticTrialReviewQueue.allPacketsRecorded
-                            ? "Open Trial Readout"
+                            ? syntheticTrialHandoffRehearsalGateEnabled &&
+                              !syntheticTrialHandoffRehearsalQueue?.allRecorded
+                              ? firstPendingTrialHandoffPacket && firstPendingTrialHandoffRehearsal
+                                ? `${
+                                    firstPendingTrialHandoffRehearsal.state === "not_started"
+                                      ? "Prepare"
+                                      : "Record"
+                                  } ${firstPendingTrialHandoffPacket.packetLabel} rehearsal`
+                                : "Rehearsal progress unavailable"
+                              : "Open Trial Readout"
                             : `Continue ${nextTrialReviewPacket?.packetLabel ?? "next packet"}`}
                         </button>
                       ) : null}
@@ -8769,6 +9493,9 @@ export function CaseProofPage({
               >
                 {syntheticTrialWorkspaceReadout.packets.map((packet) => {
                   const selected = packet.packetLabel === selectedSyntheticPacket.packetLabel;
+                  const handoffRehearsal = syntheticTrialHandoffRehearsalGateEnabled
+                    ? syntheticTrialHandoffRehearsalQueue?.rehearsals[packet.displayOrder - 1] ?? null
+                    : null;
                   return (
                     <div
                       key={packet.packetLabel}
@@ -8793,9 +9520,29 @@ export function CaseProofPage({
                         <small>{packet.firstMissingCheckpointLabel ?? "All fixed checkpoints recorded"}</small>
                       </div>
                       <div>
-                        <span>Owner / route posture</span>
-                        <strong>{packet.humanReviewLabel}</strong>
-                        <small>{`${packet.routeDraftLabel} | ${packet.packetNextAction}`}</small>
+                        <span>
+                          {syntheticTrialHandoffRehearsalGateEnabled
+                            ? "Route / rehearsal"
+                            : "Owner / route posture"}
+                        </span>
+                        <strong>
+                          {syntheticTrialHandoffRehearsalGateEnabled
+                            ? handoffRehearsal
+                              ? getCaseProofSyntheticTrialHandoffRehearsalStateLabel(
+                                  handoffRehearsal.state
+                                )
+                              : "Unavailable"
+                            : packet.humanReviewLabel}
+                        </strong>
+                        <small>
+                          {syntheticTrialHandoffRehearsalGateEnabled
+                            ? handoffRehearsal
+                              ? `${packet.humanReviewLabel} | Follow-up ${
+                                  handoffRehearsal.followUpRequired ? "required" : "not required"
+                                }`
+                              : "Exact packet rehearsal state could not be verified"
+                            : `${packet.routeDraftLabel} | ${packet.packetNextAction}`}
+                        </small>
                       </div>
                       <button
                         type="button"
@@ -8813,26 +9560,33 @@ export function CaseProofPage({
                 <div>
                   <span>Next safe action</span>
                   <strong>
-                    {syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back"
-                      ? "Prepare the trial report-back"
-                      : `${syntheticTrialWorkspaceReadout.nextAction.packetLabel} | ${syntheticTrialWorkspaceReadout.nextAction.checkpointLabel}`}
+                    {syntheticTrialWorkspaceReadoutContinuation?.label ?? "Continuation unavailable"}
                   </strong>
-                  <p>{syntheticTrialWorkspaceReadout.nextAction.detail}</p>
+                  <p>
+                    {syntheticTrialWorkspaceReadoutContinuation?.detail ??
+                      "The exact actor-scoped continuation could not be verified."}
+                  </p>
                 </div>
-                <button type="button" className="primary-button" onClick={continueWorkspaceReadout}>
-                  {syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back" ? (
-                    <ClipboardCheck size={17} aria-hidden="true" />
-                  ) : (
-                    <Play size={17} aria-hidden="true" />
-                  )}
-                  {syntheticTrialWorkspaceReadout.nextAction.kind === "open_report_back"
-                    ? "Open Report-Back Checklist"
-                    : `${canManageTrialWorkspace ? "Continue" : "View"} ${syntheticTrialWorkspaceReadout.nextAction.packetLabel}`}
-                </button>
+                {syntheticTrialWorkspaceReadoutContinuation?.buttonLabel ? (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={trialHandoffRehearsalBusy}
+                    onClick={continueWorkspaceReadout}
+                  >
+                    {syntheticTrialWorkspaceReadoutContinuation.kind === "open_report_back" ? (
+                      <ClipboardCheck size={17} aria-hidden="true" />
+                    ) : (
+                      <Play size={17} aria-hidden="true" />
+                    )}
+                    {syntheticTrialWorkspaceReadoutContinuation.buttonLabel}
+                  </button>
+                ) : null}
               </div>
               <small>
-                Packet proof remains derived. Only the five fixed report-back choices may be saved through the checklist;
-                no note, decision, approval, route, send, staging, or pilot state is saved.
+                {syntheticTrialHandoffRehearsalGateEnabled
+                  ? "Packet proof and rehearsal rows come only from validated actor-scoped backend state. Report-Back stays locked until all three rehearsals are recorded."
+                  : "Packet proof remains derived. Only the five fixed report-back choices may be saved through the checklist; no note, decision, approval, route, send, staging, or pilot state is saved."}
               </small>
             </>
           ) : (
@@ -9998,7 +10752,7 @@ export function CaseProofPage({
             <div className="caseproof-labs-action">
               <button
                 type="button"
-                disabled={trialReviewProgressBusy}
+                disabled={trialReviewProgressBusy || trialHandoffRehearsalBusy}
                 onClick={openSelectedPacketReviewFromLab}
               >
                 <FolderOpen size={17} aria-hidden="true" />
@@ -10101,7 +10855,12 @@ export function CaseProofPage({
             <div>
               <span>Synthetic evaluator feedback</span>
               <h3>Trial Report-Back Checklist</h3>
-              <p>Five fixed choices persist only for the active synthetic workspace after the review is fully recorded.</p>
+              <p>
+                Five fixed choices persist only for the active synthetic workspace after review
+                {syntheticTrialHandoffRehearsalGateEnabled
+                  ? " and all three manual-handoff rehearsals are fully recorded."
+                  : " is fully recorded."}
+              </p>
             </div>
             <StatusPill tone={reportBackStatus.tone}>{reportBackStatus.label}</StatusPill>
           </div>

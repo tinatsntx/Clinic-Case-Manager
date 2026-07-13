@@ -16,6 +16,7 @@ const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
 const caseSummariesEndpoint = `${endpoint}/case-summaries`;
 const labRouteEndpoint = `${endpoint}/lab-route`;
 const reviewProgressEndpoint = `${endpoint}/review-progress`;
+const handoffRehearsalsEndpoint = `${endpoint}/handoff-rehearsals`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
@@ -110,6 +111,21 @@ const reviewProgressRecords = () => [
   reviewProgressRecord(2),
   reviewProgressRecord(3)
 ];
+const handoffRehearsalRecord = (displayOrder: number, extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  summaryId: caseSummaryRecord(displayOrder).summaryId,
+  displayOrder,
+  labDirectoryEntryId,
+  state: "not_started" as const,
+  followUpRequired: false,
+  revision: 0,
+  ...extra
+});
+const handoffRehearsalRecords = () => [
+  handoffRehearsalRecord(1),
+  handoffRehearsalRecord(2),
+  handoffRehearsalRecord(3)
+];
 const reportBackRecord = (extra: Record<string, unknown> = {}) => ({
   workspaceId,
   workflowClarity: "unanswered" as const,
@@ -131,6 +147,8 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     completedStepIds?: string[];
     summaryId?: string;
     completedCheckpointIds?: string[];
+    state?: string;
+    followUpRequired?: boolean;
     choices?: Record<string, string>;
     claimCode?: string;
   }> = [];
@@ -178,6 +196,19 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   reviewProgressSaveResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveReviewProgressForActor"]>
   > = { status: "saved", progress: reviewProgressRecord(1, { revision: 3 }) as never };
+  handoffRehearsalLookupResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["listHandoffRehearsalsForActor"]>
+  > = { status: "ready", workspaceId, rehearsals: handoffRehearsalRecords() as never };
+  handoffRehearsalSaveResult: Awaited<
+    ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveHandoffRehearsalForActor"]>
+  > = {
+    status: "saved",
+    rehearsal: handoffRehearsalRecord(1, {
+      state: "rehearsal_prepared",
+      followUpRequired: true,
+      revision: 1
+    }) as never
+  };
   reportBackLookupResult: NonNullable<
     Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getReportBackForActor"]>>>
   > = { status: "ready", reportBack: reportBackRecord() as never };
@@ -278,6 +309,31 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     return this.reviewProgressSaveResult;
   }
 
+  async listHandoffRehearsalsForActor(actorId: string) {
+    this.calls.push({ method: "list-handoff-rehearsals", actorId });
+    return this.handoffRehearsalLookupResult;
+  }
+
+  async saveHandoffRehearsalForActor(
+    actorId: string,
+    summaryId: string,
+    state: string,
+    followUpRequired: boolean,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({
+      method: "save-handoff-rehearsal",
+      actorId,
+      summaryId,
+      state,
+      followUpRequired,
+      expectedWorkspaceId,
+      expectedRevision
+    });
+    return this.handoffRehearsalSaveResult;
+  }
+
   async getReportBackForActor(actorId: string) {
     this.calls.push({ method: "get-report-back", actorId });
     return this.reportBackLookupResult;
@@ -304,11 +360,13 @@ const baseConfig = (): AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
+  caseProofSyntheticTrialHandoffRehearsalEnabled: boolean;
 } => ({
   ...testConfig(),
   caseProofSyntheticTrialWorkspaceEnabled: true,
   caseProofSyntheticCaseSummariesEnabled: true,
   caseProofSyntheticTrialReviewProgressEnabled: true,
+  caseProofSyntheticTrialHandoffRehearsalEnabled: true,
   caseProofLabDirectoryEnabled: true
 });
 
@@ -1617,5 +1675,144 @@ describe("CaseProof synthetic trial workspace routes", () => {
     });
     expect(stale.statusCode).toBe(412);
     expect(stale.json()).toEqual({ error: "precondition_failed" });
+  });
+
+  it("reads exactly three minimized handoff rehearsals and saves one exact transition", async () => {
+    const store = new FakeStore();
+    store.handoffRehearsalLookupResult = {
+      status: "ready",
+      workspaceId,
+      rehearsals: handoffRehearsalRecords().map((rehearsal) => ({
+        ...rehearsal,
+        recipient: "must-not-return"
+      })) as never
+    };
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const read = await app.inject({
+      method: "GET",
+      url: handoffRehearsalsEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual({ workspaceId, rehearsals: handoffRehearsalRecords() });
+    expect(read.headers["cache-control"]).toBe("no-store, private");
+    expect(JSON.stringify(read.json())).not.toMatch(/recipient|address|delivery|approval|payload/iu);
+
+    const saved = await app.inject({
+      method: "PUT",
+      url: `${handoffRehearsalsEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${workspaceId}:${summaryId}:0"`,
+        "content-type": "application/json",
+        "x-caseproof-actor-id": "spoofed"
+      },
+      payload: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: true })
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({
+      rehearsal: handoffRehearsalRecord(1, {
+        state: "rehearsal_prepared",
+        followUpRequired: true,
+        revision: 1
+      })
+    });
+    expect(saved.headers.etag).toBe(`"${workspaceId}:${summaryId}:1"`);
+    expect(store.calls).toEqual([
+      { method: "list-handoff-rehearsals", actorId },
+      {
+        method: "save-handoff-rehearsal",
+        actorId,
+        summaryId,
+        state: "rehearsal_prepared",
+        followUpRequired: true,
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 0
+      }
+    ]);
+  });
+
+  it("fails handoff rehearsal closed for gates, viewer writes, malformed input, and store outcomes", async () => {
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+    const disabledStore = new FakeStore();
+    const disabledApp = buildRouteApp(disabledStore, {
+      caseProofSyntheticTrialHandoffRehearsalEnabled: false
+    });
+    apps.push(disabledApp);
+    const disabled = await disabledApp.inject({
+      method: "GET",
+      url: handoffRehearsalsEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(disabled.statusCode).toBe(404);
+    expect(disabledStore.calls).toEqual([]);
+
+    const viewerStore = new FakeStore();
+    const viewerApp = buildRouteApp(viewerStore);
+    apps.push(viewerApp);
+    const viewerWrite = await viewerApp.inject({
+      method: "PUT",
+      url: `${handoffRehearsalsEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("viewer"),
+        "if-match": `"${workspaceId}:${summaryId}:0"`,
+        "content-type": "application/json"
+      },
+      payload: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: false })
+    });
+    expect(viewerWrite.statusCode).toBe(403);
+    expect(viewerStore.calls).toEqual([]);
+
+    for (const [header, payload] of [
+      [undefined, { state: "rehearsal_prepared", followUpRequired: false }],
+      [`"${workspaceId}:${caseSummaryRecord(2).summaryId}:0"`, { state: "rehearsal_prepared", followUpRequired: false }],
+      [`"${workspaceId}:${summaryId}:0"`, { state: "sent", followUpRequired: false }],
+      [`"${workspaceId}:${summaryId}:0"`, { state: "rehearsal_prepared", followUpRequired: "yes" }],
+      [`"${workspaceId}:${summaryId}:0"`, { state: "rehearsal_prepared", followUpRequired: false, notes: "no" }]
+    ] as const) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: `${handoffRehearsalsEndpoint}/${summaryId}`,
+        headers: {
+          ...authHeaders("operator"),
+          ...(header ? { "if-match": header } : {}),
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify(payload)
+      });
+      expect(response.statusCode).toBe(header === undefined ? 428 : 400);
+      expect(store.calls).toEqual([]);
+    }
+
+    for (const [result, expectedCode, expectedBody] of [
+      [{ status: "prerequisite_required" }, 409, { error: "handoff_rehearsal_prerequisite_required" }],
+      [{ status: "invalid_transition" }, 409, { error: "handoff_rehearsal_transition_invalid" }],
+      [{ status: "stale" }, 412, { error: "precondition_failed" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [{ status: "unavailable" }, 503, { error: "synthetic_trial_handoff_rehearsal_store_unavailable" }]
+    ] as const) {
+      const store = new FakeStore();
+      store.handoffRehearsalSaveResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: `${handoffRehearsalsEndpoint}/${summaryId}`,
+        headers: {
+          ...authHeaders("operator"),
+          "if-match": `"${workspaceId}:${summaryId}:0"`,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: false })
+      });
+      expect(response.statusCode).toBe(expectedCode);
+      expect(response.json()).toEqual(expectedBody);
+    }
   });
 });

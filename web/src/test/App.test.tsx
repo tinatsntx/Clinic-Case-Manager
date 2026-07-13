@@ -52,6 +52,7 @@ const localCaseProofRuntimePosture: CaseProofRuntimePosture = {
     syntheticTrialWorkspaceEnabled: true,
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
+    syntheticTrialHandoffRehearsalEnabled: true,
     productionEnabled: false
   },
   actions: {
@@ -88,7 +89,8 @@ const productionClosedCaseProofRuntimePosture: CaseProofRuntimePosture = {
     labDirectoryEnabled: false,
     syntheticTrialWorkspaceEnabled: false,
     syntheticCaseSummariesEnabled: false,
-    syntheticTrialReviewProgressEnabled: false
+    syntheticTrialReviewProgressEnabled: false,
+    syntheticTrialHandoffRehearsalEnabled: false
   }
 };
 

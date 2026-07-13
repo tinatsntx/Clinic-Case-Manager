@@ -20,6 +20,7 @@ export const ONBOARDING_STEPS = [
   "identify-next-safe-action"
 ];
 export const REVIEW_CHECKPOINTS = ["intake", "evidence", "missing", "route", "review"];
+export const SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT = 12;
 
 const PRODUCTION_LIKE = /(?:\bprod(?:uction)?\b|render\.com|onrender\.com|cliniccasemanager\.app)/iu;
 const WORKSPACE_PATH = "/v1/caseproof/synthetic-trial-workspace";
@@ -30,6 +31,7 @@ const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
 const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 const LAB_ROUTE_PATH = `${WORKSPACE_PATH}/lab-route`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
+const HANDOFF_REHEARSALS_PATH = `${WORKSPACE_PATH}/handoff-rehearsals`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
 const LAB_DIRECTORY_PATH = "/v1/caseproof/lab-directory";
 export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
@@ -41,6 +43,7 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `DELETE ${WORKSPACE_PATH}`,
   `PUT ${ONBOARDING_PATH}`,
   `PUT ${REVIEW_PROGRESS_PATH}/:uuid`,
+  `PUT ${HANDOFF_REHEARSALS_PATH}/:uuid`,
   `PUT ${REPORT_BACK_PATH}`,
   `POST ${INVITE_PREVIEW_PATH}`,
   `PUT ${INVITE_PREVIEW_PATH}`,
@@ -207,12 +210,17 @@ export function buildSyntheticStagingSmokePlan(
       "operator workspace and onboarding",
       "actor-scoped synthetic case summaries",
       "report-back prerequisite gate",
+      "handoff rehearsal default and review prerequisite",
       "operator packet review exact 3x5 checkpoints",
+      "report-back handoff prerequisite gate",
+      "operator handoff rehearsal exact 3x2 transitions",
+      "same-actor viewer handoff read and PUT denial",
       "operator report-back default/PUT/stale-ETag",
       "same-actor viewer report-back exact GET and PUT denial",
       "closed invite-preview write methods",
       "internal synthetic invitation claim",
       "participant persisted trial lifecycle",
+      "exact API handoff transition event budget",
       "cross-actor packet/report-back isolation and reset"
     ]
   };
@@ -460,6 +468,83 @@ function assertSyntheticPacketLabRoute(
   return result.json;
 }
 
+function assertHandoffRehearsalCollection(
+  result,
+  label,
+  { expectedWorkspaceId, expectedLabDirectoryEntryId, expectedSummaryIds, expectedStates, expectedFollowUp, expectedRevisions }
+) {
+  expectStatus(result, 200, label);
+  requireCondition(
+    Object.keys(result.json ?? {}).sort().join(",") === "rehearsals,workspaceId" &&
+      result.json.workspaceId === expectedWorkspaceId,
+    `${label} returned an expanded or cross-workspace response.`
+  );
+  const rehearsals = result.json.rehearsals;
+  requireCondition(
+    Array.isArray(rehearsals) &&
+      rehearsals.length === 3 &&
+      rehearsals.every(
+        (item, index) =>
+          Object.keys(item ?? {}).sort().join(",") ===
+            [
+              "displayOrder",
+              "followUpRequired",
+              "labDirectoryEntryId",
+              "revision",
+              "state",
+              "summaryId",
+              "workspaceId"
+            ].sort().join(",") &&
+          item.workspaceId === expectedWorkspaceId &&
+          item.summaryId === expectedSummaryIds[index] &&
+          item.displayOrder === index + 1 &&
+          item.labDirectoryEntryId === expectedLabDirectoryEntryId &&
+          item.state === expectedStates[index] &&
+          item.followUpRequired === expectedFollowUp[index] &&
+          item.revision === expectedRevisions[index]
+      ),
+    `${label} did not return the exact ordered packet/lab rehearsal projection.`
+  );
+  requireCondition(
+    result.response.headers.get("cache-control") === "no-store, private" &&
+      String(result.response.headers.get("vary") ?? "").includes("Authorization"),
+    `${label} did not preserve private no-store response protection.`
+  );
+  return rehearsals;
+}
+
+function assertHandoffRehearsalItem(
+  result,
+  label,
+  { expectedWorkspaceId, expectedSummaryId, expectedDisplayOrder, expectedLabDirectoryEntryId, expectedState, expectedFollowUp, expectedRevision }
+) {
+  expectStatus(result, 200, label);
+  requireCondition(Object.keys(result.json ?? {}).join(",") === "rehearsal", `${label} returned an expanded response.`);
+  const item = result.json.rehearsal;
+  requireCondition(
+    Object.keys(item ?? {}).sort().join(",") ===
+      [
+        "displayOrder",
+        "followUpRequired",
+        "labDirectoryEntryId",
+        "revision",
+        "state",
+        "summaryId",
+        "workspaceId"
+      ].sort().join(",") &&
+      item.workspaceId === expectedWorkspaceId &&
+      item.summaryId === expectedSummaryId &&
+      item.displayOrder === expectedDisplayOrder &&
+      item.labDirectoryEntryId === expectedLabDirectoryEntryId &&
+      item.state === expectedState &&
+      item.followUpRequired === expectedFollowUp &&
+      item.revision === expectedRevision &&
+      result.response.headers.get("etag") === `"${expectedWorkspaceId}:${expectedSummaryId}:${expectedRevision}"`,
+    `${label} did not return the exact packet/lab rehearsal DTO and ETag.`
+  );
+  return item;
+}
+
 export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetch) {
   if (!plan.ok) return { ok: false, checks: [], failures: plan.failures.map((failure) => failure.name) };
   const checks = [];
@@ -473,6 +558,8 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   let invitationClaimCode;
   let operatorSummaryIds = [];
   let operatorReviewProgress;
+  let operatorHandoffRehearsals = [];
+  let successfulHandoffTransitions = 0;
   let smokeCaseId;
   let smokePatientIdentifier;
 
@@ -801,6 +888,38 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
   });
 
+  await check("handoff rehearsal default and review prerequisite", async () => {
+    requireCondition(
+      Boolean(operatorToken && workspaceId && operatorLabDirectoryEntryId && operatorSummaryIds.length === 3),
+      "Operator packet/lab scope was unavailable for handoff rehearsal prerequisite checks."
+    );
+    const current = await authenticatedRequest(fetchImpl, plan, operatorToken, HANDOFF_REHEARSALS_PATH);
+    assertHandoffRehearsalCollection(current, "Operator handoff rehearsal default", {
+      expectedWorkspaceId: workspaceId,
+      expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+      expectedSummaryIds: operatorSummaryIds,
+      expectedStates: ["not_started", "not_started", "not_started"],
+      expectedFollowUp: [false, false, false],
+      expectedRevisions: [0, 0, 0]
+    });
+    const denied = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      `${HANDOFF_REHEARSALS_PATH}/${operatorSummaryIds[0]}`,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:${operatorSummaryIds[0]}:0"` },
+        body: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: false })
+      }
+    );
+    expectStatus(denied, 409, "Handoff rehearsal before packet review completion");
+    requireCondition(
+      denied.json?.error === "handoff_rehearsal_prerequisite_required",
+      "Handoff rehearsal before packet review completion did not return the prerequisite error."
+    );
+  });
+
   await check("operator packet review exact 3x5 checkpoints", async () => {
     requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for packet review.");
     const current = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
@@ -871,6 +990,161 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       "Operator packet review progress was not preserved as the exact 3x5 set after the stale write."
     );
     operatorReviewProgress = persisted.json.progress[0];
+  });
+
+  await check("report-back handoff prerequisite gate", async () => {
+    requireCondition(Boolean(operatorToken && workspaceId), "Operator workspace was unavailable for the handoff prerequisite gate.");
+    const result = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
+    expectStatus(result, 409, "Report-back after review but before handoff rehearsal");
+    requireCondition(
+      result.json?.error === "report_back_prerequisite_required",
+      "Report-back opened before all three packet handoff rehearsals were recorded."
+    );
+    const bypass = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH, {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:0"` },
+      body: JSON.stringify(REPORT_BACK_CHOICES)
+    });
+    expectStatus(bypass, 409, "Report-back write bypass before handoff rehearsal");
+    requireCondition(
+      bypass.json?.error === "report_back_prerequisite_required",
+      "Report-back PUT bypassed the conditional handoff prerequisite."
+    );
+  });
+
+  await check("operator handoff rehearsal exact 3x2 transitions", async () => {
+    requireCondition(
+      Boolean(operatorToken && workspaceId && operatorLabDirectoryEntryId && operatorSummaryIds.length === 3),
+      "Operator packet/lab scope was unavailable for handoff rehearsal transitions."
+    );
+    const skipped = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      `${HANDOFF_REHEARSALS_PATH}/${operatorSummaryIds[0]}`,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:${operatorSummaryIds[0]}:0"` },
+        body: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: true })
+      }
+    );
+    expectStatus(skipped, 409, "Skipped handoff rehearsal transition");
+
+    const followUpRequired = [false, true, false];
+    for (let index = 0; index < operatorSummaryIds.length; index += 1) {
+      const summaryId = operatorSummaryIds[index];
+      const prepared = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        operatorToken,
+        `${HANDOFF_REHEARSALS_PATH}/${summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${summaryId}:0"` },
+          body: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: followUpRequired[index] })
+        }
+      );
+      assertHandoffRehearsalItem(prepared, "Prepared handoff rehearsal", {
+        expectedWorkspaceId: workspaceId,
+        expectedSummaryId: summaryId,
+        expectedDisplayOrder: index + 1,
+        expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+        expectedState: "rehearsal_prepared",
+        expectedFollowUp: followUpRequired[index],
+        expectedRevision: 1
+      });
+      successfulHandoffTransitions += 1;
+
+      if (index === 0) {
+        const stale = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          operatorToken,
+          `${HANDOFF_REHEARSALS_PATH}/${summaryId}`,
+          {
+            method: "PUT",
+            headers: { "If-Match": `"${workspaceId}:${summaryId}:0"` },
+            body: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: followUpRequired[index] })
+          }
+        );
+        expectStatus(stale, 412, "Stale handoff rehearsal transition");
+        requireCondition(stale.json?.error === "precondition_failed", "Stale handoff rehearsal did not fail on its old ETag.");
+
+        const repeated = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          operatorToken,
+          `${HANDOFF_REHEARSALS_PATH}/${summaryId}`,
+          {
+            method: "PUT",
+            headers: { "If-Match": `"${workspaceId}:${summaryId}:1"` },
+            body: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: followUpRequired[index] })
+          }
+        );
+        expectStatus(repeated, 409, "Repeated handoff rehearsal transition");
+      }
+
+      const recorded = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        operatorToken,
+        `${HANDOFF_REHEARSALS_PATH}/${summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${summaryId}:1"` },
+          body: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: followUpRequired[index] })
+        }
+      );
+      assertHandoffRehearsalItem(recorded, "Recorded handoff rehearsal", {
+        expectedWorkspaceId: workspaceId,
+        expectedSummaryId: summaryId,
+        expectedDisplayOrder: index + 1,
+        expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+        expectedState: "rehearsal_recorded",
+        expectedFollowUp: followUpRequired[index],
+        expectedRevision: 2
+      });
+      successfulHandoffTransitions += 1;
+    }
+
+    const persisted = await authenticatedRequest(fetchImpl, plan, operatorToken, HANDOFF_REHEARSALS_PATH);
+    operatorHandoffRehearsals = assertHandoffRehearsalCollection(persisted, "Recorded operator handoff rehearsals", {
+      expectedWorkspaceId: workspaceId,
+      expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+      expectedSummaryIds: operatorSummaryIds,
+      expectedStates: ["rehearsal_recorded", "rehearsal_recorded", "rehearsal_recorded"],
+      expectedFollowUp: followUpRequired,
+      expectedRevisions: [2, 2, 2]
+    });
+  });
+
+  await check("same-actor viewer handoff read and PUT denial", async () => {
+    requireCondition(
+      Boolean(sameActorViewerToken && workspaceId && operatorLabDirectoryEntryId && operatorHandoffRehearsals.length === 3),
+      "Recorded handoff rehearsal state was unavailable for same-actor viewer proof."
+    );
+    const current = await authenticatedRequest(fetchImpl, plan, sameActorViewerToken, HANDOFF_REHEARSALS_PATH);
+    assertHandoffRehearsalCollection(current, "Same-actor viewer handoff rehearsal read", {
+      expectedWorkspaceId: workspaceId,
+      expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+      expectedSummaryIds: operatorSummaryIds,
+      expectedStates: operatorHandoffRehearsals.map((item) => item.state),
+      expectedFollowUp: operatorHandoffRehearsals.map((item) => item.followUpRequired),
+      expectedRevisions: operatorHandoffRehearsals.map((item) => item.revision)
+    });
+    const denied = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      sameActorViewerToken,
+      `${HANDOFF_REHEARSALS_PATH}/${operatorSummaryIds[0]}`,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:${operatorSummaryIds[0]}:2"` },
+        body: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: false })
+      }
+    );
+    expectStatus(denied, 403, "Same-actor viewer handoff rehearsal write denial");
+    requireCondition(denied.json?.error === "insufficient_role", "Same-actor viewer handoff write did not fail on role enforcement.");
   });
 
   await check("operator report-back default/PUT/stale-ETag", async () => {
@@ -1188,6 +1462,81 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       );
     }
 
+    const blockedReportBack = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      REPORT_BACK_PATH
+    );
+    expectStatus(blockedReportBack, 409, "Participant report-back before handoff rehearsal");
+    requireCondition(
+      blockedReportBack.json?.error === "report_back_prerequisite_required",
+      "Participant report-back opened after review without all three recorded handoff rehearsals."
+    );
+
+    const handoffs = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      HANDOFF_REHEARSALS_PATH
+    );
+    const participantHandoffs = assertHandoffRehearsalCollection(
+      handoffs,
+      "Participant handoff rehearsal default",
+      {
+        expectedWorkspaceId: workspaceId,
+        expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+        expectedSummaryIds: operatorSummaryIds,
+        expectedStates: ["not_started", "not_started", "not_started"],
+        expectedFollowUp: [false, false, false],
+        expectedRevisions: [0, 0, 0]
+      }
+    );
+    for (const handoff of participantHandoffs) {
+      const prepared = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        participantOperatorToken,
+        `${HANDOFF_REHEARSALS_PATH}/${handoff.summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${handoff.summaryId}:0"` },
+          body: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: false })
+        }
+      );
+      assertHandoffRehearsalItem(prepared, "Participant prepared handoff rehearsal", {
+        expectedWorkspaceId: workspaceId,
+        expectedSummaryId: handoff.summaryId,
+        expectedDisplayOrder: handoff.displayOrder,
+        expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+        expectedState: "rehearsal_prepared",
+        expectedFollowUp: false,
+        expectedRevision: 1
+      });
+      successfulHandoffTransitions += 1;
+      const recorded = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        participantOperatorToken,
+        `${HANDOFF_REHEARSALS_PATH}/${handoff.summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${handoff.summaryId}:1"` },
+          body: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: false })
+        }
+      );
+      assertHandoffRehearsalItem(recorded, "Participant recorded handoff rehearsal", {
+        expectedWorkspaceId: workspaceId,
+        expectedSummaryId: handoff.summaryId,
+        expectedDisplayOrder: handoff.displayOrder,
+        expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+        expectedState: "rehearsal_recorded",
+        expectedFollowUp: false,
+        expectedRevision: 2
+      });
+      successfulHandoffTransitions += 1;
+    }
+
     const reportBack = await authenticatedRequest(
       fetchImpl,
       plan,
@@ -1216,6 +1565,13 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       JSON.stringify(savedReportBack.json?.reportBack) ===
         JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }),
       "Participant report-back did not persist its exact fixed all-clear choices."
+    );
+  });
+
+  await check("exact API handoff transition event budget", async () => {
+    requireCondition(
+      successfulHandoffTransitions === SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT,
+      "API smoke did not produce exactly 12 event-backed handoff transitions across operator and participant actors."
     );
   });
 
@@ -1264,6 +1620,17 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
     const adminReview = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
     expectStatus(adminReview, 404, "Admin cross-actor packet review isolation");
+    const viewerHandoffs = await authenticatedRequest(fetchImpl, plan, tokens.viewer, HANDOFF_REHEARSALS_PATH);
+    assertHandoffRehearsalCollection(viewerHandoffs, "Participant viewer handoff rehearsal read", {
+      expectedWorkspaceId: workspaceId,
+      expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+      expectedSummaryIds: operatorSummaryIds,
+      expectedStates: ["rehearsal_recorded", "rehearsal_recorded", "rehearsal_recorded"],
+      expectedFollowUp: [false, false, false],
+      expectedRevisions: [2, 2, 2]
+    });
+    const adminHandoffs = await authenticatedRequest(fetchImpl, plan, tokens.admin, HANDOFF_REHEARSALS_PATH);
+    expectStatus(adminHandoffs, 404, "Admin cross-actor handoff rehearsal isolation");
     const viewerReportBack = await authenticatedRequest(fetchImpl, plan, tokens.viewer, REPORT_BACK_PATH);
     expectStatus(viewerReportBack, 200, "Participant viewer report-back read");
     requireCondition(
@@ -1344,6 +1711,20 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         ),
       "Independent actor packet review progress crossed workspace scope."
     );
+    const adminOwnedHandoffs = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      HANDOFF_REHEARSALS_PATH
+    );
+    assertHandoffRehearsalCollection(adminOwnedHandoffs, "Admin independent handoff rehearsal defaults", {
+      expectedWorkspaceId: adminWorkspaceId,
+      expectedLabDirectoryEntryId: adminLab.id,
+      expectedSummaryIds: adminSummaryIds,
+      expectedStates: ["not_started", "not_started", "not_started"],
+      expectedFollowUp: [false, false, false],
+      expectedRevisions: [0, 0, 0]
+    });
     const adminReportBackBeforePrerequisite = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
     expectStatus(adminReportBackBeforePrerequisite, 409, "Admin independent report-back prerequisite");
     requireCondition(
@@ -1362,6 +1743,18 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       }
     );
     expectStatus(adminCrossActorWrite, 412, "Admin cross-actor packet review write isolation");
+    const adminCrossActorHandoffWrite = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      `${HANDOFF_REHEARSALS_PATH}/${operatorSummaryIds[0]}`,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:${operatorSummaryIds[0]}:2"` },
+        body: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: false })
+      }
+    );
+    expectStatus(adminCrossActorHandoffWrite, 412, "Admin cross-actor handoff rehearsal write isolation");
 
     const resetHeaders = { "If-Match": `"${workspaceId}"` };
     const viewerReset = await authenticatedRequest(fetchImpl, plan, tokens.viewer, WORKSPACE_PATH, {
@@ -1399,6 +1792,13 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
     const adminReviewAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, REVIEW_PROGRESS_PATH);
     expectStatus(adminReviewAfterReset, 404, "Admin packet review progress after own reset");
+    const adminHandoffsAfterReset = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      HANDOFF_REHEARSALS_PATH
+    );
+    expectStatus(adminHandoffsAfterReset, 404, "Admin handoff rehearsals after own reset");
     const adminReportBackAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
     expectStatus(adminReportBackAfterReset, 404, "Admin report-back after own reset");
     const adminLabRouteAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, LAB_ROUTE_PATH);
@@ -1435,6 +1835,8 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       );
       const reviewAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REVIEW_PROGRESS_PATH);
       expectStatus(reviewAfterReset, 404, "Operator packet review progress after reset");
+      const handoffsAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, HANDOFF_REHEARSALS_PATH);
+      expectStatus(handoffsAfterReset, 404, "Operator handoff rehearsals after reset");
       const reportBackAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
       expectStatus(reportBackAfterReset, 404, "Operator report-back after reset");
       const labRouteAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, LAB_ROUTE_PATH);
@@ -1482,6 +1884,13 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
           REVIEW_PROGRESS_PATH
         );
         expectStatus(participantReviewAfterReset, 404, "Participant review after owner reset");
+        const participantHandoffsAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          HANDOFF_REHEARSALS_PATH
+        );
+        expectStatus(participantHandoffsAfterReset, 404, "Participant handoff rehearsals after owner reset");
         const participantReportBackAfterReset = await authenticatedRequest(
           fetchImpl,
           plan,

@@ -190,6 +190,44 @@ export type CaseProofSyntheticTrialReviewProgressSaveResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export const CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES = [
+  "not_started",
+  "rehearsal_prepared",
+  "rehearsal_recorded"
+] as const;
+
+export type CaseProofSyntheticTrialHandoffRehearsalState =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES)[number];
+
+export interface CaseProofSyntheticTrialHandoffRehearsal {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  labDirectoryEntryId: string;
+  state: CaseProofSyntheticTrialHandoffRehearsalState;
+  followUpRequired: boolean;
+  revision: number;
+}
+
+export type CaseProofSyntheticTrialHandoffRehearsalLookupResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      rehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[];
+    }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialHandoffRehearsalSaveResult =
+  | { status: "saved"; rehearsal: CaseProofSyntheticTrialHandoffRehearsal }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "invalid_transition" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export const CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES = [
   "unanswered",
   "clear",
@@ -271,6 +309,17 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedRevision: number
   ): Promise<CaseProofSyntheticTrialReviewProgressSaveResult>;
+  listHandoffRehearsalsForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialHandoffRehearsalLookupResult>;
+  saveHandoffRehearsalForActor(
+    actorId: string,
+    summaryId: string,
+    state: string,
+    followUpRequired: boolean,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ): Promise<CaseProofSyntheticTrialHandoffRehearsalSaveResult>;
   getReportBackForActor?(
     actorId: string
   ): Promise<CaseProofSyntheticTrialReportBackLookupResult>;

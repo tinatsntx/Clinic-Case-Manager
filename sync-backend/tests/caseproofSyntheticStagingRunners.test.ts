@@ -2,6 +2,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+const EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT = 12;
+const EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6;
+const EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT = 2;
+const EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT =
+  EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR * EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT;
+const EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT =
+  EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT + EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT;
+
 type SmokeModule = typeof import("../../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs");
 type LifecycleModule = typeof import("../../scripts/web-sync-caseproof-synthetic-staging.mjs");
 
@@ -76,6 +84,17 @@ const smokeReviewProgress = new Map<string, Array<{
   completedCheckpointIds: string[];
   revision: number;
 }>>();
+type SmokeHandoffRehearsalState = "not_started" | "rehearsal_prepared" | "rehearsal_recorded";
+type SmokeHandoffRehearsal = {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  labDirectoryEntryId: string;
+  state: SmokeHandoffRehearsalState;
+  followUpRequired: boolean;
+  revision: number;
+};
+const smokeHandoffRehearsals = new Map<SmokeRole, SmokeHandoffRehearsal[]>();
 type SmokeReportBackChoice = "unanswered" | "clear" | "needs_follow_up";
 type SmokeReportBack = {
   workspaceId: string;
@@ -132,6 +151,22 @@ function createSmokeReviewProgress(role: SmokeRole) {
   return progress;
 }
 
+function createSmokeHandoffRehearsals(role: SmokeRole) {
+  const workspaceId = smokeWorkspaceIds[role];
+  const labDirectoryEntryId = smokeLabEntry(role).id;
+  const rehearsals = smokeSummaryIds(role).map((summaryId, index) => ({
+    workspaceId,
+    summaryId,
+    displayOrder: index + 1,
+    labDirectoryEntryId,
+    state: "not_started" as const,
+    followUpRequired: false,
+    revision: 0
+  }));
+  smokeHandoffRehearsals.set(role, rehearsals);
+  return rehearsals;
+}
+
 function createSmokeOnboarding(role: SmokeRole) {
   const progress = {
     workspaceId: smokeWorkspaceIds[role],
@@ -161,6 +196,13 @@ function hasExactSmokeReviewPrerequisite(role: SmokeRole) {
     (entry) =>
       entry.completedCheckpointIds.length === 5 &&
       entry.completedCheckpointIds.join(",") === ["intake", "evidence", "missing", "route", "review"].join(",")
+  );
+}
+
+function hasExactSmokeHandoffPrerequisite(role: SmokeRole) {
+  const rehearsals = smokeHandoffRehearsals.get(role) ?? [];
+  return rehearsals.length === 3 && rehearsals.every(
+    (rehearsal) => rehearsal.state === "rehearsal_recorded" && rehearsal.revision === 2
   );
 }
 
@@ -210,6 +252,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         syntheticTrialWorkspaceEnabled: true,
         syntheticCaseSummariesEnabled: true,
         syntheticTrialReviewProgressEnabled: true,
+        syntheticTrialHandoffRehearsalEnabled: true,
         labDirectoryEnabled: true,
         externalExchangeEnabled: false,
         productionEnabled: false
@@ -264,6 +307,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         smokeWorkspaceMembershipRoles.set(identityRole, "owner");
         createSmokeOnboarding(identityRole);
         createSmokeReviewProgress(identityRole);
+        createSmokeHandoffRehearsals(identityRole);
         createSmokeReportBack(identityRole);
       }
       return Promise.resolve(role === "viewer"
@@ -293,12 +337,14 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       smokeWorkspaceMembershipRoles.delete(identityRole);
       smokeOnboarding.delete(identityRole);
       smokeReviewProgress.delete(identityRole);
+      smokeHandoffRehearsals.delete(identityRole);
       smokeReportBack.delete(identityRole);
       if (identityRole === "operator") {
         smokeWorkspaceRoles.delete("viewer");
         smokeWorkspaceMembershipRoles.delete("viewer");
         smokeOnboarding.delete("viewer");
         smokeReviewProgress.delete("viewer");
+        smokeHandoffRehearsals.delete("viewer");
         smokeReportBack.delete("viewer");
         if (smokeInvitation.status === "pending" || smokeInvitation.status === "accepted") {
           smokeInvitation.status = "revoked";
@@ -373,7 +419,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
       return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
     }
-    if (!hasExactSmokeReviewPrerequisite(identityRole)) {
+    if (!hasExactSmokeReviewPrerequisite(identityRole) || !hasExactSmokeHandoffPrerequisite(identityRole)) {
       return Promise.resolve(json({ error: "report_back_prerequisite_required" }, { status: 409 }));
     }
     const reportBack = smokeReportBack.get(identityRole) ?? createSmokeReportBack(identityRole);
@@ -409,6 +455,64 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     }
     return Promise.resolve(json({ reportBack }, {
       headers: { etag: `"${reportBack.workspaceId}:${reportBack.revision}"` }
+    }));
+  }
+  if (url.pathname.startsWith("/v1/caseproof/synthetic-trial-workspace/handoff-rehearsals")) {
+    if (init.method === "PUT" && role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const rehearsals = smokeHandoffRehearsals.get(identityRole) ?? createSmokeHandoffRehearsals(identityRole);
+    if (init.method === "PUT") {
+      const summaryId = url.pathname.split("/").at(-1);
+      const rehearsal = rehearsals.find((candidate) => candidate.summaryId === summaryId);
+      const requested = new Headers(init.headers).get("if-match");
+      const expected = rehearsal
+        ? `"${rehearsal.workspaceId}:${rehearsal.summaryId}:${rehearsal.revision}"`
+        : null;
+      if (!rehearsal || requested !== expected) {
+        return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+      }
+      if (!hasExactSmokeReviewPrerequisite(identityRole)) {
+        return Promise.resolve(json({ error: "handoff_rehearsal_prerequisite_required" }, { status: 409 }));
+      }
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      const nextState = rehearsal.state === "not_started"
+        ? "rehearsal_prepared"
+        : rehearsal.state === "rehearsal_prepared"
+          ? "rehearsal_recorded"
+          : null;
+      if (
+        Object.keys(body).sort().join(",") !== "followUpRequired,state" ||
+        typeof body.followUpRequired !== "boolean" ||
+        body.state !== nextState
+      ) {
+        return Promise.resolve(json({ error: "handoff_rehearsal_transition_invalid" }, { status: 409 }));
+      }
+      rehearsal.state = body.state as SmokeHandoffRehearsalState;
+      rehearsal.followUpRequired = body.followUpRequired;
+      rehearsal.revision += 1;
+      return Promise.resolve(json({ rehearsal }, {
+        headers: {
+          etag: `"${rehearsal.workspaceId}:${rehearsal.summaryId}:${rehearsal.revision}"`,
+          "cache-control": "no-store, private",
+          vary: "Authorization, X-Dev-User, X-Dev-Role"
+        }
+      }));
+    }
+    if (init.method && init.method !== "GET") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    return Promise.resolve(json({
+      workspaceId: smokeWorkspaceIds[identityRole],
+      rehearsals
+    }, {
+      headers: {
+        "cache-control": "no-store, private",
+        vary: "Authorization, X-Dev-User, X-Dev-Role"
+      }
     }));
   }
   if (url.pathname.startsWith("/v1/caseproof/synthetic-trial-workspace/review-progress")) {
@@ -476,6 +580,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     smokeWorkspaceMembershipRoles.set(identityRole, "operator");
     createSmokeOnboarding(identityRole);
     createSmokeReviewProgress(identityRole);
+    createSmokeHandoffRehearsals(identityRole);
     createSmokeReportBack(identityRole);
     smokeInvitation.status = "accepted";
     smokeInvitation.acceptedAt = "2026-07-12T12:05:00.000Z";
@@ -560,7 +665,12 @@ describe("CaseProof synthetic staging runners", () => {
   });
 
   it("runs the mocked smoke workflow and keeps evidence minimized", async () => {
-    const { buildSyntheticStagingSmokePlan, formatSyntheticStagingSmokeResult, runSyntheticStagingSmoke } = await loadSmoke();
+    const {
+      buildSyntheticStagingSmokePlan,
+      formatSyntheticStagingSmokeResult,
+      runSyntheticStagingSmoke,
+      SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT
+    } = await loadSmoke();
     const result = await runSyntheticStagingSmoke(buildSyntheticStagingSmokePlan(safeEnv()), smokeFetch);
     const report = formatSyntheticStagingSmokeResult(result);
 
@@ -573,15 +683,23 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("operator summary-to-lab route binding");
     expect(report).toContain("viewer/operator/admin role matrix and metadata-only audit");
     expect(report).toContain("report-back prerequisite gate");
+    expect(report).toContain("handoff rehearsal default and review prerequisite");
     expect(report).toContain("operator packet review exact 3x5 checkpoints");
+    expect(report).toContain("report-back handoff prerequisite gate");
+    expect(report).toContain("operator handoff rehearsal exact 3x2 transitions");
+    expect(report).toContain("same-actor viewer handoff read and PUT denial");
     expect(report).toContain("operator report-back default/PUT/stale-ETag");
     expect(report).toContain("same-actor viewer report-back exact GET and PUT denial");
     expect(report).toContain("internal synthetic invitation claim");
     expect(report).toContain("participant persisted trial lifecycle");
+    expect(report).toContain("exact API handoff transition event budget");
     expect(report).toContain("cross-actor packet/report-back isolation and reset");
     expect(report).toContain("workspace reset");
     expect(report).not.toContain("token-viewer");
     expect(report).not.toContain("11111111-1111-4111-8111-111111111111");
+    expect(SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT).toBe(
+      EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT
+    );
   });
 
   it("uses the exact compose project and only removes its isolated volumes", async () => {
@@ -655,6 +773,10 @@ describe("CaseProof synthetic staging runners", () => {
       resolve(process.cwd(), "..", "web", "scripts", "caseproof-synthetic-staging-browser-smoke.mjs"),
       "utf8"
     );
+    const rollbackRunner = readFileSync(
+      resolve(process.cwd(), "..", "scripts", "web-sync-caseproof-synthetic-staging-rollback.mjs"),
+      "utf8"
+    );
     const webPackage = JSON.parse(
       readFileSync(resolve(process.cwd(), "..", "web", "package.json"), "utf8")
     ) as { scripts?: Record<string, string>; devDependencies?: Record<string, string> };
@@ -688,6 +810,18 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("2 of 5 recorded");
     expect(runner).toContain("Viewer onboarding controls were not disabled.");
     expect(runner).toContain("Continue report-back");
+    expect(runner).toContain("Prepare rehearsal");
+    expect(runner).toContain("Record rehearsal");
+    expect(runner).toContain("handoff-rehearsals/:summaryId");
+    expect(runner).toContain("SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6");
+    expect(runner).toContain("SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 2");
+    expect(runner).toContain("Participant browser journey did not add exactly six handoff transition events.");
+    expect(runner).toContain("Browser rehearsal did not add exactly 12 handoff transition events before rollback.");
+    expect(EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR * EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT)
+      .toBe(EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT);
+    expect(EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT + EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT)
+      .toBe(EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT);
+    expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 24");
     expect(runner).toContain("Continue with Synthetic workflow entry");
     expect(runner).toContain("Start self-guided evaluation");
     expect(runner).toContain("Continue ${activeStepLabel}");

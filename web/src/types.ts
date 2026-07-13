@@ -42,6 +42,7 @@ export interface CaseProofRuntimePosture {
     syntheticTrialWorkspaceEnabled: boolean;
     syntheticCaseSummariesEnabled: boolean;
     syntheticTrialReviewProgressEnabled: boolean;
+    syntheticTrialHandoffRehearsalEnabled: boolean;
     productionEnabled: false;
   };
   actions: {
@@ -171,6 +172,25 @@ export interface CaseProofSyntheticTrialReviewProgress {
   summaryId: string;
   displayOrder: number;
   completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[];
+  revision: number;
+}
+
+export const CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES = [
+  "not_started",
+  "rehearsal_prepared",
+  "rehearsal_recorded"
+] as const;
+
+export type CaseProofSyntheticTrialHandoffRehearsalState =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES)[number];
+
+export interface CaseProofSyntheticTrialHandoffRehearsal {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  labDirectoryEntryId: string;
+  state: CaseProofSyntheticTrialHandoffRehearsalState;
+  followUpRequired: boolean;
   revision: number;
 }
 

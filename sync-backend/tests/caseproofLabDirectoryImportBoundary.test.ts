@@ -385,6 +385,8 @@ describe("CaseProof lab-directory import boundary", () => {
       { relativePath: "web/src/api/client.ts", token: "seamlessExchangeEligible" },
       { relativePath: "web/src/App.tsx", token: "labDirectoryEntries" },
       { relativePath: "web/src/App.tsx", token: "listCaseProofLabDirectoryEntries" },
+      { relativePath: "web/src/domain/caseProofSyntheticTrialHandoffRehearsal.ts", token: "manualPacketAllowed" },
+      { relativePath: "web/src/domain/caseProofSyntheticTrialHandoffRehearsal.ts", token: "seamlessExchangeEligible" },
       { relativePath: "web/src/domain/caseProofSyntheticTrialLabRoute.ts", token: "manualPacketAllowed" },
       { relativePath: "web/src/domain/caseProofSyntheticTrialLabRoute.ts", token: "seamlessExchangeEligible" },
       { relativePath: "web/src/pages/CaseProofPage.tsx", token: "labDirectoryEntries" },

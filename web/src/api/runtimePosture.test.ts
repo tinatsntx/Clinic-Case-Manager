@@ -16,6 +16,7 @@ const localPosture: CaseProofRuntimePosture = {
     syntheticTrialWorkspaceEnabled: true,
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
+    syntheticTrialHandoffRehearsalEnabled: true,
     productionEnabled: false
   },
   actions: {
@@ -52,7 +53,8 @@ const productionClosedPosture: CaseProofRuntimePosture = {
     labDirectoryEnabled: false,
     syntheticTrialWorkspaceEnabled: false,
     syntheticCaseSummariesEnabled: false,
-    syntheticTrialReviewProgressEnabled: false
+    syntheticTrialReviewProgressEnabled: false,
+    syntheticTrialHandoffRehearsalEnabled: false
   }
 };
 
@@ -129,6 +131,16 @@ describe("ApiClient CaseProof runtime posture", () => {
     await expect(makeClient().getCaseProofRuntimePosture()).rejects.toThrow(
       "Malformed CaseProof runtime posture response"
     );
+    await expect(makeClient().getCaseProofRuntimePosture()).rejects.toThrow(
+      "Malformed CaseProof runtime posture response"
+    );
+  });
+
+  it("rejects posture that omits the synthetic handoff rehearsal gate", async () => {
+    const { syntheticTrialHandoffRehearsalEnabled: _omitted, ...gates } =
+      syntheticStagingPosture.gates;
+    fetchMock.mockResolvedValue(response(200, { ...syntheticStagingPosture, gates }));
+
     await expect(makeClient().getCaseProofRuntimePosture()).rejects.toThrow(
       "Malformed CaseProof runtime posture response"
     );

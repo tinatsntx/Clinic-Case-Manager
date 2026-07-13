@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import {
+  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
@@ -16,6 +17,7 @@ const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
 const LAB_ROUTE = `${ROUTE}/lab-route`;
 const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
+const HANDOFF_REHEARSALS_ROUTE = `${ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 
 const INVITE_PREVIEW = {
@@ -39,6 +41,7 @@ type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
+  caseProofSyntheticTrialHandoffRehearsalEnabled: boolean;
   caseProofLabDirectoryEnabled: boolean;
 };
 
@@ -106,6 +109,16 @@ export type MinimizedSyntheticTrialReviewProgress = {
   revision: number;
 };
 
+export type MinimizedSyntheticTrialHandoffRehearsal = {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  labDirectoryEntryId: string;
+  state: "not_started" | "rehearsal_prepared" | "rehearsal_recorded";
+  followUpRequired: boolean;
+  revision: number;
+};
+
 export type MinimizedSyntheticTrialReportBack = {
   workspaceId: string;
   workflowClarity: "unanswered" | "clear" | "needs_follow_up";
@@ -127,6 +140,9 @@ const QUOTED_REVIEW_PROGRESS_ETAG_PATTERN =
 const ONBOARDING_STEP_IDS: ReadonlySet<string> = new Set(CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS);
 const REVIEW_CHECKPOINT_IDS: ReadonlySet<string> = new Set(
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+);
+const HANDOFF_REHEARSAL_STATES: ReadonlySet<string> = new Set(
+  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES
 );
 const REPORT_BACK_CHOICES: ReadonlySet<string> = new Set(CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES);
 
@@ -411,6 +427,54 @@ function reviewProgressEtag(progress: MinimizedSyntheticTrialReviewProgress): st
   return `"${progress.workspaceId}:${progress.summaryId}:${progress.revision}"`;
 }
 
+function minimizeHandoffRehearsal(
+  rehearsal: unknown
+): MinimizedSyntheticTrialHandoffRehearsal | null {
+  if (typeof rehearsal !== "object" || rehearsal === null || Array.isArray(rehearsal)) {
+    return null;
+  }
+  const candidate = rehearsal as Record<string, unknown>;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    typeof candidate.summaryId !== "string" ||
+    !UUID_PATTERN.test(candidate.summaryId) ||
+    typeof candidate.displayOrder !== "number" ||
+    !Number.isSafeInteger(candidate.displayOrder) ||
+    candidate.displayOrder < 1 ||
+    candidate.displayOrder > 3 ||
+    typeof candidate.labDirectoryEntryId !== "string" ||
+    !UUID_PATTERN.test(candidate.labDirectoryEntryId) ||
+    typeof candidate.state !== "string" ||
+    !HANDOFF_REHEARSAL_STATES.has(candidate.state) ||
+    typeof candidate.followUpRequired !== "boolean" ||
+    typeof candidate.revision !== "number" ||
+    !Number.isSafeInteger(candidate.revision) ||
+    candidate.revision < 0 ||
+    candidate.revision > 2 ||
+    !(
+      (candidate.state === "not_started" && candidate.revision === 0) ||
+      (candidate.state === "rehearsal_prepared" && candidate.revision === 1) ||
+      (candidate.state === "rehearsal_recorded" && candidate.revision === 2)
+    )
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    summaryId: candidate.summaryId,
+    displayOrder: candidate.displayOrder,
+    labDirectoryEntryId: candidate.labDirectoryEntryId,
+    state: candidate.state as MinimizedSyntheticTrialHandoffRehearsal["state"],
+    followUpRequired: candidate.followUpRequired,
+    revision: candidate.revision
+  };
+}
+
+function handoffRehearsalEtag(rehearsal: MinimizedSyntheticTrialHandoffRehearsal): string {
+  return `"${rehearsal.workspaceId}:${rehearsal.summaryId}:${rehearsal.revision}"`;
+}
+
 function minimizeReportBack(reportBack: unknown): MinimizedSyntheticTrialReportBack | null {
   if (typeof reportBack !== "object" || reportBack === null || Array.isArray(reportBack)) {
     return null;
@@ -543,6 +607,74 @@ function sendReviewProgressSaveResult(
   }
   reply.header("ETag", reviewProgressEtag(progress));
   return reply.send({ progress });
+}
+
+function sendHandoffRehearsalLookupResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["listHandoffRehearsalsForActor"]>>
+) {
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_handoff_rehearsal_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  if (result.status !== "ready") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  const rehearsals = result.rehearsals.map(minimizeHandoffRehearsal);
+  const labDirectoryEntryIds = new Set(
+    rehearsals.map((rehearsal) => rehearsal?.labDirectoryEntryId)
+  );
+  if (
+    rehearsals.some((rehearsal) => rehearsal === null) ||
+    rehearsals.length !== 3 ||
+    !UUID_PATTERN.test(result.workspaceId) ||
+    rehearsals.some(
+      (rehearsal, index) =>
+        rehearsal === null ||
+        rehearsal.workspaceId !== result.workspaceId ||
+        rehearsal.displayOrder !== index + 1
+    ) ||
+    new Set(rehearsals.map((rehearsal) => rehearsal?.summaryId)).size !== rehearsals.length ||
+    labDirectoryEntryIds.size !== 1
+  ) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  return reply.send({
+    workspaceId: result.workspaceId,
+    rehearsals: rehearsals as MinimizedSyntheticTrialHandoffRehearsal[]
+  });
+}
+
+function sendHandoffRehearsalSaveResult(
+  reply: FastifyReply,
+  result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveHandoffRehearsalForActor"]>>
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "handoff_rehearsal_prerequisite_required" });
+  }
+  if (result.status === "invalid_transition") {
+    return reply.code(409).send({ error: "handoff_rehearsal_transition_invalid" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_handoff_rehearsal_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const rehearsal = minimizeHandoffRehearsal(result.rehearsal);
+  if (!rehearsal) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header("ETag", handoffRehearsalEtag(rehearsal));
+  return reply.send({ rehearsal });
 }
 
 function sendReportBackLookupResult(
@@ -958,11 +1090,125 @@ function reviewSummaryId(request: FastifyRequest): string | null {
     : null;
 }
 
+function expectedHandoffRehearsalVersion(
+  request: FastifyRequest
+): { workspaceId: string; summaryId: string; revision: number } | null | undefined {
+  return expectedReviewProgressVersion(request);
+}
+
+function handoffRehearsalUpdate(
+  request: FastifyRequest
+): Readonly<{ state: string; followUpRequired: boolean }> | null {
+  if (typeof request.body !== "object" || request.body === null || Array.isArray(request.body)) {
+    return null;
+  }
+  const body = request.body as Record<string, unknown>;
+  if (
+    Object.keys(body).length !== 2 ||
+    !Object.hasOwn(body, "state") ||
+    !Object.hasOwn(body, "followUpRequired") ||
+    typeof body.state !== "string" ||
+    !HANDOFF_REHEARSAL_STATES.has(body.state) ||
+    typeof body.followUpRequired !== "boolean"
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    state: body.state,
+    followUpRequired: body.followUpRequired
+  });
+}
+
 export function registerCaseProofSyntheticTrialWorkspaceRoutes(
   app: FastifyInstance,
   config: SyntheticTrialWorkspaceConfig,
   store?: CaseProofSyntheticTrialWorkspaceStore
 ): void {
+  app.get(
+    HANDOFF_REHEARSALS_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofLabDirectoryEnabled ||
+          !config.caseProofSyntheticTrialHandoffRehearsalEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply
+          .code(503)
+          .send({ error: "synthetic_trial_handoff_rehearsal_store_unavailable" });
+      }
+      return sendHandoffRehearsalLookupResult(
+        reply,
+        await store.listHandoffRehearsalsForActor(request.actor!.id)
+      );
+    }
+  );
+
+  app.put(
+    `${HANDOFF_REHEARSALS_ROUTE}/:summaryId`,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofLabDirectoryEnabled ||
+          !config.caseProofSyntheticTrialHandoffRehearsalEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request)) {
+        return invalidRequest(reply);
+      }
+      const summaryId = reviewSummaryId(request);
+      const update = handoffRehearsalUpdate(request);
+      const expected = expectedHandoffRehearsalVersion(request);
+      if (!summaryId || !update || expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expected.summaryId !== summaryId) {
+        return invalidRequest(reply);
+      }
+      if (!store) {
+        return reply
+          .code(503)
+          .send({ error: "synthetic_trial_handoff_rehearsal_store_unavailable" });
+      }
+      return sendHandoffRehearsalSaveResult(
+        reply,
+        await store.saveHandoffRehearsalForActor(
+          request.actor!.id,
+          summaryId,
+          update.state,
+          update.followUpRequired,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
   app.get(
     REPORT_BACK_ROUTE,
     {

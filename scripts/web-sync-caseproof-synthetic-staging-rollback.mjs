@@ -38,9 +38,20 @@ const REQUIRED_BACKUP_TABLES = [
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_trial_handoff_rehearsals",
+  "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
+];
+const REQUIRED_BACKUP_ROUTINES = [
+  "caseproof_enforce_handoff_event_insert",
+  "caseproof_block_handoff_event_mutation"
+];
+const REQUIRED_BACKUP_TRIGGERS = [
+  "caseproof_handoff_event_insert_guard",
+  "caseproof_handoff_event_append_only",
+  "caseproof_handoff_event_no_truncate"
 ];
 const SNAPSHOT_COUNT_KEYS = [
   "cdlCases",
@@ -54,6 +65,9 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofExternalExchangeDrafts",
   "caseProofOnboardingRows",
   "caseProofReviewProgressRows",
+  "caseProofHandoffRehearsalRows",
+  "caseProofHandoffRehearsalEventRows",
+  "caseProofValidHandoffRehearsalEventRows",
   "caseProofReportBackRows",
   "caseProofInvitationRows",
   "caseProofPendingInvitationRows",
@@ -79,6 +93,7 @@ const REQUIRED_POPULATED_KEYS = [
 const REQUIRED_POST_REHEARSAL_RESET_COUNTS = Object.freeze({
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
+  caseProofHandoffRehearsalRows: 0,
   caseProofReportBackRows: 0,
   caseProofPendingInvitationRows: 0,
   caseProofAcceptedInvitationRows: 0
@@ -90,6 +105,8 @@ const SNAPSHOT_FINGERPRINT_KEYS = [
   "labDirectoryFingerprint",
   "onboardingFingerprint",
   "reviewProgressFingerprint",
+  "handoffRehearsalFingerprint",
+  "handoffRehearsalEventFingerprint",
   "reportBackFingerprint",
   "invitationFingerprint",
   "caseSummaryFingerprint",
@@ -97,9 +114,127 @@ const SNAPSHOT_FINGERPRINT_KEYS = [
 ];
 const SNAPSHOT_KEYS = ["contractVersion", ...SNAPSHOT_COUNT_KEYS, ...SNAPSHOT_FINGERPRINT_KEYS].sort();
 const FINGERPRINT_PATTERN = /^[0-9a-f]{32}$/u;
+const EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 24;
+const RESTORED_HANDOFF_GUARD_MARKER = "caseproof_restored_handoff_guards_verified";
+
+const RESTORED_HANDOFF_GUARD_SQL = `BEGIN;
+DO $caseproof$
+DECLARE
+  probe_event public.caseproof_synthetic_trial_handoff_rehearsal_events%ROWTYPE;
+BEGIN
+  IF (
+    SELECT count(*)
+    FROM pg_trigger trigger
+    JOIN pg_class relation ON relation.oid = trigger.tgrelid
+    JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
+    JOIN pg_proc routine ON routine.oid = trigger.tgfoid
+    WHERE namespace.nspname = 'public'
+      AND relation.relname = 'caseproof_synthetic_trial_handoff_rehearsal_events'
+      AND NOT trigger.tgisinternal
+      AND trigger.tgenabled <> 'D'
+      AND (
+        (trigger.tgname = 'caseproof_handoff_event_insert_guard'
+          AND routine.proname = 'caseproof_enforce_handoff_event_insert')
+        OR
+        (trigger.tgname IN ('caseproof_handoff_event_append_only', 'caseproof_handoff_event_no_truncate')
+          AND routine.proname = 'caseproof_block_handoff_event_mutation')
+      )
+  ) <> 3 THEN
+    RAISE EXCEPTION 'caseproof_restored_handoff_trigger_contract_changed';
+  END IF;
+
+  IF to_regprocedure('public.caseproof_enforce_handoff_event_insert()') IS NULL
+    OR to_regprocedure('public.caseproof_block_handoff_event_mutation()') IS NULL
+    OR to_regclass('public.caseproof_synthetic_trial_handoff_rehearsal_events_workspace_user_idx') IS NULL
+  THEN
+    RAISE EXCEPTION 'caseproof_restored_handoff_schema_guard_missing';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint schema_constraint
+    JOIN pg_class relation ON relation.oid = schema_constraint.conrelid
+    JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
+    WHERE namespace.nspname = 'public'
+      AND relation.relname = 'caseproof_synthetic_trial_handoff_rehearsal_events'
+      AND schema_constraint.conname = 'caseproof_handoff_event_actor_packet_revision_unique'
+      AND schema_constraint.contype = 'u'
+      AND pg_get_constraintdef(schema_constraint.oid) = 'UNIQUE (workspace_id, user_id, summary_id, revision)'
+  ) THEN
+    RAISE EXCEPTION 'caseproof_restored_handoff_event_uniqueness_missing';
+  END IF;
+
+  SELECT event.*
+  INTO STRICT probe_event
+  FROM public.caseproof_synthetic_trial_handoff_rehearsal_events event
+  WHERE event.revision = 1
+  ORDER BY event.event_id
+  LIMIT 1;
+
+  BEGIN
+    INSERT INTO public.caseproof_synthetic_trial_handoff_rehearsal_events (
+      workspace_id, account_kind, synthetic, user_id, summary_id,
+      lab_directory_entry_id, from_state, to_state, follow_up_required, revision
+    ) VALUES (
+      probe_event.workspace_id, probe_event.account_kind, probe_event.synthetic,
+      'caseproof_restore_guard_probe', probe_event.summary_id,
+      probe_event.lab_directory_entry_id, probe_event.from_state,
+      probe_event.to_state, probe_event.follow_up_required, probe_event.revision
+    );
+    RAISE EXCEPTION 'caseproof_restored_handoff_insert_guard_not_enforced';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  INSERT INTO public.caseproof_synthetic_trial_handoff_rehearsals (
+    workspace_id, account_kind, synthetic, user_id, summary_id,
+    lab_directory_entry_id, schema_version, revision, state, follow_up_required
+  ) VALUES (
+    probe_event.workspace_id, probe_event.account_kind, probe_event.synthetic,
+    probe_event.user_id, probe_event.summary_id, probe_event.lab_directory_entry_id,
+    1, probe_event.revision, probe_event.to_state, probe_event.follow_up_required
+  );
+
+  BEGIN
+    INSERT INTO public.caseproof_synthetic_trial_handoff_rehearsal_events (
+      workspace_id, account_kind, synthetic, user_id, summary_id,
+      lab_directory_entry_id, from_state, to_state, follow_up_required, revision
+    ) VALUES (
+      probe_event.workspace_id, probe_event.account_kind, probe_event.synthetic,
+      probe_event.user_id, probe_event.summary_id, probe_event.lab_directory_entry_id,
+      probe_event.from_state, probe_event.to_state,
+      probe_event.follow_up_required, probe_event.revision
+    );
+    RAISE EXCEPTION 'caseproof_restored_handoff_duplicate_guard_not_enforced';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE public.caseproof_synthetic_trial_handoff_rehearsal_events
+    SET follow_up_required = follow_up_required
+    WHERE event_id = probe_event.event_id;
+    RAISE EXCEPTION 'caseproof_restored_handoff_update_guard_not_enforced';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL;
+  END;
+
+  BEGIN
+    DELETE FROM public.caseproof_synthetic_trial_handoff_rehearsal_events
+    WHERE event_id = probe_event.event_id;
+    RAISE EXCEPTION 'caseproof_restored_handoff_delete_guard_not_enforced';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL;
+  END;
+
+  BEGIN
+    TRUNCATE TABLE public.caseproof_synthetic_trial_handoff_rehearsal_events;
+    RAISE EXCEPTION 'caseproof_restored_handoff_truncate_guard_not_enforced';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL;
+  END;
+END
+$caseproof$;
+SELECT '${RESTORED_HANDOFF_GUARD_MARKER}';
+ROLLBACK;`;
 
 const SNAPSHOT_SQL = `SELECT json_build_object(
-  'contractVersion', 3,
+  'contractVersion', 4,
   'cdlCases', (SELECT count(*) FROM cdl_cases),
   'auditEvents', (SELECT count(*) FROM audit_events),
   'caseProofAccounts', (SELECT count(*) FROM caseproof_accounts),
@@ -141,6 +276,19 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'caseProofExternalExchangeDrafts', (SELECT count(*) FROM caseproof_external_exchange_drafts),
   'caseProofOnboardingRows', (SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress),
   'caseProofReviewProgressRows', (SELECT count(*) FROM caseproof_synthetic_trial_review_progress),
+  'caseProofHandoffRehearsalRows', (SELECT count(*) FROM caseproof_synthetic_trial_handoff_rehearsals),
+  'caseProofHandoffRehearsalEventRows', (SELECT count(*) FROM caseproof_synthetic_trial_handoff_rehearsal_events),
+  'caseProofValidHandoffRehearsalEventRows', (
+    SELECT count(*) FROM caseproof_synthetic_trial_handoff_rehearsal_events
+    WHERE account_kind = 'demo'
+      AND synthetic = TRUE
+      AND length(user_id) BETWEEN 1 AND 160
+      AND (
+        (from_state = 'not_started' AND to_state = 'rehearsal_prepared' AND revision = 1)
+        OR
+        (from_state = 'rehearsal_prepared' AND to_state = 'rehearsal_recorded' AND revision = 2)
+      )
+  ),
   'caseProofReportBackRows', (SELECT count(*) FROM caseproof_synthetic_trial_report_back),
   'caseProofInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations),
   'caseProofPendingInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'pending'),
@@ -173,6 +321,14 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'reviewProgressFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || schema_version::text || ':' || revision::text || ':' || intake_reviewed::text || ':' || evidence_reviewed::text || ':' || missing_information_reviewed::text || ':' || route_posture_reviewed::text || ':' || human_ownership_reviewed::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), ''))
     FROM caseproof_synthetic_trial_review_progress
+  ),
+  'handoffRehearsalFingerprint', (
+    SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || lab_directory_entry_id::text || ':' || schema_version::text || ':' || revision::text || ':' || state || ':' || follow_up_required::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), ''))
+    FROM caseproof_synthetic_trial_handoff_rehearsals
+  ),
+  'handoffRehearsalEventFingerprint', (
+    SELECT md5(COALESCE(string_agg(event_id::text || ':' || workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || lab_directory_entry_id::text || ':' || from_state || ':' || to_state || ':' || follow_up_required::text || ':' || revision::text || ':' || created_at::text, ',' ORDER BY event_id), ''))
+    FROM caseproof_synthetic_trial_handoff_rehearsal_events
   ),
   'reportBackFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' || workflow_clarity || ':' || packet_evidence_clarity || ':' || missing_information_clarity || ':' || route_owner_clarity || ':' || trial_readout_clarity, ',' ORDER BY workspace_id::text, user_id), ''))
@@ -275,7 +431,7 @@ function parseSnapshot(stdout) {
   if (JSON.stringify(Object.keys(snapshot).sort()) !== JSON.stringify(SNAPSHOT_KEYS)) {
     throw new Error("Database snapshot contained unexpected evidence fields.");
   }
-  if (snapshot.contractVersion !== 3) {
+  if (snapshot.contractVersion !== 4) {
     throw new Error("Database snapshot contract version was invalid.");
   }
   for (const key of SNAPSHOT_COUNT_KEYS) {
@@ -295,6 +451,12 @@ function parseSnapshot(stdout) {
   }
   if (snapshot.caseProofActiveSyntheticCaseSummaries !== 0) {
     throw new Error("Database snapshot retained active synthetic case summaries after workspace reset.");
+  }
+  if (
+    snapshot.caseProofHandoffRehearsalEventRows !== EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT ||
+    snapshot.caseProofValidHandoffRehearsalEventRows !== EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT
+  ) {
+    throw new Error("Database snapshot did not retain exact metadata-only handoff transition events after reset.");
   }
   if (
     snapshot.caseProofActiveSyntheticLabDirectoryEntries !== 0 ||
@@ -331,6 +493,16 @@ function assertBackupListing(stdout) {
     const pattern = new RegExp(`\\bTABLE public ${tableName}\\b`, "u");
     if (!pattern.test(stdout)) {
       throw new Error(`Backup archive did not contain required table ${tableName}.`);
+    }
+  }
+  for (const routineName of REQUIRED_BACKUP_ROUTINES) {
+    if (!stdout.includes(`FUNCTION public ${routineName}()`)) {
+      throw new Error(`Backup archive did not contain required routine ${routineName}.`);
+    }
+  }
+  for (const triggerName of REQUIRED_BACKUP_TRIGGERS) {
+    if (!stdout.includes(triggerName)) {
+      throw new Error(`Backup archive did not contain required trigger ${triggerName}.`);
     }
   }
 }
@@ -416,6 +588,20 @@ async function captureSnapshot(label, run, env) {
   return parseSnapshot(
     await execute(label, psqlArgs(SYNTHETIC_STAGING_DATABASE_NAME, SNAPSHOT_SQL), run, env)
   );
+}
+
+async function assertRestoredHandoffEventGuards(run, env) {
+  const marker = safeLines(
+    await execute(
+      "Synthetic staging restored handoff event guard probe",
+      psqlArgs(SYNTHETIC_STAGING_DATABASE_NAME, RESTORED_HANDOFF_GUARD_SQL),
+      run,
+      env
+    )
+  ).at(-1);
+  if (marker !== RESTORED_HANDOFF_GUARD_MARKER) {
+    throw new Error("Restored handoff event guard probe returned an invalid marker.");
+  }
 }
 
 async function removeRecoveryBackup(run, env) {
@@ -563,6 +749,7 @@ export async function runSyntheticStagingRollback(
     sourceSnapshot = await captureSnapshot("Synthetic staging source metadata snapshot", run, env);
     checks.push("metadata-only source snapshot");
     checks.push("post-rehearsal trial-progress reset evidence");
+    checks.push("retained metadata-only handoff event evidence");
     checks.push("synthetic lab-route retirement evidence");
     assertNotInterrupted();
 
@@ -613,8 +800,10 @@ export async function runSyntheticStagingRollback(
     if (!comparison.ok) {
       throw new Error(`Restored metadata differed for: ${comparison.mismatches.join(", ")}.`);
     }
+    await assertRestoredHandoffEventGuards(run, env);
     metadataVerified = true;
     checks.push("destructive rollback matched source");
+    checks.push("restored handoff event guards enforced");
   } catch (error) {
     failures.push(error instanceof Error ? error.message : "Synthetic staging rollback failed.");
     if (databaseDropStarted && backupVerified && sourceSnapshot) {
@@ -629,8 +818,10 @@ export async function runSyntheticStagingRollback(
         if (!recoveryComparison.ok) {
           throw new Error("Failure-path restored metadata did not match the source snapshot.");
         }
+        await assertRestoredHandoffEventGuards(run, env);
         metadataVerified = true;
         checks.push("failure-path database recovery");
+        checks.push("failure-path handoff event guards enforced");
       } catch {
         failures.push("Failure-path database recovery could not be verified; preserve the backup and reset the isolated synthetic stack.");
       }

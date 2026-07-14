@@ -203,6 +203,7 @@ describe("CaseProof lab-directory route boundary", () => {
     const syntheticOnlyFiles = new Set([
       "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
       "docker-compose.web-sync.synthetic-staging.yml",
+      "scripts/caseproof-hosted-admission-preflight.mjs",
       "sync-backend/src/config.ts",
       "sync-backend/src/rehearsal/caseProofSyntheticStagingRehearsal.ts"
     ]);
@@ -233,6 +234,9 @@ describe("CaseProof lab-directory route boundary", () => {
     );
     expect(repoFile("deploy/render/web-sync-caseproof-synthetic-staging.yaml")).toMatch(
       /key:\s*CASEPROOF_LAB_DIRECTORY_ENABLED\s+value:\s*"true"/u
+    );
+    expect(repoFile("scripts/caseproof-hosted-admission-preflight.mjs")).toContain(
+      'CASEPROOF_LAB_DIRECTORY_ENABLED: "true"'
     );
     for (const productionManifest of [
       "deploy/render/web-sync-prod-rehearsal.yaml",

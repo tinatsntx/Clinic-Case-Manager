@@ -17,6 +17,7 @@ on:
       - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
+      - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/web-sync-ci.yml"
   push:
     branches: [main]
@@ -34,6 +35,7 @@ on:
       - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
+      - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/web-sync-ci.yml"
 
 concurrency:
@@ -216,6 +218,7 @@ jobs:
               "docker-compose.web-sync.yml",
               "docker-compose.web-sync.synthetic-staging.yml",
               "scripts/**",
+              ".github/workflows/caseproof-hosted-admission.yml",
               ".github/workflows/web-sync-ci.yml",
           ]
           files = subprocess.check_output(["git", "ls-files", "--", *pathspecs], text=True).splitlines()
@@ -230,10 +233,26 @@ jobs:
               ("JWT-looking token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
               ("Render token", re.compile(r"\brn[dt]_[A-Za-z0-9_-]{20,}\b")),
           ]
-          allowlist = [
-              re.compile(r"postgres://ccm_sync:ccm_sync_dev@"),
-              re.compile(r"Bearer synthetic-(token-value-000000|oidc-access-token)"),
-          ]
+          allowlisted_matches = {
+              ("database URL with credentials", "postgres://ccm_sync:ccm_sync_dev@"),
+              ("Bearer token", "Bearer synthetic-token-value-000000"),
+              ("Bearer token", "Bearer synthetic-oidc-access-token"),
+          }
+
+          def labels_for_line(line: str) -> list[str]:
+              return [
+                  label
+                  for label, pattern in patterns
+                  for match in pattern.finditer(line)
+                  if (label, match.group(0)) not in allowlisted_matches
+              ]
+
+          scanner_self_test = (
+              "postgres://ccm_sync:ccm_sync_dev@ " + "ghp_" + ("A" * 24)
+          )
+          if labels_for_line(scanner_self_test) != ["GitHub PAT"]:
+              print("Secret scanner self-test failed closed.")
+              sys.exit(1)
 
           findings: list[str] = []
           for file_name in files:
@@ -245,11 +264,8 @@ jobs:
               except UnicodeDecodeError:
                   text = path.read_text(errors="ignore")
               for line_number, line in enumerate(text.splitlines(), start=1):
-                  if any(allowed.search(line) for allowed in allowlist):
-                      continue
-                  for label, pattern in patterns:
-                      if pattern.search(line):
-                          findings.append(f"{file_name}:{line_number}: {label}")
+                  for label in labels_for_line(line):
+                      findings.append(f"{file_name}:{line_number}: {label}")
 
           if findings:
               print("Potential secret patterns found:")

@@ -31,7 +31,7 @@ Lifecycle subprocesses are bounded to ten minutes, their combined forwarded outp
 
 ## Hosted Admission Preflight
 
-The committed hosted Blueprint and approved-target registry are intentionally dormant. CI proves that posture with a side-effect-free command:
+The committed hosted Blueprint, admission evidence, and approved-target registry are intentionally dormant. CI proves that posture with a side-effect-free command:
 
 ```powershell
 node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
@@ -39,19 +39,27 @@ node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
 
 The command reads local files only and emits fixed `MODE`, `DECISION`, and failure-name metadata. It makes no DNS, HTTP, browser, Render, deployment, write, send, upload, exchange, or AI call.
 
-Before any separately protected hosted-synthetic action, update and review the committed dormant Blueprint plus exactly one web/backend origin pair in `deploy/caseproof-runtime-monitor-approved-targets.json`. Set the exact hosted label and origins, a JSON array of one to eight sorted public IPv4 operator CIDRs, and factual ingress-support confirmation in the protected environment, then require admitted posture:
+Before any separately protected hosted-synthetic action, follow `docs/web-sync/caseproof-hosted-admission-contract.md`. Update and review the committed evidence, Blueprint, and exactly one target entry as one change. Keep raw provider and resource IDs only in a protected environment, then require admitted posture:
 
 ```powershell
 $env:CASEPROOF_SYNTHETIC_STAGING_LABEL = "caseproof-synthetic-staging"
 $env:CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN = "https://<reviewed-synthetic-staging-web-host>"
 $env:CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN = "https://<reviewed-synthetic-staging-backend-host>"
-$env:CASEPROOF_SYNTHETIC_STAGING_OPERATOR_CIDRS_JSON = '["<approved-public-operator-cidr>"]'
 $env:CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED = "true"
-$env:CASEPROOF_SYNTHETIC_STAGING_INGRESS_RULES_CONFIRMED = "true"
+$env:CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID = "<owner-held-provider-workspace-id>"
+$env:CASEPROOF_HOSTED_PROVIDER_PROJECT_ID = "<owner-held-provider-project-id>"
+$env:CASEPROOF_HOSTED_PROVIDER_ENVIRONMENT_ID = "<owner-held-provider-environment-id>"
+$env:CASEPROOF_HOSTED_PROVIDER_DATABASE_RESOURCE_ID = "<owner-held-database-resource-id>"
+$env:CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID = "<owner-held-backend-resource-id>"
+$env:CASEPROOF_HOSTED_PROVIDER_WEB_RESOURCE_ID = "<owner-held-web-resource-id>"
+$env:CASEPROOF_HOSTED_BLUEPRINT_SHA256 = "<reviewed-normalized-blueprint-sha256>"
+$env:CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256 = "<owner-held-configuration-evidence-sha256>"
+$env:CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL = "<owner-held-evidence-label>"
+$env:CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256 = "<owner-held-support-evidence-sha256>"
 node scripts/caseproof-hosted-admission-preflight.mjs --require-admitted
 ```
 
-Admitted posture always reads the committed Blueprint. It requires exact origin agreement across the approved-target entry, CORS, OIDC issuer/JWKS/redirect, web API/authority/redirect, and CSP; the same restricted CIDRs on database, backend, and web; exact audience, user/role claims, client, MFA, hosted profile, and database-isolation posture; disabled risky runtime flags; and `autoDeploy: false`. Empty, wildcard, private, documentation-only, overly broad, non-canonical, IPv6, duplicate, or unsorted CIDRs fail closed. A preflight pass is only local configuration evidence; it does not create a resource, validate provider-assigned DNS, authorize public access, or replace hosted browser/monitor proof.
+Admitted posture always reads the committed Blueprint and evidence contract. It requires a matching complete-Blueprint fingerprint, a supported workspace tier, a real current review date, protected owner-held evidence agreement, hashed provider/resource identity agreement, exact database binding, exact origin agreement across target/CORS/OIDC/web/CSP, the same restricted CIDRs on database/backend/web, complete safe runtime flags, fixed operations-role labels, and disabled auto-deploy. Empty, wildcard, private, documentation-only, overly broad, non-canonical, IPv6, duplicate, unsorted, impossible-date, or fingerprint-mismatched evidence fails closed. A preflight pass is only repository and protected-input agreement; it does not inspect a provider, create a resource, validate DNS, authorize public access, or replace hosted browser/monitor proof.
 
 ## Start
 

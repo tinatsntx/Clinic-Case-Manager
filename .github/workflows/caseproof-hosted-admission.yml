@@ -1,0 +1,45 @@
+name: CaseProof Hosted Admission
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: caseproof-hosted-admission
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  admitted-contract:
+    if: github.ref == 'refs/heads/main'
+    environment: caseproof-synthetic-staging-admission
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
+      CASEPROOF_SYNTHETIC_STAGING_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
+      CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
+      CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
+      CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID }}
+      CASEPROOF_HOSTED_PROVIDER_PROJECT_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_PROJECT_ID }}
+      CASEPROOF_HOSTED_PROVIDER_ENVIRONMENT_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_ENVIRONMENT_ID }}
+      CASEPROOF_HOSTED_PROVIDER_DATABASE_RESOURCE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_DATABASE_RESOURCE_ID }}
+      CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID }}
+      CASEPROOF_HOSTED_PROVIDER_WEB_RESOURCE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_WEB_RESOURCE_ID }}
+      CASEPROOF_HOSTED_BLUEPRINT_SHA256: ${{ secrets.CASEPROOF_HOSTED_BLUEPRINT_SHA256 }}
+      CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256: ${{ secrets.CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256 }}
+      CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL: ${{ secrets.CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL }}
+      CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256: ${{ secrets.CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate reviewed CaseProof hosted admission
+        run: node scripts/caseproof-hosted-admission-preflight.mjs --require-admitted

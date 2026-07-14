@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { resolve } from "node:path";
@@ -13,15 +14,81 @@ const DORMANT_ENVIRONMENT_LABEL = "caseproof-synthetic-staging";
 const DORMANT_WEB_ORIGIN = "https://caseproof-synthetic-staging-web.onrender.com";
 const DORMANT_BACKEND_ORIGIN = "https://caseproof-synthetic-staging-backend.onrender.com";
 const MAX_OPERATOR_CIDRS = 8;
+const MAX_REVIEW_AGE_DAYS = 31;
+const EXPECTED_DATABASE = Object.freeze({
+  name: "caseproof-synthetic-staging-postgres",
+  databaseName: "caseproof_synthetic_staging",
+  user: "caseproof_synthetic_staging"
+});
+const EXPECTED_BACKEND_NAME = "caseproof-synthetic-staging-backend";
+const EXPECTED_WEB_NAME = "caseproof-synthetic-staging-web";
+const SUPPORTED_RENDER_WORKSPACE_PLANS = new Set(["scale", "enterprise"]);
+const SUPPORTED_RENDER_SERVICE_PLANS = new Set([
+  "free",
+  "starter",
+  "standard",
+  "pro",
+  "pro plus",
+  "pro max",
+  "pro ultra"
+]);
+const SUPPORTED_RENDER_DATABASE_PLANS = new Set([
+  "free",
+  "basic-256mb",
+  "basic-1gb",
+  "basic-4gb",
+  "pro-4gb",
+  "pro-8gb",
+  "pro-16gb",
+  "pro-32gb",
+  "pro-64gb",
+  "pro-128gb",
+  "pro-192gb",
+  "pro-256gb",
+  "pro-384gb",
+  "pro-512gb",
+  "accelerated-16gb",
+  "accelerated-32gb",
+  "accelerated-64gb",
+  "accelerated-128gb",
+  "accelerated-256gb",
+  "accelerated-384gb",
+  "accelerated-512gb",
+  "accelerated-768gb",
+  "accelerated-1024gb"
+]);
+const SUPPORTED_RENDER_REGIONS = new Set([
+  "oregon",
+  "ohio",
+  "virginia",
+  "frankfurt",
+  "singapore"
+]);
+const REQUIRED_OPERATION_ROLE_LABELS = Object.freeze({
+  monitorOwnerRole: "synthetic-monitor-owner",
+  supportOwnerRole: "synthetic-support-owner",
+  rollbackOwnerRole: "synthetic-rollback-owner",
+  resumeAuthorityRole: "synthetic-resume-authority",
+  evidenceOwnerRole: "synthetic-evidence-owner"
+});
 
 const REQUIRED_BACKEND_VALUES = Object.freeze({
   NODE_ENV: "staging",
+  PORT: "8788",
   DEV_AUTH_ENABLED: "false",
   AUTH_MODE: "oidc",
+  OIDC_AUTH_DIAGNOSTICS_ENABLED: "false",
   SYNTHETIC_OIDC_IDP_ENABLED: "true",
   CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
   CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "true",
   CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED: "true",
+  RUN_MIGRATIONS_ON_START: "true",
+  SEED_SYNTHETIC_DATA: "true",
+  CASEPROOF_ACCOUNTS_ENABLED: "true",
+  CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+  CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
+  CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true",
+  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "true",
   CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true",
   IPHONE_BACKUP_IMPORT_ENABLED: "false",
   IPHONE_IMPORT_SESSION_ENABLED: "false",
@@ -36,8 +103,11 @@ const REQUIRED_BACKEND_VALUES = Object.freeze({
   PATIENT_SYNC_ENABLED: "false",
   TASK_ITEM_SYNC_ENABLED: "false",
   OPERATIONAL_ASSET_SYNC_ENABLED: "false",
+  CASEPROOF_LAB_DIRECTORY_ENABLED: "true",
   CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false",
-  AI_EXTRACT_ENABLED: "false"
+  AI_EXTRACT_ENABLED: "false",
+  LOG_LEVEL: "warn",
+  REQUEST_BODY_LIMIT_BYTES: "5242880"
 });
 
 const REQUIRED_BACKEND_AUTH_VALUES = Object.freeze({
@@ -52,11 +122,27 @@ const REQUIRED_BACKEND_AUTH_VALUES = Object.freeze({
 });
 
 const REQUIRED_WEB_AUTH_VALUES = Object.freeze({
+  NODE_VERSION: "20",
   VITE_DEV_AUTH_ENABLED: "false",
   VITE_AUTH_MODE: "oidc",
   VITE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
   VITE_OIDC_SCOPE: "openid profile email",
   VITE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api"
+});
+
+const PROVIDER_ID_ENV_KEYS = Object.freeze({
+  workspaceIdSha256: "CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID",
+  projectIdSha256: "CASEPROOF_HOSTED_PROVIDER_PROJECT_ID",
+  environmentIdSha256: "CASEPROOF_HOSTED_PROVIDER_ENVIRONMENT_ID",
+  databaseResourceIdSha256: "CASEPROOF_HOSTED_PROVIDER_DATABASE_RESOURCE_ID",
+  backendResourceIdSha256: "CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID",
+  webResourceIdSha256: "CASEPROOF_HOSTED_PROVIDER_WEB_RESOURCE_ID"
+});
+const EVIDENCE_BINDING_ENV_KEYS = Object.freeze({
+  blueprintSha256: "CASEPROOF_HOSTED_BLUEPRINT_SHA256",
+  configurationEvidenceSha256: "CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256",
+  ownerHeldEvidenceLabel: "CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL",
+  supportEvidenceSha256: "CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256"
 });
 
 function defaultBlueprintPath() {
@@ -76,6 +162,23 @@ function defaultBlueprintPath() {
 }
 
 export const CASEPROOF_HOSTED_BLUEPRINT_PATH = defaultBlueprintPath();
+
+function defaultEvidencePath() {
+  try {
+    return fileURLToPath(
+      new URL("../deploy/caseproof-hosted-admission-evidence.json", import.meta.url)
+    );
+  } catch {
+    return resolve(
+      process.cwd(),
+      "..",
+      "deploy",
+      "caseproof-hosted-admission-evidence.json"
+    );
+  }
+}
+
+export const CASEPROOF_HOSTED_ADMISSION_EVIDENCE_PATH = defaultEvidencePath();
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -98,6 +201,32 @@ function exactKeys(value, expectedKeys) {
   const keys = Object.keys(value).sort();
   const expected = [...expectedKeys].sort();
   return keys.length === expected.length && keys.every((key, index) => key === expected[index]);
+}
+
+function sha256(value) {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function blueprintSha256(source) {
+  return sha256(typeof source === "string" ? source.replace(/\r\n/gu, "\n") : "");
+}
+
+function scalarField(block, key, indentation = 4) {
+  if (!block) return undefined;
+  const prefix = " ".repeat(indentation);
+  const pattern = new RegExp(`^${prefix}${key}:\\s*(.+)$`, "u");
+  const matches = block
+    .split(/\r?\n/u)
+    .map((line) => line.match(pattern))
+    .filter(Boolean);
+  return matches.length === 1 ? unquote(matches[0][1]) : undefined;
+}
+
+function hasField(block, key, indentation = 4) {
+  if (!block) return false;
+  const prefix = " ".repeat(indentation);
+  const pattern = new RegExp(`^${prefix}${key}:`, "u");
+  return block.split(/\r?\n/u).some((line) => pattern.test(line));
 }
 
 function occurrenceCount(source, marker) {
@@ -170,7 +299,7 @@ function envProjection(block) {
   const values = new Map();
   const seenKeys = new Set();
   let valid = true;
-  if (!block) return { values, valid: false };
+  if (!block) return { values, keys: seenKeys, valid: false };
   const lines = block.split(/\r?\n/u);
   let currentKey;
   for (const line of lines) {
@@ -188,7 +317,28 @@ function envProjection(block) {
       currentKey = undefined;
     }
   }
-  return { values, valid };
+  return { values, keys: seenKeys, valid };
+}
+
+function fromDatabaseBinding(block, key) {
+  if (!block) return undefined;
+  const lines = block.split(/\r?\n/u);
+  const keyLines = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => line === `      - key: ${key}`);
+  if (keyLines.length !== 1) return undefined;
+  const index = keyLines[0].index;
+  if (lines[index + 1] !== "        fromDatabase:") return undefined;
+  const nameMatch = lines[index + 2]?.match(/^          name:\s*(.+)$/u);
+  const propertyMatch = lines[index + 3]?.match(/^          property:\s*(.+)$/u);
+  if (!nameMatch || !propertyMatch) return undefined;
+  return { name: unquote(nameMatch[1]), property: unquote(propertyMatch[1]) };
+}
+
+function exactEnvKeys(projection, expectedValues, extraKeys = []) {
+  const expected = [...Object.keys(expectedValues), ...extraKeys].sort();
+  const actual = [...projection.keys].sort();
+  return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
 }
 
 function sameOrderedValues(actual, expected) {
@@ -229,6 +379,160 @@ function operatorCidrsAreSafe(operatorCidrs) {
   });
 }
 
+function validSha256(value) {
+  return typeof value === "string" && /^[0-9a-f]{64}$/u.test(value) && !/^0{64}$/u.test(value);
+}
+
+function reviewedDateIsCurrent(value, now = new Date()) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const reviewedAt = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(reviewedAt.valueOf()) || reviewedAt.toISOString().slice(0, 10) !== value) {
+    return false;
+  }
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const ageDays = Math.floor((today.valueOf() - reviewedAt.valueOf()) / 86_400_000);
+  return ageDays >= 0 && ageDays <= MAX_REVIEW_AGE_DAYS;
+}
+
+function evidenceShapeIsExact(evidence) {
+  return (
+    exactKeys(evidence, [
+      "contractVersion",
+      "status",
+      "provider",
+      "environmentLabel",
+      "webOrigin",
+      "backendOrigin",
+      "blueprintSha256",
+      "workspacePlan",
+      "region",
+      "providerIdentity",
+      "resources",
+      "ingress",
+      "operations",
+      "reviewedAt"
+    ]) &&
+    exactKeys(evidence?.providerIdentity, [
+      "workspaceIdSha256",
+      "projectIdSha256",
+      "environmentIdSha256",
+      "configurationEvidenceSha256"
+    ]) &&
+    exactKeys(evidence?.resources, ["database", "backend", "web"]) &&
+    ["database", "backend", "web"].every((key) =>
+      exactKeys(evidence?.resources?.[key], ["name", "plan", "resourceIdSha256"])
+    ) &&
+    exactKeys(evidence?.ingress, ["rulesSupported", "rulesApplied", "operatorCidrs"]) &&
+    exactKeys(evidence?.operations, [
+      "monitorOwnerRole",
+      "supportOwnerRole",
+      "rollbackOwnerRole",
+      "resumeAuthorityRole",
+      "evidenceOwnerRole",
+      "ownerHeldEvidenceLabel",
+      "supportEvidenceSha256"
+    ])
+  );
+}
+
+function dormantEvidenceIsExact(evidence) {
+  return (
+    evidenceShapeIsExact(evidence) &&
+    evidence.contractVersion === 1 &&
+    evidence.status === "dormant" &&
+    evidence.provider === "render" &&
+    evidence.environmentLabel === DORMANT_ENVIRONMENT_LABEL &&
+    evidence.webOrigin === DORMANT_WEB_ORIGIN &&
+    evidence.backendOrigin === DORMANT_BACKEND_ORIGIN &&
+    validSha256(evidence.blueprintSha256) &&
+    evidence.workspacePlan === "unverified" &&
+    evidence.region === "oregon" &&
+    Object.values(evidence.providerIdentity).every((value) => value === null) &&
+    evidence.resources.database.name === EXPECTED_DATABASE.name &&
+    evidence.resources.database.plan === "free" &&
+    evidence.resources.database.resourceIdSha256 === null &&
+    evidence.resources.backend.name === EXPECTED_BACKEND_NAME &&
+    evidence.resources.backend.plan === "free" &&
+    evidence.resources.backend.resourceIdSha256 === null &&
+    evidence.resources.web.name === EXPECTED_WEB_NAME &&
+    evidence.resources.web.plan === "free" &&
+    evidence.resources.web.resourceIdSha256 === null &&
+    evidence.ingress.rulesSupported === false &&
+    evidence.ingress.rulesApplied === false &&
+    sameOrderedValues(evidence.ingress.operatorCidrs, []) &&
+    Object.entries(REQUIRED_OPERATION_ROLE_LABELS).every(
+      ([key]) => evidence.operations[key] === "unassigned"
+    ) &&
+    evidence.operations.ownerHeldEvidenceLabel === "unassigned" &&
+    evidence.operations.supportEvidenceSha256 === null &&
+    evidence.reviewedAt === null
+  );
+}
+
+function admittedEvidenceFailures(evidence, input, now) {
+  const failures = [];
+  if (!evidenceShapeIsExact(evidence)) return ["ADMISSION_EVIDENCE"];
+  const providerHashes = Object.values(evidence.providerIdentity);
+  const resourceHashes = Object.values(evidence.resources).map((resource) => resource.resourceIdSha256);
+  const identityHashes = [...providerHashes.slice(0, 3), ...resourceHashes];
+  const identityMatches = Object.entries(PROVIDER_ID_ENV_KEYS).every(([evidenceKey, envKey]) => {
+    const raw = trim(input.providerIds?.[envKey]);
+    const resourceKey =
+      evidenceKey === "databaseResourceIdSha256"
+        ? "database"
+        : evidenceKey === "backendResourceIdSha256"
+          ? "backend"
+          : evidenceKey === "webResourceIdSha256"
+            ? "web"
+            : undefined;
+    const expectedHash = resourceKey
+      ? evidence.resources[resourceKey].resourceIdSha256
+      : evidence.providerIdentity[evidenceKey];
+    return raw.length >= 8 && sha256(raw) === expectedHash;
+  });
+  const evidenceBindingsMatch =
+    trim(input.evidenceBindings?.[EVIDENCE_BINDING_ENV_KEYS.blueprintSha256]) ===
+      evidence.blueprintSha256 &&
+    trim(input.evidenceBindings?.[EVIDENCE_BINDING_ENV_KEYS.configurationEvidenceSha256]) ===
+      evidence.providerIdentity.configurationEvidenceSha256 &&
+    trim(input.evidenceBindings?.[EVIDENCE_BINDING_ENV_KEYS.ownerHeldEvidenceLabel]) ===
+      evidence.operations.ownerHeldEvidenceLabel &&
+    trim(input.evidenceBindings?.[EVIDENCE_BINDING_ENV_KEYS.supportEvidenceSha256]) ===
+      evidence.operations.supportEvidenceSha256;
+  const coreValid =
+    evidence.contractVersion === 1 &&
+    evidence.status === "reviewed" &&
+    evidence.provider === "render" &&
+    evidence.environmentLabel === input.environmentLabel &&
+    evidence.webOrigin === input.webOrigin &&
+    evidence.backendOrigin === input.backendOrigin &&
+    validSha256(evidence.blueprintSha256) &&
+    SUPPORTED_RENDER_WORKSPACE_PLANS.has(evidence.workspacePlan) &&
+    SUPPORTED_RENDER_REGIONS.has(evidence.region) &&
+    providerHashes.every(validSha256) &&
+    resourceHashes.every(validSha256) &&
+    new Set(identityHashes).size === identityHashes.length &&
+    evidence.resources.database.name === EXPECTED_DATABASE.name &&
+    SUPPORTED_RENDER_DATABASE_PLANS.has(evidence.resources.database.plan) &&
+    evidence.resources.backend.name === EXPECTED_BACKEND_NAME &&
+    SUPPORTED_RENDER_SERVICE_PLANS.has(evidence.resources.backend.plan) &&
+    evidence.resources.web.name === EXPECTED_WEB_NAME &&
+    SUPPORTED_RENDER_SERVICE_PLANS.has(evidence.resources.web.plan) &&
+    evidence.ingress.rulesSupported === true &&
+    evidence.ingress.rulesApplied === true &&
+    operatorCidrsAreSafe(evidence.ingress.operatorCidrs) &&
+    Object.entries(REQUIRED_OPERATION_ROLE_LABELS).every(
+      ([key, value]) => evidence.operations[key] === value
+    ) &&
+    /^[a-z0-9][a-z0-9._-]{2,63}$/u.test(evidence.operations.ownerHeldEvidenceLabel) &&
+    validSha256(evidence.operations.supportEvidenceSha256) &&
+    reviewedDateIsCurrent(evidence.reviewedAt, now);
+  if (!coreValid) failures.push("ADMISSION_EVIDENCE");
+  if (!identityMatches) failures.push("PROVIDER_IDENTITY");
+  if (!evidenceBindingsMatch) failures.push("EVIDENCE_BINDING");
+  return failures;
+}
+
 function approvedTargetsAreExact(approvedTargets, expectedCount) {
   return (
     exactKeys(approvedTargets, ["contractVersion", "targets"]) &&
@@ -241,17 +545,44 @@ function approvedTargetsAreExact(approvedTargets, expectedCount) {
 function blueprintFailures(source, expected) {
   const failures = [];
   const normalized = source.replace(/\r\n/gu, "\n");
+  if (blueprintSha256(normalized) !== expected.evidence.blueprintSha256) {
+    failures.push("BLUEPRINT_FINGERPRINT");
+  }
   if (
     occurrenceCount(normalized, "  - name: caseproof-synthetic-staging-postgres\n") !== 1 ||
     occurrenceCount(normalized, "    name: caseproof-synthetic-staging-backend\n") !== 1 ||
     occurrenceCount(normalized, "    name: caseproof-synthetic-staging-web\n") !== 1
   ) {
-    return ["BLUEPRINT_RESOURCES"];
+    failures.push("BLUEPRINT_RESOURCES");
+    return failures;
   }
   const database = databaseBlock(source);
-  const backend = serviceBlock(source, "caseproof-synthetic-staging-backend");
-  const web = serviceBlock(source, "caseproof-synthetic-staging-web");
+  const backend = serviceBlock(source, EXPECTED_BACKEND_NAME);
+  const web = serviceBlock(source, EXPECTED_WEB_NAME);
   if (!database || !backend || !web) return ["BLUEPRINT_RESOURCES"];
+
+  const evidence = expected.evidence;
+  const databaseBinding = fromDatabaseBinding(backend, "DATABASE_URL");
+  const databaseMatches =
+    scalarField(database, "databaseName") === EXPECTED_DATABASE.databaseName &&
+    scalarField(database, "user") === EXPECTED_DATABASE.user &&
+    scalarField(database, "plan") === evidence.resources.database.plan &&
+    scalarField(database, "region") === evidence.region &&
+    databaseBinding?.name === EXPECTED_DATABASE.name &&
+    databaseBinding?.property === "connectionString";
+  if (!databaseMatches) failures.push("BLUEPRINT_DATABASE");
+
+  const resourcesMatch =
+    scalarField(backend, "runtime") === "docker" &&
+    scalarField(backend, "rootDir") === "sync-backend" &&
+    scalarField(backend, "plan") === evidence.resources.backend.plan &&
+    scalarField(backend, "region") === evidence.region &&
+    scalarField(backend, "healthCheckPath") === "/health" &&
+    scalarField(web, "runtime") === "static" &&
+    scalarField(web, "rootDir") === "web" &&
+    scalarField(web, "plan") === evidence.resources.web.plan &&
+    scalarField(web, "staticPublishPath") === "dist";
+  if (!resourcesMatch) failures.push("BLUEPRINT_RESOURCES");
 
   const expectedCidrs = expected.operatorCidrs;
   const ingressLists = [ipAllowList(database), ipAllowList(backend), ipAllowList(web)];
@@ -260,27 +591,49 @@ function blueprintFailures(source, expected) {
   }
 
   if (
-    !backend.includes("    autoDeploy: false") ||
-    !web.includes("    autoDeploy: false")
+    scalarField(backend, "autoDeploy") !== "false" ||
+    scalarField(web, "autoDeploy") !== "false" ||
+    hasField(backend, "autoDeployTrigger") ||
+    hasField(web, "autoDeployTrigger")
   ) {
     failures.push("BLUEPRINT_AUTODEPLOY");
   }
 
   const backendProjection = envProjection(backend);
   const webProjection = envProjection(web);
-  if (!backendProjection.valid || !webProjection.valid) {
+  const expectedBackendValues = {
+    ...REQUIRED_BACKEND_VALUES,
+    ...REQUIRED_BACKEND_AUTH_VALUES,
+    CORS_ORIGIN: expected.webOrigin,
+    OIDC_ISSUER: `${expected.backendOrigin}/synthetic-oidc`,
+    OIDC_JWKS_URL: `${expected.backendOrigin}/synthetic-oidc/jwks`,
+    SYNTHETIC_OIDC_REDIRECT_URI: `${expected.webOrigin}/auth/callback`
+  };
+  const expectedWebValues = {
+    ...REQUIRED_WEB_AUTH_VALUES,
+    VITE_API_BASE_URL: expected.backendOrigin,
+    VITE_OIDC_AUTHORITY: `${expected.backendOrigin}/synthetic-oidc`,
+    VITE_OIDC_REDIRECT_URI: `${expected.webOrigin}/auth/callback`
+  };
+  if (
+    !backendProjection.valid ||
+    !webProjection.valid ||
+    !exactEnvKeys(backendProjection, expectedBackendValues, ["DATABASE_URL"]) ||
+    !exactEnvKeys(webProjection, expectedWebValues)
+  ) {
     failures.push("BLUEPRINT_ENV");
   }
   const backendEnv = backendProjection.values;
   const webEnv = webProjection.values;
   const originsMatch =
-    backendEnv.get("CORS_ORIGIN") === expected.webOrigin &&
-    backendEnv.get("OIDC_ISSUER") === `${expected.backendOrigin}/synthetic-oidc` &&
-    backendEnv.get("OIDC_JWKS_URL") === `${expected.backendOrigin}/synthetic-oidc/jwks` &&
-    backendEnv.get("SYNTHETIC_OIDC_REDIRECT_URI") === `${expected.webOrigin}/auth/callback` &&
-    webEnv.get("VITE_API_BASE_URL") === expected.backendOrigin &&
-    webEnv.get("VITE_OIDC_AUTHORITY") === `${expected.backendOrigin}/synthetic-oidc` &&
-    webEnv.get("VITE_OIDC_REDIRECT_URI") === `${expected.webOrigin}/auth/callback` &&
+    backendEnv.get("CORS_ORIGIN") === expectedBackendValues.CORS_ORIGIN &&
+    backendEnv.get("OIDC_ISSUER") === expectedBackendValues.OIDC_ISSUER &&
+    backendEnv.get("OIDC_JWKS_URL") === expectedBackendValues.OIDC_JWKS_URL &&
+    backendEnv.get("SYNTHETIC_OIDC_REDIRECT_URI") ===
+      expectedBackendValues.SYNTHETIC_OIDC_REDIRECT_URI &&
+    webEnv.get("VITE_API_BASE_URL") === expectedWebValues.VITE_API_BASE_URL &&
+    webEnv.get("VITE_OIDC_AUTHORITY") === expectedWebValues.VITE_OIDC_AUTHORITY &&
+    webEnv.get("VITE_OIDC_REDIRECT_URI") === expectedWebValues.VITE_OIDC_REDIRECT_URI &&
     web.includes(`connect-src 'self' ${expected.backendOrigin}`);
   if (!originsMatch) failures.push("BLUEPRINT_ORIGINS");
 
@@ -296,8 +649,11 @@ function blueprintFailures(source, expected) {
   }
 
   if (
-    Object.entries(REQUIRED_BACKEND_VALUES).some(
+    Object.entries(expectedBackendValues).some(
       ([key, value]) => backendEnv.get(key) !== value
+    ) ||
+    Object.entries(expectedWebValues).some(
+      ([key, value]) => webEnv.get(key) !== value
     )
   ) {
     failures.push("BLUEPRINT_RUNTIME");
@@ -313,7 +669,9 @@ export function validateHostedSyntheticAdmission({
   mode,
   input = {},
   approvedTargets,
-  blueprintSource
+  blueprintSource,
+  evidence,
+  now = new Date()
 }) {
   const failures = [];
   if (mode !== "dormant" && mode !== "admitted") {
@@ -323,25 +681,22 @@ export function validateHostedSyntheticAdmission({
   if (mode === "dormant") {
     addFailure(failures, !approvedTargetsAreExact(approvedTargets, 0), "APPROVED_TARGETS");
     addFailure(failures, input.hostedApproved === true, "HOSTED_APPROVED");
-    addFailure(failures, input.ingressRulesConfirmed === true, "INGRESS_RULES_CONFIRMED");
-    addFailure(
-      failures,
-      Array.isArray(input.operatorCidrs) && input.operatorCidrs.length > 0,
-      "OPERATOR_CIDRS"
-    );
-    failures.push(
-      ...blueprintFailures(blueprintSource, {
-        webOrigin: DORMANT_WEB_ORIGIN,
-        backendOrigin: DORMANT_BACKEND_ORIGIN,
-        operatorCidrs: []
-      })
-    );
+    addFailure(failures, !dormantEvidenceIsExact(evidence), "ADMISSION_EVIDENCE");
+    if (dormantEvidenceIsExact(evidence)) {
+      failures.push(
+        ...blueprintFailures(blueprintSource, {
+          webOrigin: DORMANT_WEB_ORIGIN,
+          backendOrigin: DORMANT_BACKEND_ORIGIN,
+          operatorCidrs: [],
+          evidence
+        })
+      );
+    }
     return { ok: failures.length === 0, mode, failures: [...new Set(failures)] };
   }
 
   addFailure(failures, !approvedTargetsAreExact(approvedTargets, 1), "APPROVED_TARGETS");
-  addFailure(failures, input.ingressRulesConfirmed !== true, "INGRESS_RULES_CONFIRMED");
-  addFailure(failures, !operatorCidrsAreSafe(input.operatorCidrs), "OPERATOR_CIDRS");
+  failures.push(...admittedEvidenceFailures(evidence, input, now));
 
   const targetResult = validateApprovedHostedSyntheticTarget(input, approvedTargets, {
     hostedApproved: "HOSTED_APPROVED",
@@ -353,12 +708,13 @@ export function validateHostedSyntheticAdmission({
   });
   for (const failure of targetResult.failures) addFailure(failures, true, failure.name);
 
-  if (operatorCidrsAreSafe(input.operatorCidrs)) {
+  if (evidenceShapeIsExact(evidence) && operatorCidrsAreSafe(evidence.ingress.operatorCidrs)) {
     failures.push(
       ...blueprintFailures(blueprintSource, {
         webOrigin: targetResult.webUrl?.origin,
         backendOrigin: targetResult.backendUrl?.origin,
-        operatorCidrs: input.operatorCidrs
+        operatorCidrs: evidence.ingress.operatorCidrs,
+        evidence
       })
     );
   }
@@ -367,13 +723,6 @@ export function validateHostedSyntheticAdmission({
 
 function trueValue(value) {
   return trim(value).toLowerCase() === "true";
-}
-
-function parseOperatorCidrs(value) {
-  if (!trim(value)) return [];
-  const parsed = JSON.parse(value);
-  if (!Array.isArray(parsed)) throw new Error("operator_cidrs_not_array");
-  return parsed;
 }
 
 function fixedOutput(result) {
@@ -406,16 +755,15 @@ export async function main(
 
   let approvedTargets;
   let blueprintSource;
-  let operatorCidrs;
+  let evidence;
   try {
     const read = options.readFile ?? readFile;
     const targetsPath = options.targetsPath ?? CASEPROOF_HOSTED_TARGETS_PATH;
     const blueprintPath = options.blueprintPath ?? CASEPROOF_HOSTED_BLUEPRINT_PATH;
+    const evidencePath = options.evidencePath ?? CASEPROOF_HOSTED_ADMISSION_EVIDENCE_PATH;
     approvedTargets = JSON.parse(await read(targetsPath, "utf8"));
     blueprintSource = await read(blueprintPath, "utf8");
-    operatorCidrs = parseOperatorCidrs(
-      env.CASEPROOF_SYNTHETIC_STAGING_OPERATOR_CIDRS_JSON
-    );
+    evidence = JSON.parse(await read(evidencePath, "utf8"));
   } catch {
     for (const line of fixedOutput({ ok: false, mode: "invalid", failures: ["PREFLIGHT_INPUT"] })) {
       write(line);
@@ -428,16 +776,20 @@ export async function main(
     mode,
     input: {
       hostedApproved: trueValue(env.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED),
-      ingressRulesConfirmed: trueValue(
-        env.CASEPROOF_SYNTHETIC_STAGING_INGRESS_RULES_CONFIRMED
-      ),
       environmentLabel: trim(env.CASEPROOF_SYNTHETIC_STAGING_LABEL),
       webOrigin: trim(env.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN),
       backendOrigin: trim(env.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN),
-      operatorCidrs
+      providerIds: Object.fromEntries(
+        Object.values(PROVIDER_ID_ENV_KEYS).map((key) => [key, trim(env[key])])
+      ),
+      evidenceBindings: Object.fromEntries(
+        Object.values(EVIDENCE_BINDING_ENV_KEYS).map((key) => [key, trim(env[key])])
+      )
     },
     approvedTargets,
-    blueprintSource
+    blueprintSource,
+    evidence,
+    now: options.now ?? new Date()
   });
   for (const line of fixedOutput(result)) write(line);
   return result.ok ? 0 : 2;

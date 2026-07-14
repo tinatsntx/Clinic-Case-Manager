@@ -13,6 +13,7 @@ databases:
     databaseName: caseproof_synthetic_staging
     user: caseproof_synthetic_staging
     plan: free
+    region: oregon
     ipAllowList: []
 
 services:
@@ -21,6 +22,7 @@ services:
     runtime: docker
     rootDir: sync-backend
     plan: free
+    region: oregon
     autoDeploy: false
     healthCheckPath: /health
     ipAllowList: []

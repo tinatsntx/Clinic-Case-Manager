@@ -1,0 +1,49 @@
+{
+  "contractVersion": 1,
+  "status": "dormant",
+  "provider": "render",
+  "environmentLabel": "caseproof-synthetic-staging",
+  "webOrigin": "https://caseproof-synthetic-staging-web.onrender.com",
+  "backendOrigin": "https://caseproof-synthetic-staging-backend.onrender.com",
+  "blueprintSha256": "2f30053d74b6853f30a832a7d6aa5bcda3620771b8e1db0b8c97d5acee5474be",
+  "workspacePlan": "unverified",
+  "region": "oregon",
+  "providerIdentity": {
+    "workspaceIdSha256": null,
+    "projectIdSha256": null,
+    "environmentIdSha256": null,
+    "configurationEvidenceSha256": null
+  },
+  "resources": {
+    "database": {
+      "name": "caseproof-synthetic-staging-postgres",
+      "plan": "free",
+      "resourceIdSha256": null
+    },
+    "backend": {
+      "name": "caseproof-synthetic-staging-backend",
+      "plan": "free",
+      "resourceIdSha256": null
+    },
+    "web": {
+      "name": "caseproof-synthetic-staging-web",
+      "plan": "free",
+      "resourceIdSha256": null
+    }
+  },
+  "ingress": {
+    "rulesSupported": false,
+    "rulesApplied": false,
+    "operatorCidrs": []
+  },
+  "operations": {
+    "monitorOwnerRole": "unassigned",
+    "supportOwnerRole": "unassigned",
+    "rollbackOwnerRole": "unassigned",
+    "resumeAuthorityRole": "unassigned",
+    "evidenceOwnerRole": "unassigned",
+    "ownerHeldEvidenceLabel": "unassigned",
+    "supportEvidenceSha256": null
+  },
+  "reviewedAt": null
+}

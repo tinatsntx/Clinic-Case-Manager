@@ -406,8 +406,34 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertTrue(client.pushRequests.isEmpty)
         XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
         XCTAssertEqual(client.dashboardSnapshotRequests.first?.deviceId, "iphone-device-under-test")
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.schemaVersion, 2)
+        XCTAssertEqual(
+            client.dashboardSnapshotRequests.first?.overdue?.policyVersion,
+            WebCDLDashboardSnapshotOverdue.currentPolicyVersion
+        )
+        XCTAssertTrue(client.dashboardSnapshotRequests.first?.overdue?.caseStableIds.isEmpty == true)
         XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.patients, 1)
         XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.casesOpen, 1)
+    }
+
+    func testUploadDashboardSnapshotFallsBackToLegacyCountOnlyContractForOlderBackend() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        context.insert(makeManualRunnerCase(id: 1))
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.dashboardSnapshotErrors = [WebCDLDashboardSnapshotUploadError.unsupportedContract]
+        let runner = makeManualRunner(clientFactory: ManualRunnerFakeClientFactory(client: client))
+
+        try await runner.uploadDashboardSnapshot(in: context)
+
+        XCTAssertEqual(client.dashboardSnapshotRequests.map(\.schemaVersion), [2, 1])
+        XCTAssertNotNil(client.dashboardSnapshotRequests.first?.overdue)
+        XCTAssertNil(client.dashboardSnapshotRequests.last?.overdue)
+        XCTAssertEqual(
+            client.dashboardSnapshotRequests.first?.counts,
+            client.dashboardSnapshotRequests.last?.counts
+        )
     }
 
     func testUploadDashboardSnapshotSurfacesBackendFailure() async throws {
@@ -1085,6 +1111,7 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting, WebCD
     )
     var pushError: Error?
     var dashboardSnapshotError: Error?
+    var dashboardSnapshotErrors: [Error] = []
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         _ = try await authTokenProvider?()
@@ -1113,6 +1140,9 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting, WebCD
     func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
         _ = try await authTokenProvider?()
         dashboardSnapshotRequests.append(request)
+        if !dashboardSnapshotErrors.isEmpty {
+            throw dashboardSnapshotErrors.removeFirst()
+        }
         if let dashboardSnapshotError {
             throw dashboardSnapshotError
         }

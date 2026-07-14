@@ -41,6 +41,14 @@ enum WebCDLSyncError: Error, Equatable {
     }
 }
 
+enum WebCDLDashboardSnapshotUploadError: Error, Equatable {
+    case unsupportedContract
+}
+
+private struct WebCDLSyncErrorEnvelope: Decodable {
+    var error: String
+}
+
 protocol WebCDLSyncHTTPClient {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
@@ -173,6 +181,11 @@ struct WebCDLSyncClient {
     func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/iphone-dashboard", method: "PUT", body: request)
         let (data, response) = try await data(for: urlRequest)
+        if request.schemaVersion == 2,
+           response.statusCode == 400,
+           (try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data).error) == "validation_failed" {
+            throw WebCDLDashboardSnapshotUploadError.unsupportedContract
+        }
         try Self.validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLDashboardSnapshotResponse.self, from: data)

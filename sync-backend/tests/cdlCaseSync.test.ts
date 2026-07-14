@@ -124,6 +124,24 @@ function dashboardSnapshot(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function dashboardSnapshotV2(overrides: Record<string, unknown> = {}) {
+  const base = dashboardSnapshot();
+  return {
+    ...base,
+    schemaVersion: 2,
+    counts: {
+      ...base.counts,
+      overdueCases: 2
+    },
+    overdue: {
+      policyVersion: "ios_cdl_turnaround_v1",
+      timeZone: "America/Chicago",
+      caseStableIds: [uuid(1), uuid(2)]
+    },
+    ...overrides
+  };
+}
+
 function upsertChange(item: CDLCaseSyncEnvelope, baseSyncVersion = item.sync.baseSyncVersion ?? 0) {
   return {
     stableId: item.sync.stableId,
@@ -749,7 +767,198 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
       updatedByActorId: "synthetic-operator"
     });
     expect(read.json().snapshot.counts.casesOpen).toBe(67);
+    expect(saved.json().snapshot).not.toHaveProperty("overdue");
     expect(JSON.stringify(read.json())).not.toContain("SYNTHETIC,");
+    await app.close();
+  });
+
+  it("stores authoritative overdue case IDs from a v2 iPhone dashboard snapshot", async () => {
+    const app = appWithStore();
+
+    const saved = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: dashboardSnapshotV2()
+    });
+    const read = await app.inject({
+      method: "GET",
+      url: "/v1/sync/iphone-dashboard",
+      headers: viewerHeaders
+    });
+
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().snapshot).toMatchObject({
+      schemaVersion: 2,
+      counts: { overdueCases: 2 },
+      overdue: {
+        policyVersion: "ios_cdl_turnaround_v1",
+        timeZone: "America/Chicago",
+        caseStableIds: [uuid(1), uuid(2)]
+      }
+    });
+    expect(read.json().snapshot.overdue.caseStableIds).toEqual([uuid(1), uuid(2)]);
+    expect(JSON.stringify(read.json())).not.toContain("SYNTHETIC,");
+    await app.close();
+  });
+
+  it("canonicalizes v2 IDs and preserves an authoritative empty overdue set", async () => {
+    const app = appWithStore();
+    const laterId = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAB";
+    const earlierId = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+    const canonicalized = dashboardSnapshotV2({
+      overdue: {
+        policyVersion: "ios_cdl_turnaround_v1",
+        timeZone: "America/Chicago",
+        caseStableIds: [laterId, earlierId]
+      }
+    });
+
+    const saved = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: canonicalized
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().snapshot.overdue.caseStableIds).toEqual([
+      earlierId.toLowerCase(),
+      laterId.toLowerCase()
+    ]);
+
+    const empty = dashboardSnapshotV2({
+      capturedAt: iso(50),
+      counts: { ...dashboardSnapshotV2().counts, overdueCases: 0 },
+      overdue: {
+        policyVersion: "ios_cdl_turnaround_v1",
+        timeZone: "America/Chicago",
+        caseStableIds: []
+      }
+    });
+    const savedEmpty = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: empty
+    });
+    expect(savedEmpty.statusCode).toBe(200);
+    expect(savedEmpty.json().snapshot).toMatchObject({
+      schemaVersion: 2,
+      counts: { overdueCases: 0 },
+      overdue: { caseStableIds: [] }
+    });
+    await app.close();
+  });
+
+  it("rejects invalid v2 overdue ID details without echoing identifiers", async () => {
+    const app = appWithStore();
+    const secretUuid = uuid(91);
+    const payloads = [
+      dashboardSnapshotV2({
+        overdue: {
+          policyVersion: "ios_cdl_turnaround_v1",
+          timeZone: "America/Chicago",
+          caseStableIds: [secretUuid, secretUuid]
+        }
+      }),
+      dashboardSnapshotV2({
+        overdue: {
+          policyVersion: "ios_cdl_turnaround_v1",
+          timeZone: "America/Chicago",
+          caseStableIds: [secretUuid]
+        }
+      }),
+      dashboardSnapshotV2({
+        overdue: {
+          policyVersion: "ios_cdl_turnaround_v1",
+          timeZone: "America/Chicago",
+          caseStableIds: [secretUuid, "not-a-uuid"]
+        }
+      }),
+      dashboardSnapshotV2({
+        overdue: {
+          policyVersion: "unknown-policy",
+          timeZone: "Not/A-Time-Zone",
+          caseStableIds: [uuid(1), uuid(2)]
+        }
+      })
+    ];
+
+    for (const payload of payloads) {
+      const response = await app.inject({
+        method: "PUT",
+        url: "/v1/sync/iphone-dashboard",
+        headers: operatorHeaders,
+        payload
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "validation_failed" });
+      expect(response.body).not.toContain(secretUuid);
+    }
+    await app.close();
+  });
+
+  it("atomically keeps v2 authority during concurrent v1 and v2 uploads", async () => {
+    const app = appWithStore();
+
+    const [v1Response, v2Response] = await Promise.all([
+      app.inject({
+        method: "PUT",
+        url: "/v1/sync/iphone-dashboard",
+        headers: operatorHeaders,
+        payload: dashboardSnapshot({ capturedAt: iso(60) })
+      }),
+      app.inject({
+        method: "PUT",
+        url: "/v1/sync/iphone-dashboard",
+        headers: operatorHeaders,
+        payload: dashboardSnapshotV2({ capturedAt: iso(10) })
+      })
+    ]);
+    const read = await app.inject({
+      method: "GET",
+      url: "/v1/sync/iphone-dashboard",
+      headers: viewerHeaders
+    });
+
+    expect(v1Response.statusCode).toBe(200);
+    expect(v2Response.statusCode).toBe(200);
+    expect(read.json().snapshot).toMatchObject({
+      schemaVersion: 2,
+      capturedAt: iso(10),
+      overdue: { caseStableIds: [uuid(1), uuid(2)] }
+    });
+    await app.close();
+  });
+
+  it("upgrades to v2 details and refuses a later v1 contract downgrade", async () => {
+    const app = appWithStore();
+    const newerV1 = dashboardSnapshot({ capturedAt: iso(55) });
+    const olderV2 = dashboardSnapshotV2({ capturedAt: iso(10) });
+    const latestV1 = dashboardSnapshot({ capturedAt: iso(60) });
+
+    const savedV1 = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: newerV1
+    });
+    const upgraded = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: olderV2
+    });
+    const downgradeAttempt = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: latestV1
+    });
+
+    expect(savedV1.json().snapshot.schemaVersion).toBe(1);
+    expect(upgraded.json().snapshot).toMatchObject({ schemaVersion: 2, capturedAt: iso(10) });
+    expect(downgradeAttempt.json().snapshot).toMatchObject({ schemaVersion: 2, capturedAt: iso(10) });
     await app.close();
   });
 

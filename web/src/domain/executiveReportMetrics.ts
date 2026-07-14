@@ -215,7 +215,7 @@ export function buildExecutiveReport(
   const receivedRows = activeRows.filter((item) => isInRange(item.record.receivedFromCdlAt, range));
   const completedRows = activeRows.filter((item) => item.record.status === "completed" && isInRange(returnedAt(item), range));
   const openRows = activeRows.filter((item) => isOpenCdlCase(item) && isOnOrBefore(item.record.caseDate, range.end));
-  const overdueRows = openRows.filter((item) => isOverdueAtCdl(item, range.end, turnaroundSettings));
+  const overdueRows = openRows.filter((item) => isOverdueAtCdl(item, range.end, turnaroundSettings, activeRows));
   const reviewRows = openRows.filter(hasCdlQualityIssues);
   const returnSamples = activeRows.filter((item) => isInRange(returnedAt(item), range) && parseDate(item.record.requestedReturnDate));
   const onTimeRows = returnSamples.filter((item) => {
@@ -266,7 +266,7 @@ export function buildExecutiveReport(
     {
       label: "Overdue Work",
       value: String(overdueRows.length),
-      note: "Past configured CDL rule",
+      note: "Adaptive product-aware web calculation",
       source: "synced_cdl_rows",
       tone: overdueRows.length ? "danger" : "good"
     },

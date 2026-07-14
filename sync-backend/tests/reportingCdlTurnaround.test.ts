@@ -12,7 +12,8 @@ import {
   normalizedCaseTypeKey,
   observedTurnaroundWorkdays,
   sanitizeCdlTurnaroundRuleSettings,
-  sanitizeTurnaroundWorkdays
+  sanitizeTurnaroundWorkdays,
+  turnaroundCaseTypeForRecord
 } from "../src/reporting/cdlTurnaround";
 import type { CDLCaseSyncEnvelope } from "../src/types";
 
@@ -83,6 +84,13 @@ describe("backend CDL turnaround - normalization and sanitization", () => {
     expect(caseTypeDisplayLabel("")).toBe("Unspecified");
   });
 
+  it("matches the iPhone product-aware case classification", () => {
+    expect(turnaroundCaseTypeForRecord({ caseType: "RPD", product: "Denture upper and lower partial denture" }))
+      .toBe("Denture + RPD Combo");
+    expect(turnaroundCaseTypeForRecord({ caseType: "Outgoing", product: "Implant crown" })).toBe("Implant");
+    expect(turnaroundCaseTypeForRecord({ caseType: "partial", product: null })).toBe("RPD");
+  });
+
   it("clamps workdays into 1..60 and rounds", () => {
     expect(DEFAULT_CDL_TURNAROUND_WORKDAYS).toBe(11);
     expect(sanitizeTurnaroundWorkdays(0)).toBe(1);
@@ -126,11 +134,16 @@ describe("backend CDL turnaround - overdue rule", () => {
     expect(isOverdueAtCdl(row, "2026-06-17", context)).toBe(true);
   });
 
-  it("only counts open at-CDL unreceived undeleted rows", () => {
+  it("matches the iPhone awaiting-return eligibility and as-of timing", () => {
     const context = buildTurnaroundContext([]);
-    expect(isOverdueAtCdl(makeCase({ status: "intake" }), "2026-06-17", context)).toBe(false);
-    expect(isOverdueAtCdl(makeCase({ status: "rework" }), "2026-06-17", context)).toBe(false);
+    expect(isOverdueAtCdl(makeCase({ status: "intake" }), "2026-06-17", context)).toBe(true);
+    expect(isOverdueAtCdl(makeCase({ status: "rework" }), "2026-06-17", context)).toBe(true);
+    expect(isOverdueAtCdl(makeCase({ direction: "Incoming", status: "intake" }), "2026-06-17", context)).toBe(false);
     expect(isOverdueAtCdl(makeCase({ receivedFromCdlAt: "2026-06-02" }), "2026-06-17", context)).toBe(false);
+    const receivedLater = makeCase({ receivedFromCdlAt: "2026-06-18" });
+    expect(isOverdueAtCdl(receivedLater, "2026-06-17", context)).toBe(true);
+    expect(isOverdueAtCdl(receivedLater, "2026-06-18", context)).toBe(false);
+    expect(isOverdueAtCdl(makeCase({ status: "completed" }), "2026-06-17", context)).toBe(false);
     expect(isOverdueAtCdl(makeCase({}, { deletedAt: "2026-06-02T00:00:00.000Z" }), "2026-06-17", context)).toBe(false);
     expect(isOverdueAtCdl(makeCase({ sentToCdlAt: null }), "2026-06-17", context)).toBe(false);
 
@@ -164,6 +177,34 @@ describe("backend CDL turnaround - overdue rule", () => {
     expect(isOverdueAtCdl(open, "2026-04-24", context)).toBe(true);
     expect(lateBusinessDays(open, "2026-04-23", context)).toBeNull();
     expect(lateBusinessDays(open, "2026-04-24", context)).toBe(1);
+  });
+
+  it("applies adaptive history to the product-aware denture and RPD combination", () => {
+    const product = "Denture upper and lower partial denture";
+    const completed = makeCase({
+      caseType: "RPD",
+      product,
+      status: "completed",
+      sentToCdlAt: "2026-04-06",
+      receivedFromCdlAt: "2026-04-24",
+      completedAt: "2026-04-24"
+    });
+    const open = makeCase({ caseType: "RPD", product, sentToCdlAt: "2026-04-06" });
+    const unrelatedRpd = makeCase({
+      caseType: "RPD",
+      product: "Partial denture",
+      status: "completed",
+      sentToCdlAt: "2026-04-06",
+      receivedFromCdlAt: "2026-04-08",
+      completedAt: "2026-04-08"
+    });
+    const context = buildTurnaroundContext([completed, open, unrelatedRpd]);
+
+    expect(effectiveWorkdaysForCaseType("Denture + RPD Combo", context)).toBe(14);
+    expect(context.averageWorkdaysByCaseType["denture rpd combo"]).toBe(14);
+    expect(context.averageWorkdaysByCaseType.rpd).toBe(2);
+    expect(isOverdueAtCdl(open, "2026-04-24", context)).toBe(false);
+    expect(isOverdueAtCdl(open, "2026-04-27", context)).toBe(true);
   });
 
   it("rounds fractional averages up before comparing to the configured rule", () => {

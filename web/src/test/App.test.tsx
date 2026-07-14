@@ -259,6 +259,26 @@ const iphoneDashboardSnapshot: IPhoneDashboardSnapshot = {
   }
 };
 
+const iphoneDashboardSnapshotV2: IPhoneDashboardSnapshot = {
+  ...iphoneDashboardSnapshot,
+  schemaVersion: 2,
+  capturedAt: "2026-07-13T15:30:00.000Z",
+  counts: {
+    ...iphoneDashboardSnapshot.counts,
+    casesOpen: 2,
+    overdueCases: 2,
+    reports: 2
+  },
+  overdue: {
+    policyVersion: "ios_cdl_turnaround_v1",
+    timeZone: "America/Chicago",
+    caseStableIds: [
+      "00000000-0000-0000-0000-000000000103",
+      "00000000-0000-0000-0000-000000000199"
+    ]
+  }
+};
+
 function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
     health: vi.fn().mockResolvedValue({ ok: true, service: "clinic-case-manager-sync-backend", time: "2026-05-26T00:00:00.000Z" }),
@@ -3705,8 +3725,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(priorities).getByText("Needs review")).toBeInTheDocument();
     expect(within(priorities).getByText("Due today")).toBeInTheDocument();
     expect(within(overdueCard as HTMLElement).getByText("9")).toBeInTheDocument();
-    expect(within(overdueCard as HTMLElement).getByText("Latest synced iPhone count")).toBeInTheDocument();
-    expect(within(overdueCard as HTMLElement).getByText("iPhone source")).toBeInTheDocument();
+    expect(within(overdueCard as HTMLElement).getByText("Latest iPhone count; exact rows unavailable")).toBeInTheDocument();
+    expect(within(overdueCard as HTMLElement).getByText("Count only")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "View overdue source details" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open overdue queue" })).not.toBeInTheDocument();
     const casesOpenCard = screen.getByRole("button", { name: "Open active queue" });
@@ -3730,17 +3750,78 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/Foreground Auto-Sync on/)).not.toBeInTheDocument();
     expect(screen.getByText(/synced CDL rows/i)).toBeInTheDocument();
 
-    expect(screen.getByText(/Latest synced phone count captured/i)).toBeInTheDocument();
-    expect(screen.getByText(/latest synced iPhone count is the Dashboard source/i)).toBeInTheDocument();
-    const reviewWebCandidates = screen.getByRole("button", { name: "Review 1 web candidate for overdue status" });
+    expect(screen.getByText(/Latest count-only phone snapshot captured/i)).toBeInTheDocument();
+    expect(screen.getByText(/legacy iPhone snapshot has a count but no case IDs/i)).toBeInTheDocument();
+    const reviewWebCandidates = screen.getByRole("button", { name: "Review 1 web estimate for overdue status" });
     await userEvent.click(reviewWebCandidates);
 
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
-    expect(screen.getByText("9 iPhone overdue")).toBeInTheDocument();
-    expect(screen.getByText(/Overdue sources differ:/i)).toBeInTheDocument();
-    expect(screen.getByText(/This table shows 1 synced-row candidate under the web's local rule/i)).toBeInTheDocument();
-    expect(screen.getByText("Web overdue candidates queue - 1 cases in view")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show web overdue candidates" })).toBeInTheDocument();
+    expect(screen.getByText("9 iPhone count only")).toBeInTheDocument();
+    expect(screen.getByText(/Legacy iPhone snapshot:/i)).toBeInTheDocument();
+    expect(screen.getByText(/The 1 web estimate is shown separately/i)).toBeInTheDocument();
+    expect(screen.getByText("Web overdue estimates queue - 1 cases in view")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show web overdue estimates" })).toBeInTheDocument();
+  });
+
+  it("uses v2 iPhone overdue IDs for dashboard, list, doctors, status, and case detail", async () => {
+    const exactIphoneCase: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: {
+        ...cases[0].record,
+        id: "00000000-0000-0000-0000-000000000103",
+        patientIdentifier: "SYNTHETIC, S0002",
+        providerName: "Synthetic Provider Gamma",
+        caseType: "Implant",
+        product: "Synthetic Implant Crown",
+        deliveryMode: "digital",
+        shipDate: null,
+        estimatedArrivalAtCdl: null,
+        nextWalkoverDate: null,
+        sentToCdlAt: "2026-07-10T15:00:00.000Z",
+        requestedReturnDate: "2026-07-31T20:00:00.000Z",
+        needsReview: false
+      },
+      sync: {
+        ...cases[0].sync,
+        stableId: "00000000-0000-0000-0000-000000000103",
+        updatedAt: "2026-07-13T15:00:00.000Z"
+      }
+    };
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValue([cases[0], exactIphoneCase]),
+      getCase: vi.fn().mockImplementation((id: string) => Promise.resolve(id === exactIphoneCase.record.id ? exactIphoneCase : cases[0])),
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshotV2)
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    const priorities = screen.getByRole("region", { name: "Today's priorities" });
+    const overdueCard = within(priorities).getByText("Overdue returns").closest("button");
+    expect(overdueCard).not.toBeNull();
+    expect(within(overdueCard as HTMLElement).getByText("2")).toBeInTheDocument();
+    expect(within(overdueCard as HTMLElement).getByText(/1 synced active row; 1 still missing/i)).toBeInTheDocument();
+    const priorityQueue = screen.getByLabelText("Priority work queue");
+    expect(within(priorityQueue).getByText(/SYNTHETIC, S0002/)).toBeInTheDocument();
+    expect(within(priorityQueue).queryByText(/SYNTHETIC, S0000/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/overdue 1 of 2 rows still active; 1 missing/i).length).toBeGreaterThan(0);
+
+    await userEvent.click(overdueCard as HTMLElement);
+    expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
+    expect(screen.getByText(/Overdue sync incomplete:/i)).toBeInTheDocument();
+    const results = screen.getByRole("region", { name: "Case results" });
+    expect(within(results).getByText("SYNTHETIC, S0002")).toBeInTheDocument();
+    expect(within(results).queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
+    expect(within(results).getByText("Late")).toBeInTheDocument();
+
+    await userEvent.click(within(results).getByRole("button", { name: "SYNTHETIC, S0002" }));
+    expect(await screen.findByText("Overdue in the latest iPhone case list")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Doctors" }));
+    expect(await screen.findByRole("heading", { name: "Doctors" })).toBeInTheDocument();
+    expect(screen.getAllByText("2 iPhone overdue").length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 assigned synced active row; 1 unavailable/i)).toBeInTheDocument();
+    const gammaDoctor = screen.getByRole("button", { name: /Synthetic Provider Gamma/i });
+    expect(within(gammaDoctor).getByText("1 overdue")).toBeInTheDocument();
   });
 
   it("opens synced patients from the dashboard patient count", async () => {
@@ -4644,9 +4725,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Synthetic Provider Alpha").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Synthetic Provider Beta").length).toBeGreaterThan(0);
     expect(screen.getAllByText("1 open").length).toBeGreaterThan(0);
-    expect(screen.getByText("Web overdue candidates")).toBeInTheDocument();
-    expect(screen.getByText("Browser-local rule")).toBeInTheDocument();
-    expect(screen.getAllByText(/web candidates/i).length).toBeGreaterThan(0);
+    expect(screen.getByText("Web overdue estimates")).toBeInTheDocument();
+    expect(screen.getByText("Adaptive product-aware calculation")).toBeInTheDocument();
+    expect(screen.getAllByText(/web estimates/i).length).toBeGreaterThan(0);
 
     await userEvent.click(screen.getByRole("button", { name: /Synthetic Provider Beta/i }));
     const selectedDoctor = screen.getByRole("heading", { name: "Synthetic Provider Beta" }).closest("section");

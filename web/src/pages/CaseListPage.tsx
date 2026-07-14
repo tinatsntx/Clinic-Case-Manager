@@ -5,10 +5,10 @@ import { CaseTable } from "../components/CaseTable";
 import { ScanReceiveButton } from "../components/ScanReceiveButton";
 import { StatusPill } from "../components/StatusPill";
 import { WalkoverBatchPanel } from "../components/WalkoverBatchPanel";
-import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, isQueuedWalkover, statusDisplayLabel } from "../domain/cdlCaseMetrics";
-import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isQueuedWalkover, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { isResolvedOverdueCase, type CurrentOverdueResolution, type CurrentOverdueSourceMode } from "../domain/cdlOverdueSource";
 import type { CaseRouteFilter } from "../routes/routes";
-import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, Session } from "../types";
+import type { CDLCaseSyncEnvelope, Session } from "../types";
 
 type QuickFilter = CaseRouteFilter;
 type SortMode = "updated" | "due";
@@ -22,11 +22,11 @@ function isSameLocalDay(value: string | null, now: Date = new Date()): boolean {
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
-function quickFilterLabel(filter: QuickFilter, hasIphoneSnapshot = false): string {
+function quickFilterLabel(filter: QuickFilter, overdueMode: CurrentOverdueSourceMode): string {
   const labels: Record<QuickFilter, string> = {
     attention: "Attention",
     open: "Open",
-    overdue: hasIphoneSnapshot ? "Web overdue candidates" : "Overdue",
+    overdue: overdueMode === "iphone_count_only" ? "Web overdue estimates" : "Overdue",
     review: "Review",
     "at-cdl": "At CDL",
     "due-today": "Due today",
@@ -36,10 +36,10 @@ function quickFilterLabel(filter: QuickFilter, hasIphoneSnapshot = false): strin
   return labels[filter];
 }
 
-function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter, turnaroundSettings: CdlTurnaroundRuleSettings): boolean {
-  if (quickFilter === "attention") return hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings);
+function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter, currentOverdue: CurrentOverdueResolution): boolean {
+  if (quickFilter === "attention") return hasCdlQualityIssues(item) || isResolvedOverdueCase(item, currentOverdue);
   if (quickFilter === "open") return isOpenCdlCase(item);
-  if (quickFilter === "overdue") return isOverdueAtCdl(item, new Date(), turnaroundSettings);
+  if (quickFilter === "overdue") return isResolvedOverdueCase(item, currentOverdue);
   if (quickFilter === "review") return hasCdlQualityIssues(item);
   if (quickFilter === "at-cdl") return isOpenCdlCase(item) && isAtCdlCase(item);
   if (quickFilter === "due-today") return isOpenCdlCase(item) && isSameLocalDay(item.record.requestedReturnDate);
@@ -75,32 +75,30 @@ function filterTone(count: number, filter: QuickFilter): "neutral" | "good" | "w
 
 export function CaseListPage({
   cases,
-  turnaroundSettings,
+  currentOverdue,
   initialQuickFilter,
   onOpenCase,
   canEdit,
   apiClient,
   session,
   onRefresh,
-  iphoneDashboardSnapshot = null
 }: {
   cases: CDLCaseSyncEnvelope[];
-  turnaroundSettings: CdlTurnaroundRuleSettings;
+  currentOverdue: CurrentOverdueResolution;
   initialQuickFilter?: CaseRouteFilter;
   onOpenCase: (id: string) => void;
   canEdit?: boolean;
   apiClient?: ApiClient;
   session?: Session | null;
   onRefresh?: () => void;
-  iphoneDashboardSnapshot?: IPhoneDashboardSnapshot | null;
 }) {
   const [query, setQuery] = useState("");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>(initialQuickFilter ?? "attention");
   const [statusFilter, setStatusFilter] = useState("all");
   const [providerFilter, setProviderFilter] = useState("all");
   const [sortMode, setSortMode] = useState<SortMode>("updated");
-  const phoneOverdueCount = iphoneDashboardSnapshot?.counts.overdueCases ?? null;
-  const hasIphoneSnapshot = phoneOverdueCount !== null;
+  const phoneOverdueCount = currentOverdue.phoneCount;
+  const overdueMode = currentOverdue.mode;
 
   useEffect(() => {
     if (initialQuickFilter) {
@@ -124,23 +122,23 @@ export function CaseListPage({
     () =>
       quickFilters.reduce(
         (counts, filter) => {
-          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter, turnaroundSettings)).length;
+          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter, currentOverdue)).length;
           return counts;
         },
         {} as Record<QuickFilter, number>
       ),
-    [refinedCases, turnaroundSettings]
+    [currentOverdue, refinedCases]
   );
   const filteredCases = useMemo(() => {
     return refinedCases
-      .filter((item) => hasSearch || matchesQuickFilter(item, quickFilter, turnaroundSettings))
+      .filter((item) => hasSearch || matchesQuickFilter(item, quickFilter, currentOverdue))
       .sort((a, b) => {
         if (sortMode === "due") {
           return (a.record.requestedReturnDate ?? "9999").localeCompare(b.record.requestedReturnDate ?? "9999");
         }
         return b.sync.updatedAt.localeCompare(a.sync.updatedAt);
       });
-  }, [hasSearch, quickFilter, refinedCases, sortMode, turnaroundSettings]);
+  }, [currentOverdue, hasSearch, quickFilter, refinedCases, sortMode]);
   const queueSummaryCards = [
     {
       label: "Active",
@@ -151,11 +149,16 @@ export function CaseListPage({
       icon: <Package size={18} />
     },
     {
-      label: hasIphoneSnapshot ? "Web candidates" : "Overdue",
-      ariaLabel: hasIphoneSnapshot ? "Show web overdue candidates" : "Show overdue cases",
+      label: overdueMode === "iphone_exact" ? "Overdue" : overdueMode === "iphone_count_only" ? "Web estimates" : "Overdue",
+      ariaLabel: overdueMode === "iphone_count_only" ? "Show web overdue estimates" : "Show overdue cases",
       filter: "overdue" as QuickFilter,
-      count: queueCounts.overdue,
-      note: phoneOverdueCount !== null ? `iPhone overdue: ${phoneOverdueCount}` : "Web estimate",
+      count: overdueMode === "iphone_exact" ? currentOverdue.headlineCount : queueCounts.overdue,
+      note:
+        overdueMode === "iphone_exact"
+          ? `${currentOverdue.rows.length} synced active ${currentOverdue.rows.length === 1 ? "row" : "rows"}`
+          : phoneOverdueCount !== null
+            ? `iPhone count only: ${phoneOverdueCount}`
+            : "Adaptive web estimate",
       icon: <AlertTriangle size={18} />
     },
     {
@@ -186,25 +189,37 @@ export function CaseListPage({
         <div>
           <h1>CDL Cases</h1>
           <p>
-            {hasSearch ? "Search results" : `${quickFilterLabel(quickFilter, hasIphoneSnapshot)} queue`} - {filteredCases.length} cases in view
+            {hasSearch ? "Search results" : `${quickFilterLabel(quickFilter, overdueMode)} queue`} - {filteredCases.length} cases in view
           </p>
         </div>
         <div className="status-cluster">
-          <StatusPill tone={filterTone(phoneOverdueCount ?? queueCounts.overdue, "overdue")}>
-            {phoneOverdueCount !== null ? `${phoneOverdueCount} iPhone overdue` : `${queueCounts.overdue} web overdue estimate`}
+          <StatusPill tone={filterTone(currentOverdue.headlineCount, "overdue")}>
+            {overdueMode === "iphone_exact"
+              ? `${currentOverdue.headlineCount} iPhone overdue`
+              : phoneOverdueCount !== null
+                ? `${phoneOverdueCount} iPhone count only`
+                : `${queueCounts.overdue} web overdue estimate`}
           </StatusPill>
           <StatusPill tone={filterTone(queueCounts.review, "review")}>{`${queueCounts.review} review`}</StatusPill>
           <StatusPill tone={filterTone(queueCounts.open, "open")}>{`${queueCounts.open} active`}</StatusPill>
         </div>
       </header>
-      {quickFilter === "overdue" && phoneOverdueCount !== null && phoneOverdueCount !== queueCounts.overdue ? (
+      {quickFilter === "overdue" && overdueMode === "iphone_exact" && (currentOverdue.unavailableCount > 0 || !currentOverdue.countInvariantMatches) ? (
         <div className="conflict-panel" role="status">
           <AlertTriangle size={18} />
           <span>
-            <strong>Overdue sources differ:</strong> the latest iPhone snapshot reports {phoneOverdueCount} overdue
-            {phoneOverdueCount === 1 ? " case" : " cases"}. This table shows {queueCounts.overdue} synced-row
-            {queueCounts.overdue === 1 ? " candidate" : " candidates"} under the web&apos;s local rule. The snapshot is
-            count-only, so the exact iPhone cases are not available in this web list.
+            <strong>Overdue sync incomplete:</strong> the iPhone supplied {currentOverdue.headlineCount} exact overdue case
+            {currentOverdue.headlineCount === 1 ? "" : "s"}; {currentOverdue.rows.length} {currentOverdue.rows.length === 1 ? "row remains" : "rows remain"} active in this web refresh
+            {currentOverdue.missingCount ? `, ${currentOverdue.missingCount} ${currentOverdue.missingCount === 1 ? "case is" : "cases are"} missing` : ""}
+            {currentOverdue.noLongerOpenCount ? `, and ${currentOverdue.noLongerOpenCount} ${currentOverdue.noLongerOpenCount === 1 ? "case is" : "cases are"} no longer open` : ""}.
+            {!currentOverdue.countInvariantMatches ? " The snapshot count does not match its case list." : ""}
+          </span>
+        </div>
+      ) : quickFilter === "overdue" && overdueMode === "iphone_count_only" ? (
+        <div className="conflict-panel" role="status">
+          <AlertTriangle size={18} />
+          <span>
+            <strong>Legacy iPhone snapshot:</strong> the phone reports {phoneOverdueCount} overdue {phoneOverdueCount === 1 ? "case" : "cases"}, but this older snapshot has no case IDs. The {queueCounts.overdue} web {queueCounts.overdue === 1 ? "estimate is" : "estimates are"} shown separately and are not claimed as the same cases.
           </span>
         </div>
       ) : null}
@@ -264,9 +279,9 @@ export function CaseListPage({
               type="button"
               className={quickFilter === filter ? "active" : ""}
               onClick={() => setQuickFilter(filter)}
-              aria-label={quickFilterLabel(filter, hasIphoneSnapshot)}
+              aria-label={quickFilterLabel(filter, overdueMode)}
             >
-              <span className="segment-label">{quickFilterLabel(filter, hasIphoneSnapshot)}</span>
+              <span className="segment-label">{quickFilterLabel(filter, overdueMode)}</span>
               <span className="segment-count" aria-hidden="true">
                 {queueCounts[filter]}
               </span>
@@ -281,12 +296,12 @@ export function CaseListPage({
             {resultSummary}
           </span>
           <small>
-            {hasSearch ? "Search ignores queue tabs" : `${quickFilterLabel(quickFilter, hasIphoneSnapshot)} queue`},{" "}
+            {hasSearch ? "Search ignores queue tabs" : `${quickFilterLabel(quickFilter, overdueMode)} queue`},{" "}
             {sortMode === "due" ? "due date first" : "newest update first"}
           </small>
         </div>
         {filteredCases.length ? (
-          <CaseTable cases={filteredCases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
+          <CaseTable cases={filteredCases} currentOverdue={currentOverdue} onOpen={onOpenCase} />
         ) : (
           <div className="empty-state empty-state-action">
             <strong>No cases match this view.</strong>

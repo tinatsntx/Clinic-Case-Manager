@@ -98,6 +98,16 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   async saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot): Promise<StoredIPhoneDashboardSnapshot> {
+    const existing = this.iphoneDashboardSnapshot;
+    if (existing) {
+      const upgradesContract = snapshot.schemaVersion > existing.schemaVersion;
+      const sameContractIsCurrent =
+        snapshot.schemaVersion === existing.schemaVersion &&
+        Date.parse(snapshot.capturedAt) >= Date.parse(existing.capturedAt);
+      if (!upgradesContract && !sameContractIsCurrent) {
+        return clone(existing);
+      }
+    }
     const copy = clone(snapshot);
     this.iphoneDashboardSnapshot = copy;
     return clone(copy);

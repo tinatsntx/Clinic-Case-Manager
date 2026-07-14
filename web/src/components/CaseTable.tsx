@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { StatusPill } from "./StatusPill";
 import { hasCdlQualityIssues, isOverdueAtCdl, normalizedStatus, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import { defaultCdlTurnaroundRuleSettings, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
@@ -34,10 +35,14 @@ function workSummary(item: CDLCaseSyncEnvelope): string {
 export function CaseTable({
   cases,
   turnaroundSettings = defaultCdlTurnaroundRuleSettings(),
+  comparisonCases = cases,
+  currentOverdue,
   onOpen
 }: {
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings?: CdlTurnaroundRuleSettings;
+  comparisonCases?: CDLCaseSyncEnvelope[];
+  currentOverdue?: CurrentOverdueResolution;
   onOpen: (id: string) => void;
 }) {
   return (
@@ -58,7 +63,9 @@ export function CaseTable({
         <tbody>
           {cases.map((item) => {
             const qualityIssue = hasCdlQualityIssues(item);
-            const overdue = isOverdueAtCdl(item, new Date(), turnaroundSettings);
+            const overdue = currentOverdue
+              ? isResolvedOverdueCase(item, currentOverdue)
+              : isOverdueAtCdl(item, new Date(), turnaroundSettings, comparisonCases);
             return (
               <tr key={item.record.id} className={qualityIssue || overdue ? "case-row--attention" : undefined}>
                 <td data-label="Patient">
@@ -77,7 +84,7 @@ export function CaseTable({
                 </td>
                 <td data-label="Due" className="due-cell">
                   <span>{formatDate(item.record.requestedReturnDate)}</span>
-                  {overdue ? <StatusPill tone="danger">Late</StatusPill> : null}
+                  {overdue ? <StatusPill tone="danger">{currentOverdue?.mode === "iphone_exact" ? "Late" : "Web late estimate"}</StatusPill> : null}
                 </td>
                 <td data-label="Updated">{formatDate(item.sync.updatedAt)}</td>
                 <td data-label="Sync">

@@ -6,7 +6,9 @@ enum WebCDLDashboardSnapshotService {
     static func makeSnapshot(
         in context: ModelContext,
         deviceId: String?,
-        capturedAt: Date = Date()
+        capturedAt: Date = Date(),
+        calendar: Calendar = .current,
+        turnaroundPolicy: CDLTurnaroundPolicyService = .shared
     ) throws -> WebCDLDashboardSnapshotRequest {
         let patients = try context.fetch(FetchDescriptor<Patient>())
         let tasks = try context.fetch(FetchDescriptor<TaskItem>())
@@ -20,10 +22,18 @@ enum WebCDLDashboardSnapshotService {
             return Calendar.current.isDateInToday(due)
         }
         let openCDLCases = cdlCases.filter(\.isOpenForDashboard)
-        let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cdlCases)
+        let turnaroundContext = turnaroundPolicy.evaluationContext(comparisonRows: cdlCases)
         let overdueCDLCases = cdlCases.filter {
-            CDLTurnaroundPolicyService.shared.isOverdueAtCDL($0, evaluationContext: turnaroundContext)
+            turnaroundPolicy.isOverdueAtCDL(
+                $0,
+                asOf: capturedAt,
+                calendar: calendar,
+                evaluationContext: turnaroundContext
+            )
         }
+        let overdueCaseStableIds = overdueCDLCases
+            .map { $0.id.uuidString.lowercased() }
+            .sorted()
         let reviewQueueCases = cdlCases.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }
         let openLabRows = labRows.filter { $0.isOpen && !$0.isArchived }
         let overdueLabRows = openLabRows.filter { $0.isOverdue() }
@@ -40,14 +50,19 @@ enum WebCDLDashboardSnapshotService {
                 openTasks: openTasks.count,
                 dueTodayTasks: dueTodayTasks.count,
                 casesOpen: openCDLCases.count,
-                overdueCases: overdueCDLCases.count,
+                overdueCases: overdueCaseStableIds.count,
                 reviewQueue: reviewQueueCases.count,
                 inHouseLab: openLabRows.count,
                 overdueLab: overdueLabRows.count,
-                reports: overdueCDLCases.count + overdueLabRows.count,
+                reports: overdueCaseStableIds.count + overdueLabRows.count,
                 equipmentDue: dueReminders.filter { $0.state == .dueNow }.count,
                 equipmentDueSoon: dueReminders.filter { $0.state == .dueSoon }.count,
                 assetDataMissing: operationalMissingMetadataAssets.count
+            ),
+            overdue: WebCDLDashboardSnapshotOverdue(
+                policyVersion: WebCDLDashboardSnapshotOverdue.currentPolicyVersion,
+                timeZone: calendar.timeZone.identifier,
+                caseStableIds: overdueCaseStableIds
             )
         )
     }
@@ -62,6 +77,10 @@ enum WebCDLDashboardSnapshotService {
             return
         }
         let snapshot = try makeSnapshot(in: context, deviceId: deviceId, capturedAt: capturedAt)
-        _ = try await dashboardClient.putDashboardSnapshot(snapshot)
+        do {
+            _ = try await dashboardClient.putDashboardSnapshot(snapshot)
+        } catch WebCDLDashboardSnapshotUploadError.unsupportedContract {
+            _ = try await dashboardClient.putDashboardSnapshot(snapshot.legacyCountOnlyFallback())
+        }
     }
 }

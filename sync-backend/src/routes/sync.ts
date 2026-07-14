@@ -32,26 +32,64 @@ export function registerSyncRoutes(
   const requireOperator = requireRole(config, "operator");
 
   const dashboardCountSchema = z.number().int().min(0).max(1_000_000);
-  const iphoneDashboardSnapshotSchema = z.object({
+  const dashboardCountsSchema = z.object({
+    patients: dashboardCountSchema,
+    openTasks: dashboardCountSchema,
+    dueTodayTasks: dashboardCountSchema,
+    casesOpen: dashboardCountSchema,
+    overdueCases: dashboardCountSchema,
+    reviewQueue: dashboardCountSchema,
+    inHouseLab: dashboardCountSchema,
+    overdueLab: dashboardCountSchema,
+    reports: dashboardCountSchema,
+    equipmentDue: dashboardCountSchema,
+    equipmentDueSoon: dashboardCountSchema,
+    assetDataMissing: dashboardCountSchema
+  }).strict();
+  const iphoneDashboardSnapshotBaseSchema = z.object({
     source: z.literal("iphone_dashboard"),
-    schemaVersion: z.literal(1),
     capturedAt: z.string().datetime({ offset: true }),
     deviceId: z.string().trim().min(1).max(120).nullable().optional(),
-    counts: z.object({
-      patients: dashboardCountSchema,
-      openTasks: dashboardCountSchema,
-      dueTodayTasks: dashboardCountSchema,
-      casesOpen: dashboardCountSchema,
-      overdueCases: dashboardCountSchema,
-      reviewQueue: dashboardCountSchema,
-      inHouseLab: dashboardCountSchema,
-      overdueLab: dashboardCountSchema,
-      reports: dashboardCountSchema,
-      equipmentDue: dashboardCountSchema,
-      equipmentDueSoon: dashboardCountSchema,
-      assetDataMissing: dashboardCountSchema
+    counts: dashboardCountsSchema
+  });
+  const iphoneDashboardSnapshotV1Schema = iphoneDashboardSnapshotBaseSchema.extend({
+    schemaVersion: z.literal(1)
+  }).strict();
+  const iphoneDashboardSnapshotV2Schema = iphoneDashboardSnapshotBaseSchema.extend({
+    schemaVersion: z.literal(2),
+    overdue: z.object({
+      policyVersion: z.literal("ios_cdl_turnaround_v1"),
+      timeZone: z.string().trim().min(1).max(120).refine((timeZone) => {
+        try {
+          new Intl.DateTimeFormat("en-US", { timeZone }).format();
+          return true;
+        } catch {
+          return false;
+        }
+      }, "Expected an IANA time zone."),
+      caseStableIds: z.array(z.string().uuid().transform((stableId) => stableId.toLowerCase())).max(100_000)
     }).strict()
   }).strict();
+  const iphoneDashboardSnapshotSchema = z
+    .discriminatedUnion("schemaVersion", [iphoneDashboardSnapshotV1Schema, iphoneDashboardSnapshotV2Schema])
+    .superRefine((snapshot, context) => {
+      if (snapshot.schemaVersion !== 2) return;
+      const normalized = snapshot.overdue.caseStableIds.map((stableId) => stableId.toLowerCase());
+      if (new Set(normalized).size !== normalized.length) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["overdue", "caseStableIds"],
+          message: "Overdue case stable IDs must be unique."
+        });
+      }
+      if (snapshot.counts.overdueCases !== normalized.length) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["overdue", "caseStableIds"],
+          message: "Overdue case stable IDs must match the overdue count."
+        });
+      }
+    });
 
   async function authorize(request: FastifyRequest, reply: FastifyReply, minimumRole: "viewer" | "operator"): Promise<boolean> {
     await (minimumRole === "viewer" ? requireViewer : requireOperator)(request, reply);
@@ -115,17 +153,27 @@ export function registerSyncRoutes(
 
     try {
       const parsed = iphoneDashboardSnapshotSchema.parse(request.body);
-      return reply.send({
-        snapshot: await syncService.saveIPhoneDashboardSnapshot(
-          {
+      const snapshotInput = parsed.schemaVersion === 2
+        ? {
             source: parsed.source,
-            schemaVersion: parsed.schemaVersion,
+            schemaVersion: 2 as const,
+            capturedAt: parsed.capturedAt,
+            deviceId: parsed.deviceId ?? null,
+            counts: parsed.counts,
+            overdue: {
+              ...parsed.overdue,
+              caseStableIds: [...parsed.overdue.caseStableIds].sort()
+            }
+          }
+        : {
+            source: parsed.source,
+            schemaVersion: 1 as const,
             capturedAt: parsed.capturedAt,
             deviceId: parsed.deviceId ?? null,
             counts: parsed.counts
-          },
-          request.actor!
-        )
+          };
+      return reply.send({
+        snapshot: await syncService.saveIPhoneDashboardSnapshot(snapshotInput, request.actor!)
       });
     } catch (error) {
       return handleSyncError(error, reply);

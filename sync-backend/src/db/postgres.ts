@@ -1,5 +1,11 @@
 import { Pool } from "pg";
-import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../types";
+import type {
+  AuditEvent,
+  CDLCaseSyncEnvelope,
+  IPhoneDashboardCounts,
+  IPhoneDashboardOverdueDetails,
+  StoredIPhoneDashboardSnapshot
+} from "../types";
 import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { PendingReviewBatch, PendingReviewItem, PendingReviewResolutionRequest } from "../validation/pendingReview";
@@ -251,16 +257,33 @@ function dashboardCountsJson(value: unknown): IPhoneDashboardCounts {
   throw new Error("Invalid iPhone dashboard counts row");
 }
 
+function dashboardOverdueDetailsJson(value: unknown): IPhoneDashboardOverdueDetails | null {
+  if (value === null || value === undefined) return null;
+  if (value && typeof value === "object") {
+    return value as IPhoneDashboardOverdueDetails;
+  }
+  if (typeof value === "string") {
+    return JSON.parse(value) as IPhoneDashboardOverdueDetails;
+  }
+  throw new Error("Invalid iPhone dashboard overdue details row");
+}
+
 function rowToIPhoneDashboardSnapshot(row: CaseRow): StoredIPhoneDashboardSnapshot {
-  return {
+  const schemaVersion = Number(row.schema_version) === 2 ? 2 : 1;
+  const base = {
     source: "iphone_dashboard",
-    schemaVersion: 1,
     capturedAt: new Date(row.captured_at as string).toISOString(),
     deviceId: (row.device_id as string | null) ?? null,
     counts: dashboardCountsJson(row.counts),
     updatedAt: new Date(row.updated_at as string).toISOString(),
     updatedByActorId: String(row.updated_by_actor_id)
-  };
+  } as const;
+  if (schemaVersion === 2) {
+    const overdue = dashboardOverdueDetailsJson(row.overdue_details);
+    if (!overdue) throw new Error("Missing iPhone dashboard overdue details row");
+    return { ...base, schemaVersion: 2, overdue };
+  }
+  return { ...base, schemaVersion: 1 };
 }
 
 // ─── Doctor-Contact column list ───────────────────────────────────────────────
@@ -918,9 +941,9 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   async saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot): Promise<StoredIPhoneDashboardSnapshot> {
     const result = await this.pool.query(
       `INSERT INTO iphone_dashboard_snapshots (
-        id, source, schema_version, captured_at, device_id, counts, updated_at, updated_by_actor_id
+        id, source, schema_version, captured_at, device_id, counts, overdue_details, updated_at, updated_by_actor_id
       ) VALUES (
-        true, $1, $2, $3, $4, $5, $6, $7
+        true, $1, $2, $3, $4, $5, $6, $7, $8
       )
       ON CONFLICT (id) DO UPDATE SET
         source = EXCLUDED.source,
@@ -928,8 +951,14 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         captured_at = EXCLUDED.captured_at,
         device_id = EXCLUDED.device_id,
         counts = EXCLUDED.counts,
+        overdue_details = EXCLUDED.overdue_details,
         updated_at = EXCLUDED.updated_at,
         updated_by_actor_id = EXCLUDED.updated_by_actor_id
+      WHERE iphone_dashboard_snapshots.schema_version < EXCLUDED.schema_version
+         OR (
+           iphone_dashboard_snapshots.schema_version = EXCLUDED.schema_version
+           AND iphone_dashboard_snapshots.captured_at <= EXCLUDED.captured_at
+         )
       RETURNING *`,
       [
         snapshot.source,
@@ -937,11 +966,15 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         snapshot.capturedAt,
         snapshot.deviceId,
         JSON.stringify(snapshot.counts),
+        snapshot.schemaVersion === 2 ? JSON.stringify(snapshot.overdue) : null,
         snapshot.updatedAt,
         snapshot.updatedByActorId
       ]
     );
-    return rowToIPhoneDashboardSnapshot(result.rows[0]);
+    if (result.rows[0]) return rowToIPhoneDashboardSnapshot(result.rows[0]);
+    const current = await this.getIPhoneDashboardSnapshot();
+    if (!current) throw new Error("iPhone dashboard snapshot write returned no current row");
+    return current;
   }
 
   async createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord> {

@@ -68,12 +68,14 @@ describe("CDL case metrics", () => {
     expect(isOpenCdlCase(makeCase({ status: "completed" }))).toBe(false);
   });
 
-  it("only counts at-CDL cases as overdue", () => {
+  it("matches the iPhone awaiting-CDL-return rule", () => {
     const now = new Date(2026, 5, 17, 12);
 
     expect(isOverdueAtCdl(makeCase({ status: "at-CDL", requestedReturnDate: "2026-06-01T20:00:00.000Z" }), now)).toBe(true);
-    expect(isOverdueAtCdl(makeCase({ status: "intake", requestedReturnDate: "2026-06-01T20:00:00.000Z" }), now)).toBe(false);
-    expect(isOverdueAtCdl(makeCase({ status: "rework", requestedReturnDate: "2026-06-01T20:00:00.000Z" }), now)).toBe(false);
+    expect(isOverdueAtCdl(makeCase({ status: "intake", direction: "Outgoing" }), now)).toBe(true);
+    expect(isOverdueAtCdl(makeCase({ status: "intake", direction: "Incoming" }), now)).toBe(false);
+    expect(isOverdueAtCdl(makeCase({ status: "rework", direction: "Incoming" }), now)).toBe(false);
+    expect(isOverdueAtCdl(makeCase({ status: "completed", direction: "Outgoing" }), now)).toBe(false);
   });
 
   it("does not count received cases as overdue", () => {
@@ -88,6 +90,13 @@ describe("CDL case metrics", () => {
         now
       )
     ).toBe(false);
+  });
+
+  it("keeps a future receipt in historical as-of calculations", () => {
+    const item = makeCase({ receivedFromCdlAt: "2026-06-18T14:00:00.000Z" });
+
+    expect(isOverdueAtCdl(item, new Date(2026, 5, 17, 12))).toBe(true);
+    expect(isOverdueAtCdl(item, new Date(2026, 5, 18, 15))).toBe(false);
   });
 
   it("does not use requested return dates as the overdue rule", () => {

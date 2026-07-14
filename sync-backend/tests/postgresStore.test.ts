@@ -15,6 +15,7 @@ import type { PendingReviewBatch } from "../src/validation/pendingReview";
 import type { PatientEnvelope } from "../src/validation/patient";
 import type { TaskItemEnvelope } from "../src/validation/taskItem";
 import type { OperationalAssetEnvelope } from "../src/validation/operationalAsset";
+import type { IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../src/types";
 
 class CapturingPool implements QueryablePool {
   readonly queries: { text: string; values?: unknown[] }[] = [];
@@ -27,12 +28,60 @@ class CapturingPool implements QueryablePool {
   async end(): Promise<void> {}
 }
 
+class ScriptedPool implements QueryablePool {
+  readonly queries: { text: string; values?: unknown[] }[] = [];
+
+  constructor(private readonly results: Record<string, unknown>[][]) {}
+
+  async query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    this.queries.push({ text, values });
+    return { rows: this.results.shift() ?? [] };
+  }
+
+  async end(): Promise<void> {}
+}
+
 function uuid(number: number): string {
   return `00000000-0000-0000-0000-${number.toString().padStart(12, "0")}`;
 }
 
 function iso(minutes: number): string {
   return new Date(Date.UTC(2026, 5, 8, 13, minutes, 0)).toISOString();
+}
+
+function dashboardCounts(overdueCases = 1): IPhoneDashboardCounts {
+  return {
+    patients: 3,
+    openTasks: 2,
+    dueTodayTasks: 1,
+    casesOpen: 4,
+    overdueCases,
+    reviewQueue: 0,
+    inHouseLab: 1,
+    overdueLab: 0,
+    reports: 2,
+    equipmentDue: 0,
+    equipmentDueSoon: 1,
+    assetDataMissing: 0
+  };
+}
+
+function dashboardSnapshotRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    source: "iphone_dashboard",
+    schema_version: 2,
+    captured_at: iso(20),
+    device_id: "synthetic-iphone",
+    counts: dashboardCounts(),
+    overdue_details: {
+      policyVersion: "ios_cdl_turnaround_v1",
+      timeZone: "America/Chicago",
+      caseStableIds: ["00000000-0000-4000-8000-000000000001"]
+    },
+    updated_at: iso(21),
+    updated_by_actor_id: "synthetic-actor",
+    ...overrides
+  };
 }
 
 function labEnvelope(overrides: Partial<LabWorkLogEnvelope> = {}): LabWorkLogEnvelope {
@@ -243,6 +292,76 @@ describe("PostgresCaseStore compare-and-swap writes", () => {
     expect(pool.queries[1].text).not.toContain("SELECT *");
     expect(pool.queries[1].text).toContain("WHERE updated_at > $1 OR deleted_at > $1");
     expect(pool.queries[1].values).toEqual([iso(30)]);
+  });
+});
+
+describe("PostgresCaseStore iPhone dashboard snapshots", () => {
+  it("persists and round-trips authoritative v2 overdue details", async () => {
+    const row = dashboardSnapshotRow();
+    const pool = new ScriptedPool([[row]]);
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+    const snapshot: StoredIPhoneDashboardSnapshot = {
+      source: "iphone_dashboard",
+      schemaVersion: 2,
+      capturedAt: iso(20),
+      deviceId: "synthetic-iphone",
+      counts: dashboardCounts(),
+      overdue: {
+        policyVersion: "ios_cdl_turnaround_v1",
+        timeZone: "America/Chicago",
+        caseStableIds: ["00000000-0000-4000-8000-000000000001"]
+      },
+      updatedAt: iso(21),
+      updatedByActorId: "synthetic-actor"
+    };
+
+    const saved = await store.saveIPhoneDashboardSnapshot(snapshot);
+
+    expect(saved).toEqual(snapshot);
+    expect(pool.queries).toHaveLength(1);
+    expect(pool.queries[0].text).toContain("overdue_details");
+    expect(pool.queries[0].text).toContain("iphone_dashboard_snapshots.schema_version < EXCLUDED.schema_version");
+    expect(pool.queries[0].text).toContain("iphone_dashboard_snapshots.captured_at <= EXCLUDED.captured_at");
+    expect(pool.queries[0].values?.[5]).toBe(JSON.stringify(snapshot.overdue));
+  });
+
+  it("returns the current v2 row when an older v1 write loses the atomic upsert", async () => {
+    const currentRow = dashboardSnapshotRow();
+    const pool = new ScriptedPool([[], [currentRow]]);
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+    const staleV1: StoredIPhoneDashboardSnapshot = {
+      source: "iphone_dashboard",
+      schemaVersion: 1,
+      capturedAt: iso(30),
+      deviceId: "old-client",
+      counts: dashboardCounts(48),
+      updatedAt: iso(31),
+      updatedByActorId: "synthetic-actor"
+    };
+
+    const saved = await store.saveIPhoneDashboardSnapshot(staleV1);
+
+    expect(saved.schemaVersion).toBe(2);
+    expect(saved).toHaveProperty("overdue.caseStableIds", ["00000000-0000-4000-8000-000000000001"]);
+    expect(pool.queries).toHaveLength(2);
+    expect(pool.queries[0].values?.[5]).toBeNull();
+    expect(pool.queries[1].text).toContain("SELECT * FROM iphone_dashboard_snapshots WHERE id = true");
+  });
+
+  it("keeps legacy v1 reads free of a misleading overdue field", async () => {
+    const pool = new ScriptedPool([[
+      dashboardSnapshotRow({
+        schema_version: 1,
+        counts: dashboardCounts(8),
+        overdue_details: null
+      })
+    ]]);
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+
+    const snapshot = await store.getIPhoneDashboardSnapshot();
+
+    expect(snapshot?.schemaVersion).toBe(1);
+    expect(snapshot).not.toHaveProperty("overdue");
   });
 });
 

@@ -150,15 +150,32 @@ export interface IPhoneDashboardCounts {
   assetDataMissing: number;
 }
 
-export interface IPhoneDashboardSnapshot {
+export interface IPhoneDashboardOverdueDetails {
+  policyVersion: string;
+  timeZone: string;
+  caseStableIds: string[];
+}
+
+interface IPhoneDashboardSnapshotBase {
   source: "iphone_dashboard";
-  schemaVersion: 1;
   capturedAt: string;
   deviceId: string | null;
   counts: IPhoneDashboardCounts;
 }
 
-export interface StoredIPhoneDashboardSnapshot extends IPhoneDashboardSnapshot {
+export interface IPhoneDashboardSnapshotV1 extends IPhoneDashboardSnapshotBase {
+  schemaVersion: 1;
+  overdue?: null;
+}
+
+export interface IPhoneDashboardSnapshotV2 extends IPhoneDashboardSnapshotBase {
+  schemaVersion: 2;
+  overdue: IPhoneDashboardOverdueDetails;
+}
+
+export type IPhoneDashboardSnapshot = IPhoneDashboardSnapshotV1 | IPhoneDashboardSnapshotV2;
+
+export type StoredIPhoneDashboardSnapshot = IPhoneDashboardSnapshot & {
   updatedAt: string;
   updatedByActorId: string;
-}
+};

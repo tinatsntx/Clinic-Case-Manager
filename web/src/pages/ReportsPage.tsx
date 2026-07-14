@@ -149,7 +149,7 @@ function buildReport(
   const completedToday = doctorCases.filter((item) => completedOnReportDate(item, reportDate));
   const reworkReceivedToday = receivedToday.filter((item) => item.record.status === "rework" && !completedOnReportDate(item, reportDate));
   const atCdl = doctorCases.filter(isAtCdl).sort(sortByDueThenUpdated);
-  const lateCandidates = atCdl.filter((item) => isOverdueAtCdl(item, asOf, turnaroundSettings));
+  const lateCandidates = atCdl.filter((item) => isOverdueAtCdl(item, asOf, turnaroundSettings, cases));
   const followUpHolds = lateCandidates.filter((item) => isCdlFollowUpOnHold(item, asOf));
   const lateCases = lateCandidates.filter((item) => !isCdlFollowUpOnHold(item, asOf));
   const lines = [
@@ -204,7 +204,7 @@ function buildCdlLateRequestReport(
 ): CdlLateRequestReport {
   const asOf = endOfLocalDay(reportDate);
   const lateCandidates = cases
-    .filter((item) => item.sync.deletedAt === null && isCdlLabCase(item) && isOverdueAtCdl(item, asOf, turnaroundSettings))
+    .filter((item) => item.sync.deletedAt === null && isCdlLabCase(item) && isOverdueAtCdl(item, asOf, turnaroundSettings, cases))
     .sort(sortByDueThenUpdated);
   const followUpHolds = lateCandidates.filter((item) => isCdlFollowUpOnHold(item, asOf));
   const lateCases = lateCandidates.filter((item) => !isCdlFollowUpOnHold(item, asOf));
@@ -363,7 +363,7 @@ export function ReportsPage({
       <header className="page-header">
         <div>
           <h1>Reports</h1>
-          <p>Daily doctor case status reports from the synced CDL case list.</p>
+          <p>Daily doctor case status reports from synced CDL rows. Report-date overdue values use the adaptive web calculation.</p>
         </div>
         <div className="status-cluster">
           <StatusPill tone={report.lateCases.length ? "danger" : "good"}>{`${report.lateCases.length} late`}</StatusPill>
@@ -408,7 +408,7 @@ export function ReportsPage({
               onChange={(event) => updateDefaultWorkdays(event.target.value)}
             />
           </label>
-          <p className="muted-note">Cases are late after more than this many workdays since sent to CDL, unless the case type has an override.</p>
+          <p className="muted-note">Historical report calculations use the longer of this rule or completed-case average for the product-aware case type.</p>
         </div>
         <div className="turnaround-rule-list" aria-label="Case type turnaround rules">
           {turnaroundStats.map((stat) => (
@@ -480,7 +480,7 @@ export function ReportsPage({
               <span>{report.atCdl.length} cases</span>
             </div>
             {report.atCdl.length ? (
-              <CaseTable cases={report.atCdl} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
+              <CaseTable cases={report.atCdl} comparisonCases={cases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
             ) : (
               <div className="empty-state">No open CDL cases.</div>
             )}
@@ -529,7 +529,7 @@ export function ReportsPage({
             <span>{cdlLateRequestReport.lateCases.length} cases</span>
           </div>
           {cdlLateRequestReport.lateCases.length ? (
-            <CaseTable cases={cdlLateRequestReport.lateCases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
+            <CaseTable cases={cdlLateRequestReport.lateCases} comparisonCases={cases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
           ) : (
             <div className="empty-state">No late cases are eligible to send to CDL.</div>
           )}
@@ -542,7 +542,7 @@ export function ReportsPage({
           <span>{cdlLateRequestReport.followUpHolds.length} held internally</span>
         </div>
         {cdlLateRequestReport.followUpHolds.length ? (
-          <CaseTable cases={cdlLateRequestReport.followUpHolds} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
+          <CaseTable cases={cdlLateRequestReport.followUpHolds} comparisonCases={cases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
         ) : (
           <div className="empty-state">No CDL follow-up holds are active for this date.</div>
         )}

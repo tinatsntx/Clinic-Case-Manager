@@ -6,10 +6,10 @@ import {
   hasCdlQualityIssues,
   isAtCdlCase,
   isCdlFollowUpOnHold,
-  isOverdueAtCdl,
   nextCdlFollowUpEligibleDate,
   statusDisplayLabel
 } from "../domain/cdlCaseMetrics";
+import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
@@ -179,6 +179,7 @@ export function CaseDetailPage({
   item,
   cases,
   turnaroundSettings,
+  currentOverdue,
   auditEvents,
   auditError,
   onEdit,
@@ -188,6 +189,7 @@ export function CaseDetailPage({
   item: CDLCaseSyncEnvelope;
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
+  currentOverdue: CurrentOverdueResolution;
   auditEvents: AuditEvent[];
   auditError?: string | null;
   onEdit: () => void;
@@ -198,7 +200,7 @@ export function CaseDetailPage({
   const canReceive = canEdit && isAtCdlCase(item) && item.record.receivedFromCdlAt === null;
   const qualityIssue = hasCdlQualityIssues(item);
   const returnFeasibility = requestedReturnFeasibility(item.record, turnaroundSettings, cases);
-  const overdueByRule = isOverdueAtCdl(item, new Date(), turnaroundSettings);
+  const overdueByRule = isResolvedOverdueCase(item, currentOverdue);
   const dueTone = item.record.status === "completed" ? "good" : overdueByRule ? "danger" : returnFeasibility && !returnFeasibility.feasible ? "warn" : "default";
   const followUpEligibleDate = nextCdlFollowUpEligibleDate(item);
   const followUpOnHold = isCdlFollowUpOnHold(item);
@@ -239,7 +241,11 @@ export function CaseDetailPage({
       : overdueByRule
         ? {
             value: "Escalate late case",
-            note: followUpStatus ? followUpStatus.note : "CDL turnaround rule is past due",
+            note: followUpStatus
+              ? followUpStatus.note
+              : currentOverdue.mode === "iphone_exact"
+                ? "Included in the latest iPhone overdue case list"
+                : "Adaptive web turnaround estimate is past due",
             icon: <CalendarClock size={18} />,
             tone: "danger" as const
           }
@@ -321,9 +327,13 @@ export function CaseDetailPage({
           label="Requested return"
           value={formatDate(item.record.requestedReturnDate)}
           note={
-            returnFeasibility && !returnFeasibility.feasible
-              ? `Earliest expected ${formatDate(returnFeasibility.earliestFeasibleDate.toISOString())}`
-              : "Target delivery date"
+            overdueByRule
+              ? currentOverdue.mode === "iphone_exact"
+                ? "Overdue in the latest iPhone case list"
+                : "Overdue by adaptive web estimate"
+              : returnFeasibility && !returnFeasibility.feasible
+                ? `Earliest expected ${formatDate(returnFeasibility.earliestFeasibleDate.toISOString())}`
+                : "Target delivery date"
           }
           icon={<CalendarClock size={18} />}
           tone={dueTone}

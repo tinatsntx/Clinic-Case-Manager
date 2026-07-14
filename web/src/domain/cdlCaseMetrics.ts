@@ -2,7 +2,7 @@ import type { CDLCaseSyncEnvelope } from "../types";
 import { elapsedBusinessDays, nextBusinessDayAfter, nextBusinessDayOnOrAfter, parseDate, startOfLocalDay } from "./businessDays";
 import {
   defaultCdlTurnaroundRuleSettings,
-  turnaroundWorkdaysForCaseType,
+  effectiveTurnaroundWorkdaysForCase,
   type CdlTurnaroundRuleSettings
 } from "./cdlTurnaroundPolicy";
 
@@ -31,20 +31,34 @@ export function isAtCdlCase(item: CDLCaseSyncEnvelope): boolean {
   return status === "at-cdl" || status === "partial-return";
 }
 
+export function isAwaitingCdlReturn(item: CDLCaseSyncEnvelope, asOf: Date): boolean {
+  if (item.sync.deletedAt) return false;
+  const sent = parseDate(item.record.sentToCdlAt);
+  if (!sent || sent.getTime() > asOf.getTime()) return false;
+
+  const received = parseDate(item.record.receivedFromCdlAt);
+  if (received && received.getTime() <= asOf.getTime()) return false;
+
+  const status = normalizedStatus(item);
+  if (status === "completed") return false;
+  const compactStatus = status.replace(/[^a-z]/g, "");
+  if (compactStatus === "atcdl") return true;
+
+  return item.record.direction.trim().toLowerCase() === "outgoing";
+}
+
 export function isOverdueAtCdl(
   item: CDLCaseSyncEnvelope,
   now: Date = new Date(),
-  settings: CdlTurnaroundRuleSettings = defaultCdlTurnaroundRuleSettings()
+  settings: CdlTurnaroundRuleSettings = defaultCdlTurnaroundRuleSettings(),
+  comparisonCases: CDLCaseSyncEnvelope[] = []
 ): boolean {
-  if (!isAtCdlCase(item) || item.sync.deletedAt || item.record.receivedFromCdlAt !== null) {
-    return false;
-  }
-
-  if (item.record.sentToCdlAt === null) {
+  if (item.sync.deletedAt || !isAwaitingCdlReturn(item, now)) {
     return false;
   }
   const sent = parseDate(item.record.sentToCdlAt);
-  return sent ? elapsedBusinessDays(sent, now) > turnaroundWorkdaysForCaseType(item.record.caseType, settings) : false;
+  const effectiveWorkdays = effectiveTurnaroundWorkdaysForCase(item.record, settings, comparisonCases).effectiveWorkdays;
+  return sent ? elapsedBusinessDays(sent, now) > effectiveWorkdays : false;
 }
 
 export function nextCdlFollowUpEligibleDate(item: CDLCaseSyncEnvelope): Date | null {
@@ -72,9 +86,10 @@ export function isCdlFollowUpOnHold(item: CDLCaseSyncEnvelope, now: Date = new D
 export function isLateCdlFollowUpEligible(
   item: CDLCaseSyncEnvelope,
   now: Date = new Date(),
-  settings: CdlTurnaroundRuleSettings = defaultCdlTurnaroundRuleSettings()
+  settings: CdlTurnaroundRuleSettings = defaultCdlTurnaroundRuleSettings(),
+  comparisonCases: CDLCaseSyncEnvelope[] = []
 ): boolean {
-  return isOverdueAtCdl(item, now, settings) && !isCdlFollowUpOnHold(item, now);
+  return isOverdueAtCdl(item, now, settings, comparisonCases) && !isCdlFollowUpOnHold(item, now);
 }
 
 export function hasCdlQualityIssues(item: CDLCaseSyncEnvelope): boolean {

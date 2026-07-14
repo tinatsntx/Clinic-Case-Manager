@@ -12,6 +12,7 @@ import {
   saveCdlTurnaroundRuleSettings,
   type CdlTurnaroundRuleSettings
 } from "./domain/cdlTurnaroundPolicy";
+import { resolveCurrentOverdueCases } from "./domain/cdlOverdueSource";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -262,6 +263,10 @@ function AppContent({
   const [outboxCount, setOutboxCount] = useState(0);
   const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<WebBuildMetadata | null>(null);
+  const currentOverdue = useMemo(
+    () => resolveCurrentOverdueCases(cases, iphoneDashboardSnapshot, turnaroundSettings),
+    [cases, iphoneDashboardSnapshot, turnaroundSettings]
+  );
 
   // Long-lived tabs and installed PWAs keep running stale bundles forever.
   // Poll the build stamp the static host serves and offer a one-tap reload
@@ -930,9 +935,9 @@ function AppContent({
     page = (
       <DashboardPage
         cases={cases}
-        turnaroundSettings={turnaroundSettings}
         health={health}
         iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+        currentOverdue={currentOverdue}
         patientDirectory={dashboardPatientDirectory}
         lastRefreshedAt={lastRefreshedAt}
         stale={stale}
@@ -949,14 +954,13 @@ function AppContent({
     page = (
       <CaseListPage
         cases={cases}
-        turnaroundSettings={turnaroundSettings}
         initialQuickFilter={route.filter}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         canEdit={canEdit}
         apiClient={apiClient}
         session={session}
         onRefresh={refresh}
-        iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+        currentOverdue={currentOverdue}
       />
     );
   } else if (route.name === "lab") {
@@ -969,7 +973,13 @@ function AppContent({
       />
     );
   } else if (route.name === "doctors") {
-    page = <DoctorsPage cases={cases} turnaroundSettings={turnaroundSettings} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+    page = (
+      <DoctorsPage
+        cases={cases}
+        currentOverdue={currentOverdue}
+        onOpenCase={(id) => setRoute({ name: "detail", id })}
+      />
+    );
   } else if (route.name === "executive-report") {
     page = (
       <ExecutiveReportPage
@@ -1139,6 +1149,7 @@ function AppContent({
         item={selectedCase}
         cases={cases}
         turnaroundSettings={turnaroundSettings}
+        currentOverdue={currentOverdue}
         auditEvents={auditEvents}
         auditError={auditError}
         onEdit={() => setRoute({ name: "edit", id: selectedCase.record.id })}
@@ -1160,8 +1171,8 @@ function AppContent({
       cases={cases}
       health={health}
       stale={stale}
-      turnaroundSettings={turnaroundSettings}
       iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+      currentOverdue={currentOverdue}
       lastRefreshedAt={lastRefreshedAt}
       webBuildLabel={webBuildLabel}
       refreshState={refreshState}

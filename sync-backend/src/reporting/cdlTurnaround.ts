@@ -32,6 +32,46 @@ export interface TurnaroundEvaluationContext {
   completedSamplesByCaseType: Record<string, number>;
 }
 
+type TurnaroundCaseRecord = Pick<CDLCaseRecord, "caseType"> & Partial<Pick<CDLCaseRecord, "product">>;
+
+const INVALID_CASE_TYPE_KEYS = new Set([
+  "at cdl",
+  "case",
+  "case type",
+  "cdl",
+  "completed",
+  "digital",
+  "digital case",
+  "incoming",
+  "intake",
+  "n a",
+  "na",
+  "new case",
+  "none",
+  "open",
+  "outgoing",
+  "product",
+  "rework",
+  "routine",
+  "rush",
+  "unknown",
+  "unspecified"
+]);
+
+const CANONICAL_CASE_TYPES: Record<string, string> = {
+  bridge: "Bridge",
+  crown: "Crown",
+  denture: "Denture",
+  "denture rpd combo": "Denture + RPD Combo",
+  flipper: "Flipper",
+  implant: "Implant",
+  model: "Model",
+  "night guard": "Night Guard",
+  partial: "RPD",
+  retainer: "Retainer",
+  rpd: "RPD"
+};
+
 export function normalizedCaseTypeKey(value: string | null | undefined): string {
   const cleaned = (value ?? "")
     .toLowerCase()
@@ -44,6 +84,67 @@ export function normalizedCaseTypeKey(value: string | null | undefined): string 
 export function caseTypeDisplayLabel(value: string | null | undefined): string {
   const cleaned = (value ?? "").replace(/\s+/g, " ").trim();
   return cleaned || "Unspecified";
+}
+
+function cleanedDisplayValue(value: string | null | undefined): string | null {
+  const cleaned = (value ?? "").replace(/\s+/g, " ").trim();
+  return cleaned || null;
+}
+
+function hasDentureRpdComboSignal(product: string | null | undefined, caseType: string | null | undefined): boolean {
+  const key = normalizedCaseTypeKey([caseType, product].filter(Boolean).join(" "));
+  const hasPartial = key.includes("rpd") || key.includes("partial") || key.includes("partials");
+  const completeDentureSignals = [
+    "complete denture",
+    "complete dentures",
+    "full denture",
+    "full dentures",
+    "upper denture",
+    "lower denture",
+    "denture upper",
+    "denture lower",
+    "maxillary denture",
+    "mandibular denture",
+    "denture maxillary",
+    "denture mandibular",
+    "avadent",
+    "acrylic setup",
+    "setup process"
+  ];
+  return hasPartial && completeDentureSignals.some((signal) => key.includes(signal));
+}
+
+function derivedCaseTypeFromProduct(product: string | null | undefined): string | null {
+  const cleaned = cleanedDisplayValue(product);
+  if (!cleaned) return null;
+  const key = normalizedCaseTypeKey(cleaned);
+  if (key.includes("implant")) return "Implant";
+  if (key.includes("denture") || key.includes("avadent") || key.includes("acrylic setup") || key.includes("setup process")) return "Denture";
+  if (key.includes("crown")) return "Crown";
+  if (key.includes("bridge") || key.includes("fpd")) return "Bridge";
+  if (key.includes("rpd") || key.includes("partial")) return "RPD";
+  if (key.includes("retainer") || key.includes("vacuform") || key.includes("template")) return "Retainer";
+  if (key.includes("night guard") || key.includes("nightguard") || key.includes("guard")) return "Night Guard";
+  if (key.includes("flipper")) return "Flipper";
+  if (key.includes("model")) return "Model";
+  return null;
+}
+
+/** Match the iPhone's product-aware turnaround classification for report fallbacks. */
+export function turnaroundCaseTypeForRecord(record: TurnaroundCaseRecord): string {
+  if (hasDentureRpdComboSignal(record.product, record.caseType)) {
+    return "Denture + RPD Combo";
+  }
+
+  const cleanedCaseType = cleanedDisplayValue(record.caseType);
+  if (cleanedCaseType) {
+    const key = normalizedCaseTypeKey(cleanedCaseType);
+    if (!INVALID_CASE_TYPE_KEYS.has(key)) {
+      return CANONICAL_CASE_TYPES[key] ?? cleanedCaseType;
+    }
+  }
+
+  return derivedCaseTypeFromProduct(record.product) ?? caseTypeDisplayLabel(record.caseType);
 }
 
 export function sanitizeTurnaroundWorkdays(value: unknown, fallback = DEFAULT_CDL_TURNAROUND_WORKDAYS): number {
@@ -120,7 +221,7 @@ export function buildTurnaroundContext(
 
   for (const item of rows) {
     if (item.sync.deletedAt !== null) continue;
-    const key = normalizedCaseTypeKey(item.record.caseType);
+    const key = normalizedCaseTypeKey(turnaroundCaseTypeForRecord(item.record));
     keysSeen.add(key);
     if (item.record.receivedFromCdlAt === null && item.record.completedAt === null) continue;
     const turnaround = observedTurnaroundWorkdays(item.record, timeZone);
@@ -166,10 +267,25 @@ export function effectiveWorkdaysForCaseType(
   );
 }
 
+function isAwaitingCdlReturn(
+  item: CDLCaseSyncEnvelope,
+  asOfDayKey: string,
+  context: TurnaroundEvaluationContext
+): boolean {
+  if (item.sync.deletedAt !== null) return false;
+  const sentKey = clinicDayKeyFromIso(item.record.sentToCdlAt, context.timeZone);
+  if (!sentKey || sentKey > asOfDayKey) return false;
+  const receivedKey = clinicDayKeyFromIso(item.record.receivedFromCdlAt, context.timeZone);
+  if (receivedKey && receivedKey <= asOfDayKey) return false;
+
+  const status = normalizedStatus(item);
+  if (status === "completed") return false;
+  if (status.replace(/[^a-z]/g, "") === "atcdl") return true;
+  return item.record.direction.trim().toLowerCase() === "outgoing";
+}
+
 function elapsedSinceSent(item: CDLCaseSyncEnvelope, asOfDayKey: string, context: TurnaroundEvaluationContext): number | null {
-  if (!isAtCdlCase(item) || item.sync.deletedAt !== null || item.record.receivedFromCdlAt !== null) {
-    return null;
-  }
+  if (!isAwaitingCdlReturn(item, asOfDayKey, context)) return null;
   const sentKey = clinicDayKeyFromIso(item.record.sentToCdlAt, context.timeZone);
   if (!sentKey) return null;
   return elapsedBusinessDays(sentKey, asOfDayKey);
@@ -183,7 +299,7 @@ export function isOverdueAtCdl(
 ): boolean {
   const elapsed = elapsedSinceSent(item, asOfDayKey, context);
   if (elapsed === null) return false;
-  return elapsed > effectiveWorkdaysForCaseType(item.record.caseType, context);
+  return elapsed > effectiveWorkdaysForCaseType(turnaroundCaseTypeForRecord(item.record), context);
 }
 
 /** Workdays past the effective rule, or null when not late / not awaiting return. */
@@ -194,6 +310,6 @@ export function lateBusinessDays(
 ): number | null {
   const elapsed = elapsedSinceSent(item, asOfDayKey, context);
   if (elapsed === null) return null;
-  const late = elapsed - effectiveWorkdaysForCaseType(item.record.caseType, context);
+  const late = elapsed - effectiveWorkdaysForCaseType(turnaroundCaseTypeForRecord(item.record), context);
   return late > 0 ? late : null;
 }

@@ -1,6 +1,6 @@
 import { StatusPill } from "./StatusPill";
-import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
-import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import { hasCdlQualityIssues, isOpenCdlCase } from "../domain/cdlCaseMetrics";
+import type { CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
 
 function formatSidebarDate(value: string | null | undefined): string {
@@ -22,27 +22,36 @@ export function DataStatusPanel({
   health,
   stale,
   lastRefreshedAt,
-  turnaroundSettings,
   iphoneDashboardSnapshot,
+  currentOverdue,
   webBuildLabel
 }: {
   cases: CDLCaseSyncEnvelope[];
   health: HealthResponse | null;
   stale: boolean;
   lastRefreshedAt: string | null;
-  turnaroundSettings: CdlTurnaroundRuleSettings;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
+  currentOverdue: CurrentOverdueResolution;
   webBuildLabel: string;
 }) {
   const openCases = cases.filter(isOpenCdlCase);
-  const overdue = openCases.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings));
   const needsReview = openCases.filter(hasCdlQualityIssues);
   const newestCaseUpdate = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))[0]?.sync.updatedAt ?? null;
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
+  const overdueComparison =
+    currentOverdue.mode === "iphone_exact"
+      ? !currentOverdue.countInvariantMatches
+        ? "overdue snapshot count is inconsistent"
+        : currentOverdue.unavailableCount
+          ? `overdue ${currentOverdue.rows.length} of ${currentOverdue.headlineCount} rows still active${currentOverdue.missingCount ? `; ${currentOverdue.missingCount} missing` : ""}${currentOverdue.noLongerOpenCount ? `; ${currentOverdue.noLongerOpenCount} no longer open` : ""}`
+          : null
+      : currentOverdue.mode === "iphone_count_only"
+        ? `overdue ${currentOverdue.phoneCount} phone count only / ${currentOverdue.webEstimateRows.length} web estimate`
+        : null;
   const countComparisons = iphoneCounts
     ? [
         countSourceComparison("open", iphoneCounts.casesOpen, openCases.length),
-        countSourceComparison("overdue", iphoneCounts.overdueCases, overdue.length),
+        overdueComparison,
         countSourceComparison("review", iphoneCounts.reviewQueue, needsReview.length)
       ].filter((item): item is string => item !== null)
     : [];
@@ -50,7 +59,9 @@ export function DataStatusPanel({
     ? "Phone capture pending"
     : countComparisons.length
       ? countComparisons.slice(0, 2).join("; ")
-      : "Counts aligned";
+      : currentOverdue.mode === "iphone_exact"
+        ? "Exact overdue rows aligned"
+        : "Counts aligned";
   const summaryStatus = countComparisons.length
     ? `Counts differ: ${syncSummary}`
     : stale

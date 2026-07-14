@@ -202,12 +202,62 @@ struct WebCDLDashboardSnapshotCounts: Codable, Equatable {
     var assetDataMissing: Int
 }
 
+struct WebCDLDashboardSnapshotOverdue: Codable, Equatable {
+    static let currentPolicyVersion = "ios_cdl_turnaround_v1"
+
+    var policyVersion: String
+    var timeZone: String
+    var caseStableIds: [String]
+}
+
 struct WebCDLDashboardSnapshotRequest: Codable, Equatable {
-    var source: String = "iphone_dashboard"
-    var schemaVersion: Int = 1
+    var source: String
+    var schemaVersion: Int
     var capturedAt: Date
     var deviceId: String?
     var counts: WebCDLDashboardSnapshotCounts
+    var overdue: WebCDLDashboardSnapshotOverdue?
+
+    init(
+        capturedAt: Date,
+        deviceId: String?,
+        counts: WebCDLDashboardSnapshotCounts,
+        overdue: WebCDLDashboardSnapshotOverdue
+    ) {
+        source = "iphone_dashboard"
+        schemaVersion = 2
+        self.capturedAt = capturedAt
+        self.deviceId = deviceId
+        self.counts = counts
+        self.overdue = overdue
+    }
+
+    func legacyCountOnlyFallback() -> WebCDLDashboardSnapshotRequest {
+        WebCDLDashboardSnapshotRequest(
+            source: source,
+            schemaVersion: 1,
+            capturedAt: capturedAt,
+            deviceId: deviceId,
+            counts: counts,
+            overdue: nil
+        )
+    }
+
+    private init(
+        source: String,
+        schemaVersion: Int,
+        capturedAt: Date,
+        deviceId: String?,
+        counts: WebCDLDashboardSnapshotCounts,
+        overdue: WebCDLDashboardSnapshotOverdue?
+    ) {
+        self.source = source
+        self.schemaVersion = schemaVersion
+        self.capturedAt = capturedAt
+        self.deviceId = deviceId
+        self.counts = counts
+        self.overdue = overdue
+    }
 }
 
 struct WebCDLDashboardSnapshotResponse: Codable, Equatable {
@@ -220,6 +270,7 @@ struct StoredWebCDLDashboardSnapshot: Codable, Equatable {
     var capturedAt: Date
     var deviceId: String?
     var counts: WebCDLDashboardSnapshotCounts
+    var overdue: WebCDLDashboardSnapshotOverdue?
     var updatedAt: Date
     var updatedByActorId: String
 }

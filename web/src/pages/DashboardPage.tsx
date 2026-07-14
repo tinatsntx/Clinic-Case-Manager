@@ -14,8 +14,9 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
-import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { isResolvedOverdueCase, resolveCurrentOverdueCases, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
+import { defaultCdlTurnaroundRuleSettings, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CaseRouteFilter } from "../routes/routes";
 import type {
   CDLCaseSyncEnvelope,
@@ -284,9 +285,10 @@ function WorkspaceLink({
 
 export function DashboardPage({
   cases,
-  turnaroundSettings,
+  turnaroundSettings = defaultCdlTurnaroundRuleSettings(),
   health,
   iphoneDashboardSnapshot,
+  currentOverdue: providedCurrentOverdue,
   patientDirectory,
   lastRefreshedAt,
   stale,
@@ -299,9 +301,10 @@ export function DashboardPage({
   onOpenReports
 }: {
   cases: CDLCaseSyncEnvelope[];
-  turnaroundSettings: CdlTurnaroundRuleSettings;
+  turnaroundSettings?: CdlTurnaroundRuleSettings;
   health: HealthResponse | null;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
+  currentOverdue?: CurrentOverdueResolution;
   patientDirectory: { count: number; source: "patient_endpoint" | "case_derived" } | null;
   lastRefreshedAt: string | null;
   stale: boolean;
@@ -314,20 +317,22 @@ export function DashboardPage({
   onOpenReports: () => void;
 }) {
   const [selectedFocus, setSelectedFocus] = useState<CaseRouteFilter>("overdue");
+  const currentOverdue = providedCurrentOverdue ?? resolveCurrentOverdueCases(cases, iphoneDashboardSnapshot, turnaroundSettings);
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
   const openCases = cases.filter(isOpenCdlCase);
   const completedSyncedRows = cases.filter((item) => !isOpenCdlCase(item));
   const atCdl = openCases.filter(isAtCdlCase);
-  const overdue = openCases.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings));
+  const overdue = currentOverdue.rows;
   const needsReview = openCases.filter(hasCdlQualityIssues);
-  const attention = openCases.filter((item) => hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings));
+  const attention = openCases.filter((item) => hasCdlQualityIssues(item) || isResolvedOverdueCase(item, currentOverdue));
   const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
-  const phoneOverdueCount = iphoneCounts?.overdueCases ?? null;
-  const overdueHeadlineCount = phoneOverdueCount ?? overdue.length;
-  const webOverdueCandidateLabel = `${overdue.length} web ${overdue.length === 1 ? "candidate" : "candidates"}`;
+  const overdueHeadlineCount = currentOverdue.headlineCount;
+  const overdueUsesExactIds = currentOverdue.mode === "iphone_exact";
+  const overdueUsesCountOnlySnapshot = currentOverdue.mode === "iphone_count_only";
+  const webOverdueCandidateLabel = `${currentOverdue.webEstimateRows.length} web ${currentOverdue.webEstimateRows.length === 1 ? "estimate" : "estimates"}`;
   const focusQueues: Record<CaseRouteFilter, CDLCaseSyncEnvelope[]> = {
     attention,
     open: openCases,
@@ -339,9 +344,9 @@ export function DashboardPage({
     all: cases
   };
   const focusedQueue = focusQueues[selectedFocus] ?? overdue;
-  const focusedQueueUsesPhoneSnapshot = selectedFocus === "overdue" && phoneOverdueCount !== null;
-  const focusedQueueCount = focusedQueueUsesPhoneSnapshot ? phoneOverdueCount : focusedQueue.length;
-  const focusedQueueItems = focusedQueueUsesPhoneSnapshot
+  const focusedQueueUsesCountOnlySnapshot = selectedFocus === "overdue" && overdueUsesCountOnlySnapshot;
+  const focusedQueueCount = selectedFocus === "overdue" ? overdueHeadlineCount : focusedQueue.length;
+  const focusedQueueItems = focusedQueueUsesCountOnlySnapshot
     ? []
     : [...focusedQueue].sort(sortByDueThenUpdated).slice(0, 4);
   const focusedQueueTone: "default" | "good" | "warn" | "danger" =
@@ -388,14 +393,20 @@ export function DashboardPage({
           <MetricCard
             title="Overdue returns"
             value={overdueHeadlineCount}
-            note={phoneOverdueCount !== null ? "Latest synced iPhone count" : "Web estimate from synced rows"}
+            note={
+              overdueUsesExactIds
+                ? `${overdue.length} synced active ${overdue.length === 1 ? "row" : "rows"}${currentOverdue.missingCount ? `; ${currentOverdue.missingCount} still missing` : ""}${currentOverdue.noLongerOpenCount ? `; ${currentOverdue.noLongerOpenCount} no longer open` : ""}`
+                : overdueUsesCountOnlySnapshot
+                  ? "Latest iPhone count; exact rows unavailable"
+                  : "Adaptive web estimate from synced rows"
+            }
             icon={<AlertTriangle size={22} />}
-            badge={phoneOverdueCount !== null ? "iPhone source" : "Web estimate"}
-            badgeTone={phoneOverdueCount !== null ? "good" : "warn"}
+            badge={overdueUsesExactIds ? "iPhone exact" : overdueUsesCountOnlySnapshot ? "Count only" : "Web estimate"}
+            badgeTone={overdueUsesExactIds ? "good" : "warn"}
             tone={overdueHeadlineCount ? "danger" : "good"}
-            actionLabel={phoneOverdueCount === null ? "Open overdue queue" : undefined}
-            ariaLabel={phoneOverdueCount === null ? "Open overdue queue" : undefined}
-            onClick={phoneOverdueCount === null ? () => onOpenCaseQueue("overdue") : undefined}
+            actionLabel={overdueUsesCountOnlySnapshot ? undefined : "Open overdue queue"}
+            ariaLabel={overdueUsesCountOnlySnapshot ? undefined : "Open overdue queue"}
+            onClick={overdueUsesCountOnlySnapshot ? undefined : () => onOpenCaseQueue("overdue")}
           />
           <MetricCard
             title="Needs review"
@@ -429,7 +440,7 @@ export function DashboardPage({
             </div>
             <div className="section-heading-meta">
               <span>{focusedQueueCount} {focusQueueLabel(selectedFocus).toLowerCase()}</span>
-              {focusedQueueUsesPhoneSnapshot ? null : (
+              {focusedQueueUsesCountOnlySnapshot ? null : (
                 <button type="button" className="link-button" onClick={() => onOpenCaseQueue(selectedFocus)}>
                   Open full queue
                 </button>
@@ -438,9 +449,9 @@ export function DashboardPage({
           </div>
           <div className="queue-shortcut-grid dashboard-shortcut-grid" aria-label="CDL queue filters">
             <QueueShortcut
-              label="Web attention"
+              label={overdueUsesExactIds ? "Attention" : "Web attention"}
               count={attention.length}
-              note="Review + web candidates"
+              note={overdueUsesExactIds ? "Review + iPhone overdue" : "Review + web estimates"}
               filter="attention"
               icon={<AlertTriangle size={18} />}
               tone={attention.length ? "danger" : "good"}
@@ -460,7 +471,7 @@ export function DashboardPage({
             <QueueShortcut
               label="Overdue"
               count={overdueHeadlineCount}
-              note={phoneOverdueCount !== null ? "iPhone snapshot" : "Web estimate"}
+              note={overdueUsesExactIds ? "iPhone case list" : overdueUsesCountOnlySnapshot ? "iPhone count only" : "Web estimate"}
               filter="overdue"
               icon={<AlertTriangle size={18} />}
               tone={overdueHeadlineCount ? "danger" : "good"}
@@ -514,8 +525,10 @@ export function DashboardPage({
             title={focusQueueLabel(selectedFocus)}
             count={focusedQueueCount}
             summary={
-              focusedQueueUsesPhoneSnapshot
-                ? `Latest synced phone count captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}`
+              focusedQueueUsesCountOnlySnapshot
+                ? `Latest count-only phone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}`
+                : selectedFocus === "overdue" && overdueUsesExactIds
+                  ? `${overdue.length} of ${overdueHeadlineCount} exact iPhone ${overdueHeadlineCount === 1 ? "case remains" : "cases remain"} active in this web refresh`
                 : focusedQueueCount
                   ? "Open a row to inspect the case"
                   : "No rows need attention in this queue"
@@ -526,11 +539,13 @@ export function DashboardPage({
             items={focusedQueueItems}
             onOpenCase={onOpenCase}
             onOpenCaseQueue={onOpenCaseQueue}
-            actionLabel={focusedQueueUsesPhoneSnapshot ? `Review ${webOverdueCandidateLabel}` : undefined}
-            actionAriaLabel={focusedQueueUsesPhoneSnapshot ? `Review ${webOverdueCandidateLabel} for overdue status` : undefined}
+            actionLabel={focusedQueueUsesCountOnlySnapshot ? `Review ${webOverdueCandidateLabel}` : undefined}
+            actionAriaLabel={focusedQueueUsesCountOnlySnapshot ? `Review ${webOverdueCandidateLabel} for overdue status` : undefined}
             emptyMessage={
-              focusedQueueUsesPhoneSnapshot
-                ? "The latest synced iPhone count is the Dashboard source. It does not include row IDs, so web candidates stay separate and cannot be presented as the exact iPhone cases."
+              focusedQueueUsesCountOnlySnapshot
+                ? "This legacy iPhone snapshot has a count but no case IDs. Web estimates stay separate and are not presented as the exact iPhone cases."
+                : selectedFocus === "overdue" && overdueUsesExactIds && currentOverdue.unavailableCount
+                  ? `${currentOverdue.unavailableCount} exact iPhone ${currentOverdue.unavailableCount === 1 ? "case is" : "cases are"} unavailable: ${currentOverdue.missingCount} missing from this refresh and ${currentOverdue.noLongerOpenCount} no longer open.`
                 : undefined
             }
           />

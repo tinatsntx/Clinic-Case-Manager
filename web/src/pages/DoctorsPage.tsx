@@ -2,8 +2,8 @@ import { AlertTriangle, CheckCircle2, Package, Search, Stethoscope } from "lucid
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
-import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase } from "../domain/cdlCaseMetrics";
+import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 interface DoctorQueue {
@@ -22,7 +22,7 @@ function formatDate(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
-function buildDoctorQueues(cases: CDLCaseSyncEnvelope[], turnaroundSettings: CdlTurnaroundRuleSettings): DoctorQueue[] {
+function buildDoctorQueues(cases: CDLCaseSyncEnvelope[], currentOverdue: CurrentOverdueResolution): DoctorQueue[] {
   const groups = new Map<string, CDLCaseSyncEnvelope[]>();
   for (const item of cases) {
     const name = item.record.providerName.trim() || "Unassigned provider";
@@ -38,7 +38,7 @@ function buildDoctorQueues(cases: CDLCaseSyncEnvelope[], turnaroundSettings: Cdl
         total: sortedCases.length,
         open: open.length,
         atCdl: open.filter(isAtCdlCase).length,
-        overdue: open.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings)).length,
+        overdue: open.filter((item) => isResolvedOverdueCase(item, currentOverdue)).length,
         needsReview: open.filter(hasCdlQualityIssues).length,
         latestUpdatedAt: sortedCases[0]?.sync.updatedAt ?? "",
         cases: sortedCases
@@ -54,16 +54,16 @@ function buildDoctorQueues(cases: CDLCaseSyncEnvelope[], turnaroundSettings: Cdl
 
 export function DoctorsPage({
   cases,
-  turnaroundSettings,
+  currentOverdue,
   onOpenCase
 }: {
   cases: CDLCaseSyncEnvelope[];
-  turnaroundSettings: CdlTurnaroundRuleSettings;
+  currentOverdue: CurrentOverdueResolution;
   onOpenCase: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [selectedDoctor, setSelectedDoctor] = useState<string | null>(null);
-  const queues = useMemo(() => buildDoctorQueues(cases, turnaroundSettings), [cases, turnaroundSettings]);
+  const queues = useMemo(() => buildDoctorQueues(cases, currentOverdue), [cases, currentOverdue]);
   const filteredQueues = useMemo(() => {
     const lowered = query.trim().toLowerCase();
     return lowered ? queues.filter((queue) => queue.name.toLowerCase().includes(lowered)) : queues;
@@ -78,16 +78,27 @@ export function DoctorsPage({
     }),
     [queues]
   );
+  const exactIphoneOverdue = currentOverdue.mode === "iphone_exact";
+  const countOnlyIphoneOverdue = currentOverdue.mode === "iphone_count_only";
+  const displayedOverdueTotal = exactIphoneOverdue ? currentOverdue.headlineCount : totals.overdue;
 
   return (
     <div className="page-stack">
       <header className="page-header">
         <div>
           <h1>Doctors</h1>
-          <p>Provider queues grouped from synced CDL rows. Overdue candidates use the browser&apos;s local rule.</p>
+          <p>
+            Provider queues grouped from synced CDL rows. {exactIphoneOverdue ? "Overdue rows come from the latest iPhone case list." : "Overdue rows are adaptive web estimates."}
+          </p>
         </div>
         <div className="status-cluster">
-          <StatusPill tone={totals.overdue > 0 ? "danger" : "good"}>{`${totals.overdue} web overdue candidates`}</StatusPill>
+          <StatusPill tone={displayedOverdueTotal > 0 ? "danger" : "good"}>
+            {exactIphoneOverdue
+              ? `${displayedOverdueTotal} iPhone overdue`
+              : countOnlyIphoneOverdue
+                ? `${totals.overdue} web estimates; ${currentOverdue.phoneCount} phone count only`
+                : `${totals.overdue} web overdue estimates`}
+          </StatusPill>
           <StatusPill tone={totals.review > 0 ? "warn" : "neutral"}>{`${totals.review} review`}</StatusPill>
         </div>
       </header>
@@ -109,13 +120,19 @@ export function DoctorsPage({
           <strong>{totals.open}</strong>
           <small>Active CDL work</small>
         </article>
-        <article className={`metric-card doctor-metric-card metric-card--${totals.overdue ? "danger" : "good"}`}>
+        <article className={`metric-card doctor-metric-card metric-card--${displayedOverdueTotal ? "danger" : "good"}`}>
           <div className="metric-card-top">
             <AlertTriangle size={22} />
-            <span>Web overdue candidates</span>
+            <span>{exactIphoneOverdue ? "iPhone overdue" : "Web overdue estimates"}</span>
           </div>
-          <strong>{totals.overdue}</strong>
-          <small>Browser-local rule</small>
+          <strong>{displayedOverdueTotal}</strong>
+          <small>
+            {exactIphoneOverdue
+              ? `${totals.overdue} assigned synced active ${totals.overdue === 1 ? "row" : "rows"}${currentOverdue.unavailableCount ? `; ${currentOverdue.unavailableCount} unavailable` : ""}`
+              : countOnlyIphoneOverdue
+                ? "Legacy phone count kept separate"
+                : "Adaptive product-aware calculation"}
+          </small>
         </article>
         <article className={`metric-card doctor-metric-card metric-card--${totals.review ? "warn" : "good"}`}>
           <div className="metric-card-top">
@@ -147,7 +164,7 @@ export function DoctorsPage({
                 <small>Updated {formatDate(queue.latestUpdatedAt)}</small>
                 <span className="doctor-card-stats">
                   <StatusPill tone={queue.open > 0 ? "neutral" : "good"}>{`${queue.open} open`}</StatusPill>
-                  <StatusPill tone={queue.overdue > 0 ? "danger" : "neutral"}>{`${queue.overdue} web candidates`}</StatusPill>
+                  <StatusPill tone={queue.overdue > 0 ? "danger" : "neutral"}>{`${queue.overdue} ${exactIphoneOverdue ? "overdue" : "web estimates"}`}</StatusPill>
                   <StatusPill tone={queue.needsReview > 0 ? "warn" : "neutral"}>{`${queue.needsReview} review`}</StatusPill>
                 </span>
               </button>
@@ -164,7 +181,7 @@ export function DoctorsPage({
               </div>
             </div>
             {activeQueue.cases.length ? (
-              <CaseTable cases={activeQueue.cases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
+              <CaseTable cases={activeQueue.cases} currentOverdue={currentOverdue} onOpen={onOpenCase} />
             ) : (
               <div className="empty-state">No cases are assigned to this doctor.</div>
             )}

@@ -33,6 +33,106 @@ export interface RequestedReturnFeasibility {
   completedCases: number;
 }
 
+type TurnaroundCaseRecord = Pick<CDLCaseRecord, "caseType"> & Partial<Pick<CDLCaseRecord, "product">>;
+
+const INVALID_CASE_TYPE_KEYS = new Set([
+  "at cdl",
+  "case",
+  "case type",
+  "cdl",
+  "completed",
+  "digital",
+  "digital case",
+  "incoming",
+  "intake",
+  "n a",
+  "na",
+  "new case",
+  "none",
+  "open",
+  "outgoing",
+  "product",
+  "rework",
+  "routine",
+  "rush",
+  "unknown",
+  "unspecified"
+]);
+
+const CANONICAL_CASE_TYPES: Record<string, string> = {
+  bridge: "Bridge",
+  crown: "Crown",
+  denture: "Denture",
+  "denture rpd combo": "Denture + RPD Combo",
+  flipper: "Flipper",
+  implant: "Implant",
+  model: "Model",
+  "night guard": "Night Guard",
+  partial: "RPD",
+  retainer: "Retainer",
+  rpd: "RPD"
+};
+
+function cleanedDisplayValue(value: string | null | undefined): string | null {
+  const cleaned = (value ?? "").replace(/\s+/g, " ").trim();
+  return cleaned || null;
+}
+
+function hasDentureRpdComboSignal(product: string | null | undefined, caseType: string | null | undefined): boolean {
+  const key = normalizedCaseTypeKey([caseType, product].filter(Boolean).join(" "));
+  const hasPartial = key.includes("rpd") || key.includes("partial") || key.includes("partials");
+  const completeDentureSignals = [
+    "complete denture",
+    "complete dentures",
+    "full denture",
+    "full dentures",
+    "upper denture",
+    "lower denture",
+    "denture upper",
+    "denture lower",
+    "maxillary denture",
+    "mandibular denture",
+    "denture maxillary",
+    "denture mandibular",
+    "avadent",
+    "acrylic setup",
+    "setup process"
+  ];
+  return hasPartial && completeDentureSignals.some((signal) => key.includes(signal));
+}
+
+function derivedCaseTypeFromProduct(product: string | null | undefined): string | null {
+  const cleaned = cleanedDisplayValue(product);
+  if (!cleaned) return null;
+  const key = normalizedCaseTypeKey(cleaned);
+  if (key.includes("implant")) return "Implant";
+  if (key.includes("denture") || key.includes("avadent") || key.includes("acrylic setup") || key.includes("setup process")) return "Denture";
+  if (key.includes("crown")) return "Crown";
+  if (key.includes("bridge") || key.includes("fpd")) return "Bridge";
+  if (key.includes("rpd") || key.includes("partial")) return "RPD";
+  if (key.includes("retainer") || key.includes("vacuform") || key.includes("template")) return "Retainer";
+  if (key.includes("night guard") || key.includes("nightguard") || key.includes("guard")) return "Night Guard";
+  if (key.includes("flipper")) return "Flipper";
+  if (key.includes("model")) return "Model";
+  return null;
+}
+
+export function turnaroundCaseTypeForRecord(record: TurnaroundCaseRecord): string {
+  if (hasDentureRpdComboSignal(record.product, record.caseType)) {
+    return "Denture + RPD Combo";
+  }
+
+  const cleanedCaseType = cleanedDisplayValue(record.caseType);
+  if (cleanedCaseType) {
+    const key = normalizedCaseTypeKey(cleanedCaseType);
+    if (!INVALID_CASE_TYPE_KEYS.has(key)) {
+      return CANONICAL_CASE_TYPES[key] ?? cleanedCaseType;
+    }
+  }
+
+  return derivedCaseTypeFromProduct(record.product) ?? caseTypeDisplayLabel(record.caseType);
+}
+
 export function defaultCdlTurnaroundRuleSettings(): CdlTurnaroundRuleSettings {
   return {
     defaultWorkdays: DEFAULT_CDL_TURNAROUND_WORKDAYS,
@@ -124,7 +224,7 @@ export function averageTurnaroundForCaseType(
 ): { averageWorkdays: number | null; completedCases: number } {
   const key = normalizedCaseTypeKey(caseType);
   const values = cases
-    .filter((item) => normalizedCaseTypeKey(item.record.caseType) === key && item.sync.deletedAt === null)
+    .filter((item) => normalizedCaseTypeKey(turnaroundCaseTypeForRecord(item.record)) === key && item.sync.deletedAt === null)
     .map(observedTurnaroundForCase)
     .filter((value): value is number => value !== null);
   if (!values.length) {
@@ -137,12 +237,13 @@ export function averageTurnaroundForCaseType(
 }
 
 export function effectiveTurnaroundWorkdaysForCase(
-  record: Pick<CDLCaseRecord, "caseType">,
+  record: TurnaroundCaseRecord,
   settings: CdlTurnaroundRuleSettings,
   cases: CDLCaseSyncEnvelope[]
 ): { configuredWorkdays: number; effectiveWorkdays: number; averageWorkdays: number | null; completedCases: number } {
-  const configuredWorkdays = turnaroundWorkdaysForCaseType(record.caseType, settings);
-  const average = averageTurnaroundForCaseType(record.caseType, cases);
+  const turnaroundCaseType = turnaroundCaseTypeForRecord(record);
+  const configuredWorkdays = turnaroundWorkdaysForCaseType(turnaroundCaseType, settings);
+  const average = averageTurnaroundForCaseType(turnaroundCaseType, cases);
   const averageCeiling = average.averageWorkdays === null ? configuredWorkdays : Math.ceil(average.averageWorkdays);
   return {
     configuredWorkdays,
@@ -153,7 +254,7 @@ export function effectiveTurnaroundWorkdaysForCase(
 }
 
 export function earliestFeasibleReturnDate(
-  record: Pick<CDLCaseRecord, "caseDate" | "sentToCdlAt" | "caseType">,
+  record: Pick<CDLCaseRecord, "caseDate" | "sentToCdlAt" | "caseType"> & Partial<Pick<CDLCaseRecord, "product">>,
   settings: CdlTurnaroundRuleSettings,
   cases: CDLCaseSyncEnvelope[]
 ): Date | null {
@@ -164,7 +265,7 @@ export function earliestFeasibleReturnDate(
 }
 
 export function requestedReturnFeasibility(
-  record: Pick<CDLCaseRecord, "caseDate" | "sentToCdlAt" | "requestedReturnDate" | "caseType">,
+  record: Pick<CDLCaseRecord, "caseDate" | "sentToCdlAt" | "requestedReturnDate" | "caseType"> & Partial<Pick<CDLCaseRecord, "product">>,
   settings: CdlTurnaroundRuleSettings,
   cases: CDLCaseSyncEnvelope[]
 ): RequestedReturnFeasibility | null {
@@ -175,8 +276,8 @@ export function requestedReturnFeasibility(
   const earliestFeasibleDate = addBusinessDays(startDate, timing.effectiveWorkdays);
   return {
     feasible: startOfLocalDay(requestedReturnDate).getTime() >= startOfLocalDay(earliestFeasibleDate).getTime(),
-    caseType: caseTypeDisplayLabel(record.caseType),
-    caseTypeKey: normalizedCaseTypeKey(record.caseType),
+    caseType: turnaroundCaseTypeForRecord(record),
+    caseTypeKey: normalizedCaseTypeKey(turnaroundCaseTypeForRecord(record)),
     requestedReturnDate,
     earliestFeasibleDate,
     startDate,
@@ -191,8 +292,9 @@ export function caseTypeTurnaroundStats(
   const sanitized = sanitizeCdlTurnaroundRuleSettings(settings);
   const labels = new Map<string, string>();
   for (const item of cases) {
-    const key = normalizedCaseTypeKey(item.record.caseType);
-    labels.set(key, caseTypeDisplayLabel(item.record.caseType));
+    const turnaroundCaseType = turnaroundCaseTypeForRecord(item.record);
+    const key = normalizedCaseTypeKey(turnaroundCaseType);
+    labels.set(key, turnaroundCaseType);
   }
   for (const [key, label] of Object.entries(sanitized.caseTypeLabels)) {
     labels.set(key, label);

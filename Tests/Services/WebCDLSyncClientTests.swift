@@ -187,6 +187,57 @@ final class WebCDLSyncClientTests: XCTestCase {
         }
     }
 
+    func testIdentifiesOnlyLegacyDashboardContractValidationForSafeV1Fallback() async throws {
+        let legacyBackendClient = try WebCDLSyncClient(
+            httpClient: FakeWebCDLSyncHTTPClient(statusCode: 400, body: #"{"error":"validation_failed"}"#),
+            authTokenProvider: { "synthetic-token" }
+        )
+
+        do {
+            _ = try await legacyBackendClient.putDashboardSnapshot(Self.dashboardSnapshotRequest())
+            XCTFail("Expected the old backend contract rejection to be identified.")
+        } catch let error as WebCDLDashboardSnapshotUploadError {
+            XCTAssertEqual(error, .unsupportedContract)
+        }
+
+        let unrelatedBadRequestClient = try WebCDLSyncClient(
+            httpClient: FakeWebCDLSyncHTTPClient(statusCode: 400, body: #"{"error":"other_bad_request"}"#),
+            authTokenProvider: { "synthetic-token" }
+        )
+        do {
+            _ = try await unrelatedBadRequestClient.putDashboardSnapshot(Self.dashboardSnapshotRequest())
+            XCTFail("Expected an unrelated bad request to surface.")
+        } catch let error as WebCDLSyncError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+    }
+
+    private static func dashboardSnapshotRequest() -> WebCDLDashboardSnapshotRequest {
+        WebCDLDashboardSnapshotRequest(
+            capturedAt: Date(timeIntervalSince1970: 1_780_000_000),
+            deviceId: "iphone-synthetic",
+            counts: WebCDLDashboardSnapshotCounts(
+                patients: 0,
+                openTasks: 0,
+                dueTodayTasks: 0,
+                casesOpen: 0,
+                overdueCases: 0,
+                reviewQueue: 0,
+                inHouseLab: 0,
+                overdueLab: 0,
+                reports: 0,
+                equipmentDue: 0,
+                equipmentDueSoon: 0,
+                assetDataMissing: 0
+            ),
+            overdue: WebCDLDashboardSnapshotOverdue(
+                policyVersion: WebCDLDashboardSnapshotOverdue.currentPolicyVersion,
+                timeZone: "America/Chicago",
+                caseStableIds: []
+            )
+        )
+    }
+
     private static func meJSON() -> String {
         """
         {

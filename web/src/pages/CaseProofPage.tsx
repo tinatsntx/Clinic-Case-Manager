@@ -876,7 +876,10 @@ export function CaseProofPage({
   const [participantReportBackFeedback, setParticipantReportBackFeedback] =
     useState<string | null>(null);
   const [ownerHandoffRefreshCount, setOwnerHandoffRefreshCount] = useState(0);
-  const [createdInvitationClaimCode, setCreatedInvitationClaimCode] = useState<string | null>(null);
+  const [createdInvitationClaimCode, setCreatedInvitationClaimCode] = useState<{
+    invitationId: string;
+    claimCode: string;
+  } | null>(null);
   const [claimCodeCopyFeedback, setClaimCodeCopyFeedback] = useState<string | null>(null);
   const [trialWorkspacePath, setTrialWorkspacePath] = useState<CaseProofTrialWorkspacePath>("create");
   const [joinClaimCodeInput, setJoinClaimCodeInput] = useState("");
@@ -926,9 +929,11 @@ export function CaseProofPage({
   const ownerInvitationGenerationRef = useRef(0);
   const participantReportBackGenerationRef = useRef(0);
   const joinClaimGenerationRef = useRef(0);
+  const createdInvitationClaimCodeRef = useRef(createdInvitationClaimCode);
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
   canManageTrialWorkspaceRef.current = canManageTrialWorkspace;
+  createdInvitationClaimCodeRef.current = createdInvitationClaimCode;
   const syntheticTrialHandoffRehearsalGateEnabled =
     runtimePosture?.gates.syntheticTrialWorkspaceEnabled === true &&
     runtimePosture.gates.syntheticCaseSummariesEnabled === true &&
@@ -2063,7 +2068,12 @@ export function CaseProofPage({
           return;
         }
         setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
-        if (result.invitation?.status === "accepted") {
+        const revealedClaimCode = createdInvitationClaimCodeRef.current;
+        if (
+          revealedClaimCode &&
+          (result.invitation?.status !== "pending" ||
+            result.invitation.invitationId !== revealedClaimCode.invitationId)
+        ) {
           setCreatedInvitationClaimCode(null);
           setClaimCodeCopyFeedback(null);
         }
@@ -2612,6 +2622,45 @@ export function CaseProofPage({
         };
     }
   })();
+  const manualClaimCodeCapabilitySignal: CaseProofSignal = (() => {
+    const clientSupportsClaimLifecycle = Boolean(
+      trialWorkspaceClient?.getCaseProofSyntheticTrialInvitation &&
+        trialWorkspaceClient.createCaseProofSyntheticTrialInvitation &&
+        trialWorkspaceClient.revokeCaseProofSyntheticTrialInvitation &&
+        trialWorkspaceClient.acceptCaseProofSyntheticTrialInvitation
+    );
+    if (!clientSupportsClaimLifecycle || currentTrialWorkspaceRuntime.status === "unavailable") {
+      return {
+        label: "Internal claim-code path",
+        status: "Disabled",
+        tone: "neutral",
+        detail: "Internal synthetic claim-code creation and in-app acceptance are unavailable in this environment."
+      };
+    }
+    if (currentTrialWorkspaceRuntime.status === "loading") {
+      return {
+        label: "Internal claim-code path",
+        status: "Checking",
+        tone: "neutral",
+        detail: "Internal synthetic claim-code availability is being verified with the workspace runtime."
+      };
+    }
+    if (currentTrialWorkspaceRuntime.status === "error") {
+      return {
+        label: "Internal claim-code path",
+        status: "Unavailable",
+        tone: "danger",
+        detail: "Internal synthetic claim-code actions remain closed until workspace state can be verified."
+      };
+    }
+    return {
+      label: "Internal claim-code path",
+      status: "Manual code only",
+      tone: "good",
+      detail: "Internal synthetic claim-code creation and in-app acceptance are available."
+    };
+  })();
+  const manualClaimCodeCapabilityAvailable = manualClaimCodeCapabilitySignal.status === "Manual code only";
   const onboardingCompletedStepIds =
     currentOnboardingProgressRuntime.status === "ready"
       ? currentOnboardingProgressRuntime.progress.completedStepIds
@@ -2849,13 +2898,14 @@ export function CaseProofPage({
       label: "Runtime actions",
       status: "Unavailable",
       tone: "neutral",
-      detail: "No routing, sending, automatic email, upload/storage, public link, lab exchange, or status-event write exists."
+      detail:
+        "No external routing, sending, automatic email, upload/storage, public link, lab exchange, or external status-event write exists."
     },
     {
       label: "Decisions",
       status: "Not saved",
       tone: "neutral",
-      detail: "No notes, answers, acceptance, approval, signoff, go/no-go, staging decision, or pilot decision is captured."
+      detail: "No notes, answers, approval, signoff, go/no-go, staging decision, or pilot decision is captured."
     },
     {
       label: "Data scope",
@@ -2893,16 +2943,16 @@ export function CaseProofPage({
   ];
   const trialLabClosedActions: CaseProofSignal[] = [
     {
-      label: "Trial invite",
-      status: "Planned only",
-      tone: "neutral",
-      detail: "No invite creation, delivery, email, public link, redemption, or external sharing exists here."
+      label: "Trial access",
+      status: manualClaimCodeCapabilitySignal.status,
+      tone: manualClaimCodeCapabilitySignal.tone,
+      detail: `${manualClaimCodeCapabilitySignal.detail} Email, public links, recipient delivery, and external sharing remain unavailable.`
     },
     {
       label: "Workspace creation",
       status: trialWorkspaceCapabilitySignal.status,
       tone: trialWorkspaceCapabilitySignal.tone,
-      detail: `${trialWorkspaceCapabilitySignal.detail} No invite, account switching, or production provisioning is enabled.`
+      detail: `${trialWorkspaceCapabilitySignal.detail} No external delivery, account switching, or production provisioning is enabled.`
     },
     {
       label: "Live data",
@@ -2972,7 +3022,8 @@ export function CaseProofPage({
       label: "What stays off",
       status: "Runtime closed",
       tone: "neutral",
-      detail: "No invite, write, upload, send, exchange, AI runtime, public link, production flag, or PHI behavior is available."
+      detail:
+        "Only bounded synthetic trial progress and manual claim-code access can write. Uploads, sending, exchange, AI, public links, production, and PHI remain unavailable."
     },
     {
       label: "Where to go next",
@@ -3088,7 +3139,8 @@ export function CaseProofPage({
       label: "Runtime actions",
       status: "Workspace lifecycle only",
       tone: "neutral",
-      detail: "Only gated synthetic workspace create/reset can write; invites, cases, packets, routing, uploads, public links, sending, exchange, and AI remain closed."
+      detail:
+        "Writes are limited to the gated synthetic workspace, onboarding/checkpoints/report-back, and manual claim-code lifecycle. Real cases, routing, uploads, public links, sending, exchange, and AI remain closed."
     },
     {
       label: "Decision state",
@@ -3414,7 +3466,8 @@ export function CaseProofPage({
       label: "What is missing?",
       status: "Trial execution",
       tone: "warn",
-      detail: "Resumable onboarding, invite delivery, controlled staging, and production pilot evidence remain future capabilities."
+      detail:
+        "External invite delivery, controlled staging, and production pilot evidence remain future capabilities; synthetic onboarding is resumable now."
     },
     {
       label: "What comes next?",
@@ -3466,7 +3519,8 @@ export function CaseProofPage({
       label: "What stays outside the app?",
       status: "Owner follow-up",
       tone: "warn",
-      detail: "Trial decisions, invites, workspace setup, staging scope, and pilot approval stay human-owned and not saved here."
+      detail:
+        "Trial decisions, recipient delivery, lab connection, staging scope, and pilot approval stay human-owned and are not created here."
     },
     {
       label: "Where do I learn more?",
@@ -3510,9 +3564,9 @@ export function CaseProofPage({
     },
     {
       label: "Lab invite path",
-      status: "Planned only",
-      tone: "neutral",
-      detail: "No invite creation, email, public link, invite-linked role grant, or external sharing is available."
+      status: manualClaimCodeCapabilitySignal.status,
+      tone: manualClaimCodeCapabilitySignal.tone,
+      detail: `${manualClaimCodeCapabilitySignal.detail} Email, public links, recipient delivery, and external sharing remain unavailable.`
     },
     {
       label: "Guided onboarding",
@@ -3590,13 +3644,15 @@ export function CaseProofPage({
       label: "Lab profile",
       status: "Needed later",
       tone: "warn",
-      detail: "A future trial workspace will need owner-approved lab profile details before any invite or account setup is scoped."
+      detail:
+        "A future controlled trial will need owner-approved lab profile details before external delivery or production account setup is scoped."
     },
     {
       label: "Trial contact",
       status: "Owner-held",
       tone: "warn",
-      detail: "Trial contact, role, and recipient review remain outside the app; no email, link, token, or account is created here."
+      detail:
+        "Trial contact and recipient review remain outside the app; no email, public link, recipient record, or external account is created here."
     },
     {
       label: "Demo scope",
@@ -3616,7 +3672,7 @@ export function CaseProofPage({
       label: "Workspace provisioning",
       status: trialWorkspaceCapabilitySignal.status,
       tone: trialWorkspaceCapabilitySignal.tone,
-      detail: `${trialWorkspaceCapabilitySignal.detail} No lab account, invite, token, or active-account switch is created.`
+      detail: `${trialWorkspaceCapabilitySignal.detail} No lab connection, recipient delivery, active-account switch, or production provisioning is created.`
     },
     {
       label: "Setup state",
@@ -3787,9 +3843,9 @@ export function CaseProofPage({
   const labInviteBoundaries: CaseProofSignal[] = [
     {
       label: "Delivery path",
-      status: "Manual code only",
-      tone: "neutral",
-      detail: "Copy or read a one-time claim code manually. No email, message delivery, or public link is available."
+      status: manualClaimCodeCapabilitySignal.status,
+      tone: manualClaimCodeCapabilitySignal.tone,
+      detail: `${manualClaimCodeCapabilitySignal.detail} No email, message delivery, or public link is available.`
     },
     {
       label: "Public link",
@@ -3807,7 +3863,7 @@ export function CaseProofPage({
       label: "Protected runtime",
       status: "Scoped only",
       tone: "neutral",
-      detail: "Only owner create/revoke and operator claim-accept are enabled here; exchange, upload, AI, staging, and production remain closed."
+      detail: `${manualClaimCodeCapabilitySignal.detail} Exchange, upload, AI, staging, and production remain closed.`
     }
   ];
   const labOnboardingFlow: CaseProofSignal[] = [
@@ -3815,13 +3871,15 @@ export function CaseProofPage({
       label: "Owner handoff",
       status: "Owner-held",
       tone: "warn",
-      detail: "Trial lab scope, recipient review, and setup expectations remain owner-held before any future invite is delivered."
+      detail:
+        "Trial scope, recipient review, and setup expectations remain owner-held before a manual synthetic claim code is created."
     },
     {
       label: "First landing",
       status: "Start here",
       tone: "good",
-      detail: "A future trial lab should land in Trial Lab Start Here, the demo route map, and the visible setup checklist."
+      detail:
+        "A participant who joins with a synthetic claim code lands in Trial Lab Start Here, the demo route map, and the visible setup checklist."
     },
     {
       label: "Demo review",
@@ -3839,21 +3897,21 @@ export function CaseProofPage({
   const labOnboardingBoundaries: CaseProofSignal[] = [
     {
       label: "Delivery channel",
-      status: "Not active",
-      tone: "neutral",
-      detail: "No email, message, invite code, public link, acceptance route, or external delivery channel exists."
+      status: manualClaimCodeCapabilitySignal.status,
+      tone: manualClaimCodeCapabilitySignal.tone,
+      detail: `${manualClaimCodeCapabilitySignal.detail} Email, messaging, public links, recipient delivery, and external channels remain unavailable.`
     },
     {
       label: "Workspace creation",
       status: trialWorkspaceCapabilitySignal.status,
       tone: trialWorkspaceCapabilitySignal.tone,
-      detail: `${trialWorkspaceCapabilitySignal.detail} Lab connections, invite role grants, and account switching are not provisioned.`
+      detail: `${trialWorkspaceCapabilitySignal.detail} Lab connections, recipient delivery, account switching, and production provisioning remain unavailable.`
     },
     {
       label: "Progress state",
       status: onboardingChecklistStatus.label,
       tone: onboardingChecklistStatus.tone,
-      detail: `${onboardingChecklistStatus.detail} No acceptance, note, trial decision, staging request, or pilot state is saved.`
+      detail: `${onboardingChecklistStatus.detail} No free-text note, trial decision, staging request, or pilot state is saved here.`
     },
     {
       label: "Data/runtime",
@@ -3925,13 +3983,15 @@ export function CaseProofPage({
       label: "Trial account",
       status: trialWorkspaceCapabilitySignal.status,
       tone: trialWorkspaceCapabilitySignal.tone,
-      detail: `${trialWorkspaceCapabilitySignal.detail} Invite acceptance and account switching are not present.`
+      detail: `${trialWorkspaceCapabilitySignal.detail} ${manualClaimCodeCapabilitySignal.detail} Account switching and external delivery are unavailable.`
     },
     {
       label: "Trial user landing",
-      status: "Guided only",
-      tone: "good",
-      detail: "A trial user can read onboarding, setup, help, and demo walkthrough before any runtime invite flow exists."
+      status: manualClaimCodeCapabilityAvailable ? "Guided only" : manualClaimCodeCapabilitySignal.status,
+      tone: manualClaimCodeCapabilityAvailable ? "good" : manualClaimCodeCapabilitySignal.tone,
+      detail: manualClaimCodeCapabilityAvailable
+        ? "A trial user can join with a manual synthetic claim code, then continue through onboarding, setup, help, and the demo walkthrough."
+        : "The guided participant landing remains closed until the internal synthetic claim-code path is available."
     },
     {
       label: "Execution state",
@@ -3989,7 +4049,9 @@ export function CaseProofPage({
       label: "Who owns the next step?",
       status: "Owner review",
       tone: "warn",
-      detail: "Tina or an owner scopes any future invite, resumable onboarding, staging proof, or production pilot outside this module."
+      detail: manualClaimCodeCapabilityAvailable
+        ? "Tina or an owner scopes recipient handoff, controlled staging proof, and any production pilot; only the internal synthetic claim is available here."
+        : "Tina or an owner scopes recipient handoff, controlled staging proof, and any production pilot; the internal synthetic claim path is unavailable in this environment."
     }
   ];
   const trialEvaluationReadout: CaseProofSignal[] = [
@@ -4057,7 +4119,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No invite, workspace provisioning, routing, sending, upload/storage, public link, lab exchange, staging start, or pilot start exists here."
+        "No external invite delivery, production workspace provisioning, routing, sending, upload/storage, public link, lab exchange, staging start, or pilot start exists here."
     },
     {
       label: "Data scope",
@@ -4112,7 +4174,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No invite, provisioning, account switch, routing, sending, exchange, staging request, pilot request, or production action is created."
+        "No external invite delivery, production provisioning, account switch, routing, sending, exchange, staging request, pilot request, or production action is created."
     },
     {
       label: "Data scope",
@@ -4225,7 +4287,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No invite, workspace provisioning, account switch, routing, sending, exchange, staging request, or pilot request is created."
+        "No external invite delivery, production workspace provisioning, account switch, routing, sending, exchange, staging request, or pilot request is created."
     },
     {
       label: "Data boundary",
@@ -4363,7 +4425,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No invite delivery, workspace provisioning, account switching, routing, sending, lab exchange, upload/storage, or public link exists."
+        "No external invite delivery, production workspace provisioning, account switching, routing, sending, lab exchange, upload/storage, or public link exists."
     },
     {
       label: "AI/PHI",
@@ -4423,7 +4485,7 @@ export function CaseProofPage({
       status: "Still blocked",
       tone: "warn",
       detail:
-        "Invite delivery, lab provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
+        "External invite delivery, lab provisioning, sending, exchange, public links, uploads, AI runtime, and PHI behavior remain unavailable."
     }
   ];
   const controlledStagingScope: CaseProofSignal[] = [
@@ -4444,7 +4506,7 @@ export function CaseProofPage({
       label: "Workspace need",
       status: trialWorkspaceCapabilitySignal.status,
       tone: trialWorkspaceCapabilitySignal.tone,
-      detail: `${trialWorkspaceCapabilitySignal.detail} Invite acceptance, account switching, and lab provisioning remain future owner-scoped work.`
+      detail: `${trialWorkspaceCapabilitySignal.detail} ${manualClaimCodeCapabilitySignal.detail} Account switching, external delivery, and lab provisioning remain future owner-scoped work.`
     },
     {
       label: "Evidence owner",
@@ -4863,7 +4925,7 @@ export function CaseProofPage({
       status: "Unavailable",
       tone: "neutral",
       detail:
-        "No case, packet, route, staging, or pilot writes; sending, automatic email, upload/storage, public links, lab exchange, and status events remain unavailable."
+        "No real-case, external-route, staging, or pilot writes; sending, automatic email, upload/storage, public links, lab exchange, and external status events remain unavailable."
     },
     {
       label: "Production",
@@ -5011,7 +5073,7 @@ export function CaseProofPage({
       status: "Visible only",
       tone: "warn",
       detail:
-        "Invite, lab connection, resumable onboarding, and staging-provisioning gaps are prerequisites only, not enabled setup actions."
+        "Recipient delivery, lab connection, controlled-staging setup, and production-provisioning gaps are prerequisites only, not enabled setup actions."
     },
     {
       label: "Pilot question",
@@ -6036,7 +6098,10 @@ export function CaseProofPage({
       }
       participantReportBackGenerationRef.current += 1;
       setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
-      setCreatedInvitationClaimCode(result.claimCode);
+      setCreatedInvitationClaimCode({
+        invitationId: result.invitation.invitationId,
+        claimCode: result.claimCode
+      });
       setParticipantReportBackRuntime({
         status: "ready",
         participantReportBack: {
@@ -6122,6 +6187,97 @@ export function CaseProofPage({
       }
     }
   };
+  const replaceHiddenInternalClaimCode = async () => {
+    const createInvitation = trialWorkspaceClient?.createCaseProofSyntheticTrialInvitation;
+    const revokeInvitation = trialWorkspaceClient?.revokeCaseProofSyntheticTrialInvitation;
+    if (
+      !trialWorkspaceClient ||
+      !createInvitation ||
+      !revokeInvitation ||
+      !canManageOwnerTrialWorkspace ||
+      trialInvitationBusy ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      currentTrialInvitationRuntime.status !== "ready" ||
+      !currentTrialInvitation ||
+      currentTrialInvitation.status !== "pending" ||
+      createdInvitationClaimCode !== null
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedWorkspaceId = currentTrialWorkspaceRuntime.workspace.workspaceId;
+    const expectedInvitationId = currentTrialInvitation.invitationId;
+    const operationGeneration = ownerInvitationGenerationRef.current;
+    let existingCodeRevoked = false;
+    setTrialInvitationBusy(true);
+    setTrialInvitationFeedback(
+      "Replacing the hidden pending code. The existing code will be revoked before a replacement is created."
+    );
+    setClaimCodeCopyFeedback(null);
+    try {
+      await revokeInvitation(expectedInvitationId);
+      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        return;
+      }
+      existingCodeRevoked = true;
+      participantReportBackGenerationRef.current += 1;
+      setTrialInvitationRuntime({ status: "ready", invitation: null });
+      setCreatedInvitationClaimCode(null);
+      setParticipantReportBackRuntime({
+        status: "ready",
+        participantReportBack: {
+          workspaceId: expectedWorkspaceId,
+          participantStatus: "not_invited",
+          reportBack: null
+        },
+        scopeKey: ownerInvitationScopeKey
+      });
+
+      const result = await createInvitation(expectedWorkspaceId);
+      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        return;
+      }
+      if (result.invitation.workspaceId !== expectedWorkspaceId || result.invitation.status !== "pending") {
+        throw new Error("Mismatched replacement synthetic trial invitation");
+      }
+      setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
+      setCreatedInvitationClaimCode({
+        invitationId: result.invitation.invitationId,
+        claimCode: result.claimCode
+      });
+      setParticipantReportBackRuntime({
+        status: "ready",
+        participantReportBack: {
+          workspaceId: expectedWorkspaceId,
+          participantStatus: "claim_pending",
+          reportBack: null
+        },
+        scopeKey: ownerInvitationScopeKey
+      });
+      setTrialInvitationFeedback(
+        "Replacement internal claim code created. Copy it now; a reload keeps only the pending status."
+      );
+    } catch {
+      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        return;
+      }
+      setCreatedInvitationClaimCode(null);
+      setClaimCodeCopyFeedback(null);
+      setTrialInvitationRuntime({ status: "loading", invitation: null });
+      setTrialInvitationFeedback(
+        existingCodeRevoked
+          ? "The hidden code was revoked, but replacement creation could not be verified. Authoritative status is being refreshed; if no code is active, prepare owner review before creating a new code."
+          : "The hidden code could not be replaced. Authoritative invitation status is being refreshed before another action is allowed."
+      );
+      setOwnerHandoffRefreshCount((current) => current + 1);
+    } finally {
+      if (isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
+        setTrialInvitationBusy(false);
+      }
+    }
+  };
   const copyInternalClaimCode = async () => {
     if (!createdInvitationClaimCode) {
       return;
@@ -6130,7 +6286,7 @@ export function CaseProofPage({
       if (!navigator.clipboard?.writeText) {
         throw new Error("clipboard unavailable");
       }
-      await navigator.clipboard.writeText(createdInvitationClaimCode);
+      await navigator.clipboard.writeText(createdInvitationClaimCode.claimCode);
       setClaimCodeCopyFeedback("Claim code copied.");
     } catch {
       setClaimCodeCopyFeedback("Copy unavailable. Select and copy the claim code manually.");
@@ -9501,7 +9657,10 @@ export function CaseProofPage({
                   <div>
                     <span>Claim code</span>
                     <div className="caseproof-invite-code-value">
-                      <strong>{createdInvitationClaimCode ?? (pendingTrialInvitation ? "Hidden after reload" : "Not created")}</strong>
+                      <strong>
+                        {createdInvitationClaimCode?.claimCode ??
+                          (pendingTrialInvitation ? "Hidden after reload" : "Not created")}
+                      </strong>
                       {createdInvitationClaimCode ? (
                         <button
                           type="button"
@@ -9529,7 +9688,8 @@ export function CaseProofPage({
                   </div>
                 </div>
                 <div className="caseproof-invite-simulation-actions">
-                  {currentTrialInvitationRuntime.status === "ready" &&
+                  {canManageOwnerTrialWorkspace &&
+                  currentTrialInvitationRuntime.status === "ready" &&
                   currentTrialInvitation === null &&
                   currentSyntheticInvitePreview?.phase === "reviewed" ? (
                     <button type="button" onClick={() => void createInternalClaimCode()} disabled={trialInvitationBusy}>
@@ -9537,7 +9697,7 @@ export function CaseProofPage({
                       {trialInvitationBusy ? "Creating code" : "Create claim code"}
                     </button>
                   ) : null}
-                  {pendingTrialInvitation ? (
+                  {canManageOwnerTrialWorkspace && pendingTrialInvitation && createdInvitationClaimCode ? (
                     <button
                       type="button"
                       className="caseproof-workspace-remove-button"
@@ -9546,6 +9706,16 @@ export function CaseProofPage({
                     >
                       <RotateCcw size={17} />
                       {trialInvitationBusy ? "Revoking code" : "Revoke pending code"}
+                    </button>
+                  ) : null}
+                  {canManageOwnerTrialWorkspace && pendingTrialInvitation && !createdInvitationClaimCode ? (
+                    <button
+                      type="button"
+                      onClick={() => void replaceHiddenInternalClaimCode()}
+                      disabled={trialInvitationBusy}
+                    >
+                      <RotateCcw size={17} />
+                      {trialInvitationBusy ? "Replacing code" : "Replace hidden code"}
                     </button>
                   ) : null}
                 </div>
@@ -12302,8 +12472,8 @@ export function CaseProofPage({
         <div className="caseproof-boundary-list" role="list">
           {[
             currentTrialWorkspaceRuntime.status === "ready" || currentTrialWorkspaceRuntime.status === "empty"
-              ? "Only synthetic workspace create/reset can write; no case, packet, route, exchange, staging, or production write is available."
-              : "No case, packet, route, exchange, staging, or production write is available.",
+              ? "Writes are limited to the synthetic workspace, bounded trial progress/report-back, and manual claim-code lifecycle; no real-case, route, exchange, staging, or production write is available."
+              : "No real-case, route, exchange, staging, or production write is available.",
             "No sending, dispatch, lab exchange, uploads, storage, or public links.",
             "No AI/model calls or diagnostic behavior.",
             "No production flag enablement, account switching, or PHI behavior."

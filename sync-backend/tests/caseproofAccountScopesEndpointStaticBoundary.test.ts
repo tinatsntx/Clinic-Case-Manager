@@ -579,7 +579,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("First visit");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Evaluation path");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial invite");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial access");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Manual code only");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace creation");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Live data");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot execution");
@@ -714,7 +715,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial scope");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo workspace only");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial account");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("not provisioned");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "Internal synthetic claim-code creation and in-app acceptance are unavailable in this environment."
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Trial user landing");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Guided only");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Execution state");
@@ -813,7 +816,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("AI and PHI");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Pilot path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "No invite delivery, workspace provisioning, account switching, routing, sending, lab exchange, upload/storage, or public link exists."
+      "No external invite delivery, production workspace provisioning, account switching, routing, sending, lab exchange, upload/storage, or public link exists."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "AI runtime, diagnostic guidance, real case interpretation, and PHI behavior remain unavailable."
@@ -999,7 +1002,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Guardrails");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness preview");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Only synthetic workspace create/reset can write; no case, packet, route, exchange, staging, or production write is available."
+      "Writes are limited to the synthetic workspace, bounded trial progress/report-back, and manual claim-code lifecycle; no real-case, route, exchange, staging, or production write is available."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "No sending, dispatch, lab exchange, uploads, storage, or public links."

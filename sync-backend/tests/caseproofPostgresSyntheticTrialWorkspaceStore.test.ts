@@ -943,6 +943,24 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(revokePool.queries[4].values).toEqual([invitationId, workspaceId]);
   });
 
+  it("rejects a revoked invitation claim code before provisioning participant membership", async () => {
+    const revokedClaimPool = new QueueingPool([[], [], [], [], []]);
+
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(revokedClaimPool).acceptInvitationForActor(
+        participantActorId,
+        claimCode
+      )
+    ).resolves.toEqual({ status: "not_found" });
+    expect(normalizedSql(revokedClaimPool.queries[3].text)).toContain(
+      "invitation.invitation_status = 'pending'"
+    );
+    expect(
+      revokedClaimPool.queries.some((query) => /INSERT INTO caseproof_account_memberships/iu.test(query.text))
+    ).toBe(false);
+    expect(normalizedSql(revokedClaimPool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
   it("fails closed for malformed active owner invitation rows", async () => {
     const malformedInvitation = invitationRow({ claim_code_sha256: "not-a-valid-hash" });
     const lookupPool = new QueueingPool([[candidateRow()], [malformedInvitation]]);

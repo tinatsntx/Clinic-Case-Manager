@@ -1880,10 +1880,9 @@ describe("Clinic Case Manager web app", () => {
     expect(within(trialLabStartHereSurface).getByText("Next safe action")).toBeInTheDocument();
     expect(within(trialLabStartHereSurface).getByText("Human-owned")).toBeInTheDocument();
     expect(within(trialLabStartHereSurface).getByRole("heading", { name: "Closed Actions" })).toBeInTheDocument();
-    expect(within(trialLabStartHereSurface).getByText("Trial invite")).toBeInTheDocument();
-    expect(within(trialLabStartHereSurface).getByText("Planned only")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getByText("Trial access")).toBeInTheDocument();
     expect(within(trialLabStartHereSurface).getByText("Workspace creation")).toBeInTheDocument();
-    expect(within(trialLabStartHereSurface).getByText("Disabled")).toBeInTheDocument();
+    expect(within(trialLabStartHereSurface).getAllByText("Disabled")).toHaveLength(2);
     expect(within(trialLabStartHereSurface).getByText("Live data")).toBeInTheDocument();
     expect(within(trialLabStartHereSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(trialLabStartHereSurface).getByText("Pilot execution")).toBeInTheDocument();
@@ -2105,9 +2104,8 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Synthetic trial workspace")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Gated runtime")).toBeInTheDocument();
-    expect(within(trialWorkspace).getAllByText("Disabled")).toHaveLength(3);
+    expect(within(trialWorkspace).getAllByText("Disabled")).toHaveLength(4);
     expect(within(trialWorkspace).getByText("Lab invite path")).toBeInTheDocument();
-    expect(within(trialWorkspace).getByText("Planned only")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Guided onboarding")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Checklist first")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Demo mode")).toBeInTheDocument();
@@ -2206,9 +2204,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(labInviteReadinessSurface).getByText("Synthetic only")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByRole("heading", { name: "Closed Invite Actions" })).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Delivery path")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Manual code only")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Public link")).toBeInTheDocument();
-    expect(within(labInviteReadinessSurface).getByText("Disabled")).toBeInTheDocument();
+    expect(within(labInviteReadinessSurface).getAllByText("Disabled")).toHaveLength(2);
     expect(within(labInviteReadinessSurface).getByText("Identity")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Not collected")).toBeInTheDocument();
     expect(within(labInviteReadinessSurface).getByText("Protected runtime")).toBeInTheDocument();
@@ -2265,9 +2262,8 @@ describe("Clinic Case Manager web app", () => {
       within(labOnboardingFlowSurface).getByRole("heading", { name: "Onboarding Boundaries" })
     ).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Delivery channel")).toBeInTheDocument();
-    expect(within(labOnboardingFlowSurface).getByText("Not active")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Workspace creation")).toBeInTheDocument();
-    expect(within(labOnboardingFlowSurface).getByText("Disabled")).toBeInTheDocument();
+    expect(within(labOnboardingFlowSurface).getAllByText("Disabled")).toHaveLength(2);
     expect(within(labOnboardingFlowSurface).getByText("Progress state")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Progress unavailable")).toBeInTheDocument();
     expect(within(labOnboardingFlowSurface).getByText("Data/runtime")).toBeInTheDocument();
@@ -2346,9 +2342,13 @@ describe("Clinic Case Manager web app", () => {
     expect(within(controlledTrialState).getByText("Trial scope")).toBeInTheDocument();
     expect(within(controlledTrialState).getByText("Demo workspace only")).toBeInTheDocument();
     expect(within(controlledTrialState).getByText("Trial account")).toBeInTheDocument();
-    expect(within(controlledTrialState).getByText("Disabled")).toBeInTheDocument();
     expect(within(controlledTrialState).getByText("Trial user landing")).toBeInTheDocument();
-    expect(within(controlledTrialState).getByText("Guided only")).toBeInTheDocument();
+    expect(within(controlledTrialState).getAllByText("Disabled")).toHaveLength(2);
+    expect(
+      within(controlledTrialState).getByText(
+        "The guided participant landing remains closed until the internal synthetic claim-code path is available."
+      )
+    ).toBeInTheDocument();
     expect(within(controlledTrialState).getByText("Execution state")).toBeInTheDocument();
     expect(within(controlledTrialState).getByRole("heading", { name: "Controlled Pilot Gates" })).toBeInTheDocument();
     expect(within(controlledTrialState).getByText("Controlled staging")).toBeInTheDocument();
@@ -3672,7 +3672,7 @@ describe("Clinic Case Manager web app", () => {
 
     const boundaries = within(mainSurface).getByRole("region", { name: "CaseProof workflow boundaries" });
     expect(
-      within(boundaries).getByText("No case, packet, route, exchange, staging, or production write is available.")
+      within(boundaries).getByText("No real-case, route, exchange, staging, or production write is available.")
     ).toBeInTheDocument();
     expect(within(boundaries).getByText("No sending, dispatch, lab exchange, uploads, storage, or public links.")).toBeInTheDocument();
     expect(within(boundaries).getByText("No AI/model calls or diagnostic behavior.")).toBeInTheDocument();

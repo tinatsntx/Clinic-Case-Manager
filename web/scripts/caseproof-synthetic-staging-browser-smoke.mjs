@@ -112,6 +112,8 @@ const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /v1/sync/task-items"
 ]);
 const SYNTHETIC_TRIAL_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
+const SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SAFE_BROWSER_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const ALLOWED_BROWSER_MUTATIONS = new Set([
   "POST /synthetic-oidc/token",
@@ -209,7 +211,7 @@ export function buildCaseProofBrowserSmokePlan(
       "saved follow-up evidence-to-fixed-choice recovery loop",
       "non-first saved follow-up mid-recovery reload at 320px",
       "browser-resumable all-clear self-guided evaluation",
-      "owner-reviewed internal manual-code invitation lifecycle",
+      "owner-reviewed internal manual-code lifecycle with reload replacement",
       "distinct synthetic operator participant join and full persisted trial at 320px",
       "participant owner-control boundary at 320px",
       "same-actor viewer all-clear evaluation at 320px",
@@ -1906,9 +1908,20 @@ async function runOperatorJourney(page, stage) {
     await claimHandoff.getByRole("button", { name: "Mark preview reviewed", exact: true }).click();
 
     stage.value = "owner manual claim code creation";
+    const ownerInvitationMutations = [];
+    const recordOwnerInvitationMutation = (request) => {
+      const url = new URL(request.url());
+      if (
+        url.pathname === "/v1/caseproof/synthetic-trial-workspace/invitation" &&
+        !SAFE_BROWSER_METHODS.has(request.method())
+      ) {
+        ownerInvitationMutations.push(`${request.method()} ${url.pathname}`);
+      }
+    };
+    page.on("request", recordOwnerInvitationMutation);
     const createClaimCode = claimHandoff.getByRole("button", { name: "Create claim code", exact: true });
     await (await waitForEnabled(createClaimCode)).click();
-    const claimCode = await readSyntheticTrialClaimCode(claimHandoff);
+    const originalClaimCode = await readSyntheticTrialClaimCode(claimHandoff);
     await waitForVisible(claimHandoff.getByText("Pending handoff", { exact: true }));
 
     stage.value = "owner manual claim code packet-switch persistence";
@@ -1921,15 +1934,81 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(claimHandoff);
     requireMatchingSyntheticTrialClaimCode(
       await readSyntheticTrialClaimCode(claimHandoff),
-      claimCode,
+      originalClaimCode,
       "Manual claim code was not retained across the packet switch."
     );
+    await assertNoHorizontalOverflow(page, claimHandoff);
+
+    stage.value = "owner hidden claim code after reload";
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    await openCaseProof(page, stage);
+    await page
+      .getByRole("group", { name: "CaseProof view", exact: true })
+      .getByRole("button", { name: "Reference", exact: true })
+      .click();
+    await waitForVisible(claimHandoff.getByText("Hidden after reload", { exact: true }));
+    assert.equal(
+      await claimHandoff.getByText(originalClaimCode, { exact: true }).count(),
+      0,
+      "Owner reload recovered the original one-time claim code."
+    );
+    assert.equal(
+      await claimHandoff.getByRole("button", { name: "Revoke pending code", exact: true }).count(),
+      0,
+      "Hidden claim recovery exposed a revoke-only dead end."
+    );
+
+    stage.value = "owner hidden claim code replacement";
+    const replacementResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === "POST" &&
+        url.pathname === "/v1/caseproof/synthetic-trial-workspace/invitation"
+      );
+    });
+    await (await waitForEnabled(
+      claimHandoff.getByRole("button", { name: "Replace hidden code", exact: true })
+    )).click();
+    stage.value = "owner replacement response";
+    const replacementResponse = await replacementResponsePromise;
+    assert.equal(replacementResponse.status(), 201, "Claim-code replacement did not return Created.");
+    const replacementPayload = await replacementResponse.json();
+    const workspaceId = replacementPayload?.invitation?.workspaceId;
+    stage.value = "owner replacement workspace binding";
+    assert.match(
+      workspaceId,
+      SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN,
+      "Claim-code replacement did not remain bound to one synthetic workspace."
+    );
+    stage.value = "owner replacement code visibility";
+    const claimCode = await readSyntheticTrialClaimCode(claimHandoff);
+    assert.notEqual(claimCode, originalClaimCode, "Claim-code replacement returned the revoked code.");
+    await waitForVisible(
+      claimHandoff.getByText(
+        "Replacement internal claim code created. Copy it now; a reload keeps only the pending status.",
+        { exact: true }
+      )
+    );
+    stage.value = "owner replacement mutation order";
+    assert.deepEqual(
+      ownerInvitationMutations,
+      [
+        "POST /v1/caseproof/synthetic-trial-workspace/invitation",
+        "DELETE /v1/caseproof/synthetic-trial-workspace/invitation",
+        "POST /v1/caseproof/synthetic-trial-workspace/invitation"
+      ],
+      "Owner claim-code recovery did not revoke before creating exactly one replacement."
+    );
+    page.off("request", recordOwnerInvitationMutation);
+    stage.value = "owner replacement layout";
     await assertNoHorizontalOverflow(page, claimHandoff);
 
     stage.value = "owner workspace retained for participant claim";
     preserveWorkspaceForViewer = true;
     return {
       claimCode,
+      workspaceId,
       handoffTransitionEventCount: ownerHandoffMutations.length
     };
   } finally {
@@ -2286,7 +2365,23 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   const joinUrlBeforeMutation = page.url();
   const joinHistoryStateBeforeMutation = await page.evaluate(() => window.history.state);
   await joinEntry.getByLabel("Synthetic trial code", { exact: true }).fill(claimCode);
+  const acceptanceResponsePromise = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "POST" &&
+      url.pathname === "/v1/caseproof/synthetic-trial-invitations/accept"
+    );
+  });
   await joinEntry.getByRole("button", { name: "Join workspace", exact: true }).click();
+  const acceptanceResponse = await acceptanceResponsePromise;
+  assert.equal(acceptanceResponse.status(), 200, "Replacement claim-code acceptance did not return OK.");
+  const acceptancePayload = await acceptanceResponse.json();
+  const workspaceId = acceptancePayload?.workspace?.workspaceId;
+  assert.match(
+    workspaceId,
+    SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN,
+    "Replacement claim-code acceptance did not return one synthetic workspace."
+  );
   const gettingStarted = page.getByRole("region", {
     name: "CaseProof getting started checklist",
     exact: true
@@ -2561,7 +2656,10 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   await assertNoHorizontalOverflow(page, trialEntry);
   await assertNoHorizontalOverflow(page, gettingStarted);
   await assertNoHorizontalOverflow(page, claimHandoff);
-  return participantHandoffMutations.length;
+  return {
+    workspaceId,
+    handoffTransitionEventCount: participantHandoffMutations.length
+  };
 }
 
 async function runOwnerResetJourney(page, stage) {
@@ -2590,6 +2688,11 @@ async function runOwnerResetJourney(page, stage) {
     await claimManagement.getByText(/^CPTRIAL-/u).count(),
     0,
     "Owner reload recovered a one-time claim code after participant acceptance."
+  );
+  assert.equal(
+    await claimManagement.getByRole("button", { name: "Replace hidden code", exact: true }).count(),
+    0,
+    "Accepted claim handoff exposed claim-code replacement."
   );
   stage.value = "owner refreshes participant report-back after completed claim";
   const participantReportBack = claimHandoff.getByRole("region", {
@@ -2702,6 +2805,7 @@ async function runViewerJourney(page, stage) {
   assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Prepare owner review", exact: true }).count(), 0);
   assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Create claim code", exact: true }).count(), 0);
   assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Revoke pending code", exact: true }).count(), 0);
+  assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Replace hidden code", exact: true }).count(), 0);
   assert.equal(
     await page
       .getByLabel("Synthetic workspace onboarding progress")
@@ -2882,7 +2986,7 @@ export async function runCaseProofBrowserSmoke(
       SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
       "Owner browser journey did not add exactly six handoff transition events."
     );
-    const participantHandoffTransitionEventCount = await runGuardedJourney(
+    const participantEvidence = await runGuardedJourney(
       browser,
       { width: 320, height: 740 },
       (page, participantStage) =>
@@ -2890,12 +2994,17 @@ export async function runCaseProofBrowserSmoke(
       stage
     );
     assert.equal(
-      participantHandoffTransitionEventCount,
+      participantEvidence.handoffTransitionEventCount,
       SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
       "Participant browser journey did not add exactly six handoff transition events."
     );
     assert.equal(
-      ownerEvidence.handoffTransitionEventCount + participantHandoffTransitionEventCount,
+      participantEvidence.workspaceId,
+      ownerEvidence.workspaceId,
+      "Replacement claim code joined a different synthetic workspace than its owner handoff."
+    );
+    assert.equal(
+      ownerEvidence.handoffTransitionEventCount + participantEvidence.handoffTransitionEventCount,
       SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT,
       "Browser rehearsal did not add exactly 12 handoff transition events before rollback."
     );

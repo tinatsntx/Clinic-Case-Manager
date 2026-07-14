@@ -4,9 +4,9 @@ import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
 import type {
-  ResidentCaseAssignment,
-  ResidentTransitionResult
-} from "./components/ResidentTransitionDialog";
+  DoctorCaseTransferAssignment,
+  DoctorCaseTransferResult
+} from "./components/DoctorCaseTransferDialog";
 import { webConfig } from "./config";
 import { openOutbox } from "./offline/caseOutbox";
 import { replayQueued } from "./offline/outboxReplay";
@@ -962,10 +962,10 @@ function AppContent({
     }
   }
 
-  async function transferResidentCases(
-    assignments: ResidentCaseAssignment[]
-  ): Promise<ResidentTransitionResult> {
-    const result: ResidentTransitionResult = {
+  async function transferDoctorCases(
+    assignments: DoctorCaseTransferAssignment[]
+  ): Promise<DoctorCaseTransferResult> {
+    const result: DoctorCaseTransferResult = {
       moved: 0,
       conflicted: 0,
       failed: 0,
@@ -1079,7 +1079,7 @@ function AppContent({
         doctorContacts={doctorContacts}
         canEdit={canEdit}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
-        onTransferCases={transferResidentCases}
+        onTransferCases={transferDoctorCases}
       />
     );
   } else if (route.name === "executive-report") {

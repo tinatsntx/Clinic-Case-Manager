@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ResidentTransitionDialog,
-  type ResidentCaseAssignment
-} from "../components/ResidentTransitionDialog";
+  DoctorCaseTransferDialog,
+  type DoctorCaseTransferAssignment
+} from "../components/DoctorCaseTransferDialog";
 import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
 
 function activeCase(idSuffix: string, doctorCaseId: string): CDLCaseSyncEnvelope {
@@ -87,19 +87,19 @@ function doctorContact(name: string, email: string, sendDailyReport = true): Doc
 }
 
 function renderDialog(
-  overrides: Partial<ComponentProps<typeof ResidentTransitionDialog>> = {}
+  overrides: Partial<ComponentProps<typeof DoctorCaseTransferDialog>> = {}
 ) {
   const cases = [activeCase("301", "SYN-TRANSITION-301"), activeCase("302", "SYN-TRANSITION-302")];
   const onTransfer = vi.fn().mockResolvedValue({ moved: 2, conflicted: 0, failed: 0 });
   render(
-    <ResidentTransitionDialog
+    <DoctorCaseTransferDialog
       sourceDoctorName="Dr Departing"
       activeCases={cases}
       completedHistoryCount={3}
-      targetNames={["Dr Departing", "Departing, DDS", "Dr New Resident", "Dr Rodriguez"]}
+      targetNames={["Dr Departing", "Departing, DDS", "Dr Incoming", "Dr Rodriguez"]}
       doctorContacts={[
         doctorContact("Dr Rodriguez", "rodriguez.synthetic@example.invalid"),
-        doctorContact("Dr New Resident", "resident.synthetic@example.invalid", false)
+        doctorContact("Dr Incoming", "incoming.synthetic@example.invalid", false)
       ]}
       onClose={vi.fn()}
       onTransfer={onTransfer}
@@ -109,11 +109,13 @@ function renderDialog(
   return { cases, onTransfer };
 }
 
-describe("ResidentTransitionDialog", () => {
+describe("DoctorCaseTransferDialog", () => {
   it("assigns every active case to one doctor and explains preserved history and report routing", async () => {
     const user = userEvent.setup();
     const { cases, onTransfer } = renderDialog();
 
+    expect(screen.getByText("Doctor case transfer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close doctor case transfer" })).toBeInTheDocument();
     expect(screen.getByText("2 active synced cases included")).toBeInTheDocument();
     expect(screen.getByText(/3 completed cases stay with Dr Departing/i)).toBeInTheDocument();
     expect(screen.getByText(/web app does not send notifications automatically/i)).toBeInTheDocument();
@@ -124,7 +126,7 @@ describe("ResidentTransitionDialog", () => {
 
     await waitFor(() => expect(onTransfer).toHaveBeenCalledTimes(1));
     expect(onTransfer).toHaveBeenCalledWith(
-      cases.map<ResidentCaseAssignment>((item) => ({
+      cases.map<DoctorCaseTransferAssignment>((item) => ({
         caseId: item.record.id,
         sourceProviderName: "Dr Departing",
         targetProviderName: "Rodriguez, DMD"
@@ -143,8 +145,8 @@ describe("ResidentTransitionDialog", () => {
     const submit = screen.getByRole("button", { name: "Transfer 2 active cases" });
     expect(submit).toBeDisabled();
 
-    await user.type(firstTarget, "Dr New Resident");
-    expect(screen.getByText("Daily reports are paused for Dr New Resident.")).toBeInTheDocument();
+    await user.type(firstTarget, "Dr Incoming");
+    expect(screen.getByText("Daily reports are paused for Dr Incoming.")).toBeInTheDocument();
     await user.type(secondTarget, "Departing, DDS");
     expect(submit).toBeDisabled();
 
@@ -153,9 +155,9 @@ describe("ResidentTransitionDialog", () => {
     await user.click(submit);
 
     await waitFor(() => expect(onTransfer).toHaveBeenCalledTimes(1));
-    const assignments = onTransfer.mock.calls[0][0] as ResidentCaseAssignment[];
+    const assignments = onTransfer.mock.calls[0][0] as DoctorCaseTransferAssignment[];
     expect(assignments.map((assignment) => assignment.targetProviderName)).toEqual([
-      "Dr New Resident",
+      "Dr Incoming",
       "Dr Rodriguez"
     ]);
   });

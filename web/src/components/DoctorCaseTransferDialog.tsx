@@ -2,13 +2,13 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
 
-export interface ResidentCaseAssignment {
+export interface DoctorCaseTransferAssignment {
   caseId: string;
   sourceProviderName: string;
   targetProviderName: string;
 }
 
-export interface ResidentTransitionResult {
+export interface DoctorCaseTransferResult {
   moved: number;
   conflicted: number;
   failed: number;
@@ -74,7 +74,7 @@ function contactRoutingText(
   };
 }
 
-export function ResidentTransitionDialog({
+export function DoctorCaseTransferDialog({
   sourceDoctorName,
   activeCases,
   completedHistoryCount,
@@ -89,7 +89,7 @@ export function ResidentTransitionDialog({
   targetNames: string[];
   doctorContacts: DoctorContactEnvelope[] | null;
   onClose: () => void;
-  onTransfer: (assignments: ResidentCaseAssignment[]) => Promise<ResidentTransitionResult>;
+  onTransfer: (assignments: DoctorCaseTransferAssignment[]) => Promise<DoctorCaseTransferResult>;
 }) {
   const targetListId = useId();
   const [mode, setMode] = useState<AssignmentMode>("all-to-one");
@@ -98,7 +98,7 @@ export function ResidentTransitionDialog({
     Object.fromEntries(activeCases.map((item) => [item.record.id, ""]))
   );
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<ResidentTransitionResult | null>(null);
+  const [result, setResult] = useState<DoctorCaseTransferResult | null>(null);
   const sourceKey = doctorIdentityKey(sourceDoctorName);
   const availableTargets = useMemo(
     () => targetNames.filter((name) => doctorIdentityKey(name) !== sourceKey),
@@ -113,7 +113,7 @@ export function ResidentTransitionDialog({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose, submitting]);
 
-  const assignments = useMemo<ResidentCaseAssignment[]>(() => {
+  const assignments = useMemo<DoctorCaseTransferAssignment[]>(() => {
     if (mode === "all-to-one") {
       const targetProviderName = allTarget.trim();
       return activeCases.map((item) => ({
@@ -158,14 +158,14 @@ export function ResidentTransitionDialog({
   }
 
   return (
-    <div className="resident-transition-backdrop" role="dialog" aria-modal="true" aria-labelledby="resident-transition-title">
+    <div className="resident-transition-backdrop" role="dialog" aria-modal="true" aria-labelledby="doctor-case-transfer-title">
       <section className="resident-transition-panel">
         <header className="resident-transition-header">
           <div>
-            <span className="resident-transition-eyebrow">Resident transition</span>
-            <h2 id="resident-transition-title">Transfer active cases from {sourceDoctorName}</h2>
+            <span className="resident-transition-eyebrow">Doctor case transfer</span>
+            <h2 id="doctor-case-transfer-title">Transfer active cases from {sourceDoctorName}</h2>
           </div>
-          <button type="button" onClick={onClose} disabled={submitting} aria-label="Close resident transition">
+          <button type="button" onClick={onClose} disabled={submitting} aria-label="Close doctor case transfer">
             Close
           </button>
         </header>
@@ -192,7 +192,7 @@ export function ResidentTransitionDialog({
                 <label>
                   <input
                     type="radio"
-                    name="resident-transition-mode"
+                    name="doctor-case-transfer-mode"
                     value="all-to-one"
                     checked={mode === "all-to-one"}
                     onChange={() => selectMode("all-to-one")}
@@ -205,7 +205,7 @@ export function ResidentTransitionDialog({
                 <label>
                   <input
                     type="radio"
-                    name="resident-transition-mode"
+                    name="doctor-case-transfer-mode"
                     value="per-case"
                     checked={mode === "per-case"}
                     onChange={() => selectMode("per-case")}
@@ -284,13 +284,13 @@ export function ResidentTransitionDialog({
             </>
           ) : (
             <div className="resident-transition-result" role="status" aria-live="polite">
-              <strong>Transition processed</strong>
+              <strong>Transfer processed</strong>
               <span>{result.moved} {result.moved === 1 ? "case" : "cases"} moved.</span>
               {result.conflicted > 0 ? (
-                <span>{result.conflicted} {result.conflicted === 1 ? "case changed" : "cases changed"} elsewhere and did not move. Reopen the transition after the case list refreshes to retry.</span>
+                <span>{result.conflicted} {result.conflicted === 1 ? "case changed" : "cases changed"} elsewhere and did not move. Reopen the transfer after the case list refreshes to retry.</span>
               ) : null}
               {result.failed > 0 ? (
-                <span>{result.failed} {result.failed === 1 ? "case failed" : "cases failed"} to update. Reopen the transition after the case list refreshes to retry.</span>
+                <span>{result.failed} {result.failed === 1 ? "case failed" : "cases failed"} to update. Reopen the transfer after the case list refreshes to retry.</span>
               ) : null}
               {result.refreshStatus === "pending" ? (
                 <span>A newer case-list refresh is still finishing. Use Refresh before retrying any case.</span>

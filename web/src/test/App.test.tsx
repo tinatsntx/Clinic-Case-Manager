@@ -433,7 +433,7 @@ function withCaseUpdate(item: CDLCaseSyncEnvelope, patch: Partial<CDLCaseSyncEnv
   };
 }
 
-function residentTransitionCases(): CDLCaseSyncEnvelope[] {
+function doctorCaseTransferCases(): CDLCaseSyncEnvelope[] {
   const first = withCaseUpdate(cases[0], {
     providerName: "Dr Departing",
     doctorCaseId: "SYN-TRANSITION-401"
@@ -457,7 +457,7 @@ function residentTransitionCases(): CDLCaseSyncEnvelope[] {
   return [first, second, completed];
 }
 
-function residentTransitionContacts(): DoctorContactEnvelope[] {
+function doctorCaseTransferContacts(): DoctorContactEnvelope[] {
   return [
     {
       contractVersion: 1,
@@ -485,8 +485,8 @@ function residentTransitionContacts(): DoctorContactEnvelope[] {
       recordType: "doctorContact",
       record: {
         id: "00000000-0000-0000-0001-000000000402",
-        doctorDisplayName: "Dr New Resident",
-        emailTo: "resident.synthetic@example.invalid",
+        doctorDisplayName: "Dr Incoming",
+        emailTo: "incoming.synthetic@example.invalid",
         emailCC: "program.synthetic@example.invalid",
         sendDailyReport: true,
         preferredTimezone: "America/Chicago",
@@ -4807,15 +4807,15 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selectedDoctor as HTMLElement).queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
   });
 
-  it("transfers active resident cases sequentially, preserves completed history, and reports partial conflicts", async () => {
-    const transitionCases = [...residentTransitionCases(), cases[1]];
+  it("transfers active doctor cases sequentially, preserves completed history, and reports partial conflicts", async () => {
+    const transferCases = [...doctorCaseTransferCases(), cases[1]];
     const updateCase = vi
       .fn()
       .mockImplementationOnce((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload))
       .mockRejectedValueOnce(new ApiError(409, { code: "sync_conflict" }));
     const api = makeApi({
-      listCases: vi.fn().mockResolvedValue(transitionCases),
-      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts()),
+      listCases: vi.fn().mockResolvedValue(transferCases),
+      listDoctorContacts: vi.fn().mockResolvedValue(doctorCaseTransferContacts()),
       updateCase
     });
     const user = userEvent.setup();
@@ -4835,7 +4835,7 @@ describe("Clinic Case Manager web app", () => {
     const targetInput = screen.getByLabelText("New doctor for all active cases");
     const targetList = document.getElementById(targetInput.getAttribute("list") ?? "");
     const targetOptions = [...(targetList?.querySelectorAll("option") ?? [])].map((option) => option.value);
-    expect(targetOptions).toEqual(expect.arrayContaining(["Dr Rodriguez", "Dr New Resident", "Synthetic Provider Beta"]));
+    expect(targetOptions).toEqual(expect.arrayContaining(["Dr Rodriguez", "Dr Incoming", "Synthetic Provider Beta"]));
 
     await user.type(targetInput, "Dr Rodriguez");
     expect(screen.getByText(/Daily report recipient: rodriguez.synthetic@example.invalid/i)).toBeInTheDocument();
@@ -4843,7 +4843,7 @@ describe("Clinic Case Manager web app", () => {
 
     await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(2));
     const updates = updateCase.mock.calls.map(([id, payload]) => ({ id, payload: payload as CDLCaseSyncEnvelope }));
-    const activeIds = new Set(residentTransitionCases().slice(0, 2).map((item) => item.record.id));
+    const activeIds = new Set(doctorCaseTransferCases().slice(0, 2).map((item) => item.record.id));
     expect(new Set(updates.map((call) => call.id))).toEqual(activeIds);
     expect(updates.every((call) => call.payload.record.providerName === "Dr Rodriguez")).toBe(true);
     expect(updates.every((call) => call.payload.sync.updateSource === "web")).toBe(true);
@@ -4851,7 +4851,7 @@ describe("Clinic Case Manager web app", () => {
     expect(updates.every((call) => call.payload.sync.updatedByUserId === operatorSession.userId)).toBe(true);
     expect(new Set(updates.map((call) => call.payload.sync.updatedAt)).size).toBe(1);
     for (const call of updates) {
-      const original = transitionCases.find((item) => item.record.id === call.id);
+      const original = transferCases.find((item) => item.record.id === call.id);
       expect(call.payload.sync.baseSyncVersion).toBe(original?.sync.syncVersion);
     }
     expect(updates.some((call) => call.id === "00000000-0000-0000-0000-000000000403")).toBe(false);
@@ -4860,12 +4860,12 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listCases).toHaveBeenCalledTimes(2);
   });
 
-  it("supports distinct doctors per active case and hides the transition action from viewers", async () => {
-    const transitionCases = residentTransitionCases();
+  it("supports distinct doctors per active case and hides the transfer action from viewers", async () => {
+    const transferCases = doctorCaseTransferCases();
     const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload));
     const api = makeApi({
-      listCases: vi.fn().mockResolvedValue(transitionCases),
-      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts()),
+      listCases: vi.fn().mockResolvedValue(transferCases),
+      listDoctorContacts: vi.fn().mockResolvedValue(doctorCaseTransferContacts()),
       updateCase
     });
     const user = userEvent.setup();
@@ -4876,7 +4876,7 @@ describe("Clinic Case Manager web app", () => {
     await user.click(screen.getByRole("radio", { name: /Choose per case/i }));
 
     await user.type(screen.getByLabelText("New doctor for SYN-TRANSITION-401"), "Dr Rodriguez");
-    await user.type(screen.getByLabelText("New doctor for SYN-TRANSITION-402"), "Dr New Resident");
+    await user.type(screen.getByLabelText("New doctor for SYN-TRANSITION-402"), "Dr Incoming");
     await user.click(screen.getByRole("button", { name: "Transfer 2 active cases" }));
 
     await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(2));
@@ -4888,26 +4888,26 @@ describe("Clinic Case Manager web app", () => {
     );
     expect(targetByCaseNumber).toEqual(new Map([
       ["SYN-TRANSITION-401", "Dr Rodriguez"],
-      ["SYN-TRANSITION-402", "Dr New Resident"]
+      ["SYN-TRANSITION-402", "Dr Incoming"]
     ]));
 
     unmount();
-    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(transitionCases) })} initialSession={viewerSession} />);
+    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(transferCases) })} initialSession={viewerSession} />);
     await screen.findByText("CDL Dashboard");
     await user.click(screen.getByRole("button", { name: /Doctors/i }));
     expect(await screen.findByRole("heading", { name: "Doctors" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Transfer active cases" })).not.toBeInTheDocument();
   });
 
-  it("updates an open transition from the live grouped source queue", async () => {
-    const transitionCases = residentTransitionCases();
+  it("updates an open doctor case transfer from the live grouped source queue", async () => {
+    const transferCases = doctorCaseTransferCases();
     const listCases = vi
       .fn()
-      .mockResolvedValueOnce([transitionCases[0]])
-      .mockResolvedValue([transitionCases[0], transitionCases[1]]);
+      .mockResolvedValueOnce([transferCases[0]])
+      .mockResolvedValue([transferCases[0], transferCases[1]]);
     const api = makeApi({
       listCases,
-      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts())
+      listDoctorContacts: vi.fn().mockResolvedValue(doctorCaseTransferContacts())
     });
     const user = userEvent.setup();
     render(<App apiClient={api} initialSession={operatorSession} />);
@@ -4926,9 +4926,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Transfer 2 active cases" })).toBeDisabled();
   });
 
-  it("keeps a newer case refresh when an older transition refresh finishes last", async () => {
-    const transitionCases = residentTransitionCases().slice(0, 2);
-    const refreshedCases = transitionCases.map((item) => ({
+  it("keeps a newer case refresh when an older doctor case transfer refresh finishes last", async () => {
+    const transferCases = doctorCaseTransferCases().slice(0, 2);
+    const refreshedCases = transferCases.map((item) => ({
       ...item,
       record: { ...item.record, providerName: "Dr Rodriguez" },
       sync: {
@@ -4943,12 +4943,12 @@ describe("Clinic Case Manager web app", () => {
     });
     const listCases = vi
       .fn()
-      .mockResolvedValueOnce(transitionCases)
+      .mockResolvedValueOnce(transferCases)
       .mockImplementationOnce(() => olderRefresh)
       .mockResolvedValue(refreshedCases);
     const api = makeApi({
       listCases,
-      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts()),
+      listDoctorContacts: vi.fn().mockResolvedValue(doctorCaseTransferContacts()),
       updateCase: vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload))
     });
     const user = userEvent.setup();
@@ -4968,11 +4968,11 @@ describe("Clinic Case Manager web app", () => {
     await waitFor(() => expect(listCases).toHaveBeenCalledTimes(3));
 
     await act(async () => {
-      resolveOlderRefresh(transitionCases);
+      resolveOlderRefresh(transferCases);
       await olderRefresh;
     });
 
-    expect(await screen.findByText("Transition processed")).toBeInTheDocument();
+    expect(await screen.findByText("Transfer processed")).toBeInTheDocument();
     expect(screen.getByText(/newer case-list refresh is still finishing/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(await screen.findByRole("heading", { name: "Dr Rodriguez" })).toBeInTheDocument();

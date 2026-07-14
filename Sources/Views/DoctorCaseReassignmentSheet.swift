@@ -162,7 +162,7 @@ struct DoctorCaseReassignmentSheet: View {
             }
             .interactiveDismissDisabled(isSaving)
             .confirmationDialog(
-                "Confirm resident case reassignment",
+                "Confirm doctor case reassignment",
                 isPresented: $showConfirmation,
                 titleVisibility: .visible
             ) {

@@ -130,7 +130,7 @@ final class DoctorCaseReassignmentServiceTests: XCTestCase {
             plan: .perCase([
                 first.id: DoctorCaseReassignmentTarget(doctorName: "Dr Existing"),
                 second.id: DoctorCaseReassignmentTarget(
-                    doctorName: "Dr New Resident",
+                    doctorName: "Dr Incoming",
                     createContactIfNeeded: true
                 )
             ]),
@@ -145,17 +145,17 @@ final class DoctorCaseReassignmentServiceTests: XCTestCase {
         )
 
         XCTAssertEqual(first.provider, "Dr Existing")
-        XCTAssertEqual(second.provider, "Dr New Resident")
+        XCTAssertEqual(second.provider, "Dr Incoming")
         XCTAssertEqual(result.reassignedCaseCount, 2)
-        XCTAssertEqual(result.createdDoctorContactNames, ["Dr New Resident"])
-        XCTAssertEqual(result.targetsMissingReportEmail, ["Dr New Resident"])
+        XCTAssertEqual(result.createdDoctorContactNames, ["Dr Incoming"])
+        XCTAssertEqual(result.targetsMissingReportEmail, ["Dr Incoming"])
         XCTAssertEqual(result.targetsWithReportsPaused, ["Dr Existing"])
         XCTAssertEqual(result.syncRecordedCount, 2)
 
         let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
         let newContacts = contacts.filter {
             DoctorDailyReportService.doctorIdentityKey($0.name)
-                == DoctorDailyReportService.doctorIdentityKey("Dr New Resident")
+                == DoctorDailyReportService.doctorIdentityKey("Dr Incoming")
         }
         XCTAssertEqual(newContacts.count, 1)
         XCTAssertEqual(newContacts.first?.emailTo, "")
@@ -329,7 +329,7 @@ final class DoctorCaseReassignmentServiceTests: XCTestCase {
                 sourceDoctorName: "Dr Departing",
                 plan: .allToOne(
                     DoctorCaseReassignmentTarget(
-                        doctorName: "Dr New Resident",
+                        doctorName: "Dr Incoming",
                         createContactIfNeeded: true
                     )
                 ),

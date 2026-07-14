@@ -165,15 +165,15 @@ Send flow:
 Privacy:
 - Doctor report emails include patient identifiers because doctors use them to reconcile daily case status. Verify recipients before sending from iOS Mail.
 
-### Resident transitions
+### Doctor case transfers
 
-Use the `Doctors` screen to transition a departing resident's active cases. The workflow can move every active case to one responsible doctor or assign each active case to a different incoming resident. It updates the existing synced case provider, so the same assignments appear on iPhone and the web and follow the destination doctor's report contact.
+Use the `Doctors` screen to transfer any departing doctor's active cases. A resident completing a rotation is one example, but the same workflow applies whenever a doctor leaves the clinic or changes responsibilities. It can move every active case to one responsible doctor or assign each active case to a different doctor. It updates the existing synced case provider, so the same assignments appear on iPhone and the web and follow the destination doctor's report contact.
 
-- Completed cases stay with the former resident to preserve historical ownership.
-- Every active case must have a destination before a transition can finish.
-- On iPhone, the transition commits only after every changed case is queued for Web Sync; resolve sync setup or case conflicts if it is blocked.
+- Completed cases stay with the departing doctor to preserve historical ownership.
+- Every active case must have a destination before a transfer can finish.
+- On iPhone, the transfer commits only after every changed case is queued for Web Sync; resolve sync setup or case conflicts if it is blocked.
 - A destination without a configured report email can receive cases, but report delivery remains unavailable until its doctor contact is completed.
-- In-house lab work is currently stored only on iPhone and is not changed by this cross-platform transition; the app warns when matching active lab items remain.
+- In-house lab work is currently stored only on iPhone and is not changed by this cross-platform transfer; the app warns when matching active lab items remain.
 
 ## Monthly Executive Reports
 

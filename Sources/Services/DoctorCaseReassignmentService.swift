@@ -66,7 +66,7 @@ enum DoctorCaseReassignmentError: LocalizedError, Equatable {
 
 @MainActor
 enum DoctorCaseReassignmentService {
-    typealias SyncBatchCommitter = (
+    typealias SyncBatchCommitter = @MainActor (
         [CDLCaseLog],
         () throws -> Void
     ) throws -> WebCDLSyncChangeTracker.BatchUpsertResult
@@ -113,7 +113,7 @@ enum DoctorCaseReassignmentService {
         },
         auditLogger: AuditLogger = { row, oldDoctor, newDoctor in
             CDLCaseAuditService.log(
-                action: "resident-reassigned",
+                action: "case-reassigned",
                 row: row,
                 details: "\(oldDoctor) -> \(newDoctor)"
             )

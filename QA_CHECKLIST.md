@@ -41,19 +41,19 @@ Use this checklist before shipping a release build.
 - Confirm quality issues section updates after Save.
 - Verify displayed turnaround uses workdays (weekends + U.S. federal holidays excluded).
 
-## 6. Resident Case Transition
-- Create a former resident with two open cases and one completed case, plus at least two destination doctors.
-- On iPhone, open `Doctors`, select the former resident, and tap `Reassign Cases`:
+## 6. Doctor Case Transfer
+- Create a departing doctor with two open cases and one completed case, plus at least two destination doctors. A resident completing a rotation is one example.
+- On iPhone, open `Doctors`, select the departing doctor, and tap `Reassign Cases`:
   - Use `All to One Doctor` and verify both open cases move to the selected doctor.
-  - Verify the completed case remains under the former resident as historical ownership.
+  - Verify the completed case remains under the departing doctor as historical ownership.
   - Repeat with `Choose per case` and verify different active cases can move to different doctors.
-- If the former resident has active in-house lab work, verify the transition clearly warns that those iPhone-only items are not moved.
+- If the departing doctor has active in-house lab work, verify the transfer clearly warns that those iPhone-only items are not moved.
 - For a destination without a doctor contact or report email, verify the app warns that case assignment succeeds but report delivery still needs contact setup.
 - Run web sync and verify the reassigned cases appear under the same destination doctors on the web `Doctors` page.
 - Disable or invalidate Web Sync on iPhone and verify reassignment is blocked without changing any local case owner; restore sync before continuing.
 - As a web viewer, verify `Transfer active cases` is unavailable. As an operator/admin, run both assignment modes and verify completed cases remain unchanged.
 - Force or simulate a stale web case version and verify successful moves remain applied while the conflicted case is clearly reported for retry.
-- After setting the destination doctor's report email, generate a doctor report and verify the reassigned active cases appear for the destination rather than the former resident.
+- After setting the destination doctor's report email, generate a doctor report and verify the reassigned active cases appear for the destination rather than the departing doctor.
 
 ## 7. Import Paperwork
 - Import a valid photo and verify OCR/parse fields auto-populate.

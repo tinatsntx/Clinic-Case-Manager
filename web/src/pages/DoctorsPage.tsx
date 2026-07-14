@@ -2,10 +2,10 @@ import { AlertTriangle, CheckCircle2, Package, Search, Stethoscope } from "lucid
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import {
-  ResidentTransitionDialog,
-  type ResidentCaseAssignment,
-  type ResidentTransitionResult
-} from "../components/ResidentTransitionDialog";
+  DoctorCaseTransferDialog,
+  type DoctorCaseTransferAssignment,
+  type DoctorCaseTransferResult
+} from "../components/DoctorCaseTransferDialog";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, normalizedStatus } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
@@ -25,7 +25,7 @@ interface DoctorQueue {
   cases: CDLCaseSyncEnvelope[];
 }
 
-interface ResidentTransitionSelection {
+interface DoctorCaseTransferSelection {
   sourceDoctorName: string;
   sourceDoctorKey: string;
 }
@@ -90,13 +90,13 @@ export function DoctorsPage({
   doctorContacts: DoctorContactEnvelope[] | null;
   canEdit: boolean;
   onOpenCase: (id: string) => void;
-  onTransferCases: (assignments: ResidentCaseAssignment[]) => Promise<ResidentTransitionResult>;
+  onTransferCases: (assignments: DoctorCaseTransferAssignment[]) => Promise<DoctorCaseTransferResult>;
 }) {
   const [query, setQuery] = useState("");
   const [selectedDoctorKey, setSelectedDoctorKey] = useState<string | null>(null);
-  const [transitionSelection, setTransitionSelection] = useState<ResidentTransitionSelection | null>(null);
+  const [transferSelection, setTransferSelection] = useState<DoctorCaseTransferSelection | null>(null);
   const queues = useMemo(() => buildDoctorQueues(cases, currentOverdue), [cases, currentOverdue]);
-  const transitionTargetNames = useMemo(() => {
+  const transferTargetNames = useMemo(() => {
     const byKey = new Map<string, string>();
     for (const contact of doctorContacts ?? []) {
       if (contact.sync.deletedAt) continue;
@@ -117,12 +117,12 @@ export function DoctorsPage({
       : queues;
   }, [query, queues]);
   const activeQueue = filteredQueues.find((queue) => queue.identityKey === selectedDoctorKey) ?? filteredQueues[0] ?? null;
-  const transitionQueue = transitionSelection
-    ? queues.find((queue) => queue.identityKey === transitionSelection.sourceDoctorKey) ?? null
+  const transferQueue = transferSelection
+    ? queues.find((queue) => queue.identityKey === transferSelection.sourceDoctorKey) ?? null
     : null;
-  const transitionActiveCases = transitionQueue?.cases.filter(isOpenCdlCase) ?? [];
-  const transitionCompletedHistoryCount = transitionQueue
-    ? transitionQueue.cases.filter(
+  const transferActiveCases = transferQueue?.cases.filter(isOpenCdlCase) ?? [];
+  const transferCompletedHistoryCount = transferQueue
+    ? transferQueue.cases.filter(
         (item) => item.sync.deletedAt === null && normalizedStatus(item) === "completed"
       ).length
     : 0;
@@ -139,8 +139,8 @@ export function DoctorsPage({
   const countOnlyIphoneOverdue = currentOverdue.mode === "iphone_count_only";
   const displayedOverdueTotal = exactIphoneOverdue ? currentOverdue.headlineCount : totals.overdue;
 
-  function openResidentTransition(queue: DoctorQueue) {
-    setTransitionSelection({
+  function openDoctorCaseTransfer(queue: DoctorQueue) {
+    setTransferSelection({
       sourceDoctorName: queue.name,
       sourceDoctorKey: queue.identityKey
     });
@@ -248,7 +248,7 @@ export function DoctorsPage({
                 <button
                   type="button"
                   className="doctor-transition-button"
-                  onClick={() => openResidentTransition(activeQueue)}
+                  onClick={() => openDoctorCaseTransfer(activeQueue)}
                 >
                   Transfer active cases
                 </button>
@@ -265,14 +265,14 @@ export function DoctorsPage({
         <div className="empty-state">No doctors match this view.</div>
       )}
 
-      {transitionSelection ? (
-        <ResidentTransitionDialog
-          sourceDoctorName={transitionSelection.sourceDoctorName}
-          activeCases={transitionActiveCases}
-          completedHistoryCount={transitionCompletedHistoryCount}
-          targetNames={transitionTargetNames}
+      {transferSelection ? (
+        <DoctorCaseTransferDialog
+          sourceDoctorName={transferSelection.sourceDoctorName}
+          activeCases={transferActiveCases}
+          completedHistoryCount={transferCompletedHistoryCount}
+          targetNames={transferTargetNames}
           doctorContacts={doctorContacts}
-          onClose={() => setTransitionSelection(null)}
+          onClose={() => setTransferSelection(null)}
           onTransfer={onTransferCases}
         />
       ) : null}

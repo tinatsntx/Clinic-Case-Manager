@@ -109,6 +109,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/domain/caseProofActiveAccountState.ts",
       "web/src/domain/caseProofSyntheticTrialEvaluationRun.ts",
       "web/src/domain/caseProofSyntheticTrialEvaluationRunStore.ts",
+      "web/src/domain/caseProofSyntheticTrialFollowUpRecoveryStore.ts",
       "web/src/domain/caseProofSyntheticTrialFollowUpWorklist.ts",
       "web/src/domain/caseProofSyntheticTrialInvitePreview.ts",
       "web/src/domain/caseProofSyntheticTrialWorkspaceDraftStore.ts",
@@ -155,7 +156,10 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Open Trial Readiness Questions");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("startSyntheticTrialEvaluationRun");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue report-back");
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue with ${firstFollowUpItem.label}");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Continue with ${nextFollowUpItem.label}");
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
+      "loadCaseProofSyntheticTrialFollowUpRecovery"
+    );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Start self-guided evaluation");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('kind: "open_follow_up"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('kind: "resume_evaluation"');

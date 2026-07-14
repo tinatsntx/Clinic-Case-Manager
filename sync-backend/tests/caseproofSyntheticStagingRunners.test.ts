@@ -827,6 +827,15 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Resolve saved trial follow-up");
     expect(runner).toContain("Update saved choice");
     expect(runner).toContain("saved packet follow-up recovery at 390px");
+    expect(runner).toContain("non-first saved follow-up mid-recovery reload at 320px");
+    expect(runner).toContain("Continue with Route and owner posture");
+    expect(runner).toContain("The reloaded continuation fell back to the first saved follow-up item.");
+    expect(runner).toContain("Reloading the scoped saved follow-up attempted a mutation request.");
+    expect(runner).toContain("clinic-case-manager-caseproof-synthetic-trial-follow-up-recovery-v1");
+    expect(runner).toContain("changed session storage outside its scoped recovery marker");
+    expect(runner).toContain("synthetic-operator-staff");
+    expect(runner).toContain("saved the wrong synthetic actor scope");
+    expect(runner).toContain("The reloaded saved follow-up changed actor or workspace scope.");
     expect(runner).toContain("Start self-guided evaluation");
     expect(runner).toContain("Continue ${activeStepLabel}");
     expect(runner).toContain("Open Trial Readout");

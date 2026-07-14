@@ -67,6 +67,11 @@ import {
   deriveCaseProofSyntheticTrialFollowUpWorklist,
   type CaseProofSyntheticTrialFollowUpWorklistItem
 } from "../domain/caseProofSyntheticTrialFollowUpWorklist";
+import {
+  clearCaseProofSyntheticTrialFollowUpRecovery,
+  loadCaseProofSyntheticTrialFollowUpRecovery,
+  saveCaseProofSyntheticTrialFollowUpRecovery
+} from "../domain/caseProofSyntheticTrialFollowUpRecoveryStore";
 import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../domain/caseProofSyntheticTrialWorkspaceReadout";
 import {
   advanceCaseProofSyntheticTrialEvaluationRun,
@@ -725,7 +730,8 @@ export function CaseProofPage({
   canManageTrialWorkspace = false,
   onRefreshReadiness,
   syntheticDraftPersistenceEnabled = webConfig.caseProofSyntheticDraftPersistenceEnabled,
-  syntheticDraftStorage
+  syntheticDraftStorage,
+  syntheticFollowUpRecoveryStorage
 }: {
   backendConnected: boolean;
   backendService: string | null;
@@ -744,6 +750,7 @@ export function CaseProofPage({
   onRefreshReadiness?: () => Promise<void>;
   syntheticDraftPersistenceEnabled?: boolean;
   syntheticDraftStorage?: Storage | null;
+  syntheticFollowUpRecoveryStorage?: Storage | null;
 }) {
   const syntheticDraftPersistenceAllowed =
     import.meta.env.DEV && syntheticDraftPersistenceEnabled;
@@ -833,6 +840,8 @@ export function CaseProofPage({
   const [trialFollowUpRecovery, setTrialFollowUpRecovery] =
     useState<CaseProofTrialFollowUpRecoveryState | null>(null);
   const [trialFollowUpRecoveryFeedback, setTrialFollowUpRecoveryFeedback] = useState<string | null>(null);
+  const [trialFollowUpRecoveryHydratedScopeKey, setTrialFollowUpRecoveryHydratedScopeKey] =
+    useState<string | null>(null);
   const [reportBackScope, setReportBackScope] = useState(() => ({
     client: trialWorkspaceClient,
     actorKey: trialWorkspaceActorKey
@@ -1608,6 +1617,9 @@ export function CaseProofPage({
           actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
+  const trialFollowUpRecoveryWorklistKey = trialFollowUpWorklist
+    ? trialFollowUpWorklist.items.map((item) => item.key).join("|")
+    : null;
   const activeTrialFollowUpRecoveryItem =
     trialFollowUpRecovery &&
     trialFollowUpRecovery.client === trialWorkspaceClient &&
@@ -1619,6 +1631,7 @@ export function CaseProofPage({
   useEffect(() => {
     setTrialFollowUpRecovery(null);
     setTrialFollowUpRecoveryFeedback(null);
+    setTrialFollowUpRecoveryHydratedScopeKey(null);
   }, [activeTrialWorkspaceId, trialWorkspaceActorKey, trialWorkspaceClient]);
   const syntheticTrialEvaluationCheckpointScope: CaseProofSyntheticTrialEvaluationRunScope | null =
     typeof trialWorkspaceActorKey === "string" &&
@@ -1643,6 +1656,79 @@ export function CaseProofPage({
       syntheticDraftPersistenceAllowed,
       runtimePosture
     );
+  const trialFollowUpRecoveryScopeKey = syntheticTrialEvaluationCheckpointScope
+    ? JSON.stringify([
+        syntheticTrialEvaluationCheckpointScope.actorKey,
+        syntheticTrialEvaluationCheckpointScope.workspaceId
+      ])
+    : null;
+  useEffect(() => {
+    if (
+      !syntheticTrialEvaluationCheckpointScope ||
+      !trialWorkspaceClient ||
+      !trialFollowUpWorklist ||
+      trialFollowUpWorklist.workspaceId !== syntheticTrialEvaluationCheckpointScope.workspaceId
+    ) {
+      setTrialFollowUpRecovery(null);
+      setTrialFollowUpRecoveryHydratedScopeKey(null);
+      return;
+    }
+
+    const loaded = loadCaseProofSyntheticTrialFollowUpRecovery(
+      syntheticTrialEvaluationCheckpointScope,
+      {
+        enabled: syntheticTrialEvaluationPersistenceAllowed,
+        storage: syntheticFollowUpRecoveryStorage
+      }
+    );
+    if (loaded.status === "saved") {
+      const restoredItem = trialFollowUpWorklist.items.find(
+        (item) => item.key === loaded.checkpoint.itemKey
+      );
+      if (restoredItem) {
+        setTrialFollowUpRecovery({
+          client: trialWorkspaceClient,
+          actorKey: syntheticTrialEvaluationCheckpointScope.actorKey,
+          workspaceId: syntheticTrialEvaluationCheckpointScope.workspaceId,
+          itemKey: restoredItem.key
+        });
+      } else {
+        const cleared = clearCaseProofSyntheticTrialFollowUpRecovery(
+          syntheticTrialEvaluationCheckpointScope,
+          {
+            enabled: syntheticTrialEvaluationPersistenceAllowed,
+            storage: syntheticFollowUpRecoveryStorage
+          }
+        );
+        setTrialFollowUpRecovery(null);
+        if (cleared.status === "unavailable") {
+          setTrialFollowUpRecoveryFeedback(
+            "A stale browser recovery marker could not be removed. The server-loaded follow-up worklist remains authoritative."
+          );
+        }
+      }
+    } else if (loaded.status === "unavailable") {
+      setTrialFollowUpRecovery(null);
+      setTrialFollowUpRecoveryFeedback(
+        "Browser recovery is unavailable. Reopen the item from the server-loaded follow-up worklist after a reload."
+      );
+    } else {
+      setTrialFollowUpRecovery(null);
+    }
+    setTrialFollowUpRecoveryHydratedScopeKey(
+      JSON.stringify([
+        syntheticTrialEvaluationCheckpointScope.actorKey,
+        syntheticTrialEvaluationCheckpointScope.workspaceId
+      ])
+    );
+  }, [
+    syntheticFollowUpRecoveryStorage,
+    syntheticTrialEvaluationCheckpointScope?.actorKey,
+    syntheticTrialEvaluationCheckpointScope?.workspaceId,
+    syntheticTrialEvaluationPersistenceAllowed,
+    trialFollowUpRecoveryWorklistKey,
+    trialWorkspaceClient
+  ]);
   const currentSyntheticTrialEvaluationRun =
     syntheticTrialEvaluationRun && syntheticTrialEvaluationRunScope
       ? resolveCaseProofSyntheticTrialEvaluationRun(
@@ -2498,13 +2584,20 @@ export function CaseProofPage({
     ) {
       return { kind: "blocked", label: "Saved follow-up unavailable", disabled: true };
     }
-    const firstFollowUpItem = trialFollowUpWorklist.items[0];
-    if (firstFollowUpItem) {
+    if (
+      trialFollowUpWorklist.items.length > 0 &&
+      trialFollowUpRecoveryScopeKey &&
+      trialFollowUpRecoveryHydratedScopeKey !== trialFollowUpRecoveryScopeKey
+    ) {
+      return { kind: "blocked", label: "Restoring saved follow-up", disabled: true };
+    }
+    const nextFollowUpItem = activeTrialFollowUpRecoveryItem ?? trialFollowUpWorklist.items[0];
+    if (nextFollowUpItem) {
       return {
         kind: "open_follow_up",
-        label: `Continue with ${firstFollowUpItem.label}`,
+        label: `Continue with ${nextFollowUpItem.label}`,
         disabled: continuationBusy,
-        itemKey: firstFollowUpItem.key
+        itemKey: nextFollowUpItem.key
       };
     }
     const exactAllClear =
@@ -5217,8 +5310,27 @@ export function CaseProofPage({
       workspaceId: trialFollowUpWorklist.workspaceId,
       itemKey: item.key
     });
+    let recoveryPersistenceUnavailable = false;
+    if (
+      syntheticTrialEvaluationCheckpointScope?.workspaceId === trialFollowUpWorklist.workspaceId
+    ) {
+      const savedRecovery = saveCaseProofSyntheticTrialFollowUpRecovery(
+        {
+          scope: syntheticTrialEvaluationCheckpointScope,
+          itemKey: item.key
+        },
+        syntheticTrialEvaluationCheckpointScope,
+        {
+          enabled: syntheticTrialEvaluationPersistenceAllowed,
+          storage: syntheticFollowUpRecoveryStorage
+        }
+      );
+      recoveryPersistenceUnavailable = savedRecovery.status === "unavailable";
+    }
     setTrialFollowUpRecoveryFeedback(
-      `${item.label} is selected. Review the mapped synthetic evidence, then return to its exact fixed choice.`
+      recoveryPersistenceUnavailable
+        ? `${item.label} is selected for this session, but browser recovery is unavailable. Review the mapped synthetic evidence, then return to its exact fixed choice.`
+        : `${item.label} is selected. Review the mapped synthetic evidence, then return to its exact fixed choice.`
     );
     setActiveModulePhase(item.phase);
     openModuleSection(item.targetId);
@@ -5987,6 +6099,10 @@ export function CaseProofPage({
       syntheticTrialEvaluationCheckpointScope?.workspaceId === expectedWorkspaceId
         ? syntheticTrialEvaluationCheckpointScope
         : null;
+    const followUpRecoveryScope =
+      syntheticTrialEvaluationCheckpointScope?.workspaceId === expectedWorkspaceId
+        ? syntheticTrialEvaluationCheckpointScope
+        : null;
     setTrialWorkspaceRuntimeBusy(true);
     setTrialWorkspaceRuntimeFeedback(null);
     try {
@@ -6002,6 +6118,12 @@ export function CaseProofPage({
         : ({ status: "empty" } as const);
       setSyntheticTrialEvaluationRun(null);
       setSyntheticTrialEvaluationRunPersistence(evaluationCheckpointClearResult);
+      const followUpRecoveryClearResult = followUpRecoveryScope
+        ? clearCaseProofSyntheticTrialFollowUpRecovery(followUpRecoveryScope, {
+            enabled: syntheticTrialEvaluationPersistenceAllowed,
+            storage: syntheticFollowUpRecoveryStorage
+          })
+        : ({ status: "empty" } as const);
       resetTrialWorkspaceFlow();
       setTrialWorkspaceRuntime({ status: "empty", workspace: null });
       setPendingRuntimeCreateDraft(null);
@@ -6019,8 +6141,9 @@ export function CaseProofPage({
       setTrialFollowUpRecovery(null);
       setTrialFollowUpRecoveryFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
-        evaluationCheckpointClearResult.status === "unavailable"
-          ? "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; browser storage was unavailable, so the local evaluation checkpoint could not be removed."
+        evaluationCheckpointClearResult.status === "unavailable" ||
+          followUpRecoveryClearResult.status === "unavailable"
+          ? "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; browser storage was unavailable, so one or more local checkpoints could not be removed. Server workspace state remains authoritative."
           : "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; the scoped evaluation checkpoint was cleared and any browser-local demo draft was left unchanged."
       );
       await onRefreshReadiness?.();
@@ -6264,9 +6387,22 @@ export function CaseProofPage({
         "Synthetic report-back choices were saved. This does not approve staging, routing, exchange, sending, AI, production, or PHI behavior."
       );
       if (recoveryItem && saved[recoveryItem.key] === "clear") {
+        let recoveryClearUnavailable = false;
+        if (syntheticTrialEvaluationCheckpointScope?.workspaceId === expectedWorkspaceId) {
+          const cleared = clearCaseProofSyntheticTrialFollowUpRecovery(
+            syntheticTrialEvaluationCheckpointScope,
+            {
+              enabled: syntheticTrialEvaluationPersistenceAllowed,
+              storage: syntheticFollowUpRecoveryStorage
+            }
+          );
+          recoveryClearUnavailable = cleared.status === "unavailable";
+        }
         setTrialFollowUpRecovery(null);
         setTrialFollowUpRecoveryFeedback(
-          `${recoveryItem.label} resolved. The server-loaded follow-up worklist was refreshed.`
+          recoveryClearUnavailable
+            ? `${recoveryItem.label} resolved. Browser marker cleanup was unavailable, but the refreshed server worklist prevents stale restoration.`
+            : `${recoveryItem.label} resolved. The server-loaded follow-up worklist was refreshed.`
         );
         setFocusReportBackSaveAfterPersistence(false);
         setActiveModulePhase("review");
@@ -6342,9 +6478,22 @@ export function CaseProofPage({
             : "Backend truth was restored. The requested report-back choices were not saved."
         );
         if (recoveryItem && refreshedChoices[recoveryItem.key] === "clear") {
+          let recoveryClearUnavailable = false;
+          if (syntheticTrialEvaluationCheckpointScope?.workspaceId === expectedWorkspaceId) {
+            const cleared = clearCaseProofSyntheticTrialFollowUpRecovery(
+              syntheticTrialEvaluationCheckpointScope,
+              {
+                enabled: syntheticTrialEvaluationPersistenceAllowed,
+                storage: syntheticFollowUpRecoveryStorage
+              }
+            );
+            recoveryClearUnavailable = cleared.status === "unavailable";
+          }
           setTrialFollowUpRecovery(null);
           setTrialFollowUpRecoveryFeedback(
-            `${recoveryItem.label} resolved after backend truth was refreshed. The follow-up worklist is current.`
+            recoveryClearUnavailable
+              ? `${recoveryItem.label} resolved after backend truth was refreshed. Browser marker cleanup was unavailable, but the server worklist prevents stale restoration.`
+              : `${recoveryItem.label} resolved after backend truth was refreshed. The follow-up worklist is current.`
           );
           setFocusReportBackSaveAfterPersistence(false);
           setActiveModulePhase("review");
@@ -7048,7 +7197,7 @@ export function CaseProofPage({
             case "open_follow_up":
               return {
                 title: "Continue saved follow-up",
-                detail: "Open the deterministic first category from the persisted report-back worklist.",
+                detail: "Open the exact active category from the persisted report-back worklist.",
                 tone: "warn"
               };
             case "start_evaluation":

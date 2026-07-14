@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
+import { CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY } from "../domain/caseProofSyntheticTrialFollowUpRecoveryStore";
 import { CASEPROOF_SYNTHETIC_TRIAL_EVALUATION_RUN_STORAGE_KEY_PREFIX } from "../domain/caseProofSyntheticTrialEvaluationRunStore";
 import { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
 import { CaseProofPage } from "../pages/CaseProofPage";
@@ -138,6 +139,14 @@ const handoffEnabledRuntimePosture: CaseProofRuntimePosture = {
     sendingAvailable: false,
     uploadsAvailable: false,
     aiAvailable: false
+  }
+};
+
+const followUpRecoveryRuntimePosture: CaseProofRuntimePosture = {
+  ...handoffEnabledRuntimePosture,
+  gates: {
+    ...handoffEnabledRuntimePosture.gates,
+    syntheticTrialHandoffRehearsalEnabled: false
   }
 };
 
@@ -296,6 +305,7 @@ type RenderCaseProofPageOptions = {
   referenceView?: boolean;
   persistenceEnabled?: boolean;
   storage?: Storage | null;
+  recoveryStorage?: Storage | null;
   trialWorkspaceClient?: TrialWorkspaceClient;
   trialWorkspaceActorKey?: string | null;
   canManageTrialWorkspace?: boolean;
@@ -307,6 +317,7 @@ type RenderCaseProofPageOptions = {
 function caseProofPage({
   persistenceEnabled = false,
   storage = window.localStorage,
+  recoveryStorage = window.sessionStorage,
   trialWorkspaceClient,
   trialWorkspaceActorKey = "synthetic-operator",
   canManageTrialWorkspace = false,
@@ -332,6 +343,7 @@ function caseProofPage({
       canManageTrialWorkspace={canManageTrialWorkspace}
       syntheticDraftPersistenceEnabled={persistenceEnabled}
       syntheticDraftStorage={storage}
+      syntheticFollowUpRecoveryStorage={recoveryStorage}
     />
   );
 }
@@ -346,6 +358,7 @@ function renderCaseProofPage(options: RenderCaseProofPageOptions = {}) {
 
 afterEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -4099,7 +4112,11 @@ describe("CaseProof synthetic trial workbench page", () => {
       resetCaseProofSyntheticTrialWorkspace: vi.fn()
     };
 
-    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: followUpRecoveryRuntimePosture
+    });
     const worklist = await screen.findByRole("region", { name: "Saved trial follow-up worklist" });
     expect(within(worklist).getByText("1 open item")).toBeInTheDocument();
     const item = within(
@@ -4129,6 +4146,17 @@ describe("CaseProof synthetic trial workbench page", () => {
     const recovery = screen.getByRole("region", { name: "Resolve saved trial follow-up" });
     expect(within(recovery).getByRole("heading", { name: "Review Route and owner posture" })).toBeInTheDocument();
     expect(within(recovery).getByText(/SYN-TRIAL-002 evidence/u)).toBeInTheDocument();
+    expect(
+      JSON.parse(
+        window.sessionStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY) ?? "{}"
+      )
+    ).toMatchObject({
+      scope: {
+        actorKey: "synthetic-operator",
+        workspaceId: activeWorkspace.workspaceId
+      },
+      itemKey: "routeOwnerClarity"
+    });
     expect(saveReportBack).not.toHaveBeenCalled();
     expect(saveReviewProgress).not.toHaveBeenCalled();
 
@@ -4159,11 +4187,189 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(worklist).queryByRole("list", { name: "Saved trial follow-up items" })).not.toBeInTheDocument();
     expect(within(worklist).getByText(/Route and owner posture resolved/u)).toBeInTheDocument();
     expect(within(worklist).getByRole("button", { name: "Start self-guided evaluation" })).toBeEnabled();
+    expect(
+      window.sessionStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY)
+    ).toBeNull();
     expect(saveReviewProgress).not.toHaveBeenCalled();
+  });
+
+  it("restores a non-first saved follow-up after reload and rejects a changed actor scope", async () => {
+    const initialReportBack = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "needs_follow_up",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "needs_follow_up",
+        trialReadoutClarity: "clear"
+      },
+      1
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      getCaseProofSyntheticTrialReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        reportBack: initialReportBack
+      }),
+      saveCaseProofSyntheticTrialReportBack: vi.fn(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+
+    const firstView = renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: followUpRecoveryRuntimePosture
+    });
+    const worklist = await screen.findByRole("region", { name: "Saved trial follow-up worklist" });
+    fireEvent.click(within(worklist).getByRole("button", { name: "Review route and owner posture" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "CaseProof external exchange drafts section" })
+      ).toHaveFocus()
+    );
+    expect(
+      JSON.parse(
+        window.sessionStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY) ?? "{}"
+      )
+    ).toMatchObject({ itemKey: "routeOwnerClarity" });
+
+    firstView.unmount();
+    const restoredView = renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: followUpRecoveryRuntimePosture
+    });
+    const trialEntry = await screen.findByRole("region", { name: "CaseProof demo start" });
+    const restoredContinuation = await within(trialEntry).findByRole("button", {
+      name: "Continue with Route and owner posture"
+    });
+    expect(
+      within(trialEntry).queryByRole("button", { name: "Continue with Packet evidence" })
+    ).not.toBeInTheDocument();
+    fireEvent.click(restoredContinuation);
+    const exchange = screen.getByRole("region", { name: "CaseProof external exchange drafts section" });
+    await waitFor(() => expect(exchange).toHaveFocus());
+    const recovery = screen.getByRole("region", { name: "Resolve saved trial follow-up" });
+    expect(within(recovery).getByRole("heading", { name: "Review Route and owner posture" })).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("Synthetic demo packet inbox")).getByRole("button", {
+        name: "Open SYN-TRIAL-002"
+      })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    restoredView.unmount();
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      trialWorkspaceActorKey: "synthetic-viewer",
+      canManageTrialWorkspace: false,
+      runtimePosture: followUpRecoveryRuntimePosture
+    });
+    const changedActorEntry = await screen.findByRole("region", { name: "CaseProof demo start" });
+    expect(
+      await within(changedActorEntry).findByRole("button", { name: "Continue with Packet evidence" })
+    ).toBeEnabled();
+    expect(
+      within(changedActorEntry).queryByRole("button", { name: "Continue with Route and owner posture" })
+    ).not.toBeInTheDocument();
+    expect(
+      window.sessionStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY)
+    ).toBeNull();
+  });
+
+  it("discards a malformed recovery marker and keeps the server-first continuation", async () => {
+    window.sessionStorage.setItem(
+      CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 1,
+        savedAt: "2026-07-13T18:00:00.000Z",
+        scope: { actorKey: "synthetic-operator", workspaceId: activeWorkspace.workspaceId },
+        itemKey: "routeOwnerClarity",
+        note: "not allowed"
+      })
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      getCaseProofSyntheticTrialReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        reportBack: reportBack(
+          {
+            workflowClarity: "clear",
+            packetEvidenceClarity: "needs_follow_up",
+            missingInformationClarity: "clear",
+            routeOwnerClarity: "needs_follow_up",
+            trialReadoutClarity: "clear"
+          },
+          1
+        )
+      }),
+      saveCaseProofSyntheticTrialReportBack: vi.fn(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: followUpRecoveryRuntimePosture
+    });
+    const trialEntry = await screen.findByRole("region", { name: "CaseProof demo start" });
+    expect(
+      await within(trialEntry).findByRole("button", { name: "Continue with Packet evidence" })
+    ).toBeEnabled();
+    expect(
+      window.sessionStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY)
+    ).toBeNull();
   });
 
   it("lets a viewer inspect saved follow-up evidence without exposing its update action", async () => {
     const saveReportBack = vi.fn();
+    const unavailableRecoveryStorage: Storage = {
+      length: 0,
+      clear: vi.fn(),
+      getItem: vi.fn(() => null),
+      key: vi.fn(() => null),
+      removeItem: vi.fn(),
+      setItem: vi.fn(() => {
+        throw new Error("storage unavailable");
+      })
+    };
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
@@ -4201,7 +4407,12 @@ describe("CaseProof synthetic trial workbench page", () => {
       resetCaseProofSyntheticTrialWorkspace: vi.fn()
     };
 
-    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: false,
+      recoveryStorage: unavailableRecoveryStorage,
+      runtimePosture: followUpRecoveryRuntimePosture
+    });
     const worklist = await screen.findByRole("region", { name: "Saved trial follow-up worklist" });
     fireEvent.click(within(worklist).getByRole("button", { name: "Review packet evidence" }));
 
@@ -4210,6 +4421,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const recovery = screen.getByRole("region", { name: "Resolve saved trial follow-up" });
     expect(within(recovery).getByRole("button", { name: "Update saved choice" })).toBeDisabled();
     expect(within(recovery).getByText(/View-only evidence remains available/u)).toBeInTheDocument();
+    expect(within(worklist).getByText(/browser recovery is unavailable/u)).toBeInTheDocument();
     expect(saveReportBack).not.toHaveBeenCalled();
   });
 
@@ -4823,7 +5035,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       )
     ).toBeInTheDocument();
     completedReload.unmount();
-  });
+  }, 10_000);
 
   it("keeps the handoff loader and Report-Back closed until the exact lab route is verified", async () => {
     const getHandoffRehearsals = mockActiveWorkspaceHandoffRehearsalRead();

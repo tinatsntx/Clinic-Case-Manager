@@ -41,6 +41,8 @@ const REVIEW_CHECKPOINT_LABELS = [
 ];
 const SYNTHETIC_TRIAL_EVALUATION_STORAGE_KEY_PREFIX =
   "clinic-case-manager-caseproof-synthetic-trial-evaluation-run-v1";
+const SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY =
+  "clinic-case-manager-caseproof-synthetic-trial-follow-up-recovery-v1";
 const SELF_GUIDED_EVALUATION_STEPS = [
   [
     1,
@@ -205,6 +207,7 @@ export function buildCaseProofBrowserSmokePlan(
       "synthetic workspace Trial Readout",
       "persisted report-back readout synthesis and follow-up action",
       "saved follow-up evidence-to-fixed-choice recovery loop",
+      "non-first saved follow-up mid-recovery reload at 320px",
       "browser-resumable all-clear self-guided evaluation",
       "owner-reviewed internal manual-code invitation lifecycle",
       "distinct synthetic operator participant join and full persisted trial at 320px",
@@ -261,7 +264,13 @@ async function waitForEnabled(locator) {
   throw new Error("Browser control did not become enabled.");
 }
 
-async function runNavigationOnlyAction(page, action, target, assertionLabel) {
+async function runNavigationOnlyAction(
+  page,
+  action,
+  target,
+  assertionLabel,
+  { allowedSessionStorageKey = null } = {}
+) {
   const mutationRequests = [];
   const recordMutation = (request) => {
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
@@ -290,7 +299,72 @@ async function runNavigationOnlyAction(page, action, target, assertionLabel) {
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   assert.deepEqual(mutationRequests, [], `${assertionLabel} attempted a mutation request.`);
-  assert.deepEqual(after, before, `${assertionLabel} changed URL, history, or browser storage.`);
+  if (allowedSessionStorageKey === null) {
+    assert.deepEqual(after, before, `${assertionLabel} changed URL, history, or browser storage.`);
+  } else {
+    assert.equal(after.url, before.url, `${assertionLabel} changed URL.`);
+    assert.deepEqual(after.historyState, before.historyState, `${assertionLabel} changed browser history.`);
+    assert.deepEqual(after.localStorage, before.localStorage, `${assertionLabel} changed local storage.`);
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(after.sessionStorage).filter(([key]) => key !== allowedSessionStorageKey)
+      ),
+      Object.fromEntries(
+        Object.entries(before.sessionStorage).filter(([key]) => key !== allowedSessionStorageKey)
+      ),
+      `${assertionLabel} changed session storage outside its scoped recovery marker.`
+    );
+    const serialized = after.sessionStorage[allowedSessionStorageKey];
+    assert.equal(typeof serialized, "string", `${assertionLabel} did not save its scoped recovery marker.`);
+    const marker = JSON.parse(serialized);
+    assert.deepEqual(
+      Object.keys(marker).sort(),
+      ["itemKey", "savedAt", "schemaVersion", "scope"],
+      `${assertionLabel} saved an expanded recovery marker.`
+    );
+    assert.deepEqual(
+      Object.keys(marker.scope ?? {}).sort(),
+      ["actorKey", "workspaceId"],
+      `${assertionLabel} saved an expanded recovery scope.`
+    );
+    assert.equal(marker.schemaVersion, 1, `${assertionLabel} saved an unknown recovery schema.`);
+    assert.equal(
+      marker.scope.actorKey,
+      "synthetic-operator-staff",
+      `${assertionLabel} saved the wrong synthetic actor scope.`
+    );
+    assert.match(
+      marker.scope.workspaceId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
+      `${assertionLabel} saved an invalid synthetic workspace scope.`
+    );
+    assert.equal(
+      new Date(marker.savedAt).toISOString(),
+      marker.savedAt,
+      `${assertionLabel} saved a noncanonical recovery timestamp.`
+    );
+    assert.ok(
+      Date.now() - Date.parse(marker.savedAt) >= -5 * 60 * 1_000 &&
+        Date.now() - Date.parse(marker.savedAt) <= 5 * 60 * 1_000,
+      `${assertionLabel} saved a recovery timestamp outside the browser journey.`
+    );
+    assert.ok(
+      REPORT_BACK_PROMPT_LABELS.length === 5 &&
+        [
+          "workflowClarity",
+          "packetEvidenceClarity",
+          "missingInformationClarity",
+          "routeOwnerClarity",
+          "trialReadoutClarity"
+        ].includes(marker.itemKey),
+      `${assertionLabel} saved an unknown recovery item.`
+    );
+    assert.doesNotMatch(
+      serialized,
+      /patient|recipient|email|contact|attachment|ocr|base64|blob|token|secret|password|upload|download|\bsend\b|openai|prompt|response|answer|note|decision|approval|packetLabel|question/iu,
+      `${assertionLabel} expanded the minimized recovery marker.`
+    );
+  }
   await assertNoHorizontalOverflow(page, target);
 }
 
@@ -1547,7 +1621,8 @@ async function runOperatorJourney(page, stage) {
         exact: true
       }),
       workflowTarget,
-      "Continue saved follow-up"
+      "Continue saved follow-up",
+      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
     );
     const workflowRecovery = page.getByRole("region", {
       name: "Resolve saved trial follow-up",
@@ -1601,7 +1676,8 @@ async function runOperatorJourney(page, stage) {
       page,
       followUpWorklist.getByRole("button", { name: "Review packet evidence", exact: true }),
       packetEvidenceTarget,
-      "Review packet evidence follow-up at 390px"
+      "Review packet evidence follow-up at 390px",
+      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
     );
     await waitForVisible(
       page.getByRole("region", { name: "Resolve saved trial follow-up", exact: true })
@@ -1617,6 +1693,105 @@ async function runOperatorJourney(page, stage) {
     await assertNoHorizontalOverflow(page);
     await assertNoHorizontalOverflow(page, reportBackSynthesis);
     await assertNoHorizontalOverflow(page, followUpWorklist);
+
+    stage.value = "non-first saved follow-up mid-recovery reload at 320px";
+    const restoredRouteTarget = page.getByRole("region", {
+      name: "CaseProof external exchange drafts section",
+      exact: true
+    });
+    await runNavigationOnlyAction(
+      page,
+      followUpWorklist.getByRole("button", { name: "Review route and owner posture", exact: true }),
+      restoredRouteTarget,
+      "Review non-first route follow-up before reload",
+      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+    );
+    await waitForVisible(
+      page
+        .getByRole("region", { name: "Resolve saved trial follow-up", exact: true })
+        .getByRole("heading", { name: "Review Route and owner posture", exact: true })
+    );
+    const recoveryMarkerBeforeReload = await page.evaluate((storageKey) => {
+      const serialized = window.sessionStorage.getItem(storageKey);
+      return serialized ? JSON.parse(serialized) : null;
+    }, SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY);
+    assert.equal(
+      recoveryMarkerBeforeReload?.itemKey,
+      "routeOwnerClarity",
+      "The non-first saved follow-up did not own the scoped recovery marker before reload."
+    );
+    const recoveryReloadMutations = [];
+    const recordRecoveryReloadMutation = (request) => {
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
+        const url = new URL(request.url());
+        recoveryReloadMutations.push(`${request.method()} ${url.origin}${url.pathname}`);
+      }
+    };
+    page.on("request", recordRecoveryReloadMutation);
+    try {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+      await openCaseProof(page, stage);
+    } finally {
+      page.off("request", recordRecoveryReloadMutation);
+    }
+    assert.deepEqual(
+      recoveryReloadMutations,
+      [],
+      "Reloading the scoped saved follow-up attempted a mutation request."
+    );
+    const restoredRouteContinuation = await waitForVisible(
+      trialEntry.getByRole("button", {
+        name: "Continue with Route and owner posture",
+        exact: true
+      })
+    );
+    assert.equal(
+      await trialEntry
+        .getByRole("button", { name: "Continue with Packet evidence", exact: true })
+        .count(),
+      0,
+      "The reloaded continuation fell back to the first saved follow-up item."
+    );
+    await runNavigationOnlyAction(
+      page,
+      restoredRouteContinuation,
+      restoredRouteTarget,
+      "Continue restored non-first route follow-up after reload",
+      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+    );
+    const recoveryMarkerAfterReload = await page.evaluate((storageKey) => {
+      const serialized = window.sessionStorage.getItem(storageKey);
+      return serialized ? JSON.parse(serialized) : null;
+    }, SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY);
+    assert.deepEqual(
+      recoveryMarkerAfterReload?.scope,
+      recoveryMarkerBeforeReload?.scope,
+      "The reloaded saved follow-up changed actor or workspace scope."
+    );
+    const restoredRouteRecovery = page.getByRole("region", {
+      name: "Resolve saved trial follow-up",
+      exact: true
+    });
+    await waitForVisible(
+      restoredRouteRecovery.getByRole("heading", {
+        name: "Review Route and owner posture",
+        exact: true
+      })
+    );
+    await waitForAttribute(
+      page
+        .getByLabel("Synthetic demo packet inbox", { exact: true })
+        .getByRole("button", { name: "Open SYN-TRIAL-002", exact: true }),
+      "aria-pressed",
+      "true"
+    );
+    await assertNoHorizontalOverflow(page, restoredRouteTarget);
+    await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
+    await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
+    await waitForVisible(followUpWorklist);
+    await waitForFocused(trialReadoutSection);
+
     for (const [actionLabel, targetLabel, packetLabel] of [
       ["Review packet evidence", "CaseProof case packets section", "SYN-TRIAL-001"],
       ["Review missing information", "CaseProof missing info section", "SYN-TRIAL-001"],

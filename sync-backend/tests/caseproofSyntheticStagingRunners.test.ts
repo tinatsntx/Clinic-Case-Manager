@@ -819,7 +819,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Patient detail: SYNTHETIC, S0000");
     expect(runner).toContain("Open case SYN-CASE-101");
     expect(runner).toContain("Create synthetic workspace");
-    expect(runner).toContain('const trialEntry = page.getByRole("region", { name: "CaseProof demo start"');
+    expect(runner).toContain('const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home"');
     expect(runner).toContain("Create your synthetic trial workspace");
     expect(runner).toContain("Continue Getting Started");
     expect(runner).toContain("Completed persisted trial exposed the legacy local demo as the primary action.");

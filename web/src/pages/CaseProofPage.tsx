@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -193,7 +193,11 @@ type CaseProofTrialReportBackRuntimeState =
 
 type CaseProofTrialInvitationRuntimeState =
   | { status: "unavailable" | "loading" | "no_workspace" | "not_owner" | "error"; invitation: null }
-  | { status: "ready"; invitation: CaseProofSyntheticTrialInvitation | null };
+  | {
+      status: "ready";
+      invitation: CaseProofSyntheticTrialInvitation | null;
+      scopeKey: string;
+    };
 
 type CaseProofParticipantReportBackRuntimeState =
   | {
@@ -247,7 +251,12 @@ type CaseProofTrialWorkspaceContinuation =
     };
 
 type CaseProofPrimaryTrialEntry = {
-  action: "create_workspace" | "continue_workspace" | "open_local_demo" | "blocked";
+  action:
+    | "create_workspace"
+    | "continue_workspace"
+    | "replace_hidden_code"
+    | "open_local_demo"
+    | "blocked";
   eyebrowLabel: string;
   title: string;
   detail: string;
@@ -261,6 +270,14 @@ type CaseProofPrimaryTrialEntry = {
 };
 
 type CaseProofTrialWorkspacePath = "create" | "join";
+
+const caseProofTrialStageLabels = Object.freeze([
+  "Invite / Join",
+  "Setup",
+  "Review",
+  "Report-Back",
+  "Readout"
+] as const);
 
 type CaseProofTrialCaseSummaryRuntimeState =
   | {
@@ -998,9 +1015,43 @@ export function CaseProofPage({
   const guidedReviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const trialTerminalReadoutRef = useRef<HTMLDivElement>(null);
   const joinClaimCodeInputRef = useRef<HTMLInputElement>(null);
+  const referenceLibraryRef = useRef<HTMLDivElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
   const [moduleView, setModuleView] = useState<CaseProofModuleView>("guided");
+  const [activeTrialSectionTarget, setActiveTrialSectionTarget] = useState<string | null>(null);
   const [pendingModuleSectionTarget, setPendingModuleSectionTarget] = useState<string | null>(null);
+  useEffect(() => {
+    setActiveTrialSectionTarget(null);
+  }, [trialWorkspaceActorKey, trialWorkspaceClient]);
+  useLayoutEffect(() => {
+    const library = referenceLibraryRef.current;
+    if (!library) {
+      return;
+    }
+
+    library.querySelectorAll<HTMLElement>("[data-caseproof-guided-hidden]").forEach((element) => {
+      element.hidden = false;
+      delete element.dataset.caseproofGuidedHidden;
+    });
+    if (moduleView !== "guided" || activeTrialSectionTarget === null) {
+      return;
+    }
+
+    Array.from(library.children).forEach((child) => {
+      if (child instanceof HTMLElement && !child.classList.contains("caseproof-guided-active-surface")) {
+        child.hidden = true;
+        child.dataset.caseproofGuidedHidden = "true";
+      }
+    });
+    library.querySelectorAll<HTMLElement>(".caseproof-guided-target-container").forEach((container) => {
+      Array.from(container.children).forEach((child) => {
+        if (child instanceof HTMLElement && !child.classList.contains("caseproof-guided-active-target")) {
+          child.hidden = true;
+          child.dataset.caseproofGuidedHidden = "true";
+        }
+      });
+    });
+  }, [activeTrialSectionTarget, moduleView]);
   useEffect(() => {
     if (!pendingModuleSectionTarget) {
       return;
@@ -1489,9 +1540,16 @@ export function CaseProofPage({
         : { status: "no_workspace", invitation: null }
       : activeTrialWorkspace.membershipRole !== "owner"
         ? { status: "not_owner", invitation: null }
-        : trialInvitationRuntime;
+        : trialInvitationRuntime.status === "ready" && trialInvitationRuntime.scopeKey !== ownerInvitationScopeKey
+          ? { status: "loading", invitation: null }
+          : trialInvitationRuntime;
   const currentTrialInvitation =
     currentTrialInvitationRuntime.status === "ready" ? currentTrialInvitationRuntime.invitation : null;
+  const currentCreatedInvitationClaimCode =
+    currentTrialInvitation?.status === "pending" &&
+    createdInvitationClaimCode?.invitationId === currentTrialInvitation.invitationId
+      ? createdInvitationClaimCode
+      : null;
   const currentParticipantReportBackRuntime: CaseProofParticipantReportBackRuntimeState =
     !activeTrialWorkspace
       ? currentTrialWorkspaceRuntime.status === "unavailable"
@@ -2067,7 +2125,11 @@ export function CaseProofPage({
           );
           return;
         }
-        setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
+        setTrialInvitationRuntime({
+          status: "ready",
+          invitation: result.invitation,
+          scopeKey: ownerInvitationScopeKey
+        });
         const revealedClaimCode = createdInvitationClaimCodeRef.current;
         if (
           revealedClaimCode &&
@@ -2094,6 +2156,7 @@ export function CaseProofPage({
     activeTrialWorkspace,
     currentTrialWorkspaceRuntime.status,
     ownerHandoffRefreshCount,
+    ownerInvitationScopeKey,
     trialWorkspaceClient
   ]);
   useEffect(() => {
@@ -3713,9 +3776,9 @@ export function CaseProofPage({
         : pendingTrialInvitation
           ? {
               label: "Internal claim handoff",
-              status: createdInvitationClaimCode ? "Code ready to copy" : "Pending claim code",
+              status: currentCreatedInvitationClaimCode ? "Code ready to copy" : "Pending claim code",
               tone: "good",
-              detail: createdInvitationClaimCode
+              detail: currentCreatedInvitationClaimCode
                 ? "A one-time manual claim code is ready. Copy it now; reloading preserves only the pending status."
                 : "A one-time manual claim code is pending for this workspace. The raw code is not recovered on reload."
             }
@@ -3808,7 +3871,7 @@ export function CaseProofPage({
       status: acceptedTrialInvitation
         ? "Joined"
         : pendingTrialInvitation
-          ? createdInvitationClaimCode
+          ? currentCreatedInvitationClaimCode
             ? "Code visible now"
             : "Pending without code"
           : currentSyntheticInvitePreview?.phase === "reviewed"
@@ -5200,6 +5263,15 @@ export function CaseProofPage({
     setModuleView("reference");
     setPendingModuleSectionTarget(target);
   };
+  const openTrialModuleSection = (target: string) => {
+    setActiveTrialSectionTarget(target);
+    setModuleView("guided");
+    setPendingModuleSectionTarget(target);
+  };
+  const openTrialWorkbench = () => {
+    setActiveTrialSectionTarget(null);
+    setModuleView("guided");
+  };
   const openSelectedPacketReviewFromLab = () => {
     if (
       !selectedManualLabRoute ||
@@ -5212,7 +5284,7 @@ export function CaseProofPage({
     }
     setActiveModulePhase("demo");
     setSyntheticWorkbenchFilter("all");
-    setModuleView("guided");
+    openTrialWorkbench();
     setTrialWorkspaceDraft(
       createSyntheticCaseProofTrialWorkspaceDraft(selectedSyntheticPacketPresentation)
     );
@@ -5241,7 +5313,7 @@ export function CaseProofPage({
       return;
     }
     setActiveModulePhase("demo");
-    setModuleView("guided");
+    openTrialWorkbench();
     setSyntheticWorkbenchFilter("all");
     setSelectedSyntheticPacketLabel(packet.packetLabel);
     setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(packetForCurrentLabPresentation(packet)));
@@ -5281,7 +5353,7 @@ export function CaseProofPage({
         }
       }
       setActiveModulePhase("review");
-      openModuleSection("caseproof-trial-readout");
+      openTrialModuleSection("caseproof-trial-readout");
       return;
     }
     if (!nextTrialReviewPacket || nextTrialReviewCheckpointIndex < 0) {
@@ -5289,7 +5361,7 @@ export function CaseProofPage({
     }
 
     setActiveModulePhase("demo");
-    setModuleView("guided");
+    openTrialWorkbench();
     setSyntheticWorkbenchFilter("all");
     setSelectedSyntheticPacketLabel(nextTrialReviewPacket.packetLabel);
     setTrialWorkspaceDraft(
@@ -5375,7 +5447,7 @@ export function CaseProofPage({
     setSelectedSyntheticPacketLabel(savedTrialWorkspacePacket.packetLabel);
     setTrialWorkspaceDraft(createSyntheticCaseProofTrialWorkspaceDraft(savedTrialWorkspacePacket));
     if (startGuidedReview) {
-      setModuleView("guided");
+      openTrialWorkbench();
       const stepIndex = savedTrialWorkspaceDraft.guidedStepIndex ?? 0;
       setGuidedReviewPacketLabel(savedTrialWorkspacePacket.packetLabel);
       setGuidedReviewStepIndex(stepIndex);
@@ -5470,7 +5542,7 @@ export function CaseProofPage({
       return;
     }
 
-    setModuleView("guided");
+    openTrialWorkbench();
     const firstUnrecordedCheckpointIndex = CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.findIndex(
       (checkpointId) => !selectedCompletedReviewCheckpointIds.includes(checkpointId)
     );
@@ -5489,7 +5561,7 @@ export function CaseProofPage({
     }
   };
   const startSelectedGuidedReview = () => {
-    setModuleView("guided");
+    openTrialWorkbench();
     setTrialWorkspacePersistenceFeedback(null);
     setFocusWorkspaceDraftAfterPersistence(false);
     setTrialWorkspaceDraft(
@@ -5502,7 +5574,7 @@ export function CaseProofPage({
     if (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= guidedReviewSteps.length) {
       return;
     }
-    setModuleView("guided");
+    openTrialWorkbench();
     setGuidedReviewStepIndex(stepIndex);
     persistGuidedReviewStep(stepIndex);
   };
@@ -5512,7 +5584,7 @@ export function CaseProofPage({
     }
 
     setActiveModulePhase("review");
-    openModuleSection("caseproof-trial-readout");
+    openTrialModuleSection("caseproof-trial-readout");
   };
   const openSelectedPacketEvidence = () => {
     if (!selectedPacketEvidence) {
@@ -5523,7 +5595,7 @@ export function CaseProofPage({
   };
   const openTrialReportBackFromReadout = () => {
     setActiveModulePhase("review");
-    openModuleSection("caseproof-trial-report-back");
+    openTrialModuleSection("caseproof-trial-report-back");
   };
   const openWorkspaceReadoutPacket = (packetLabel: string) => {
     if (!syntheticTrialWorkspaceReadout?.packets.some((packet) => packet.packetLabel === packetLabel)) {
@@ -5599,7 +5671,7 @@ export function CaseProofPage({
       `${activeTrialFollowUpRecoveryItem.label} is ready for its fixed saved choice to be updated.`
     );
     setActiveModulePhase("review");
-    openModuleSection(`caseproof-report-back-choice-${activeTrialFollowUpRecoveryItem.key}`);
+    openTrialModuleSection(`caseproof-report-back-choice-${activeTrialFollowUpRecoveryItem.key}`);
   };
   const renderActiveTrialFollowUpRecovery = (
     targetId: CaseProofSyntheticTrialFollowUpWorklistItem["targetId"]
@@ -5660,7 +5732,7 @@ export function CaseProofPage({
   };
   const openTrialReadinessQuestionsFromReportBack = () => {
     setActiveModulePhase("review");
-    openModuleSection("caseproof-trial-readiness-questions");
+    openTrialModuleSection("caseproof-trial-readiness-questions");
   };
   const persistSyntheticTrialEvaluationRun = (
     run: CaseProofSyntheticTrialEvaluationRunState,
@@ -5718,12 +5790,12 @@ export function CaseProofPage({
   const openOrStartSyntheticTrialEvaluationRun = () => {
     if (currentSyntheticTrialEvaluationRun?.status === "in_progress") {
       setActiveModulePhase("review");
-      openModuleSection(currentSyntheticTrialEvaluationRun.activeStep.targetId);
+      openTrialModuleSection(currentSyntheticTrialEvaluationRun.activeStep.targetId);
       return;
     }
     if (currentSyntheticTrialEvaluationRun?.status === "complete") {
       setActiveModulePhase("review");
-      openModuleSection("caseproof-trial-readout");
+      openTrialModuleSection("caseproof-trial-readout");
       return;
     }
     startSyntheticTrialEvaluationRun();
@@ -5731,32 +5803,32 @@ export function CaseProofPage({
   const openTrialEvaluationFromReadiness = () => {
     advanceSyntheticTrialEvaluationRun("readiness_questions");
     setActiveModulePhase("review");
-    openModuleSection("caseproof-trial-evaluation");
+    openTrialModuleSection("caseproof-trial-evaluation");
   };
   const openTrialScorecardFromEvaluation = () => {
     advanceSyntheticTrialEvaluationRun("trial_evaluation");
     setActiveModulePhase("review");
-    openModuleSection("caseproof-trial-scorecard");
+    openTrialModuleSection("caseproof-trial-scorecard");
   };
   const openTrialWorksheetFromScorecard = () => {
     advanceSyntheticTrialEvaluationRun("evaluation_scorecard");
     setActiveModulePhase("review");
-    openModuleSection("caseproof-trial-worksheet");
+    openTrialModuleSection("caseproof-trial-worksheet");
   };
   const openSelfReviewFromWorksheet = () => {
     advanceSyntheticTrialEvaluationRun("review_worksheet");
     setActiveModulePhase("review");
-    openModuleSection("caseproof-self-review");
+    openTrialModuleSection("caseproof-self-review");
   };
   const openReviewHandoffFromSelfReview = () => {
     advanceSyntheticTrialEvaluationRun("self_guided_review");
     setActiveModulePhase("review");
-    openModuleSection("caseproof-review-handoff");
+    openTrialModuleSection("caseproof-review-handoff");
   };
   const openTrialReadoutFromReviewHandoff = () => {
     advanceSyntheticTrialEvaluationRun("review_to_readout_handoff");
     setActiveModulePhase("review");
-    openModuleSection("caseproof-trial-readout");
+    openTrialModuleSection("caseproof-trial-readout");
   };
   const openReadoutDecisionBriefFromReadout = () => {
     setActiveModulePhase("review");
@@ -5858,7 +5930,7 @@ export function CaseProofPage({
     if (!syntheticWorkbenchReady) {
       return;
     }
-    setModuleView("guided");
+    openTrialWorkbench();
     if (guidedReviewActive) {
       guidedReviewHeadingRef.current?.focus({ preventScroll: true });
       guidedReviewHeadingRef.current?.scrollIntoView?.({
@@ -6097,7 +6169,11 @@ export function CaseProofPage({
         throw new Error("Mismatched synthetic trial invitation");
       }
       participantReportBackGenerationRef.current += 1;
-      setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
+      setTrialInvitationRuntime({
+        status: "ready",
+        invitation: result.invitation,
+        scopeKey: ownerInvitationScopeKey
+      });
       setCreatedInvitationClaimCode({
         invitationId: result.invitation.invitationId,
         claimCode: result.claimCode
@@ -6160,7 +6236,11 @@ export function CaseProofPage({
         return;
       }
       participantReportBackGenerationRef.current += 1;
-      setTrialInvitationRuntime({ status: "ready", invitation: null });
+      setTrialInvitationRuntime({
+        status: "ready",
+        invitation: null,
+        scopeKey: ownerInvitationScopeKey
+      });
       setCreatedInvitationClaimCode(null);
       setParticipantReportBackRuntime({
         status: "ready",
@@ -6200,7 +6280,7 @@ export function CaseProofPage({
       currentTrialInvitationRuntime.status !== "ready" ||
       !currentTrialInvitation ||
       currentTrialInvitation.status !== "pending" ||
-      createdInvitationClaimCode !== null
+      currentCreatedInvitationClaimCode !== null
     ) {
       return;
     }
@@ -6223,7 +6303,11 @@ export function CaseProofPage({
       }
       existingCodeRevoked = true;
       participantReportBackGenerationRef.current += 1;
-      setTrialInvitationRuntime({ status: "ready", invitation: null });
+      setTrialInvitationRuntime({
+        status: "ready",
+        invitation: null,
+        scopeKey: ownerInvitationScopeKey
+      });
       setCreatedInvitationClaimCode(null);
       setParticipantReportBackRuntime({
         status: "ready",
@@ -6242,7 +6326,11 @@ export function CaseProofPage({
       if (result.invitation.workspaceId !== expectedWorkspaceId || result.invitation.status !== "pending") {
         throw new Error("Mismatched replacement synthetic trial invitation");
       }
-      setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
+      setTrialInvitationRuntime({
+        status: "ready",
+        invitation: result.invitation,
+        scopeKey: ownerInvitationScopeKey
+      });
       setCreatedInvitationClaimCode({
         invitationId: result.invitation.invitationId,
         claimCode: result.claimCode
@@ -6279,14 +6367,14 @@ export function CaseProofPage({
     }
   };
   const copyInternalClaimCode = async () => {
-    if (!createdInvitationClaimCode) {
+    if (!currentCreatedInvitationClaimCode) {
       return;
     }
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error("clipboard unavailable");
       }
-      await navigator.clipboard.writeText(createdInvitationClaimCode.claimCode);
+      await navigator.clipboard.writeText(currentCreatedInvitationClaimCode.claimCode);
       setClaimCodeCopyFeedback("Claim code copied.");
     } catch {
       setClaimCodeCopyFeedback("Copy unavailable. Select and copy the claim code manually.");
@@ -6351,7 +6439,7 @@ export function CaseProofPage({
       setJoinClaimCodeInput("");
       setJoinClaimFeedback("Synthetic trial code accepted. Continue in Getting Started for this workspace.");
       setActiveModulePhase("start");
-      openModuleSection("caseproof-getting-started");
+      openTrialModuleSection("caseproof-getting-started");
       try {
         await onRefreshReadiness?.();
       } catch {
@@ -6423,7 +6511,7 @@ export function CaseProofPage({
     switch (workspaceContinuation.kind) {
       case "open_onboarding":
         setActiveModulePhase("start");
-        openModuleSection("caseproof-getting-started");
+        openTrialModuleSection("caseproof-getting-started");
         return;
       case "continue_packet_review":
         continueWorkspacePacketReview();
@@ -6446,11 +6534,11 @@ export function CaseProofPage({
         return;
       case "resume_evaluation":
         setActiveModulePhase("review");
-        openModuleSection(workspaceContinuation.targetId);
+        openTrialModuleSection(workspaceContinuation.targetId);
         return;
       case "open_readout":
         setActiveModulePhase("review");
-        openModuleSection("caseproof-trial-readout");
+        openTrialModuleSection("caseproof-trial-readout");
         return;
       default:
         return;
@@ -6499,6 +6587,7 @@ export function CaseProofPage({
           })
         : ({ status: "empty" } as const);
       resetTrialWorkspaceFlow();
+      setActiveTrialSectionTarget(null);
       setTrialWorkspaceRuntime({ status: "empty", workspace: null });
       setPendingRuntimeCreateDraft(null);
       setOnboardingProgressRuntime({ status: "no_workspace", progress: null });
@@ -6535,12 +6624,14 @@ export function CaseProofPage({
         }
         if (!refreshed.available) {
           resetTrialWorkspaceFlow();
+          setActiveTrialSectionTarget(null);
           setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
           setTrialReviewProgressRuntime({ status: "unavailable", workspaceId: null, progress: [] });
           setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
         } else {
           if (!refreshed.workspace) {
             resetTrialWorkspaceFlow();
+            setActiveTrialSectionTarget(null);
           }
           setTrialWorkspaceRuntime(
             refreshed.workspace
@@ -6783,7 +6874,7 @@ export function CaseProofPage({
         );
         setFocusReportBackSaveAfterPersistence(false);
         setActiveModulePhase("review");
-        openModuleSection("caseproof-trial-readout");
+        openTrialModuleSection("caseproof-trial-readout");
       } else {
         if (recoveryItem) {
           setTrialFollowUpRecoveryFeedback(
@@ -6874,7 +6965,7 @@ export function CaseProofPage({
           );
           setFocusReportBackSaveAfterPersistence(false);
           setActiveModulePhase("review");
-          openModuleSection("caseproof-trial-readout");
+          openTrialModuleSection("caseproof-trial-readout");
         } else {
           if (recoveryItem) {
             setTrialFollowUpRecoveryFeedback(
@@ -7466,6 +7557,8 @@ export function CaseProofPage({
     canManageTrialWorkspace &&
     Boolean(trialWorkspaceClient?.acceptCaseProofSyntheticTrialInvitation);
   const joinTrialWorkspacePathActive = canChooseTrialWorkspacePath && trialWorkspacePath === "join";
+  const trialHomeOwnerInvitationUnverified =
+    activeTrialWorkspaceMembershipRole === "owner" && currentTrialInvitationRuntime.status !== "ready";
   useEffect(() => {
     if (joinTrialWorkspacePathActive) {
       joinClaimCodeInputRef.current?.focus();
@@ -7551,6 +7644,46 @@ export function CaseProofPage({
           disabled: trialWorkspaceLifecycleBusy
         };
       case "ready": {
+        if (trialHomeOwnerInvitationUnverified) {
+          const checkingHandoff = currentTrialInvitationRuntime.status === "loading";
+          return {
+            action: "blocked",
+            eyebrowLabel: "Owner handoff",
+            title: checkingHandoff ? "Checking the trial handoff" : "Trial handoff unavailable",
+            detail: checkingHandoff
+              ? "The active workspace is visible while its pending or accepted participant handoff is verified."
+              : "Participant handoff state could not be verified, so the next trial action remains closed.",
+            progressLabel: checkingHandoff ? "Checking handoff" : "Handoff unavailable",
+            actionLabel: checkingHandoff ? "Checking handoff" : "Handoff unavailable",
+            contextLabel: "Workspace",
+            contextValue: trialWorkspaceRuntimeSummary.status,
+            boundaryLabel:
+              "No claim-code, participant, or workflow action opens until the owner handoff state is verified.",
+            tone: checkingHandoff ? "neutral" : "danger",
+            disabled: true
+          };
+        }
+        if (
+          canManageOwnerTrialWorkspace &&
+          pendingTrialInvitation &&
+          currentCreatedInvitationClaimCode === null
+        ) {
+          return {
+            action: "replace_hidden_code",
+            eyebrowLabel: "Owner handoff",
+            title: "Restore the one-time claim handoff",
+            detail:
+              "The pending code is intentionally hidden after reload. Replace it before asking a participant to join.",
+            progressLabel: trialInvitationBusy ? "Replacing code" : "Code replacement needed",
+            actionLabel: trialInvitationBusy ? "Replacing code" : "Replace hidden code",
+            contextLabel: "Workspace",
+            contextValue: trialWorkspaceRuntimeSummary.status,
+            boundaryLabel:
+              "The old code is revoked first. The replacement is shown once in memory only, with no email, public link, or recipient identity.",
+            tone: "warn",
+            disabled: trialInvitationBusy
+          };
+        }
         const continuationCopy: { title: string; detail: string; tone: CaseProofTone } = (() => {
           switch (workspaceContinuation.kind) {
             case "open_onboarding":
@@ -7658,6 +7791,93 @@ export function CaseProofPage({
         };
     }
   })();
+  const trialHomeAccessLabel = !canManageTrialWorkspace
+    ? "Read-only viewer"
+    : activeTrialWorkspaceMembershipRole === "owner"
+      ? "Workspace owner"
+      : activeTrialWorkspaceMembershipRole === "operator"
+        ? "Trial participant"
+        : "Workspace manager";
+  const trialHomeWorkspaceLabel =
+    currentTrialWorkspaceRuntime.status === "ready"
+      ? "Active synthetic workspace"
+      : currentTrialWorkspaceRuntime.status === "empty"
+        ? "Not created"
+        : trialWorkspaceRuntimeSummary.status;
+  const trialHomeHandoffLabel =
+    trialHomeOwnerInvitationUnverified
+      ? currentTrialInvitationRuntime.status === "loading"
+        ? "Checking handoff"
+        : "Handoff unavailable"
+      : activeTrialWorkspaceMembershipRole === "operator" || acceptedTrialInvitation
+      ? "Participant joined"
+      : pendingTrialInvitation
+        ? currentCreatedInvitationClaimCode
+          ? "Code visible once"
+          : "Replacement required"
+        : currentTrialWorkspaceRuntime.status === "empty"
+          ? "Create or join"
+          : canManageOwnerTrialWorkspace
+            ? "No participant yet"
+            : "Not available";
+  const trialHomeContextLabel = trialWorkspaceClient ? "Handoff" : primaryTrialEntry.contextLabel;
+  const trialHomeContextValue = trialWorkspaceClient
+    ? trialHomeHandoffLabel
+    : primaryTrialEntry.contextValue;
+  const trialHomeOnboardingComplete =
+    currentTrialWorkspaceRuntime.status === "ready" &&
+    currentOnboardingProgressRuntime.status === "ready" &&
+    onboardingCompletedCount === caseProofOnboardingSteps.length;
+  const trialHomeReviewComplete =
+    trialHomeOnboardingComplete &&
+    syntheticTrialWorkspaceReadout?.recordedCheckpoints === 15 &&
+    syntheticTrialWorkspaceReadout.fullyRecordedPackets === 3 &&
+    syntheticTrialWorkspaceReadout.allCheckpointsRecorded &&
+    (!syntheticTrialHandoffRehearsalGateEnabled || syntheticTrialHandoffRehearsalQueue?.allRecorded === true);
+  const trialHomeReportBackComplete =
+    trialHomeReviewComplete &&
+    currentReportBackRuntime.status === "ready" &&
+    persistedReportBackReadout?.persisted === true &&
+    persistedReportBackReadout.answeredCount === 5 &&
+    persistedReportBackReadout.clearCount === 5 &&
+    persistedReportBackReadout.needsFollowUpCount === 0 &&
+    persistedReportBackReadout.unansweredCount === 0 &&
+    trialFollowUpWorklist?.openItemCount === 0;
+  const trialHomeCurrentStageIndex =
+    primaryTrialEntry.action === "replace_hidden_code" ||
+    trialHomeOwnerInvitationUnverified ||
+    currentTrialWorkspaceRuntime.status !== "ready"
+      ? 0
+      : !trialHomeOnboardingComplete
+        ? 1
+        : !trialHomeReviewComplete
+          ? 2
+          : !trialHomeReportBackComplete
+            ? 3
+            : 4;
+  const trialHomeStages = caseProofTrialStageLabels.map((label, index) => {
+    const completed = index < trialHomeCurrentStageIndex || (index === 4 && syntheticTrialEvaluationRunComplete);
+    const current = index === trialHomeCurrentStageIndex && !completed;
+    const state = completed
+      ? "complete"
+      : current && primaryTrialEntry.action === "blocked"
+        ? "blocked"
+        : current
+          ? "current"
+          : "upcoming";
+    return {
+      label,
+      state,
+      statusLabel:
+        state === "complete"
+          ? "Complete"
+          : state === "blocked"
+            ? "Needs attention"
+            : state === "current"
+              ? "Current"
+              : "Upcoming"
+    } as const;
+  });
   const activatePrimaryTrialEntry = () => {
     if (primaryTrialEntry.disabled) {
       return;
@@ -7668,6 +7888,9 @@ export function CaseProofPage({
         return;
       case "continue_workspace":
         continueSyntheticTrialWorkspace();
+        return;
+      case "replace_hidden_code":
+        void replaceHiddenInternalClaimCode();
         return;
       case "open_local_demo":
         openDemoFromEntryCue();
@@ -7775,6 +7998,12 @@ export function CaseProofPage({
       tone: "neutral"
     };
   })();
+  const guidedGettingStartedActive = activeTrialSectionTarget === "caseproof-getting-started";
+  const guidedReportBackActive =
+    activeTrialSectionTarget === "caseproof-trial-report-back" ||
+    activeTrialSectionTarget === "caseproof-trial-readiness-questions" ||
+    activeTrialSectionTarget?.startsWith("caseproof-report-back-choice-") === true;
+  const guidedReadinessQuestionsActive = activeTrialSectionTarget === "caseproof-trial-readiness-questions";
 
   return (
     <div className={`page-stack caseproof-module caseproof-module--${moduleView}`}>
@@ -7795,7 +8024,10 @@ export function CaseProofPage({
           type="button"
           className={moduleView === "guided" ? "is-active" : ""}
           aria-pressed={moduleView === "guided"}
-          onClick={() => setModuleView("guided")}
+          onClick={() => {
+            setActiveTrialSectionTarget(null);
+            setModuleView("guided");
+          }}
         >
           <Play size={17} />
           Trial
@@ -7811,7 +8043,7 @@ export function CaseProofPage({
         </button>
       </div>
 
-      <section className="caseproof-demo-entry" aria-label="CaseProof demo start">
+      <section className="caseproof-demo-entry" aria-label="CaseProof Trial Home">
         <div className="caseproof-demo-entry-copy">
           <span>{primaryTrialEntry.eyebrowLabel}</span>
           <h2>{primaryTrialEntry.title}</h2>
@@ -7860,20 +8092,37 @@ export function CaseProofPage({
             </button>
           </div>
         ) : null}
-        <div className="caseproof-demo-entry-facts" aria-label="CaseProof demo start status">
+        <div className="caseproof-demo-entry-facts" aria-label="CaseProof trial home status">
           <div>
-            <span>{primaryTrialEntry.contextLabel}</span>
-            <strong>{primaryTrialEntry.contextValue}</strong>
+            <span>Access</span>
+            <strong>{trialHomeAccessLabel}</strong>
           </div>
           <div>
-            <span>Progress</span>
-            <strong>{primaryTrialEntry.progressLabel}</strong>
+            <span>Workspace</span>
+            <strong>{trialHomeWorkspaceLabel}</strong>
           </div>
           <div>
-            <span>Data</span>
+            <span>{trialHomeContextLabel}</span>
+            <strong>{trialHomeContextValue}</strong>
+          </div>
+          <div>
+            <span>Data boundary</span>
             <strong>Synthetic only</strong>
           </div>
         </div>
+        <ol className="caseproof-trial-progress" aria-label="CaseProof trial progress">
+          {trialHomeStages.map((stage, index) => (
+            <li
+              key={stage.label}
+              data-state={stage.state}
+              aria-current={stage.state === "current" || stage.state === "blocked" ? "step" : undefined}
+            >
+              <span>{index + 1}</span>
+              <strong>{stage.label}</strong>
+              <small>{stage.statusLabel}</small>
+            </li>
+          ))}
+        </ol>
         {showJoinClaimEntry ? (
           <div
             className="caseproof-demo-entry-join"
@@ -8936,7 +9185,11 @@ export function CaseProofPage({
         )}
       </section>
 
-      <div className="caseproof-reference-library" hidden={moduleView === "guided"}>
+      <div
+        ref={referenceLibraryRef}
+        className="caseproof-reference-library"
+        hidden={moduleView === "guided" && activeTrialSectionTarget === null}
+      >
       <section className="content-band" aria-label="CaseProof module sections">
         <div className="section-heading">
           <div>
@@ -9167,10 +9420,17 @@ export function CaseProofPage({
         </div>
       </section>
 
-      <section className="caseproof-two-column" aria-label="CaseProof getting started and help">
+      <section
+        className={`caseproof-two-column${
+          guidedGettingStartedActive
+            ? " caseproof-guided-active-surface caseproof-guided-target-container"
+            : ""
+        }`}
+        aria-label="CaseProof getting started and help"
+      >
         <section
           id="caseproof-getting-started"
-          className="content-band"
+          className={`content-band${guidedGettingStartedActive ? " caseproof-guided-active-target" : ""}`}
           aria-label="CaseProof getting started checklist"
           tabIndex={-1}
         >
@@ -9658,10 +9918,10 @@ export function CaseProofPage({
                     <span>Claim code</span>
                     <div className="caseproof-invite-code-value">
                       <strong>
-                        {createdInvitationClaimCode?.claimCode ??
+                        {currentCreatedInvitationClaimCode?.claimCode ??
                           (pendingTrialInvitation ? "Hidden after reload" : "Not created")}
                       </strong>
-                      {createdInvitationClaimCode ? (
+                      {currentCreatedInvitationClaimCode ? (
                         <button
                           type="button"
                           className="caseproof-icon-button"
@@ -9697,7 +9957,7 @@ export function CaseProofPage({
                       {trialInvitationBusy ? "Creating code" : "Create claim code"}
                     </button>
                   ) : null}
-                  {canManageOwnerTrialWorkspace && pendingTrialInvitation && createdInvitationClaimCode ? (
+                  {canManageOwnerTrialWorkspace && pendingTrialInvitation && currentCreatedInvitationClaimCode ? (
                     <button
                       type="button"
                       className="caseproof-workspace-remove-button"
@@ -9708,7 +9968,7 @@ export function CaseProofPage({
                       {trialInvitationBusy ? "Revoking code" : "Revoke pending code"}
                     </button>
                   ) : null}
-                  {canManageOwnerTrialWorkspace && pendingTrialInvitation && !createdInvitationClaimCode ? (
+                  {canManageOwnerTrialWorkspace && pendingTrialInvitation && !currentCreatedInvitationClaimCode ? (
                     <button
                       type="button"
                       onClick={() => void replaceHiddenInternalClaimCode()}
@@ -9960,7 +10220,9 @@ export function CaseProofPage({
 
       <section
         id="caseproof-trial-evaluation"
-        className="content-band caseproof-review-target"
+        className={`content-band caseproof-review-target${
+          activeTrialSectionTarget === "caseproof-trial-evaluation" ? " caseproof-guided-active-surface" : ""
+        }`}
         aria-label="CaseProof trial evaluation section"
         tabIndex={-1}
       >
@@ -10024,7 +10286,9 @@ export function CaseProofPage({
 
       <section
         id="caseproof-trial-scorecard"
-        className="content-band caseproof-review-target"
+        className={`content-band caseproof-review-target${
+          activeTrialSectionTarget === "caseproof-trial-scorecard" ? " caseproof-guided-active-surface" : ""
+        }`}
         aria-label="CaseProof trial evaluation scorecard section"
         tabIndex={-1}
       >
@@ -10088,7 +10352,9 @@ export function CaseProofPage({
 
       <section
         id="caseproof-trial-worksheet"
-        className="content-band caseproof-review-target"
+        className={`content-band caseproof-review-target${
+          activeTrialSectionTarget === "caseproof-trial-worksheet" ? " caseproof-guided-active-surface" : ""
+        }`}
         aria-label="CaseProof trial review worksheet section"
         tabIndex={-1}
       >
@@ -10152,7 +10418,9 @@ export function CaseProofPage({
 
       <section
         id="caseproof-self-review"
-        className="content-band caseproof-review-target"
+        className={`content-band caseproof-review-target${
+          activeTrialSectionTarget === "caseproof-self-review" ? " caseproof-guided-active-surface" : ""
+        }`}
         aria-label="CaseProof self-guided review section"
         tabIndex={-1}
       >
@@ -10216,7 +10484,9 @@ export function CaseProofPage({
 
       <section
         id="caseproof-review-handoff"
-        className="content-band caseproof-review-target"
+        className={`content-band caseproof-review-target${
+          activeTrialSectionTarget === "caseproof-review-handoff" ? " caseproof-guided-active-surface" : ""
+        }`}
         aria-label="CaseProof review to readout handoff section"
         tabIndex={-1}
       >
@@ -10280,7 +10550,9 @@ export function CaseProofPage({
 
       <section
         id="caseproof-trial-readout"
-        className="content-band caseproof-review-target"
+        className={`content-band caseproof-review-target${
+          activeTrialSectionTarget === "caseproof-trial-readout" ? " caseproof-guided-active-surface" : ""
+        }`}
         aria-label="CaseProof trial readout section"
         tabIndex={-1}
       >
@@ -11649,7 +11921,11 @@ export function CaseProofPage({
 
       <section
         id="caseproof-demo-workflow"
-        className="content-band"
+        className={`content-band${
+          guidedReportBackActive
+            ? " caseproof-guided-active-surface caseproof-guided-target-container"
+            : ""
+        }`}
         aria-label="CaseProof synthetic demo workflow section"
         tabIndex={-1}
       >
@@ -11727,7 +12003,9 @@ export function CaseProofPage({
         </div>
         <div
           id="caseproof-trial-report-back"
-          className="caseproof-trial-report-back caseproof-review-target"
+          className={`caseproof-trial-report-back caseproof-review-target${
+            guidedReportBackActive && !guidedReadinessQuestionsActive ? " caseproof-guided-active-target" : ""
+          }`}
           role="region"
           aria-label="CaseProof trial report-back checklist"
           tabIndex={-1}
@@ -11813,7 +12091,9 @@ export function CaseProofPage({
           </small>
         </div>
         <div
-          className="caseproof-review-continuation"
+          className={`caseproof-review-continuation${
+            guidedReportBackActive && !guidedReadinessQuestionsActive ? " caseproof-guided-active-target" : ""
+          }`}
           role="region"
           aria-label="Trial Report-Back to readiness questions handoff"
         >
@@ -11835,7 +12115,9 @@ export function CaseProofPage({
         </div>
         <div
           id="caseproof-trial-readiness-questions"
-          className="caseproof-trial-path caseproof-review-target"
+          className={`caseproof-trial-path caseproof-review-target${
+            guidedReadinessQuestionsActive ? " caseproof-guided-active-target" : ""
+          }`}
           role="region"
           aria-label="CaseProof trial readiness questions"
           tabIndex={-1}
@@ -11870,7 +12152,9 @@ export function CaseProofPage({
           </div>
         </div>
         <div
-          className="caseproof-review-continuation"
+          className={`caseproof-review-continuation${
+            guidedReadinessQuestionsActive ? " caseproof-guided-active-target" : ""
+          }`}
           role="region"
           aria-label="Trial Readiness Questions to evaluation handoff"
         >

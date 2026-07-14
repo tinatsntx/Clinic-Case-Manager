@@ -1628,7 +1628,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readiness).getByText("No scopes")).toBeInTheDocument();
 
     await userEvent.click(
-      within(screen.getByRole("region", { name: "CaseProof demo start" })).getByRole("button", {
+      within(screen.getByRole("region", { name: "CaseProof Trial Home" })).getByRole("button", {
         name: "Create synthetic workspace"
       })
     );

@@ -125,7 +125,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/components/Shell.tsx")).toContain("CaseProof");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof module summary"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof module sections"');
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof demo start"');
+    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof Trial Home"');
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("CaseProofPrimaryTrialEntry");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("activatePrimaryTrialEntry");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Create your synthetic trial workspace");
@@ -1259,7 +1259,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Open saved draft");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Remove saved draft");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Prepare new preview");
-    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("CaseProof demo start");
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("CaseProof Trial Home");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Continue saved demo");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Open Trial Readout");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Guided demo to Trial Readout handoff");
@@ -1347,11 +1347,11 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain("Dashboard remains outside CaseProof");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toContain('aria-label="CaseProof readiness dashboard"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
-    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof demo start");
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("CaseProof Trial Home");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Continue saved demo");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open Trial Readout");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Guided demo to Trial Readout handoff");
-    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("CaseProof demo start");
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("CaseProof Trial Home");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Continue saved demo");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Open Trial Readout");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toContain("Guided demo to Trial Readout handoff");
@@ -1489,7 +1489,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
 
     expect(caseProofPage).toContain("const openTrialReadoutFromReviewHandoff = () => {");
     expect(caseProofPage).toContain(
-      'openModuleSection("caseproof-trial-readout");'
+      'openTrialModuleSection("caseproof-trial-readout");'
     );
     expect(caseProofPage).toContain(
       'aria-label="Review-To-Readout Handoff to Trial Readout"'

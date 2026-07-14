@@ -139,7 +139,7 @@ function expectCaseProofAbsent(container: HTMLElement) {
   expect(screen.queryByRole("button", { name: "Continue to Self-Guided Review" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Continue to Review-To-Readout Handoff" })).not.toBeInTheDocument();
   expectReviewToReadoutBridgeAbsent();
-  expect(screen.queryByRole("region", { name: "CaseProof demo start" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "CaseProof Trial Home" })).not.toBeInTheDocument();
   expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
   expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();
@@ -250,7 +250,7 @@ describe("CaseProof page placement boundaries", () => {
     expect(screen.queryByRole("button", { name: "Continue to Trial Review Worksheet" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue to Self-Guided Review" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue to Review-To-Readout Handoff" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "CaseProof demo start" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "CaseProof Trial Home" })).not.toBeInTheDocument();
     expect(screen.queryByText("Trial Milestone Map")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Path")).not.toBeInTheDocument();
     expect(screen.queryByText("Milestone Boundaries")).not.toBeInTheDocument();

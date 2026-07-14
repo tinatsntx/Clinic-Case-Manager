@@ -9,6 +9,7 @@ import {
   type CdlTurnaroundRuleSettings
 } from "../domain/cdlTurnaroundPolicy";
 import { cdlLateRequestMailSubject, doctorReportMailSubject, mailtoHref } from "../domain/reportMailto";
+import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
 
@@ -31,8 +32,52 @@ interface CdlLateRequestReport {
   textBody: string;
 }
 
+interface DoctorReportContactRouting {
+  contact: DoctorContactEnvelope | null;
+  warning: string | null;
+}
+
 function doctorNameFor(item: CDLCaseSyncEnvelope): string {
   return item.record.providerName.trim() || "Unassigned provider";
+}
+
+function resolveDoctorReportContact(
+  doctorName: string,
+  doctorContacts: DoctorContactEnvelope[] | null | undefined
+): DoctorReportContactRouting {
+  if (!doctorContacts || !doctorName) return { contact: null, warning: null };
+
+  const doctorKey = doctorIdentityKey(doctorName);
+  const matches = doctorContacts.filter(
+    (item) =>
+      item.sync.deletedAt === null && doctorIdentityKey(item.record.doctorDisplayName) === doctorKey
+  );
+  const eligible = matches.filter(
+    (item) => item.record.sendDailyReport && item.record.emailTo.trim().length > 0
+  );
+
+  if (eligible.length === 0) {
+    if (matches.length === 0) return { contact: null, warning: null };
+    if (matches.every((item) => !item.record.sendDailyReport)) {
+      return { contact: null, warning: "Daily reports are paused for this doctor. To/CC were left blank." };
+    }
+    return { contact: null, warning: "No enabled report email is configured for this doctor. To/CC were left blank." };
+  }
+
+  const recipientKeys = new Set(
+    eligible.map((item) =>
+      `${item.record.emailTo.trim().toLowerCase()}|${(item.record.emailCC ?? "").trim().toLowerCase()}`
+    )
+  );
+  if (recipientKeys.size > 1) {
+    return {
+      contact: null,
+      warning: "Multiple enabled doctor contacts have different recipients. To/CC were left blank; verify the correct contact on iPhone."
+    };
+  }
+
+  const contact = [...eligible].sort((a, b) => b.record.updatedAt.localeCompare(a.record.updatedAt))[0];
+  return { contact, warning: null };
 }
 
 function toDateInputValue(date: Date): string {
@@ -142,7 +187,10 @@ function buildReport(
   turnaroundSettings: CdlTurnaroundRuleSettings
 ): DoctorReport {
   const asOf = endOfLocalDay(reportDate);
-  const doctorCases = cases.filter((item) => doctorNameFor(item) === doctorName && item.sync.deletedAt === null);
+  const activeDoctorKey = doctorIdentityKey(doctorName);
+  const doctorCases = cases.filter(
+    (item) => doctorIdentityKey(doctorNameFor(item)) === activeDoctorKey && item.sync.deletedAt === null
+  );
   const receivedToday = doctorCases
     .filter((item) => sameLocalDay(item.record.receivedFromCdlAt, reportDate))
     .sort((a, b) => (b.record.receivedFromCdlAt ?? "").localeCompare(a.record.receivedFromCdlAt ?? ""));
@@ -267,18 +315,22 @@ export function ReportsPage({
   doctorContacts?: DoctorContactEnvelope[] | null;
 }) {
   const [reportDate, setReportDate] = useState(() => toDateInputValue(new Date()));
-  const doctorNames = useMemo(() => [...new Set(cases.map(doctorNameFor))].sort((a, b) => a.localeCompare(b)), [cases]);
+  const doctorNames = useMemo(() => {
+    const byIdentity = new Map<string, string>();
+    for (const item of cases) {
+      const name = doctorNameFor(item);
+      const key = doctorIdentityKey(name);
+      if (!byIdentity.has(key)) byIdentity.set(key, name);
+    }
+    return [...byIdentity.values()].sort((a, b) => a.localeCompare(b));
+  }, [cases]);
   const [selectedDoctor, setSelectedDoctor] = useState<string>("");
   const activeDoctor = selectedDoctor || doctorNames[0] || "";
-  const activeDoctorContact = useMemo(() => {
-    if (!doctorContacts || !activeDoctor) return null;
-    const normalizedActive = activeDoctor.toLowerCase().trim();
-    return (
-      doctorContacts.find(
-        (env) => env.sync.deletedAt === null && env.record.doctorDisplayName.toLowerCase().trim() === normalizedActive
-      ) ?? null
-    );
-  }, [doctorContacts, activeDoctor]);
+  const activeDoctorContactRouting = useMemo(
+    () => resolveDoctorReportContact(activeDoctor, doctorContacts),
+    [doctorContacts, activeDoctor]
+  );
+  const activeDoctorContact = activeDoctorContactRouting.contact;
   const report = useMemo(
     () => buildReport(cases, activeDoctor, reportDate, turnaroundSettings),
     [activeDoctor, cases, reportDate, turnaroundSettings]
@@ -469,6 +521,9 @@ export function ReportsPage({
                 <span className="muted-note">
                   To: {activeDoctorContact.record.emailTo} (from iPhone sync)
                 </span>
+              ) : null}
+              {activeDoctorContactRouting.warning ? (
+                <span className="muted-note">{activeDoctorContactRouting.warning}</span>
               ) : null}
               {copyStatus ? <span className="copy-status">{copyStatus}</span> : null}
             </div>

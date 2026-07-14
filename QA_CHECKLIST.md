@@ -41,7 +41,21 @@ Use this checklist before shipping a release build.
 - Confirm quality issues section updates after Save.
 - Verify displayed turnaround uses workdays (weekends + U.S. federal holidays excluded).
 
-## 6. Import Paperwork
+## 6. Resident Case Transition
+- Create a former resident with two open cases and one completed case, plus at least two destination doctors.
+- On iPhone, open `Doctors`, select the former resident, and tap `Reassign Cases`:
+  - Use `All to One Doctor` and verify both open cases move to the selected doctor.
+  - Verify the completed case remains under the former resident as historical ownership.
+  - Repeat with `Choose per case` and verify different active cases can move to different doctors.
+- If the former resident has active in-house lab work, verify the transition clearly warns that those iPhone-only items are not moved.
+- For a destination without a doctor contact or report email, verify the app warns that case assignment succeeds but report delivery still needs contact setup.
+- Run web sync and verify the reassigned cases appear under the same destination doctors on the web `Doctors` page.
+- Disable or invalidate Web Sync on iPhone and verify reassignment is blocked without changing any local case owner; restore sync before continuing.
+- As a web viewer, verify `Transfer active cases` is unavailable. As an operator/admin, run both assignment modes and verify completed cases remain unchanged.
+- Force or simulate a stale web case version and verify successful moves remain applied while the conflicted case is clearly reported for retry.
+- After setting the destination doctor's report email, generate a doctor report and verify the reassigned active cases appear for the destination rather than the former resident.
+
+## 7. Import Paperwork
 - Import a valid photo and verify OCR/parse fields auto-populate.
 - Confirm duplicate case number handling:
   - Outgoing duplicate blocks creation
@@ -54,25 +68,25 @@ Use this checklist before shipping a release build.
 - Verify AI badges show source/confidence and all auto-filled fields remain editable before save.
 - Temporarily simulate proxy failure/unavailable endpoint and verify non-blocking AI failure message appears while manual save flow still works.
 
-## 7. Receive Case Sheet
+## 8. Receive Case Sheet
 - Search for an open case by case number.
 - Mark a case as received and confirm status becomes `completed`.
 - Verify optional note appends to case notes.
 - Confirm completed rows no longer appear in receive matches.
 
-## 8. Backup/Restore + Settings
+## 9. Backup/Restore + Settings
 - Create a backup file and confirm a share action is available.
 - Restore from backup and verify summary message includes case/lab/equipment/patient/photo counts.
 - Change audit actor name and confirm subsequent audit entries use the new actor.
 - Open `Equipment & Systems Register`, install starter records, edit one item with a due date, and verify the reminder bucket updates.
 
-## 9. Regression Smoke
+## 10. Regression Smoke
 - Launch app from a cold start and verify no launch warnings in normal storage mode.
 - Navigate all tabs and verify no empty white screens or broken navigation links.
 - Confirm data persists after app restart.
 - Validate overdue counts reflect the configured CDL turnaround rule, with the default at `> 11 workdays` since sent to CDL, not raw calendar days.
 
-## 10. Executive PDF Report
+## 11. Executive PDF Report
 - In `Summary`, generate each report type: `Week`, `Month`, `Quarter`, and `Year`.
 - Confirm generated range label matches selected period and anchor date.
 - Use `Previous`, `Today`, and `Next` controls to shift the reporting period and verify range updates correctly.

@@ -433,6 +433,77 @@ function withCaseUpdate(item: CDLCaseSyncEnvelope, patch: Partial<CDLCaseSyncEnv
   };
 }
 
+function residentTransitionCases(): CDLCaseSyncEnvelope[] {
+  const first = withCaseUpdate(cases[0], {
+    providerName: "Dr Departing",
+    doctorCaseId: "SYN-TRANSITION-401"
+  });
+  const second = JSON.parse(JSON.stringify(first)) as CDLCaseSyncEnvelope;
+  second.record.id = "00000000-0000-0000-0000-000000000402";
+  second.record.patientIdentifier = "SYNTHETIC, S0402";
+  second.record.doctorCaseId = "SYN-TRANSITION-402";
+  second.record.providerName = "Departing, DDS";
+  second.sync.stableId = second.record.id;
+  second.sync.syncVersion = 4;
+  second.sync.updatedAt = "2026-07-14T15:00:00.000Z";
+
+  const completed = withCaseUpdate(cases[1], {
+    providerName: "Doctor Departing, DMD",
+    doctorCaseId: "SYN-TRANSITION-HISTORY"
+  });
+  completed.record.id = "00000000-0000-0000-0000-000000000403";
+  completed.record.patientIdentifier = "SYNTHETIC, S0403";
+  completed.sync.stableId = completed.record.id;
+  return [first, second, completed];
+}
+
+function residentTransitionContacts(): DoctorContactEnvelope[] {
+  return [
+    {
+      contractVersion: 1,
+      recordType: "doctorContact",
+      record: {
+        id: "00000000-0000-0000-0001-000000000401",
+        doctorDisplayName: "Dr Rodriguez",
+        emailTo: "rodriguez.synthetic@example.invalid",
+        emailCC: "program.synthetic@example.invalid",
+        sendDailyReport: true,
+        preferredTimezone: "America/Chicago",
+        createdAt: "2026-07-14T14:00:00.000Z",
+        updatedAt: "2026-07-14T14:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0001-000000000401",
+        syncVersion: 1,
+        createdAt: "2026-07-14T14:00:00.000Z",
+        updatedAt: "2026-07-14T14:00:00.000Z",
+        deletedAt: null
+      }
+    },
+    {
+      contractVersion: 1,
+      recordType: "doctorContact",
+      record: {
+        id: "00000000-0000-0000-0001-000000000402",
+        doctorDisplayName: "Dr New Resident",
+        emailTo: "resident.synthetic@example.invalid",
+        emailCC: "program.synthetic@example.invalid",
+        sendDailyReport: true,
+        preferredTimezone: "America/Chicago",
+        createdAt: "2026-07-14T14:00:00.000Z",
+        updatedAt: "2026-07-14T14:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0001-000000000402",
+        syncVersion: 1,
+        createdAt: "2026-07-14T14:00:00.000Z",
+        updatedAt: "2026-07-14T14:00:00.000Z",
+        deletedAt: null
+      }
+    }
+  ];
+}
+
 function setDocumentVisibility(value: DocumentVisibilityState) {
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
@@ -4736,6 +4807,177 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selectedDoctor as HTMLElement).queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
   });
 
+  it("transfers active resident cases sequentially, preserves completed history, and reports partial conflicts", async () => {
+    const transitionCases = [...residentTransitionCases(), cases[1]];
+    const updateCase = vi
+      .fn()
+      .mockImplementationOnce((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload))
+      .mockRejectedValueOnce(new ApiError(409, { code: "sync_conflict" }));
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValue(transitionCases),
+      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts()),
+      updateCase
+    });
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Doctors/i }));
+    await screen.findByRole("heading", { name: "Doctors" });
+
+    expect(screen.getByText(/3 provider-name aliases grouped/)).toBeInTheDocument();
+    expect(screen.getByText("Departing, DDS")).toBeInTheDocument();
+    expect(screen.getByText("Doctor Departing, DMD")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Transfer active cases" }));
+    expect(screen.getByRole("dialog", { name: /Transfer active cases from Dr Departing/i })).toBeInTheDocument();
+    expect(screen.getByText(/1 completed case stays with Dr Departing/i)).toBeInTheDocument();
+
+    const targetInput = screen.getByLabelText("New doctor for all active cases");
+    const targetList = document.getElementById(targetInput.getAttribute("list") ?? "");
+    const targetOptions = [...(targetList?.querySelectorAll("option") ?? [])].map((option) => option.value);
+    expect(targetOptions).toEqual(expect.arrayContaining(["Dr Rodriguez", "Dr New Resident", "Synthetic Provider Beta"]));
+
+    await user.type(targetInput, "Dr Rodriguez");
+    expect(screen.getByText(/Daily report recipient: rodriguez.synthetic@example.invalid/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Transfer 2 active cases" }));
+
+    await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(2));
+    const updates = updateCase.mock.calls.map(([id, payload]) => ({ id, payload: payload as CDLCaseSyncEnvelope }));
+    const activeIds = new Set(residentTransitionCases().slice(0, 2).map((item) => item.record.id));
+    expect(new Set(updates.map((call) => call.id))).toEqual(activeIds);
+    expect(updates.every((call) => call.payload.record.providerName === "Dr Rodriguez")).toBe(true);
+    expect(updates.every((call) => call.payload.sync.updateSource === "web")).toBe(true);
+    expect(updates.every((call) => call.payload.sync.sourceDeviceId === "chrome-web-app")).toBe(true);
+    expect(updates.every((call) => call.payload.sync.updatedByUserId === operatorSession.userId)).toBe(true);
+    expect(new Set(updates.map((call) => call.payload.sync.updatedAt)).size).toBe(1);
+    for (const call of updates) {
+      const original = transitionCases.find((item) => item.record.id === call.id);
+      expect(call.payload.sync.baseSyncVersion).toBe(original?.sync.syncVersion);
+    }
+    expect(updates.some((call) => call.id === "00000000-0000-0000-0000-000000000403")).toBe(false);
+    expect(await screen.findByText("1 case moved.")).toBeInTheDocument();
+    expect(screen.getByText(/1 case changed elsewhere and did not move/i)).toBeInTheDocument();
+    expect(api.listCases).toHaveBeenCalledTimes(2);
+  });
+
+  it("supports distinct doctors per active case and hides the transition action from viewers", async () => {
+    const transitionCases = residentTransitionCases();
+    const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload));
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValue(transitionCases),
+      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts()),
+      updateCase
+    });
+    const user = userEvent.setup();
+    const { unmount } = render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Doctors/i }));
+    await user.click(screen.getByRole("button", { name: "Transfer active cases" }));
+    await user.click(screen.getByRole("radio", { name: /Choose per case/i }));
+
+    await user.type(screen.getByLabelText("New doctor for SYN-TRANSITION-401"), "Dr Rodriguez");
+    await user.type(screen.getByLabelText("New doctor for SYN-TRANSITION-402"), "Dr New Resident");
+    await user.click(screen.getByRole("button", { name: "Transfer 2 active cases" }));
+
+    await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(2));
+    const targetByCaseNumber = new Map(
+      updateCase.mock.calls.map(([, payload]) => [
+        (payload as CDLCaseSyncEnvelope).record.doctorCaseId,
+        (payload as CDLCaseSyncEnvelope).record.providerName
+      ])
+    );
+    expect(targetByCaseNumber).toEqual(new Map([
+      ["SYN-TRANSITION-401", "Dr Rodriguez"],
+      ["SYN-TRANSITION-402", "Dr New Resident"]
+    ]));
+
+    unmount();
+    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(transitionCases) })} initialSession={viewerSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Doctors/i }));
+    expect(await screen.findByRole("heading", { name: "Doctors" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transfer active cases" })).not.toBeInTheDocument();
+  });
+
+  it("updates an open transition from the live grouped source queue", async () => {
+    const transitionCases = residentTransitionCases();
+    const listCases = vi
+      .fn()
+      .mockResolvedValueOnce([transitionCases[0]])
+      .mockResolvedValue([transitionCases[0], transitionCases[1]]);
+    const api = makeApi({
+      listCases,
+      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts())
+    });
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Doctors/i }));
+    await user.click(screen.getByRole("button", { name: "Transfer active cases" }));
+    await user.click(screen.getByRole("radio", { name: /Choose per case/i }));
+
+    await user.type(screen.getByLabelText("New doctor for SYN-TRANSITION-401"), "Dr Rodriguez");
+    expect(screen.getByRole("button", { name: "Transfer 1 active case" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: /Refresh web data/i }));
+
+    expect(await screen.findByLabelText("New doctor for SYN-TRANSITION-402")).toHaveValue("");
+    expect(screen.getByText(/Assigned as Departing, DDS/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Transfer 2 active cases" })).toBeDisabled();
+  });
+
+  it("keeps a newer case refresh when an older transition refresh finishes last", async () => {
+    const transitionCases = residentTransitionCases().slice(0, 2);
+    const refreshedCases = transitionCases.map((item) => ({
+      ...item,
+      record: { ...item.record, providerName: "Dr Rodriguez" },
+      sync: {
+        ...item.sync,
+        syncVersion: item.sync.syncVersion + 1,
+        updatedAt: "2026-07-14T16:00:00.000Z"
+      }
+    }));
+    let resolveOlderRefresh!: (value: CDLCaseSyncEnvelope[]) => void;
+    const olderRefresh = new Promise<CDLCaseSyncEnvelope[]>((resolve) => {
+      resolveOlderRefresh = resolve;
+    });
+    const listCases = vi
+      .fn()
+      .mockResolvedValueOnce(transitionCases)
+      .mockImplementationOnce(() => olderRefresh)
+      .mockResolvedValue(refreshedCases);
+    const api = makeApi({
+      listCases,
+      listDoctorContacts: vi.fn().mockResolvedValue(residentTransitionContacts()),
+      updateCase: vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload))
+    });
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Doctors/i }));
+    await user.click(screen.getByRole("button", { name: "Transfer active cases" }));
+    await user.type(screen.getByLabelText("New doctor for all active cases"), "Dr Rodriguez");
+    await user.click(screen.getByRole("button", { name: "Transfer 2 active cases" }));
+
+    await waitFor(() => expect(api.updateCase).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listCases).toHaveBeenCalledTimes(2));
+    setDocumentVisibility("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(listCases).toHaveBeenCalledTimes(3));
+
+    await act(async () => {
+      resolveOlderRefresh(transitionCases);
+      await olderRefresh;
+    });
+
+    expect(await screen.findByText("Transition processed")).toBeInTheDocument();
+    expect(screen.getByText(/newer case-list refresh is still finishing/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("heading", { name: "Dr Rodriguez" })).toBeInTheDocument();
+  });
+
   it("renders daily doctor report preview and filters by doctor", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
@@ -5434,14 +5676,21 @@ describe("Clinic Case Manager web app", () => {
     }
   });
 
-  it("prefills mailto To/CC from doctor contacts when contacts are available", async () => {
+  it("groups doctor aliases in reports and prefills mailto from an identity-matched contact", async () => {
+    const aliasCase = withCaseUpdate(cases[0], {
+      providerName: "Dr. Synthetic Alpha, DDS",
+      patientIdentifier: "SYNTHETIC, S1099",
+      doctorCaseId: "SYN-ALIAS-1099"
+    });
+    aliasCase.record.id = "00000000-0000-0000-0000-000000001099";
+    aliasCase.sync.stableId = aliasCase.record.id;
     const doctorContacts: DoctorContactEnvelope[] = [
       {
         contractVersion: 1,
         recordType: "doctorContact",
         record: {
           id: "00000000-0000-0000-0000-000000001001",
-          doctorDisplayName: "Synthetic Provider Alpha",
+          doctorDisplayName: "Doctor Synthetic Alpha, DMD",
           emailTo: "dr.alpha.synthetic@example.invalid",
           emailCC: "front.alpha.synthetic@example.invalid",
           sendDailyReport: true,
@@ -5459,9 +5708,12 @@ describe("Clinic Case Manager web app", () => {
       }
     ];
 
-    render(
+    const { unmount } = render(
       <App
-        apiClient={makeApi({ listDoctorContacts: vi.fn().mockResolvedValue(doctorContacts) })}
+        apiClient={makeApi({
+          listCases: vi.fn().mockResolvedValue([cases[0], aliasCase, cases[1]]),
+          listDoctorContacts: vi.fn().mockResolvedValue(doctorContacts)
+        })}
         initialSession={operatorSession}
       />
     );
@@ -5473,6 +5725,45 @@ describe("Clinic Case Manager web app", () => {
     expect(emailLink.href).toContain("mailto:dr.alpha.synthetic%40example.invalid");
     expect(emailLink.href).toContain("cc=front.alpha.synthetic%40example.invalid");
     expect(screen.getByText(/To: dr\.alpha\.synthetic@example\.invalid \(from iPhone sync\)/)).toBeInTheDocument();
+    const reportPreview = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
+    expect(reportPreview).toContain("SYNTHETIC, S0000");
+    expect(reportPreview).toContain("SYNTHETIC, S1099");
+    expect(within(screen.getByLabelText("Doctor")).getAllByRole("option")).toHaveLength(2);
+
+    unmount();
+    const conflictingContact: DoctorContactEnvelope = {
+      ...doctorContacts[0],
+      record: {
+        ...doctorContacts[0].record,
+        id: "00000000-0000-0000-0000-000000001002",
+        doctorDisplayName: "Dr Synthetic Alpha",
+        emailTo: "different.alpha.synthetic@example.invalid",
+        emailCC: "",
+        updatedAt: "2026-01-02T00:00:00.000Z"
+      },
+      sync: {
+        ...doctorContacts[0].sync,
+        stableId: "00000000-0000-0000-0000-000000001002",
+        syncVersion: 2,
+        updatedAt: "2026-01-02T00:00:00.000Z"
+      }
+    };
+    render(
+      <App
+        apiClient={makeApi({
+          listCases: vi.fn().mockResolvedValue([cases[0], aliasCase, cases[1]]),
+          listDoctorContacts: vi.fn().mockResolvedValue([...doctorContacts, conflictingContact])
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+
+    const ambiguousEmailLink = screen.getByRole("link", { name: "Email report draft" }) as HTMLAnchorElement;
+    expect(ambiguousEmailLink.href).toMatch(/^mailto:\?subject=CCM/);
+    expect(screen.getByText(/Multiple enabled doctor contacts have different recipients/i)).toBeInTheDocument();
   });
 
   it("leaves mailto To: empty when doctor contacts are null (feature off)", async () => {

@@ -8,6 +8,13 @@ private struct DoctorDirectoryItem: Identifiable {
     var id: String { normalizedName }
 }
 
+private struct DoctorCaseReassignmentSheetRequest: Identifiable {
+    let sourceDoctorName: String
+    let sourceDoctorKey: String
+
+    var id: String { sourceDoctorKey }
+}
+
 private enum DoctorCaseFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case open = "Open"
@@ -34,10 +41,10 @@ struct DoctorsView: View {
 
     private var doctorItems: [DoctorDirectoryItem] {
         let caseNames = rows
-            .map { DoctorDailyReportService.normalizedDoctorName($0.provider) }
+            .map { DoctorDailyReportService.doctorIdentityKey($0.provider) }
             .filter { !$0.isEmpty }
         let contactNames = doctorContacts
-            .map { DoctorDailyReportService.normalizedDoctorName($0.name) }
+            .map { DoctorDailyReportService.doctorIdentityKey($0.name) }
             .filter { !$0.isEmpty }
 
         let allNames = Set(caseNames).union(contactNames)
@@ -172,13 +179,13 @@ struct DoctorsView: View {
 
     private func contactsMatching(normalizedName: String) -> [DoctorContact] {
         doctorContacts.filter {
-            DoctorDailyReportService.normalizedDoctorName($0.name) == normalizedName
+            DoctorDailyReportService.doctorIdentityKey($0.name) == normalizedName
         }
     }
 
     private func casesMatching(normalizedName: String) -> [CDLCaseLog] {
         rows.filter {
-            DoctorDailyReportService.normalizedDoctorName($0.provider) == normalizedName
+            DoctorDailyReportService.doctorIdentityKey($0.provider) == normalizedName
         }
     }
 
@@ -249,10 +256,11 @@ private struct DoctorCasesView: View {
     @State private var search: String = ""
     @State private var selectedFilter: DoctorCaseFilter = .all
     @State private var selectedSortMode: DoctorCasesSortMode = .operational
+    @State private var reassignmentRequest: DoctorCaseReassignmentSheetRequest?
 
     private var contact: DoctorContact? {
         let matches = doctorContacts.filter {
-            DoctorDailyReportService.normalizedDoctorName($0.name) == doctor.normalizedName
+            DoctorDailyReportService.doctorIdentityKey($0.name) == doctor.normalizedName
         }
         guard !matches.isEmpty else { return nil }
 
@@ -263,7 +271,7 @@ private struct DoctorCasesView: View {
 
     private var doctorCases: [CDLCaseLog] {
         rows.filter {
-            DoctorDailyReportService.normalizedDoctorName($0.provider) == doctor.normalizedName
+            DoctorDailyReportService.doctorIdentityKey($0.provider) == doctor.normalizedName
         }
     }
 
@@ -452,6 +460,25 @@ private struct DoctorCasesView: View {
         .clinicScreenSurface()
         .navigationTitle(doctor.displayName)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    reassignmentRequest = DoctorCaseReassignmentSheetRequest(
+                        sourceDoctorName: doctor.displayName,
+                        sourceDoctorKey: DoctorDailyReportService.doctorIdentityKey(doctor.displayName)
+                    )
+                } label: {
+                    Label("Reassign Cases", systemImage: "arrow.left.arrow.right")
+                }
+                .disabled(openCount == 0)
+            }
+        }
+        .sheet(item: $reassignmentRequest) { request in
+            DoctorCaseReassignmentSheet(
+                sourceDoctorName: request.sourceDoctorName,
+                sourceDoctorKey: request.sourceDoctorKey
+            )
+        }
     }
 
     private func contactScore(_ contact: DoctorContact) -> (Int, Int, Double) {

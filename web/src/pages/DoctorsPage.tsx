@@ -1,13 +1,21 @@
 import { AlertTriangle, CheckCircle2, Package, Search, Stethoscope } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
+import {
+  ResidentTransitionDialog,
+  type ResidentCaseAssignment,
+  type ResidentTransitionResult
+} from "../components/ResidentTransitionDialog";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, normalizedStatus } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
-import type { CDLCaseSyncEnvelope } from "../types";
+import { doctorIdentityKey } from "../domain/doctorIdentity";
+import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
 
 interface DoctorQueue {
+  identityKey: string;
   name: string;
+  aliases: string[];
   total: number;
   open: number;
   atCdl: number;
@@ -17,24 +25,41 @@ interface DoctorQueue {
   cases: CDLCaseSyncEnvelope[];
 }
 
+interface ResidentTransitionSelection {
+  sourceDoctorName: string;
+  sourceDoctorKey: string;
+}
+
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Not synced";
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
 function buildDoctorQueues(cases: CDLCaseSyncEnvelope[], currentOverdue: CurrentOverdueResolution): DoctorQueue[] {
-  const groups = new Map<string, CDLCaseSyncEnvelope[]>();
+  const groups = new Map<
+    string,
+    { displayName: string; aliases: Set<string>; cases: CDLCaseSyncEnvelope[] }
+  >();
   for (const item of cases) {
     const name = item.record.providerName.trim() || "Unassigned provider";
-    groups.set(name, [...(groups.get(name) ?? []), item]);
+    const identityKey = doctorIdentityKey(name);
+    const existing = groups.get(identityKey);
+    if (existing) {
+      existing.aliases.add(name);
+      existing.cases.push(item);
+    } else {
+      groups.set(identityKey, { displayName: name, aliases: new Set([name]), cases: [item] });
+    }
   }
 
   return [...groups.entries()]
-    .map(([name, items]) => {
-      const sortedCases = [...items].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt));
+    .map(([identityKey, group]) => {
+      const sortedCases = [...group.cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt));
       const open = sortedCases.filter(isOpenCdlCase);
       return {
-        name,
+        identityKey,
+        name: group.displayName,
+        aliases: [...group.aliases],
         total: sortedCases.length,
         open: open.length,
         atCdl: open.filter(isAtCdlCase).length,
@@ -55,20 +80,52 @@ function buildDoctorQueues(cases: CDLCaseSyncEnvelope[], currentOverdue: Current
 export function DoctorsPage({
   cases,
   currentOverdue,
-  onOpenCase
+  doctorContacts,
+  canEdit,
+  onOpenCase,
+  onTransferCases
 }: {
   cases: CDLCaseSyncEnvelope[];
   currentOverdue: CurrentOverdueResolution;
+  doctorContacts: DoctorContactEnvelope[] | null;
+  canEdit: boolean;
   onOpenCase: (id: string) => void;
+  onTransferCases: (assignments: ResidentCaseAssignment[]) => Promise<ResidentTransitionResult>;
 }) {
   const [query, setQuery] = useState("");
-  const [selectedDoctor, setSelectedDoctor] = useState<string | null>(null);
+  const [selectedDoctorKey, setSelectedDoctorKey] = useState<string | null>(null);
+  const [transitionSelection, setTransitionSelection] = useState<ResidentTransitionSelection | null>(null);
   const queues = useMemo(() => buildDoctorQueues(cases, currentOverdue), [cases, currentOverdue]);
+  const transitionTargetNames = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const contact of doctorContacts ?? []) {
+      if (contact.sync.deletedAt) continue;
+      const name = contact.record.doctorDisplayName.trim();
+      const key = doctorIdentityKey(name);
+      if (key && !byKey.has(key)) byKey.set(key, name);
+    }
+    for (const queue of queues) {
+      const name = queue.name.trim();
+      if (name && !byKey.has(queue.identityKey)) byKey.set(queue.identityKey, name);
+    }
+    return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+  }, [doctorContacts, queues]);
   const filteredQueues = useMemo(() => {
     const lowered = query.trim().toLowerCase();
-    return lowered ? queues.filter((queue) => queue.name.toLowerCase().includes(lowered)) : queues;
+    return lowered
+      ? queues.filter((queue) => queue.aliases.some((name) => name.toLowerCase().includes(lowered)))
+      : queues;
   }, [query, queues]);
-  const activeQueue = filteredQueues.find((queue) => queue.name === selectedDoctor) ?? filteredQueues[0] ?? null;
+  const activeQueue = filteredQueues.find((queue) => queue.identityKey === selectedDoctorKey) ?? filteredQueues[0] ?? null;
+  const transitionQueue = transitionSelection
+    ? queues.find((queue) => queue.identityKey === transitionSelection.sourceDoctorKey) ?? null
+    : null;
+  const transitionActiveCases = transitionQueue?.cases.filter(isOpenCdlCase) ?? [];
+  const transitionCompletedHistoryCount = transitionQueue
+    ? transitionQueue.cases.filter(
+        (item) => item.sync.deletedAt === null && normalizedStatus(item) === "completed"
+      ).length
+    : 0;
   const totals = useMemo(
     () => ({
       doctors: queues.length,
@@ -81,6 +138,13 @@ export function DoctorsPage({
   const exactIphoneOverdue = currentOverdue.mode === "iphone_exact";
   const countOnlyIphoneOverdue = currentOverdue.mode === "iphone_count_only";
   const displayedOverdueTotal = exactIphoneOverdue ? currentOverdue.headlineCount : totals.overdue;
+
+  function openResidentTransition(queue: DoctorQueue) {
+    setTransitionSelection({
+      sourceDoctorName: queue.name,
+      sourceDoctorKey: queue.identityKey
+    });
+  }
 
   return (
     <div className="page-stack">
@@ -156,9 +220,9 @@ export function DoctorsPage({
           <section className="doctor-list" aria-label="Doctors">
             {filteredQueues.map((queue) => (
               <button
-                key={queue.name}
-                className={queue.name === activeQueue.name ? "doctor-card active" : "doctor-card"}
-                onClick={() => setSelectedDoctor(queue.name)}
+                key={queue.identityKey}
+                className={queue.identityKey === activeQueue.identityKey ? "doctor-card active" : "doctor-card"}
+                onClick={() => setSelectedDoctorKey(queue.identityKey)}
               >
                 <span>{queue.name}</span>
                 <small>Updated {formatDate(queue.latestUpdatedAt)}</small>
@@ -177,8 +241,18 @@ export function DoctorsPage({
                 <h2>{activeQueue.name}</h2>
                 <span>
                   {activeQueue.total} total, {activeQueue.open} open, {activeQueue.atCdl} at CDL
+                  {activeQueue.aliases.length > 1 ? ` · ${activeQueue.aliases.length} provider-name aliases grouped` : ""}
                 </span>
               </div>
+              {canEdit && activeQueue.open > 0 ? (
+                <button
+                  type="button"
+                  className="doctor-transition-button"
+                  onClick={() => openResidentTransition(activeQueue)}
+                >
+                  Transfer active cases
+                </button>
+              ) : null}
             </div>
             {activeQueue.cases.length ? (
               <CaseTable cases={activeQueue.cases} currentOverdue={currentOverdue} onOpen={onOpenCase} />
@@ -190,6 +264,18 @@ export function DoctorsPage({
       ) : (
         <div className="empty-state">No doctors match this view.</div>
       )}
+
+      {transitionSelection ? (
+        <ResidentTransitionDialog
+          sourceDoctorName={transitionSelection.sourceDoctorName}
+          activeCases={transitionActiveCases}
+          completedHistoryCount={transitionCompletedHistoryCount}
+          targetNames={transitionTargetNames}
+          doctorContacts={doctorContacts}
+          onClose={() => setTransitionSelection(null)}
+          onTransfer={onTransferCases}
+        />
+      ) : null}
     </div>
   );
 }

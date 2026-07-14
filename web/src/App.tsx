@@ -3,6 +3,10 @@ import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
+import type {
+  ResidentCaseAssignment,
+  ResidentTransitionResult
+} from "./components/ResidentTransitionDialog";
 import { webConfig } from "./config";
 import { openOutbox } from "./offline/caseOutbox";
 import { replayQueued } from "./offline/outboxReplay";
@@ -12,7 +16,9 @@ import {
   saveCdlTurnaroundRuleSettings,
   type CdlTurnaroundRuleSettings
 } from "./domain/cdlTurnaroundPolicy";
+import { isOpenCdlCase } from "./domain/cdlCaseMetrics";
 import { resolveCurrentOverdueCases } from "./domain/cdlOverdueSource";
+import { doctorIdentityKey } from "./domain/doctorIdentity";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -58,6 +64,8 @@ interface AppAuthOptions {
   devAuthEnabled?: boolean;
   oidcHandlers?: OidcHandlers;
 }
+
+type RefreshOutcome = "applied" | "superseded" | "failed" | "skipped";
 
 function isConflict(body: unknown): body is ConflictResponse {
   return typeof body === "object" && body !== null && (body as ConflictResponse).code === "sync_conflict";
@@ -306,6 +314,7 @@ function AppContent({
   const routeRef = useRef(route);
   const selectedCaseRef = useRef(selectedCase);
   const formDirtyRef = useRef(formDirty);
+  const refreshGenerationRef = useRef(0);
 
   const clientFor = useCallback(
     (nextSession: Session | null) =>
@@ -496,8 +505,10 @@ function AppContent({
     }
   }, [apiClient]);
 
-  const refresh = useCallback(async () => {
-    if (!session || !session.backendVerified) return;
+  const refreshWithOutcome = useCallback(async (): Promise<RefreshOutcome> => {
+    if (!session || !session.backendVerified) return "skipped";
+    const refreshGeneration = refreshGenerationRef.current + 1;
+    refreshGenerationRef.current = refreshGeneration;
     setError(null);
     setRefreshState("refreshing");
     try {
@@ -507,6 +518,7 @@ function AppContent({
         apiClient.getIphoneDashboardSnapshot(),
         apiClient.listDoctorContacts()
       ]);
+      if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
       const currentRoute = routeRef.current;
       const currentSelectedCase = selectedCaseRef.current;
       const isFormDirty = formDirtyRef.current;
@@ -522,16 +534,20 @@ function AppContent({
       if (currentRoute.name === "detail") {
         try {
           const item = await apiClient.getCase(currentRoute.id);
+          if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
           setSelectedCase(item);
           try {
             const audit = await apiClient.auditForCase(currentRoute.id);
+            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
             setAuditEvents(audit);
             setAuditError(null);
           } catch {
+            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
             setAuditEvents([]);
             setAuditError("Could not load activity. Case data is still available.");
           }
         } catch {
+          if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
           setSelectedCase(null);
           setAuditEvents([]);
           setAuditError(null);
@@ -545,12 +561,15 @@ function AppContent({
           setPendingFormUpdate(true);
         } else if (!isFormDirty && refreshedCase) {
           const item = await apiClient.getCase(currentRoute.id);
+          if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
           setSelectedCase(item);
           try {
             const audit = await apiClient.auditForCase(currentRoute.id);
+            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
             setAuditEvents(audit);
             setAuditError(null);
           } catch {
+            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
             setAuditEvents([]);
             setAuditError("Could not load activity. Case data is still available.");
           }
@@ -562,29 +581,42 @@ function AppContent({
 
       if (currentRoute.name === "patients") {
         await loadPatientsForSyncView(caseResult);
+        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
         setSyncTaskItems(taskItemsResult);
       } else if (currentRoute.name === "tasks") {
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
         setSyncTaskItems(taskItemsResult);
         await loadPatientsForSyncView(caseResult);
+        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
       } else if (currentRoute.name === "device-records") {
         const [, taskItemsResult, operationalAssetsResult] = await Promise.all([
           loadPatientsForSyncView(caseResult),
           loadOptionalSyncList(apiClient.listTaskItems()),
           loadOptionalSyncList(apiClient.listOperationalAssets())
         ]);
+        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
         setSyncTaskItems(taskItemsResult);
         setSyncOperationalAssets(operationalAssetsResult);
       }
+      if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
       setRefreshState("idle");
+      return "applied";
     } catch {
+      if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
       setHealth(null);
       setStale(true);
       setRefreshState("failed");
       setError("Backend unavailable. Showing the last loaded view if one exists.");
+      return "failed";
     }
   }, [apiClient, loadPatientsForSyncView, session]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    await refreshWithOutcome();
+  }, [refreshWithOutcome]);
 
   const liveRefresh = useLiveCdlRefresh({
     enabled: Boolean(session?.backendVerified),
@@ -930,6 +962,73 @@ function AppContent({
     }
   }
 
+  async function transferResidentCases(
+    assignments: ResidentCaseAssignment[]
+  ): Promise<ResidentTransitionResult> {
+    const result: ResidentTransitionResult = {
+      moved: 0,
+      conflicted: 0,
+      failed: 0,
+      refreshStatus: "complete"
+    };
+    const timestamp = new Date().toISOString();
+
+    for (const assignment of assignments) {
+      const item = casesRef.current.find((candidate) => candidate.record.id === assignment.caseId);
+      const sourceKey = doctorIdentityKey(assignment.sourceProviderName);
+      const targetProviderName = assignment.targetProviderName.trim();
+      if (
+        !item ||
+        !isOpenCdlCase(item) ||
+        doctorIdentityKey(item.record.providerName) !== sourceKey
+      ) {
+        result.conflicted += 1;
+        continue;
+      }
+      if (!targetProviderName || doctorIdentityKey(targetProviderName) === sourceKey) {
+        result.failed += 1;
+        continue;
+      }
+
+      const payload: CDLCaseSyncEnvelope = {
+        ...item,
+        record: {
+          ...item.record,
+          providerName: targetProviderName
+        },
+        sync: {
+          ...item.sync,
+          updatedAt: timestamp,
+          baseSyncVersion: item.sync.syncVersion,
+          updateSource: "web",
+          sourceDeviceId: "chrome-web-app",
+          updatedByUserId: session?.userId ?? null,
+          conflict: null
+        }
+      };
+
+      try {
+        await apiClient.updateCase(item.record.id, payload);
+        result.moved += 1;
+      } catch (err) {
+        if (err instanceof ApiError && isConflict(err.body)) {
+          result.conflicted += 1;
+        } else {
+          result.failed += 1;
+        }
+      }
+    }
+
+    const refreshOutcome = await refreshWithOutcome();
+    result.refreshStatus =
+      refreshOutcome === "applied"
+        ? "complete"
+        : refreshOutcome === "superseded"
+          ? "pending"
+          : "failed";
+    return result;
+  }
+
   let page: React.ReactNode;
   if (route.name === "dashboard") {
     page = (
@@ -977,7 +1076,10 @@ function AppContent({
       <DoctorsPage
         cases={cases}
         currentOverdue={currentOverdue}
+        doctorContacts={doctorContacts}
+        canEdit={canEdit}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
+        onTransferCases={transferResidentCases}
       />
     );
   } else if (route.name === "executive-report") {

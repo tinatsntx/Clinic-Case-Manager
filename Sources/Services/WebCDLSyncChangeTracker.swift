@@ -20,6 +20,14 @@ enum WebCDLSyncChangeTracker {
         case failed
     }
 
+    enum BatchUpsertResult: Equatable {
+        case recorded(Int)
+        case skippedMissingScope
+        case skippedPendingReview(Int)
+        case skippedUnsyncable(Int)
+        case failed
+    }
+
     typealias StateStoreFactory = (String, String) -> WebCDLSyncStateStore
 
     static let notificationOperationKey = "operation"
@@ -69,6 +77,72 @@ enum WebCDLSyncChangeTracker {
         state.changeLedger[stableId] = entry
 
         return save(state, to: store) ? .recorded(operation) : .failed
+    }
+
+    @MainActor
+    @discardableResult
+    static func recordUpserts(
+        rows: [CDLCaseLog],
+        commitLocalChanges: () throws -> Void,
+        settings: WebCDLSyncConnectionSettings = WebCDLSyncConnectionSettings(),
+        notificationCenter: NotificationCenter = .default,
+        stateStoreFactory: StateStoreFactory = { backendIdentifier, accountIdentifier in
+            WebCDLSyncStateStore(
+                backendIdentifier: backendIdentifier,
+                accountIdentifier: accountIdentifier
+            )
+        }
+    ) throws -> BatchUpsertResult {
+        if rows.isEmpty {
+            try commitLocalChanges()
+            return .recorded(0)
+        }
+        guard Set(rows.map(\.id)).count == rows.count else { return .failed }
+        guard let scope = syncScope(settings: settings) else {
+            return .skippedMissingScope
+        }
+
+        let unsyncableCount = rows.filter { !WebCDLSyncCanonicalCaseValues.caseIsSyncable($0) }.count
+        guard unsyncableCount == 0 else {
+            return .skippedUnsyncable(unsyncableCount)
+        }
+
+        let store = stateStoreFactory(scope.backendIdentifier, scope.accountIdentifier)
+        let originalState = store.load()
+        var state = originalState
+        let pendingReviewCount = rows.filter { row in
+            guard let entry = state.changeLedger[key(for: row.id)] else { return false }
+            return entry.conflictState == .conflicted || entry.conflictState == .rejected
+        }.count
+        guard pendingReviewCount == 0 else {
+            return .skippedPendingReview(pendingReviewCount)
+        }
+
+        for row in rows {
+            let stableId = key(for: row.id)
+            var entry = state.changeLedger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: row.id)
+            entry.lastKnownLocalUpdatedAt = row.updatedAt
+            entry.lastKnownServerSyncVersion = state.perCaseServerSyncVersion[stableId]
+            entry.dirtySince = entry.dirtySince ?? row.updatedAt
+            entry.pendingOperation = .upsert
+            entry.lastErrorReason = nil
+            entry.conflictState = .none
+            entry.retryCount = 0
+            entry.nextRetryAfter = nil
+            entry.lastRetryReason = nil
+            entry.lastRetryCategory = nil
+            state.changeLedger[stableId] = entry
+        }
+
+        guard save(state, to: store) else { return .failed }
+        do {
+            try commitLocalChanges()
+        } catch {
+            _ = save(originalState, to: store)
+            throw error
+        }
+        postLocalChange(operation: .upsert, notificationCenter: notificationCenter)
+        return .recorded(rows.count)
     }
 
     @MainActor

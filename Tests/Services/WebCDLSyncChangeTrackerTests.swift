@@ -171,6 +171,144 @@ final class WebCDLSyncChangeTrackerTests: XCTestCase {
 
         XCTAssertEqual(result, .skippedMissingScope)
     }
+
+    func testRecordUpsertsCommitsEveryLedgerEntryInOneBatch() throws {
+        let defaults = makeChangeTrackerDefaults()
+        let settings = makeChangeTrackerSettings(defaults: defaults)
+        let store = makeChangeTrackerStateStore(defaults: defaults)
+        let rows = [
+            makeChangeTrackerRow(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000201")!,
+                patientId: "SYNTHETIC, S1201"
+            ),
+            makeChangeTrackerRow(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000202")!,
+                patientId: "SYNTHETIC, S1202"
+            )
+        ]
+        let notificationCenter = NotificationCenter()
+        var notificationCount = 0
+        let observer = notificationCenter.addObserver(
+            forName: .webCDLSyncLocalChangeRecorded,
+            object: nil,
+            queue: nil
+        ) { _ in
+            notificationCount += 1
+        }
+        defer { notificationCenter.removeObserver(observer) }
+        var localCommitCount = 0
+
+        let result = try WebCDLSyncChangeTracker.recordUpserts(
+            rows: rows,
+            commitLocalChanges: { localCommitCount += 1 },
+            settings: settings,
+            notificationCenter: notificationCenter,
+            stateStoreFactory: { _, _ in store }
+        )
+
+        XCTAssertEqual(result, .recorded(2))
+        XCTAssertEqual(localCommitCount, 1)
+        XCTAssertEqual(notificationCount, 1)
+        let state = store.load()
+        XCTAssertEqual(state.changeLedger.count, 2)
+        for row in rows {
+            let entry = state.changeLedger[row.id.uuidString.lowercased()]
+            XCTAssertEqual(entry?.pendingOperation, .upsert)
+            XCTAssertEqual(entry?.lastKnownLocalUpdatedAt, row.updatedAt)
+        }
+    }
+
+    func testRecordUpsertsLeavesLedgerUntouchedWhenAnyCaseNeedsReview() throws {
+        let defaults = makeChangeTrackerDefaults()
+        let settings = makeChangeTrackerSettings(defaults: defaults)
+        let store = makeChangeTrackerStateStore(defaults: defaults)
+        let first = makeChangeTrackerRow(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000203")!,
+            patientId: "SYNTHETIC, S1203"
+        )
+        let second = makeChangeTrackerRow(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000204")!,
+            patientId: "SYNTHETIC, S1204"
+        )
+        let secondKey = second.id.uuidString.lowercased()
+        let originalState = WebCDLSyncState(
+            lastPullCursor: "cursor-before",
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [secondKey: 9],
+            changeLedger: [
+                secondKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: second.id,
+                    dirtySince: Date(timeIntervalSince1970: 10),
+                    lastKnownServerSyncVersion: 9,
+                    pendingOperation: .upsert,
+                    lastErrorReason: "backend_newer",
+                    conflictState: .conflicted
+                )
+            ]
+        )
+        try store.save(originalState)
+        var localCommitCount = 0
+
+        let result = try WebCDLSyncChangeTracker.recordUpserts(
+            rows: [first, second],
+            commitLocalChanges: { localCommitCount += 1 },
+            settings: settings,
+            notificationCenter: NotificationCenter(),
+            stateStoreFactory: { _, _ in store }
+        )
+
+        XCTAssertEqual(result, .skippedPendingReview(1))
+        XCTAssertEqual(localCommitCount, 0)
+        XCTAssertEqual(store.load(), originalState)
+    }
+
+    func testRecordUpsertsRejectsUnsyncableRowsBeforeEitherCommit() throws {
+        let defaults = makeChangeTrackerDefaults()
+        let settings = makeChangeTrackerSettings(defaults: defaults)
+        let store = makeChangeTrackerStateStore(defaults: defaults)
+        let row = makeChangeTrackerRow(provider: String(repeating: "X", count: 161))
+        var localCommitCount = 0
+
+        let result = try WebCDLSyncChangeTracker.recordUpserts(
+            rows: [row],
+            commitLocalChanges: { localCommitCount += 1 },
+            settings: settings,
+            notificationCenter: NotificationCenter(),
+            stateStoreFactory: { _, _ in store }
+        )
+
+        XCTAssertEqual(result, .skippedUnsyncable(1))
+        XCTAssertEqual(localCommitCount, 0)
+        XCTAssertTrue(store.load().changeLedger.isEmpty)
+    }
+
+    func testRecordUpsertsRestoresLedgerWhenLocalCommitThrows() throws {
+        struct SyntheticCommitError: Error {}
+
+        let defaults = makeChangeTrackerDefaults()
+        let settings = makeChangeTrackerSettings(defaults: defaults)
+        let store = makeChangeTrackerStateStore(defaults: defaults)
+        let originalState = WebCDLSyncState(
+            lastPullCursor: "cursor-before",
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:]
+        )
+        try store.save(originalState)
+
+        XCTAssertThrowsError(
+            try WebCDLSyncChangeTracker.recordUpserts(
+                rows: [makeChangeTrackerRow()],
+                commitLocalChanges: { throw SyntheticCommitError() },
+                settings: settings,
+                notificationCenter: NotificationCenter(),
+                stateStoreFactory: { _, _ in store }
+            )
+        )
+
+        XCTAssertEqual(store.load(), originalState)
+    }
 }
 
 private final class ChangeTrackerTokenStore: WebCDLSyncSecureTokenStoring {
@@ -220,15 +358,17 @@ private func makeChangeTrackerStateStore(defaults: UserDefaults) -> WebCDLSyncSt
 }
 
 private func makeChangeTrackerRow(
+    id: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000100")!,
     patientId: String = "SYNTHETIC, S1000",
+    provider: String = "Dr Synthetic",
     updatedAt: Date = Date(timeIntervalSince1970: 42)
 ) -> CDLCaseLog {
     CDLCaseLog(
-        id: UUID(uuidString: "00000000-0000-0000-0000-000000000100")!,
+        id: id,
         date: Date(timeIntervalSince1970: 1),
         direction: "Outgoing",
-        status: "sent",
-        provider: "Dr Synthetic",
+        status: "at-CDL",
+        provider: provider,
         patientId: patientId,
         caseType: "Crown",
         notes: "Ada Lovelace synthetic note",

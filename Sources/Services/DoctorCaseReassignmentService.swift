@@ -186,15 +186,38 @@ enum DoctorCaseReassignmentService {
             contactsByDoctorKey[key, default: []].append(contact)
         }
 
-        var moves: [(row: CDLCaseLog, oldDoctor: String, newDoctor: String)] = []
+        var moves: [(
+            row: CDLCaseLog,
+            oldDoctor: String,
+            newDoctor: String,
+            oldUpdatedAt: Date,
+            oldCaseKey: String
+        )] = []
         moves.reserveCapacity(activeCases.count)
         for row in activeCases {
             guard let target = targetByCaseID[row.id] else { continue }
             let oldDoctor = row.provider
+            let oldUpdatedAt = row.updatedAt
+            let oldCaseKey = row.caseKey
             row.provider = target.doctorName
             row.updatedAt = now
             row.caseKey = refreshedCaseKey(for: row)
-            moves.append((row: row, oldDoctor: oldDoctor, newDoctor: target.doctorName))
+            moves.append((
+                row: row,
+                oldDoctor: oldDoctor,
+                newDoctor: target.doctorName,
+                oldUpdatedAt: oldUpdatedAt,
+                oldCaseKey: oldCaseKey
+            ))
+        }
+
+        func rollbackReassignment() {
+            for move in moves {
+                move.row.provider = move.oldDoctor
+                move.row.updatedAt = move.oldUpdatedAt
+                move.row.caseKey = move.oldCaseKey
+            }
+            context.rollback()
         }
 
         let batchResult: WebCDLSyncChangeTracker.BatchUpsertResult
@@ -203,7 +226,7 @@ enum DoctorCaseReassignmentService {
                 try context.save()
             }
         } catch {
-            context.rollback()
+            rollbackReassignment()
             throw error
         }
 
@@ -212,13 +235,13 @@ enum DoctorCaseReassignmentService {
         case .recorded(let count) where count == moves.count:
             syncRecordedCount = count
         case .skippedUnsyncable(let count):
-            context.rollback()
+            rollbackReassignment()
             throw DoctorCaseReassignmentError.casesNotSyncable(count: count)
         case .skippedPendingReview(let count):
-            context.rollback()
+            rollbackReassignment()
             throw DoctorCaseReassignmentError.syncQueueUnavailable(blockedCount: count)
         case .recorded(_), .skippedMissingScope, .failed:
-            context.rollback()
+            rollbackReassignment()
             throw DoctorCaseReassignmentError.syncQueueUnavailable(blockedCount: moves.count)
         }
 

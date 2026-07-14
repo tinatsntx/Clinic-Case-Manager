@@ -321,6 +321,8 @@ final class DoctorCaseReassignmentServiceTests: XCTestCase {
         context.insert(first)
         context.insert(second)
         try context.save()
+        let firstOriginalCaseKey = first.caseKey
+        let secondOriginalCaseKey = second.caseKey
 
         var syncCount = 0
         var auditCount = 0
@@ -352,6 +354,8 @@ final class DoctorCaseReassignmentServiceTests: XCTestCase {
         XCTAssertEqual(second.provider, "Dr Departing")
         XCTAssertEqual(first.updatedAt, originalUpdatedAt)
         XCTAssertEqual(second.updatedAt, originalUpdatedAt)
+        XCTAssertEqual(first.caseKey, firstOriginalCaseKey)
+        XCTAssertEqual(second.caseKey, secondOriginalCaseKey)
         XCTAssertEqual(syncCount, 1)
         XCTAssertEqual(auditCount, 0)
         XCTAssertTrue(try context.fetch(FetchDescriptor<DoctorContact>()).isEmpty)
@@ -370,6 +374,7 @@ final class DoctorCaseReassignmentServiceTests: XCTestCase {
         )
         context.insert(row)
         try context.save()
+        let originalCaseKey = row.caseKey
 
         XCTAssertThrowsError(
             try DoctorCaseReassignmentService.reassign(
@@ -385,6 +390,7 @@ final class DoctorCaseReassignmentServiceTests: XCTestCase {
 
         XCTAssertEqual(row.provider, "Dr Departing")
         XCTAssertEqual(row.updatedAt, originalUpdatedAt)
+        XCTAssertEqual(row.caseKey, originalCaseKey)
     }
 
     private func makeContainer() throws -> ModelContainer {

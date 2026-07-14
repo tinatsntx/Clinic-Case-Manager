@@ -67,7 +67,7 @@ A dental lab can receive a complete case packet, block production when required 
 
 A technician, assistant, doctor, scheduler, lab manager, and owner can see the same case truth through the module that matches their job.
 
-A trial lab must be able to accept a controlled invitation and enter a synthetic/demo-safe CaseProof workspace. The current publication candidate proves that internal manual-code lifecycle without email, public links, preselected recipient/contact identity, PHI, production exchange, sending, uploads, or AI runtime on real cases; it counts as published only when the containing `main` commit's exact-SHA CI is green and still is not a production-ready invitation channel. The guided Getting Started checklist and synthetic demo workflow remain part of the required trial experience.
+A trial lab must be able to accept a controlled invitation and enter a synthetic/demo-safe CaseProof workspace. The published internal manual-code lifecycle, most recently hardened at commit `dd87aad0404f819bd0730e069f166e2477d24d12` with exact-SHA Web Sync CI run `29353083919` green, proves owner handoff/recovery and participant acceptance into the same synthetic workspace. Raw codes remain once-visible and memory-only; email, public links, preselected recipient/contact identity, PHI, production exchange, sending, uploads, and AI runtime on real cases remain absent. This is not a production-ready invitation channel. The guided Getting Started checklist and synthetic demo workflow remain part of the required trial experience.
 
 ## Product Promise
 

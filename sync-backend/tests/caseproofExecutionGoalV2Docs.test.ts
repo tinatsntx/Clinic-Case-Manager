@@ -51,13 +51,18 @@ describe("CaseProof execution goal V2 docs", () => {
 
     expect(packetHead).toContain("## Active Mission Capsule - Goal V2");
     expect(packetHead).toContain("Proven onboarding baseline");
-    expect(packetHead).toContain("persisted four-step onboarding are complete");
-    expect(packetHead).toContain("internal synthetic invite simulation");
-    expect(packetHead).toContain("GET-only, actor-workspace-validated preview contract");
+    expect(packetHead).toContain("M2 is closed at commit");
+    expect(packetHead).toContain("independent participant completion");
+    expect(packetHead).toContain("current synthetic manual-code lifecycle now includes in-app acceptance");
+    expect(packetHead).toContain("role-aware Trial Home");
+    expect(packet).toContain("dd87aad0404f819bd0730e069f166e2477d24d12");
+    expect(packet).toContain("exact-SHA Web Sync CI run `29353083919` passed all six jobs");
     expect(handoffHead).toContain("## 2026-07-12 Active Goal V2 Handoff");
     expect(handoffHead).toContain("Historical slice entries below are provenance");
-    expect(handoffHead).toContain("persisted four-step onboarding are complete");
-    expect(handoffHead).toContain("React-session-only");
+    expect(handoffHead).toContain("M2 is closed at commit");
+    expect(handoffHead).toContain("current internal synthetic manual-code lifecycle includes in-app acceptance");
     expect(handoffHead).toContain("direct Playwright browser rehearsal");
+    expect(handoff).toContain("role-aware Trial Home");
+    expect(handoff).toContain("dd87aad0404f819bd0730e069f166e2477d24d12");
   });
 });

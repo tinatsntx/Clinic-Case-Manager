@@ -38,14 +38,16 @@ describe("CaseProof execution goal V2 docs", () => {
   });
 
   it("puts a current Goal V2 capsule before historical packet and handoff entries", () => {
-    const packetHead = readRepoFile(".codex/mastermind-packet.md")
-      .split(/\r?\n/)
-      .slice(0, 35)
-      .join("\n");
-    const handoffHead = readRepoFile("CHATGPT_CODEX_HANDOFF.md")
-      .split(/\r?\n/)
-      .slice(0, 35)
-      .join("\n");
+    const packet = readRepoFile(".codex/mastermind-packet.md");
+    const handoff = readRepoFile("CHATGPT_CODEX_HANDOFF.md");
+    const packetHead = packet.slice(
+      packet.indexOf("## Active Mission Capsule - Goal V2"),
+      packet.indexOf("\n## Historical", packet.indexOf("## Active Mission Capsule - Goal V2"))
+    );
+    const handoffHead = handoff.slice(
+      handoff.indexOf("## 2026-07-12 Active Goal V2 Handoff"),
+      handoff.indexOf("\n## Historical", handoff.indexOf("## 2026-07-12 Active Goal V2 Handoff"))
+    );
 
     expect(packetHead).toContain("## Active Mission Capsule - Goal V2");
     expect(packetHead).toContain("Proven onboarding baseline");

@@ -2111,6 +2111,14 @@ label {
   font-size: 0.95rem;
 }
 
+.caseproof-trial-follow-up-worklist-feedback {
+  margin: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .caseproof-trial-follow-up-worklist-heading span,
 .caseproof-trial-follow-up-worklist-item span,
 .caseproof-trial-follow-up-worklist-item small,
@@ -2288,6 +2296,10 @@ label {
 
 .caseproof-review-continuation small {
   grid-column: 1 / -1;
+}
+
+.caseproof-follow-up-recovery {
+  border-top-color: var(--ccm-status-due-soon);
 }
 
 .caseproof-workbench-requirements {
@@ -3419,11 +3431,29 @@ label {
   border-bottom: 1px solid var(--ccm-divider);
 }
 
+.caseproof-trial-report-back-row[data-follow-up-active="true"] {
+  padding-left: 12px;
+  border-left: 3px solid var(--ccm-status-due-soon);
+}
+
+.caseproof-trial-report-back-row[data-follow-up-active="true"]:focus {
+  outline: 3px solid var(--ccm-focus);
+  outline-offset: 3px;
+}
+
 .caseproof-trial-report-back-options {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
+}
+
+.caseproof-follow-up-prompt {
+  flex: 1 0 100%;
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .caseproof-trial-report-back-options label {

@@ -204,6 +204,7 @@ export function buildCaseProofBrowserSmokePlan(
       "three-packet manual-handoff rehearsal and follow-up marker",
       "synthetic workspace Trial Readout",
       "persisted report-back readout synthesis and follow-up action",
+      "saved follow-up evidence-to-fixed-choice recovery loop",
       "browser-resumable all-clear self-guided evaluation",
       "owner-reviewed internal manual-code invitation lifecycle",
       "distinct synthetic operator participant join and full persisted trial at 320px",
@@ -1528,42 +1529,111 @@ async function runOperatorJourney(page, stage) {
     );
     const desktopViewport = page.viewportSize();
     assert.ok(desktopViewport, "Browser viewport was unavailable before narrow synthesis proof.");
-    stage.value = "persisted trial report-back synthesis at 320px";
-    await page.setViewportSize({ width: 320, height: desktopViewport.height });
-    await assertNoHorizontalOverflow(page);
-    await assertNoHorizontalOverflow(page, reportBackSynthesis);
-    await assertNoHorizontalOverflow(page, followUpWorklist);
     const reviewNavigator = page.getByRole("region", { name: "CaseProof module sections" });
     const trialReadoutSection = page.getByRole("region", {
       name: "CaseProof trial readout section",
       exact: true
     });
-    for (const [index, [actionLabel, targetLabel, packetLabel]] of [
-      ["Review workflow entry", "CaseProof synthetic trial workbench", "SYN-TRIAL-001"],
+
+    stage.value = "resolve exact saved workflow follow-up from desktop evidence";
+    const workflowTarget = page.getByRole("region", {
+      name: "CaseProof synthetic trial workbench",
+      exact: true
+    });
+    await runNavigationOnlyAction(
+      page,
+      trialEntry.getByRole("button", {
+        name: "Continue with Synthetic workflow entry",
+        exact: true
+      }),
+      workflowTarget,
+      "Continue saved follow-up"
+    );
+    const workflowRecovery = page.getByRole("region", {
+      name: "Resolve saved trial follow-up",
+      exact: true
+    });
+    await waitForVisible(
+      workflowRecovery.getByRole("heading", {
+        name: "Review Synthetic workflow entry",
+        exact: true
+      })
+    );
+    await assertNoHorizontalOverflow(page, workflowRecovery);
+    await workflowRecovery.getByRole("button", { name: "Update saved choice", exact: true }).click();
+    const workflowPrompt = reloadedReportBack.getByRole("group", {
+      name: "Synthetic workflow entry",
+      exact: true
+    });
+    await waitForFocused(workflowPrompt);
+    await waitForVisible(
+      workflowPrompt.getByText(/Saved follow-up selected\. Choose Clear only after reviewing/u)
+    );
+    await workflowPrompt.getByRole("radio", { name: "Clear", exact: true }).click();
+    await (await waitForEnabled(
+      reloadedReportBack.getByRole("button", { name: "Save report-back", exact: true })
+    )).click();
+    await waitForFocused(trialReadoutSection);
+    await waitForVisible(reportBackSynthesis.getByText("4 need follow-up", { exact: true }));
+    await waitForVisible(followUpWorklist.getByText("4 open items", { exact: true }));
+    assert.equal(
+      await followUpWorklist
+        .getByRole("list", { name: "Saved trial follow-up items", exact: true })
+        .getByRole("listitem")
+        .count(),
+      4,
+      "Resolving the workflow category did not remove exactly one saved follow-up item."
+    );
+    assert.equal(
+      await followUpWorklist.getByRole("button", { name: "Review workflow entry", exact: true }).count(),
+      0,
+      "Resolved workflow feedback remained in the saved follow-up worklist."
+    );
+    await waitForVisible(followUpWorklist.getByText(/Synthetic workflow entry resolved\./u));
+
+    stage.value = "saved packet follow-up recovery at 390px";
+    await page.setViewportSize({ width: 390, height: desktopViewport.height });
+    const packetEvidenceTarget = page.getByRole("region", {
+      name: "CaseProof case packets section",
+      exact: true
+    });
+    await runNavigationOnlyAction(
+      page,
+      followUpWorklist.getByRole("button", { name: "Review packet evidence", exact: true }),
+      packetEvidenceTarget,
+      "Review packet evidence follow-up at 390px"
+    );
+    await waitForVisible(
+      page.getByRole("region", { name: "Resolve saved trial follow-up", exact: true })
+    );
+    await assertNoHorizontalOverflow(page, packetEvidenceTarget);
+    await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
+    await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
+    await waitForVisible(followUpWorklist);
+    await waitForFocused(trialReadoutSection);
+
+    stage.value = "persisted trial report-back synthesis at 320px";
+    await page.setViewportSize({ width: 320, height: desktopViewport.height });
+    await assertNoHorizontalOverflow(page);
+    await assertNoHorizontalOverflow(page, reportBackSynthesis);
+    await assertNoHorizontalOverflow(page, followUpWorklist);
+    for (const [actionLabel, targetLabel, packetLabel] of [
       ["Review packet evidence", "CaseProof case packets section", "SYN-TRIAL-001"],
       ["Review missing information", "CaseProof missing info section", "SYN-TRIAL-001"],
       ["Review route and owner posture", "CaseProof external exchange drafts section", "SYN-TRIAL-002"],
       ["Review trial readout", "CaseProof trial readout section", "SYN-TRIAL-003"]
-    ].entries()) {
+    ]) {
       stage.value = `${actionLabel} follow-up action at 320px`;
       const target = page.getByRole("region", { name: targetLabel, exact: true });
-      if (index === 0) {
-        await runNavigationOnlyAction(
-          page,
-          trialEntry.getByRole("button", {
-            name: "Continue with Synthetic workflow entry",
-            exact: true
-          }),
-          target,
-          "Continue saved follow-up"
-        );
-      } else {
-        await followUpWorklist.getByRole("button", { name: actionLabel, exact: true }).click();
-      }
+      await followUpWorklist.getByRole("button", { name: actionLabel, exact: true }).click();
       stage.value = `${actionLabel} target visibility at 320px`;
       await waitForVisible(target);
       stage.value = `${actionLabel} target focus at 320px`;
       await waitForFocused(target);
+      stage.value = `${actionLabel} recovery control at 320px`;
+      await waitForVisible(
+        page.getByRole("region", { name: "Resolve saved trial follow-up", exact: true })
+      );
       stage.value = `${actionLabel} packet selection at 320px`;
       const selectedPacket = page
         .getByLabel("Synthetic demo packet inbox", { exact: true })
@@ -1582,9 +1652,18 @@ async function runOperatorJourney(page, stage) {
       await waitForFocused(trialReadoutSection);
     }
 
-    stage.value = "resolve saved trial follow-up choices at 320px";
-    const editableReportBack = await openTrialReportBack(page);
-    for (const [prompt] of reportBackChoices) {
+    stage.value = "resolve remaining saved trial follow-up choices at 320px";
+    const remainingRecovery = page.getByRole("region", {
+      name: "Resolve saved trial follow-up",
+      exact: true
+    });
+    await remainingRecovery.getByRole("button", { name: "Update saved choice", exact: true }).click();
+    const editableReportBack = page.getByRole("region", {
+      name: "CaseProof trial report-back checklist",
+      exact: true
+    });
+    await waitForFocused(editableReportBack.getByRole("group", { name: "Trial readout", exact: true }));
+    for (const [prompt] of reportBackChoices.slice(1)) {
       await editableReportBack
         .getByRole("group", { name: prompt, exact: true })
         .getByRole("radio", { name: "Clear", exact: true })
@@ -1595,6 +1674,7 @@ async function runOperatorJourney(page, stage) {
       exact: true
     });
     await (await waitForEnabled(saveAllClearReportBack)).click();
+    await waitForFocused(trialReadoutSection);
     await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
     await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
     assert.equal(

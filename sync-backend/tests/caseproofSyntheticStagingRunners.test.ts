@@ -823,6 +823,10 @@ describe("CaseProof synthetic staging runners", () => {
       .toBe(EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT);
     expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 24");
     expect(runner).toContain("Continue with Synthetic workflow entry");
+    expect(runner).toContain("saved follow-up evidence-to-fixed-choice recovery loop");
+    expect(runner).toContain("Resolve saved trial follow-up");
+    expect(runner).toContain("Update saved choice");
+    expect(runner).toContain("saved packet follow-up recovery at 390px");
     expect(runner).toContain("Start self-guided evaluation");
     expect(runner).toContain("Continue ${activeStepLabel}");
     expect(runner).toContain("Open Trial Readout");

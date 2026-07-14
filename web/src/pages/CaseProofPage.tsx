@@ -63,7 +63,10 @@ import {
   isCaseProofSyntheticTrialHandoffRehearsalContext
 } from "../domain/caseProofSyntheticTrialHandoffRehearsal";
 import { deriveCaseProofSyntheticTrialReportBackReadout } from "../domain/caseProofSyntheticTrialReportBackReadout";
-import { deriveCaseProofSyntheticTrialFollowUpWorklist } from "../domain/caseProofSyntheticTrialFollowUpWorklist";
+import {
+  deriveCaseProofSyntheticTrialFollowUpWorklist,
+  type CaseProofSyntheticTrialFollowUpWorklistItem
+} from "../domain/caseProofSyntheticTrialFollowUpWorklist";
 import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../domain/caseProofSyntheticTrialWorkspaceReadout";
 import {
   advanceCaseProofSyntheticTrialEvaluationRun,
@@ -189,6 +192,13 @@ type CaseProofTrialReportBackDraftState = {
   actorKey: string | null;
   workspaceId: string;
   choices: CaseProofSyntheticTrialReportBackChoices;
+};
+
+type CaseProofTrialFollowUpRecoveryState = {
+  client: CaseProofTrialWorkspaceClient;
+  actorKey: string | null;
+  workspaceId: string;
+  itemKey: keyof CaseProofSyntheticTrialReportBackChoices;
 };
 
 type CaseProofTrialWorkspaceContinuation =
@@ -820,6 +830,9 @@ export function CaseProofPage({
   const [reportBackDraft, setReportBackDraft] = useState<CaseProofTrialReportBackDraftState | null>(null);
   const [reportBackBusy, setReportBackBusy] = useState(false);
   const [reportBackFeedback, setReportBackFeedback] = useState<string | null>(null);
+  const [trialFollowUpRecovery, setTrialFollowUpRecovery] =
+    useState<CaseProofTrialFollowUpRecoveryState | null>(null);
+  const [trialFollowUpRecoveryFeedback, setTrialFollowUpRecoveryFeedback] = useState<string | null>(null);
   const [reportBackScope, setReportBackScope] = useState(() => ({
     client: trialWorkspaceClient,
     actorKey: trialWorkspaceActorKey
@@ -1595,6 +1608,18 @@ export function CaseProofPage({
           actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
+  const activeTrialFollowUpRecoveryItem =
+    trialFollowUpRecovery &&
+    trialFollowUpRecovery.client === trialWorkspaceClient &&
+    trialFollowUpRecovery.actorKey === trialWorkspaceActorKey &&
+    activeTrialWorkspaceId === trialFollowUpRecovery.workspaceId &&
+    trialFollowUpWorklist?.workspaceId === trialFollowUpRecovery.workspaceId
+      ? trialFollowUpWorklist.items.find((item) => item.key === trialFollowUpRecovery.itemKey) ?? null
+      : null;
+  useEffect(() => {
+    setTrialFollowUpRecovery(null);
+    setTrialFollowUpRecoveryFeedback(null);
+  }, [activeTrialWorkspaceId, trialWorkspaceActorKey, trialWorkspaceClient]);
   const syntheticTrialEvaluationCheckpointScope: CaseProofSyntheticTrialEvaluationRunScope | null =
     typeof trialWorkspaceActorKey === "string" &&
     trialWorkspaceActorKey.length > 0 &&
@@ -5171,6 +5196,7 @@ export function CaseProofPage({
   };
   const openTrialFollowUpWorkItem = (itemKey: keyof CaseProofSyntheticTrialReportBackChoices) => {
     if (
+      !trialWorkspaceClient ||
       !trialFollowUpWorklist ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       trialFollowUpWorklist.workspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId
@@ -5185,8 +5211,75 @@ export function CaseProofPage({
 
     setSyntheticWorkbenchFilter("all");
     selectSyntheticTrialPacket(item.packetLabel);
+    setTrialFollowUpRecovery({
+      client: trialWorkspaceClient,
+      actorKey: trialWorkspaceActorKey,
+      workspaceId: trialFollowUpWorklist.workspaceId,
+      itemKey: item.key
+    });
+    setTrialFollowUpRecoveryFeedback(
+      `${item.label} is selected. Review the mapped synthetic evidence, then return to its exact fixed choice.`
+    );
     setActiveModulePhase(item.phase);
     openModuleSection(item.targetId);
+  };
+  const openActiveTrialFollowUpReportBack = () => {
+    if (
+      !activeTrialFollowUpRecoveryItem ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      currentReportBackRuntime.status !== "ready" ||
+      currentReportBackRuntime.reportBack.workspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId
+    ) {
+      setTrialFollowUpRecoveryFeedback(
+        "The saved follow-up scope could not be verified. Reopen it from the server-loaded worklist."
+      );
+      return;
+    }
+
+    setTrialFollowUpRecoveryFeedback(
+      `${activeTrialFollowUpRecoveryItem.label} is ready for its fixed saved choice to be updated.`
+    );
+    setActiveModulePhase("review");
+    openModuleSection(`caseproof-report-back-choice-${activeTrialFollowUpRecoveryItem.key}`);
+  };
+  const renderActiveTrialFollowUpRecovery = (
+    targetId: CaseProofSyntheticTrialFollowUpWorklistItem["targetId"]
+  ) => {
+    const item = activeTrialFollowUpRecoveryItem;
+    if (!item || item.targetId !== targetId) {
+      return null;
+    }
+
+    return (
+      <div
+        className="caseproof-review-continuation caseproof-follow-up-recovery"
+        role="region"
+        aria-label="Resolve saved trial follow-up"
+      >
+        <div>
+          <span>Saved follow-up recovery</span>
+          <h3>{`Review ${item.label}`}</h3>
+          <p>
+            Inspect the mapped {item.packetLabel} evidence, then return to this category's exact fixed report-back
+            choice.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="primary-button"
+          onClick={openActiveTrialFollowUpReportBack}
+          disabled={reportBackControlsDisabled}
+        >
+          <ClipboardCheck size={17} aria-hidden="true" />
+          Update saved choice
+        </button>
+        <small>
+          {reportBackControlsDisabled
+            ? "View-only evidence remains available. An authorized synthetic workspace operator must update the fixed choice."
+            : "Only the existing fixed synthetic choice can change. No note, approval, route, send, upload, exchange, AI, production, or PHI behavior is available."}
+        </small>
+      </div>
+    );
   };
   const continueWorkspaceReadout = () => {
     if (!syntheticTrialWorkspaceReadoutContinuation) {
@@ -5923,6 +6016,8 @@ export function CaseProofPage({
       setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
       setTrialHandoffFollowUpDraft(null);
       setTrialHandoffRehearsalFeedback(null);
+      setTrialFollowUpRecovery(null);
+      setTrialFollowUpRecoveryFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
         evaluationCheckpointClearResult.status === "unavailable"
           ? "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; browser storage was unavailable, so the local evaluation checkpoint could not be removed."
@@ -6134,6 +6229,11 @@ export function CaseProofPage({
     if (currentTrialWorkspaceRuntime.status !== "ready" || currentTrialWorkspaceRuntime.workspace.workspaceId !== expectedWorkspaceId) {
       return;
     }
+    const recoveryItem =
+      activeTrialFollowUpRecoveryItem &&
+      trialFollowUpRecovery?.workspaceId === expectedWorkspaceId
+        ? activeTrialFollowUpRecoveryItem
+        : null;
     setReportBackBusy(true);
     setReportBackFeedback(null);
     try {
@@ -6163,7 +6263,22 @@ export function CaseProofPage({
       setReportBackFeedback(
         "Synthetic report-back choices were saved. This does not approve staging, routing, exchange, sending, AI, production, or PHI behavior."
       );
-      setFocusReportBackSaveAfterPersistence(true);
+      if (recoveryItem && saved[recoveryItem.key] === "clear") {
+        setTrialFollowUpRecovery(null);
+        setTrialFollowUpRecoveryFeedback(
+          `${recoveryItem.label} resolved. The server-loaded follow-up worklist was refreshed.`
+        );
+        setFocusReportBackSaveAfterPersistence(false);
+        setActiveModulePhase("review");
+        openModuleSection("caseproof-trial-readout");
+      } else {
+        if (recoveryItem) {
+          setTrialFollowUpRecoveryFeedback(
+            `${recoveryItem.label} remains open in the server-loaded follow-up worklist.`
+          );
+        }
+        setFocusReportBackSaveAfterPersistence(true);
+      }
     } catch {
       if (!isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
         return;
@@ -6226,13 +6341,33 @@ export function CaseProofPage({
             ? "Backend truth was refreshed. The requested report-back choices are saved."
             : "Backend truth was restored. The requested report-back choices were not saved."
         );
-        setFocusReportBackSaveAfterPersistence(true);
+        if (recoveryItem && refreshedChoices[recoveryItem.key] === "clear") {
+          setTrialFollowUpRecovery(null);
+          setTrialFollowUpRecoveryFeedback(
+            `${recoveryItem.label} resolved after backend truth was refreshed. The follow-up worklist is current.`
+          );
+          setFocusReportBackSaveAfterPersistence(false);
+          setActiveModulePhase("review");
+          openModuleSection("caseproof-trial-readout");
+        } else {
+          if (recoveryItem) {
+            setTrialFollowUpRecoveryFeedback(
+              `${recoveryItem.label} remains open after backend truth was refreshed.`
+            );
+          }
+          setFocusReportBackSaveAfterPersistence(true);
+        }
       } catch {
         if (isCurrentReportBackOperation(operationClient, operationActorKey, expectedWorkspaceId)) {
           setReportBackRuntime({ status: "error", reportBack: null });
           setReportBackFeedback(
             "The report-back choices could not be saved and backend state could not be restored. No local choices are treated as saved."
           );
+          if (recoveryItem) {
+            setTrialFollowUpRecoveryFeedback(
+              `${recoveryItem.label} could not be verified as resolved and remains closed until backend state can be loaded.`
+            );
+          }
           setFocusReportBackSaveAfterPersistence(true);
         }
       }
@@ -7320,6 +7455,8 @@ export function CaseProofPage({
           </div>
           <StatusPill tone="good">{`${syntheticTrialPacketSummary.total} demo packets`}</StatusPill>
         </div>
+
+        {renderActiveTrialFollowUpRecovery("caseproof-synthetic-workbench")}
 
         <div className="caseproof-workbench-summary" aria-label="Synthetic packet workbench status summary">
           <article>
@@ -9545,6 +9682,7 @@ export function CaseProofPage({
             {syntheticTrialEvaluationRunComplete ? "Self-guided evaluation complete" : "Progress snapshot"}
           </StatusPill>
         </div>
+        {renderActiveTrialFollowUpRecovery("caseproof-trial-readout")}
         <div
           className="caseproof-workspace-trial-readout"
           role="region"
@@ -9763,6 +9901,16 @@ export function CaseProofPage({
                       {trialFollowUpWorklist.statusLabel}
                     </StatusPill>
                   </div>
+                  {trialFollowUpRecoveryFeedback ? (
+                    <p
+                      className="caseproof-trial-follow-up-worklist-feedback"
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                    >
+                      {trialFollowUpRecoveryFeedback}
+                    </p>
+                  ) : null}
                   {trialFollowUpWorklist.items.length > 0 ? (
                     <>
                       <div
@@ -9778,7 +9926,11 @@ export function CaseProofPage({
                               <p>{item.detail}</p>
                               <small>{item.packetLabel}</small>
                             </div>
-                            <button type="button" onClick={() => openTrialFollowUpWorkItem(item.key)}>
+                            <button
+                              type="button"
+                              onClick={() => openTrialFollowUpWorkItem(item.key)}
+                              disabled={reportBackBusy}
+                            >
                               <ChevronRight size={17} />
                               {item.actionLabel}
                             </button>
@@ -9821,9 +9973,9 @@ export function CaseProofPage({
                     </>
                   )}
                   <small>
-                    Navigation and bounded browser checkpoint guidance only. Opening an item or starting the evaluation
-                    changes no saved report-back choice, review checkpoint, approval, route, send, staging, or production
-                    state.
+                    Evidence navigation returns to the existing fixed-choice checklist. Only an authorized synthetic
+                    workspace operator can save a choice; no free text, approval, route, send, upload, exchange, AI,
+                    staging, production, or PHI behavior is available.
                   </small>
                 </div>
               ) : null}
@@ -10982,9 +11134,21 @@ export function CaseProofPage({
               <legend>Fixed clarity choices</legend>
               <div className="caseproof-trial-report-back-rows">
                 {caseProofReportBackPrompts.map((prompt) => (
-                  <fieldset key={prompt.key} className="caseproof-trial-report-back-row">
+                  <fieldset
+                    key={prompt.key}
+                    id={`caseproof-report-back-choice-${prompt.key}`}
+                    className="caseproof-trial-report-back-row"
+                    tabIndex={activeTrialFollowUpRecoveryItem?.key === prompt.key ? -1 : undefined}
+                    data-follow-up-active={activeTrialFollowUpRecoveryItem?.key === prompt.key ? "true" : undefined}
+                  >
                     <legend>{prompt.label}</legend>
                     <div className="caseproof-trial-report-back-options">
+                      {activeTrialFollowUpRecoveryItem?.key === prompt.key ? (
+                        <span className="caseproof-follow-up-prompt" role="status">
+                          Saved follow-up selected. Choose Clear only after reviewing the mapped synthetic evidence,
+                          then save.
+                        </span>
+                      ) : null}
                       {caseProofReportBackChoiceLabels.map((choice) => (
                         <label key={choice.value}>
                           <input
@@ -11183,6 +11347,7 @@ export function CaseProofPage({
               : "Evidence unavailable"}
           </StatusPill>
         </div>
+        {renderActiveTrialFollowUpRecovery("caseproof-case-packets")}
         <div className="caseproof-trial-path" role="region" aria-label="CaseProof case packet evidence preview">
           <div className="caseproof-mini-group">
             <h3>Case Packet Evidence Preview</h3>
@@ -11289,6 +11454,7 @@ export function CaseProofPage({
               {selectedPacketEvidence?.missingInformation.statusLabel ?? "Unavailable"}
             </StatusPill>
           </div>
+          {renderActiveTrialFollowUpRecovery("caseproof-missing-info")}
           <div className="caseproof-mini-list">
             {selectedPacketEvidence ? (
               <MiniRow
@@ -11352,6 +11518,7 @@ export function CaseProofPage({
             </div>
             <StatusPill tone="neutral">Gated off</StatusPill>
           </div>
+          {renderActiveTrialFollowUpRecovery("caseproof-exchange-drafts")}
           <div className="caseproof-mini-list">
             {activeTrialWorkspaceId ? (
               <>

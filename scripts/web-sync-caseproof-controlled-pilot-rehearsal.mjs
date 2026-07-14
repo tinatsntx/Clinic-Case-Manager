@@ -11,10 +11,44 @@ import {
 
 const CURRENT_FILE = fileURLToPath(import.meta.url);
 const INVALID_MONITOR_AUTHORIZATION = `Bearer ${["invalid", "caseproof", "monitor", "token"].join("-")}`;
+const MONITOR_CHECKS = Object.freeze([
+  "web_root",
+  "backend_health",
+  "authenticated_viewer",
+  "runtime_posture",
+  "invalid_token_rejection"
+]);
 const REQUIRED_KILL_SCENARIOS = Object.freeze([
-  Object.freeze({ check: "backend_health_kill", reason: "backend_unhealthy" }),
-  Object.freeze({ check: "viewer_auth_kill", reason: "authentication_failed" }),
-  Object.freeze({ check: "runtime_posture_kill", reason: "runtime_posture_drift" })
+  Object.freeze({
+    check: "web_root_kill",
+    monitorCheck: "web_root",
+    reason: "web_unavailable",
+    recovery: "restore_web"
+  }),
+  Object.freeze({
+    check: "backend_health_kill",
+    monitorCheck: "backend_health",
+    reason: "backend_unhealthy",
+    recovery: "restore_backend"
+  }),
+  Object.freeze({
+    check: "viewer_auth_kill",
+    monitorCheck: "authenticated_viewer",
+    reason: "authentication_failed",
+    recovery: "restore_auth"
+  }),
+  Object.freeze({
+    check: "runtime_posture_kill",
+    monitorCheck: "runtime_posture",
+    reason: "runtime_posture_drift",
+    recovery: "restore_safe_posture"
+  }),
+  Object.freeze({
+    check: "invalid_credential_rejection_kill",
+    monitorCheck: "invalid_token_rejection",
+    reason: "invalid_token_accepted",
+    recovery: "restore_token_rejection"
+  })
 ]);
 const PASS_CHECKS = Object.freeze([
   "pre_caseproof_baseline",
@@ -43,9 +77,35 @@ function requestAuthorization(init = {}) {
   return new Headers(init.headers).get("Authorization");
 }
 
+function operatorResponse(scenario) {
+  return Object.freeze({
+    killReason: scenario.reason,
+    entryPosture: "hold",
+    evidenceBoundary: "metadata_only",
+    recovery: scenario.recovery,
+    resumePosture: "separate_authority_required"
+  });
+}
+
+function hasExactMonitorChecks(result, failedCheck = null) {
+  if (!Array.isArray(result?.checks) || result.checks.length !== MONITOR_CHECKS.length) return false;
+  return MONITOR_CHECKS.every((name, index) => {
+    const expectedStatus =
+      name === failedCheck
+        ? "FAIL"
+        : failedCheck === "authenticated_viewer" && name === "runtime_posture"
+          ? "SKIP"
+          : "PASS";
+    return result.checks[index]?.name === name && result.checks[index]?.status === expectedStatus;
+  });
+}
+
 function faultFetch(baseFetch, scenario) {
   return async (input, init = {}) => {
     const url = new URL(String(input));
+    if (scenario === "web_root_kill" && url.pathname === "/" && url.port === "5174") {
+      return new Response("unavailable", { status: 503, headers: { "Content-Type": "text/plain" } });
+    }
     if (scenario === "backend_health_kill" && url.pathname === "/health") {
       return jsonResponse({ ok: false }, 503);
     }
@@ -81,6 +141,13 @@ function faultFetch(baseFetch, scenario) {
         }
       });
     }
+    if (
+      scenario === "invalid_credential_rejection_kill" &&
+      url.pathname === "/v1/me" &&
+      requestAuthorization(init) === INVALID_MONITOR_AUTHORIZATION
+    ) {
+      return jsonResponse({ authMode: "oidc", role: "viewer" });
+    }
     return baseFetch(input, init);
   };
 }
@@ -104,12 +171,14 @@ export async function runControlledPilotRehearsal(options = {}) {
   const monitorRunner = options.monitorRunner ?? runCaseProofMonitorPlan;
   const plan = buildControlledPilotRehearsalPlan(baseEnv);
   const checks = [];
+  const operatorResponses = [];
 
   if (!plan.ok) {
     return Object.freeze({
       ok: false,
       decision: "BLOCKED",
       checks: Object.freeze(checks),
+      operatorResponses: Object.freeze(operatorResponses),
       failure: "target_validation_failed",
       externalGates: EXTERNAL_GATES
     });
@@ -121,6 +190,7 @@ export async function runControlledPilotRehearsal(options = {}) {
       ok: false,
       decision: "BLOCKED",
       checks: Object.freeze([...migration.checks]),
+      operatorResponses: Object.freeze(operatorResponses),
       failure: migration.failure ?? "migration_rehearsal_failed",
       externalGates: EXTERNAL_GATES
     });
@@ -133,25 +203,34 @@ export async function runControlledPilotRehearsal(options = {}) {
       result.ok ||
       result.decision !== "KILL" ||
       result.killReasons.length !== 1 ||
-      result.killReasons[0] !== scenario.reason
+      result.killReasons[0] !== scenario.reason ||
+      !hasExactMonitorChecks(result, scenario.monitorCheck)
     ) {
       return Object.freeze({
         ok: false,
         decision: "BLOCKED",
         checks: Object.freeze(checks),
+        operatorResponses: Object.freeze(operatorResponses),
         failure: `${scenario.check}_failed`,
         externalGates: EXTERNAL_GATES
       });
     }
     checks.push(scenario.check);
+    operatorResponses.push(operatorResponse(scenario));
   }
 
   const healthy = await monitorRunner(plan.monitorPlan, baseFetch);
-  if (!healthy.ok || healthy.decision !== "CONTINUE" || healthy.killReasons.length !== 0) {
+  if (
+    !healthy.ok ||
+    healthy.decision !== "CONTINUE" ||
+    healthy.killReasons.length !== 0 ||
+    !hasExactMonitorChecks(healthy)
+  ) {
     return Object.freeze({
       ok: false,
       decision: "BLOCKED",
       checks: Object.freeze(checks),
+      operatorResponses: Object.freeze(operatorResponses),
       failure: "healthy_runtime_restore_failed",
       externalGates: EXTERNAL_GATES
     });
@@ -159,9 +238,12 @@ export async function runControlledPilotRehearsal(options = {}) {
   checks.push("healthy_runtime_restore");
 
   return Object.freeze({
-    ok: PASS_CHECKS.every((check) => checks.includes(check)),
+    ok:
+      PASS_CHECKS.every((check) => checks.includes(check)) &&
+      operatorResponses.length === REQUIRED_KILL_SCENARIOS.length,
     decision: "BLOCKED",
     checks: Object.freeze(checks),
+    operatorResponses: Object.freeze(operatorResponses),
     failure: null,
     externalGates: EXTERNAL_GATES
   });
@@ -173,6 +255,10 @@ export function formatControlledPilotRehearsalResult(result) {
       ? "PASS: CaseProof controlled-pilot synthetic rehearsal passed."
       : "FAIL: CaseProof controlled-pilot synthetic rehearsal failed.",
     ...PASS_CHECKS.map((check) => `- ${check}: ${result.checks.includes(check) ? "PASS" : "FAIL"}`),
+    ...result.operatorResponses.map(
+      (response) =>
+        `- operator response ${response.killReason}: ${response.entryPosture} | ${response.evidenceBoundary} | ${response.recovery} | ${response.resumePosture}`
+    ),
     `- pilot decision: ${result.decision}`,
     ...result.externalGates.map((gate) => `- remaining external gate: ${gate}`)
   ];

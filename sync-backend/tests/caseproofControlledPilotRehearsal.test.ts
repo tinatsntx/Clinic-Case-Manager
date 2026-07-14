@@ -9,6 +9,7 @@ type RehearsalModule = typeof import("../../scripts/web-sync-caseproof-controlle
 const safeEnv = {
   CASEPROOF_SYNTHETIC_STAGING_LABEL: "ccm-caseproof-synthetic-staging"
 };
+const syntheticViewerAccessToken = "synthetic-viewer-access-token-long-enough";
 
 async function loadMigration(): Promise<MigrationModule> {
   return import("../../scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs") as Promise<MigrationModule>;
@@ -212,24 +213,86 @@ function successfulMigrationExecutor(contract: {
 
 function healthyBaseFetch(input: URL | RequestInfo, init: RequestInit = {}) {
   const url = new URL(String(input));
+  if (url.pathname.endsWith("/.well-known/openid-configuration")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          issuer: "http://localhost:8789/synthetic-oidc",
+          authorization_endpoint: "http://localhost:8789/synthetic-oidc/authorize",
+          token_endpoint: "http://localhost:8789/synthetic-oidc/token"
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+  }
+  if (url.pathname === "/synthetic-oidc/authorize/complete") {
+    return Promise.resolve(
+      new Response(null, {
+        status: 302,
+        headers: {
+          Location: `http://localhost:5174/auth/callback?state=${url.searchParams.get("state")}&code=synthetic-code`
+        }
+      })
+    );
+  }
+  if (url.pathname === "/synthetic-oidc/token") {
+    return Promise.resolve(
+      new Response(JSON.stringify({ access_token: syntheticViewerAccessToken }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
+  }
   if (url.pathname === "/health") {
-    return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    return Promise.resolve(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
   }
   if (url.pathname === "/v1/me") {
     const authorization = new Headers(init.headers).get("Authorization");
     const invalidAuthorization = ["Bearer", ["invalid", "caseproof", "monitor", "token"].join("-")].join(" ");
     const status = authorization === invalidAuthorization ? 401 : 200;
-    return Promise.resolve(new Response(JSON.stringify({ authMode: "oidc", role: "viewer" }), { status }));
+    return Promise.resolve(
+      new Response(JSON.stringify({ authMode: "oidc", role: "viewer" }), {
+        status,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
   }
   if (url.pathname === "/v1/internal/caseproof/runtime-posture") {
     return Promise.resolve(
       new Response(
-        JSON.stringify({ actions: { sendingAvailable: false } }),
+        JSON.stringify({
+          contractVersion: 1,
+          environment: "synthetic_staging",
+          dataBoundary: "synthetic_only",
+          auth: { mode: "oidc", mfa: "verified" },
+          gates: {
+            accountsEnabled: true,
+            labDirectoryEnabled: true,
+            externalExchangeEnabled: false,
+            syntheticTrialWorkspaceEnabled: true,
+            syntheticCaseSummariesEnabled: true,
+            syntheticTrialReviewProgressEnabled: true,
+            productionEnabled: false
+          },
+          actions: {
+            workspaceResetAvailable: true,
+            sendingAvailable: false,
+            uploadsAvailable: false,
+            aiAvailable: false
+          }
+        }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       )
     );
   }
-  return Promise.resolve(new Response("<!doctype html>", { status: 200 }));
+  return Promise.resolve(
+    new Response("<!doctype html>", { status: 200, headers: { "Content-Type": "text/html" } })
+  );
 }
 
 describe("CaseProof synthetic controlled-pilot rehearsal", () => {
@@ -435,7 +498,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     });
   });
 
-  it("proves exact deterministic KILL reasons and a healthy final monitor", async () => {
+  it("proves exact deterministic KILL reasons through the real monitor and a healthy final run", async () => {
     const { formatControlledPilotRehearsalResult, runControlledPilotRehearsal } =
       await loadRehearsal();
     const migrationRunner = vi.fn(async () => ({
@@ -450,40 +513,64 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       ],
       failure: null
     }));
-    const monitorRunner = vi.fn(async (_plan: unknown, fetchImpl: typeof fetch) => {
-      const health = await fetchImpl("http://localhost:8789/health");
-      if (health.status === 503) {
-        return { ok: false, decision: "KILL", checks: [], killReasons: ["backend_unhealthy"] };
-      }
-      const me = await fetchImpl("http://localhost:8789/v1/me", {
-        headers: { Authorization: "Bearer viewer" }
-      });
-      if (me.status === 401) {
-        return { ok: false, decision: "KILL", checks: [], killReasons: ["authentication_failed"] };
-      }
-      const posture = await fetchImpl("http://localhost:8789/v1/internal/caseproof/runtime-posture");
-      const body = (await posture.json()) as { actions?: { sendingAvailable?: boolean } };
-      if (body.actions?.sendingAvailable) {
-        return { ok: false, decision: "KILL", checks: [], killReasons: ["runtime_posture_drift"] };
-      }
-      return { ok: true, decision: "CONTINUE", checks: [], killReasons: [] };
-    });
-
     const result = await runControlledPilotRehearsal({
       baseEnv: safeEnv,
       fetchImpl: healthyBaseFetch,
-      migrationRunner,
-      monitorRunner
+      migrationRunner
     });
     const output = formatControlledPilotRehearsalResult(result);
 
-    expect(result.ok).toBe(true);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
     expect(result.decision).toBe("BLOCKED");
-    expect(result.checks).toHaveLength(10);
-    expect(monitorRunner).toHaveBeenCalledTimes(4);
+    expect(result.checks).toHaveLength(12);
+    expect(result.operatorResponses).toEqual([
+      {
+        killReason: "web_unavailable",
+        entryPosture: "hold",
+        evidenceBoundary: "metadata_only",
+        recovery: "restore_web",
+        resumePosture: "separate_authority_required"
+      },
+      {
+        killReason: "backend_unhealthy",
+        entryPosture: "hold",
+        evidenceBoundary: "metadata_only",
+        recovery: "restore_backend",
+        resumePosture: "separate_authority_required"
+      },
+      {
+        killReason: "authentication_failed",
+        entryPosture: "hold",
+        evidenceBoundary: "metadata_only",
+        recovery: "restore_auth",
+        resumePosture: "separate_authority_required"
+      },
+      {
+        killReason: "runtime_posture_drift",
+        entryPosture: "hold",
+        evidenceBoundary: "metadata_only",
+        recovery: "restore_safe_posture",
+        resumePosture: "separate_authority_required"
+      },
+      {
+        killReason: "invalid_token_accepted",
+        entryPosture: "hold",
+        evidenceBoundary: "metadata_only",
+        recovery: "restore_token_rejection",
+        resumePosture: "separate_authority_required"
+      }
+    ]);
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.checks)).toBe(true);
+    expect(Object.isFrozen(result.operatorResponses)).toBe(true);
+    expect(result.operatorResponses.every((response) => Object.isFrozen(response))).toBe(true);
     expect(output).toContain("PASS: CaseProof controlled-pilot synthetic rehearsal passed.");
+    expect(output).toContain(
+      "- operator response invalid_token_accepted: hold | metadata_only | restore_token_rejection | separate_authority_required"
+    );
     expect(output).toContain("- pilot decision: BLOCKED");
-    expect(output).not.toMatch(/https?:|synthetic-viewer-token|authorization|database URL/iu);
+    expect(output).not.toContain(syntheticViewerAccessToken);
+    expect(output).not.toMatch(/https?:|authorization|database URL/iu);
   });
 
   it("reports a minimized blocked result when migration proof fails", async () => {
@@ -504,6 +591,9 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       decision: "BLOCKED",
       failure: "migration_rehearsal_failed"
     });
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.operatorResponses)).toBe(true);
+    expect(result.operatorResponses).toEqual([]);
     expect(output).toContain("FAIL: CaseProof controlled-pilot synthetic rehearsal failed.");
     expect(output).not.toMatch(/https?:|token|identity|payload|raw log/iu);
   });

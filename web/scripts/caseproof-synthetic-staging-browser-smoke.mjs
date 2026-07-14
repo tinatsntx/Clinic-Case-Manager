@@ -39,13 +39,49 @@ const REVIEW_CHECKPOINT_LABELS = [
   "route draft",
   "human review"
 ];
-const TRIAL_HOME_STAGE_LABELS = [
+const TRIAL_HOME_STAGE_LABELS = Object.freeze([
   "Invite / Join",
   "Setup",
   "Review",
   "Report-Back",
   "Readout"
-];
+]);
+export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
+  contractVersion: 1,
+  evidenceMode: "scripted_browser_proxy",
+  independentHumanCompletion: false,
+  evaluatorProfile: "fresh_synthetic_participant",
+  entryPrerequisite: "owner_provided_one_time_code",
+  guidanceSource: "visible_in_app_only",
+  viewport: "320x740",
+  completedStages: TRIAL_HOME_STAGE_LABELS,
+  guidanceCheckpoints: Object.freeze([
+    "join_path_selected",
+    "workspace_joined",
+    "setup_guidance_completed",
+    "packet_review_completed",
+    "handoff_rehearsal_completed",
+    "report_back_completed",
+    "self_guided_evaluation_completed",
+    "terminal_readout_opened"
+  ]),
+  mutationCounts: Object.freeze({
+    "POST /synthetic-oidc/token": 1,
+    "POST /v1/caseproof/synthetic-trial-invitations/accept": 1,
+    "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
+    "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
+    "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
+    "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1
+  }),
+  mutationSequence: Object.freeze([
+    "POST /synthetic-oidc/token",
+    "POST /v1/caseproof/synthetic-trial-invitations/accept",
+    ...Array(4).fill("PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress"),
+    ...Array(15).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
+    ...Array(6).fill("PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"),
+    "PUT /v1/caseproof/synthetic-trial-workspace/report-back"
+  ])
+});
 const SYNTHETIC_TRIAL_EVALUATION_STORAGE_KEY_PREFIX =
   "clinic-case-manager-caseproof-synthetic-trial-evaluation-run-v1";
 const SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY =
@@ -121,6 +157,12 @@ const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
 const SYNTHETIC_TRIAL_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
 const SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const PROHIBITED_EVIDENCE_SECRET_MARKERS = Object.freeze([
+  ["bear", "er"].join(""),
+  ["access", "token"].join("_"),
+  ["id", "token"].join("_"),
+  ["refresh", "token"].join("_")
+]);
 const SAFE_BROWSER_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const ALLOWED_BROWSER_MUTATIONS = new Set([
   "POST /synthetic-oidc/token",
@@ -168,6 +210,98 @@ function isAllowedBrowserMutation(request) {
 
 function browserResult(ok, checks, failures = []) {
   return { ok, checks: [...checks], failures: [...failures] };
+}
+
+function hasExactKeys(value, expectedKeys) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const actualKeys = Object.keys(value).sort();
+  return actualKeys.length === expectedKeys.length &&
+    expectedKeys.every((key, index) => actualKeys[index] === key);
+}
+
+function hasExactList(value, expected) {
+  return Array.isArray(value) &&
+    value.length === expected.length &&
+    expected.every((item, index) => value[index] === item);
+}
+
+function hasExactCounts(value, expected) {
+  const expectedKeys = Object.keys(expected).sort();
+  return hasExactKeys(value, expectedKeys) &&
+    expectedKeys.every((key) => value[key] === expected[key]);
+}
+
+export function validateUnfamiliarEvaluatorEvidence(evidence) {
+  const failures = [];
+  const expected = UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT;
+  if (!hasExactKeys(evidence, [
+    "completedStages",
+    "contractVersion",
+    "entryPrerequisite",
+    "evaluatorProfile",
+    "evidenceMode",
+    "guidanceCheckpoints",
+    "guidanceSource",
+    "independentHumanCompletion",
+    "mutationCounts",
+    "mutationSequence",
+    "viewport"
+  ])) failures.push("evidence_shape");
+  if (evidence?.contractVersion !== expected.contractVersion) failures.push("contract_version");
+  if (evidence?.evidenceMode !== expected.evidenceMode) failures.push("evidence_mode");
+  if (evidence?.independentHumanCompletion !== false) failures.push("human_completion_claim");
+  if (evidence?.evaluatorProfile !== expected.evaluatorProfile) failures.push("evaluator_profile");
+  if (evidence?.entryPrerequisite !== expected.entryPrerequisite) failures.push("entry_prerequisite");
+  if (evidence?.guidanceSource !== expected.guidanceSource) failures.push("guidance_source");
+  if (evidence?.viewport !== expected.viewport) failures.push("viewport");
+  if (!hasExactList(evidence?.completedStages, expected.completedStages)) failures.push("completed_stages");
+  if (!hasExactList(evidence?.guidanceCheckpoints, expected.guidanceCheckpoints)) {
+    failures.push("guidance_checkpoints");
+  }
+  if (!hasExactCounts(evidence?.mutationCounts, expected.mutationCounts)) failures.push("mutation_counts");
+  if (!hasExactList(evidence?.mutationSequence, expected.mutationSequence)) failures.push("mutation_sequence");
+  const serializedEvidence = JSON.stringify(evidence ?? {});
+  if (
+    /https?:\/\/|CPTRIAL-|\bpatient_?identifier\b|"(?:workspaceId|actorKey)"|[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu
+      .test(serializedEvidence) ||
+    PROHIBITED_EVIDENCE_SECRET_MARKERS.some((marker) =>
+      new RegExp(`\\b${marker}\\b`, "iu").test(serializedEvidence)
+    )
+  ) failures.push("privacy_boundary");
+  return Object.freeze({ ok: failures.length === 0, failures: Object.freeze(failures) });
+}
+
+export function buildUnfamiliarEvaluatorEvidence(observed) {
+  const mutationSequence = Array.isArray(observed?.mutationSequence)
+    ? [...observed.mutationSequence]
+    : [];
+  const mutationCounts = mutationSequence.reduce((counts, signature) => {
+    counts[signature] = (counts[signature] ?? 0) + 1;
+    return counts;
+  }, {});
+  const guidanceCheckpoints = Array.isArray(observed?.guidanceCheckpoints)
+    ? [...observed.guidanceCheckpoints]
+    : [];
+  return Object.freeze({
+    contractVersion: UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.contractVersion,
+    evidenceMode: UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.evidenceMode,
+    independentHumanCompletion: false,
+    evaluatorProfile: observed?.evaluatorProfile,
+    entryPrerequisite: observed?.entryPrerequisite,
+    guidanceSource: hasExactList(
+      guidanceCheckpoints,
+      UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.guidanceCheckpoints
+    )
+      ? "visible_in_app_only"
+      : "unverified",
+    viewport: observed?.viewport,
+    completedStages: Object.freeze(
+      Array.isArray(observed?.completedStages) ? [...observed.completedStages] : []
+    ),
+    guidanceCheckpoints: Object.freeze(guidanceCheckpoints),
+    mutationCounts: Object.freeze(mutationCounts),
+    mutationSequence: Object.freeze(mutationSequence)
+  });
 }
 
 function isExpectedBrowserResourceConsoleError(message) {
@@ -219,7 +353,7 @@ export function buildCaseProofBrowserSmokePlan(
       "non-first saved follow-up mid-recovery reload at 320px",
       "browser-resumable all-clear self-guided evaluation",
       "owner-reviewed internal manual-code lifecycle with reload replacement",
-      "distinct synthetic operator participant join and full persisted trial at 320px",
+      "scripted unfamiliar-evaluator proxy completes the visible invite-to-readout journey at 320px",
       "participant owner-control boundary at 320px",
       "same-actor viewer all-clear evaluation at 320px",
       "same-actor viewer read-only handoff rehearsal state",
@@ -1050,6 +1184,15 @@ async function assertCaseProofTrialHome(page, { accessLabel, currentStage }) {
   }
   await assertNoHorizontalOverflow(page, trialEntry);
   return trialEntry;
+}
+
+async function assertTrialHomeStageState(trialEntry, stageLabel, expectedState) {
+  const stageIndex = TRIAL_HOME_STAGE_LABELS.indexOf(stageLabel);
+  assert.notEqual(stageIndex, -1, `Unknown Trial Home stage ${stageLabel}.`);
+  const progress = trialEntry.getByRole("list", { name: "CaseProof trial progress", exact: true });
+  const stage = progress.getByRole("listitem").nth(stageIndex);
+  await waitForVisible(stage.getByText(stageLabel, { exact: true }));
+  await waitForAttribute(stage, "data-state", expectedState);
 }
 
 async function openTrialReportBack(page) {
@@ -2371,8 +2514,31 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
   }
 }
 
-async function runParticipantInvitationJourney(page, stage, claimCode) {
+async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   requireSyntheticTrialClaimCode(claimCode, "Participant claim input was unavailable.");
+  const viewport = page.viewportSize();
+  assert.deepEqual(viewport, { width: 320, height: 740 }, "Scripted evaluator proxy viewport changed.");
+  const evaluatorViewport = `${viewport.width}x${viewport.height}`;
+  let evaluatorProfile = "unverified";
+  let entryPrerequisite = "unverified";
+  const completedStages = [];
+  const guidanceCheckpoints = [];
+  const recordEvaluatorStage = (stageLabel) => {
+    assert.equal(
+      stageLabel,
+      UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.completedStages[completedStages.length],
+      "Scripted evaluator proxy completed Trial stages out of order."
+    );
+    completedStages.push(stageLabel);
+  };
+  const recordGuidanceCheckpoint = (checkpoint) => {
+    assert.equal(
+      checkpoint,
+      UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.guidanceCheckpoints[guidanceCheckpoints.length],
+      "Scripted evaluator proxy used an unexpected guidance checkpoint."
+    );
+    guidanceCheckpoints.push(checkpoint);
+  };
   const participantMutationRequests = [];
   const recordParticipantMutation = (request) => {
     if (!isBrowserMutation(request)) return;
@@ -2389,6 +2555,10 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     accessLabel: "Workspace manager",
     currentStage: "Invite / Join"
   });
+  await waitForVisible(
+    trialEntry.getByRole("heading", { name: "Create your synthetic trial workspace", exact: true })
+  );
+  evaluatorProfile = "fresh_synthetic_participant";
   const workspacePath = trialEntry.getByRole("group", { name: "Trial workspace path", exact: true });
   await waitForVisible(workspacePath);
   assert.equal(
@@ -2407,9 +2577,17 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     "The participant claim form was visible before Join with code was selected."
   );
   await workspacePath.getByRole("button", { name: "Join with code", exact: true }).click();
+  recordGuidanceCheckpoint("join_path_selected");
   await waitForVisible(
     trialEntry.getByRole("heading", { name: "Join a synthetic trial workspace", exact: true })
   );
+  await waitForVisible(
+    trialEntry.getByText(
+      "Enter the one-time manual code from a trial owner to join the same isolated synthetic workspace.",
+      { exact: true }
+    )
+  );
+  entryPrerequisite = "owner_provided_one_time_code";
   assert.equal(
     await workspacePath.getByRole("button", { name: "Join with code", exact: true }).getAttribute("aria-pressed"),
     "true",
@@ -2485,6 +2663,9 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     accessLabel: "Trial participant",
     currentStage: "Setup"
   });
+  await assertTrialHomeStageState(trialEntry, "Invite / Join", "complete");
+  recordEvaluatorStage("Invite / Join");
+  recordGuidanceCheckpoint("workspace_joined");
   assert.deepEqual(
     participantMutationRequests.slice(validClaimMutationStart),
     ["POST /v1/caseproof/synthetic-trial-invitations/accept"],
@@ -2590,6 +2771,13 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     if (!(await checkbox.isChecked())) await checkbox.click();
     await waitForVisible(reloadedOnboarding.getByText(`${index + 1} of 4 complete`, { exact: true }));
   }
+  await assertTrialHomeStageState(trialEntry, "Setup", "complete");
+  await assertCaseProofTrialHome(page, {
+    accessLabel: "Trial participant",
+    currentStage: "Review"
+  });
+  recordEvaluatorStage("Setup");
+  recordGuidanceCheckpoint("setup_guidance_completed");
 
   const reviewQueue = page.getByRole("region", {
     name: "Synthetic workspace packet review progress",
@@ -2647,6 +2835,7 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     3,
     "The distinct participant did not write five checkpoints to three distinct packet records."
   );
+  recordGuidanceCheckpoint("packet_review_completed");
 
   stage.value = "participant report-back locked before handoff rehearsal at 320px";
   await assertTrialReportBackWriteLocked(page, {
@@ -2666,6 +2855,13 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
     SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
     "Participant browser journey did not add exactly six handoff transition events."
   );
+  await assertTrialHomeStageState(trialEntry, "Review", "complete");
+  await assertCaseProofTrialHome(page, {
+    accessLabel: "Trial participant",
+    currentStage: "Report-Back"
+  });
+  recordEvaluatorStage("Review");
+  recordGuidanceCheckpoint("handoff_rehearsal_completed");
 
   stage.value = "participant saves independent all-clear report-back at 320px";
   const reportBack = page.getByRole("region", {
@@ -2693,6 +2889,13 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   await (await waitForEnabled(saveReportBack)).click();
   stage.value = "participant sees saved report-back feedback at 320px";
   await waitForVisible(reportBack.getByText(/Synthetic report-back choices were saved\./u));
+  await assertTrialHomeStageState(trialEntry, "Report-Back", "complete");
+  await assertCaseProofTrialHome(page, {
+    accessLabel: "Trial participant",
+    currentStage: "Readout"
+  });
+  recordEvaluatorStage("Report-Back");
+  recordGuidanceCheckpoint("report_back_completed");
   const reportBackSynthesis = page.getByRole("region", {
     name: "Saved trial report-back synthesis",
     exact: true
@@ -2730,38 +2933,31 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
   await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
   await runSelfGuidedEvaluation(page, stage, "as a distinct participant at 320px");
+  const terminalReadout = page.getByRole("region", {
+    name: "CaseProof trial readout section",
+    exact: true
+  });
+  await waitForVisible(terminalReadout.getByRole("heading", { name: "Trial Readout", exact: true }));
+  await waitForVisible(
+    terminalReadout.getByText(
+      "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser.",
+      { exact: true }
+    )
+  );
+  recordGuidanceCheckpoint("self_guided_evaluation_completed");
   stage.value = "participant completed primary trial entry at 320px";
-  await assertCaseProofTrialHome(page, {
+  const completedTrialHome = await assertCaseProofTrialHome(page, {
     accessLabel: "Trial participant",
     currentStage: null
   });
+  await assertTrialHomeStageState(completedTrialHome, "Readout", "complete");
   await waitForVisible(trialEntry.getByRole("heading", { name: "Open your Trial Readout", exact: true }));
   await waitForVisible(trialEntry.getByRole("button", { name: "Open Trial Readout", exact: true }));
+  recordEvaluatorStage("Readout");
+  recordGuidanceCheckpoint("terminal_readout_opened");
   assert.equal(await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(), 0);
   assert.equal(await workspace.getByRole("button", { name: "Claim handoff", exact: true }).count(), 0);
   assert.equal(await page.getByText(/^CPTRIAL-/u).count(), 0);
-  page.off("request", recordParticipantMutation);
-  const participantMutationCounts = participantMutationRequests.reduce((counts, signature) => {
-    const normalizedSignature = ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)
-      ? "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"
-      : ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
-        ? "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"
-        : signature;
-    counts[normalizedSignature] = (counts[normalizedSignature] ?? 0) + 1;
-    return counts;
-  }, {});
-  assert.deepEqual(
-    participantMutationCounts,
-    {
-      "POST /synthetic-oidc/token": 1,
-      "POST /v1/caseproof/synthetic-trial-invitations/accept": 1,
-      "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
-      "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
-      "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
-      "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1
-    },
-    "The distinct participant lifecycle used an unexpected mutation route or count."
-  );
 
   stage.value = "participant owner-control boundary at 320px";
   await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
@@ -2769,9 +2965,32 @@ async function runParticipantInvitationJourney(page, stage, claimCode) {
   await assertNoHorizontalOverflow(page, trialEntry);
   await assertNoHorizontalOverflow(page, gettingStarted);
   await assertNoHorizontalOverflow(page, claimHandoff);
+  page.off("request", recordParticipantMutation);
+  const participantMutationSequence = participantMutationRequests.map((signature) =>
+    ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)
+      ? "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"
+      : ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
+        ? "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"
+        : signature
+  );
+  const evaluatorEvidence = buildUnfamiliarEvaluatorEvidence({
+    evaluatorProfile,
+    entryPrerequisite,
+    viewport: evaluatorViewport,
+    completedStages,
+    guidanceCheckpoints,
+    mutationSequence: participantMutationSequence
+  });
+  const evaluatorValidation = validateUnfamiliarEvaluatorEvidence(evaluatorEvidence);
+  assert.equal(
+    evaluatorValidation.ok,
+    true,
+    `Scripted evaluator proxy evidence failed: ${evaluatorValidation.failures.join(",")}`
+  );
   return {
     workspaceId,
-    handoffTransitionEventCount: participantHandoffMutations.length
+    handoffTransitionEventCount: participantHandoffMutations.length,
+    evaluatorEvidence
   };
 }
 
@@ -3122,8 +3341,13 @@ export async function runCaseProofBrowserSmoke(
       browser,
       { width: 320, height: 740 },
       (page, participantStage) =>
-        runParticipantInvitationJourney(page, participantStage, ownerEvidence.claimCode),
+        runUnfamiliarEvaluatorJourney(page, participantStage, ownerEvidence.claimCode),
       stage
+    );
+    assert.equal(
+      validateUnfamiliarEvaluatorEvidence(participantEvidence.evaluatorEvidence).ok,
+      true,
+      "Scripted evaluator proxy evidence was not exact after the browser journey."
     );
     assert.equal(
       participantEvidence.handoffTransitionEventCount,

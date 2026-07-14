@@ -798,6 +798,10 @@ describe("CaseProof synthetic staging runners", () => {
       resolve(process.cwd(), "..", "scripts", "web-sync-caseproof-synthetic-staging-rollback.mjs"),
       "utf8"
     );
+    const evaluatorRunbook = readFileSync(
+      resolve(process.cwd(), "..", "docs", "caseproof-unfamiliar-evaluator-rehearsal.md"),
+      "utf8"
+    );
     const webPackage = JSON.parse(
       readFileSync(resolve(process.cwd(), "..", "web", "package.json"), "utf8")
     ) as { scripts?: Record<string, string>; devDependencies?: Record<string, string> };
@@ -838,6 +842,28 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 2");
     expect(runner).toContain("Participant browser journey did not add exactly six handoff transition events.");
     expect(runner).toContain("Browser rehearsal did not add exactly 12 handoff transition events before rollback.");
+    expect(runner).toContain("runUnfamiliarEvaluatorJourney");
+    expect(runner).toContain("fresh_synthetic_participant");
+    expect(runner).toContain("owner_provided_one_time_code");
+    expect(runner).toContain("visible_in_app_only");
+    expect(runner).toContain(
+      "scripted unfamiliar-evaluator proxy completes the visible invite-to-readout journey at 320px"
+    );
+    expect(runner).toContain('evidenceMode: "scripted_browser_proxy"');
+    expect(runner).toContain("independentHumanCompletion: false");
+    expect(runner).toContain("validateUnfamiliarEvaluatorEvidence");
+    expect(runner).toContain("buildUnfamiliarEvaluatorEvidence");
+    expect(runner).toContain("Scripted evaluator proxy completed Trial stages out of order.");
+    expect(runner).toContain("Scripted evaluator proxy evidence was not exact after the browser journey.");
+    expect(runner).not.toMatch(
+      /from\s+["']node:(?:http|https)["']|from\s+["'](?:undici|axios)["']|\bXMLHttpRequest\b|\b(?:page|context)\.request\b|\bfetch\s*\(/u
+    );
+    expect(evaluatorRunbook).toContain("without Tina narration");
+    expect(evaluatorRunbook).toContain("does not prove independent human completion");
+    expect(evaluatorRunbook).toContain("owner-created, one-time internal synthetic trial code");
+    expect(evaluatorRunbook).toContain("ordered normalized mutation sequence");
+    expect(evaluatorRunbook).toContain("browser-local checkpoint");
+    expect(evaluatorRunbook.toLowerCase()).toContain("hosted synthetic admission");
     expect(EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR * EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT)
       .toBe(EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT);
     expect(EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT + EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT)

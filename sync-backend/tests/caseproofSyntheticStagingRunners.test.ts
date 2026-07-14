@@ -412,6 +412,26 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       }))
     }));
   }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/participant-report-back") {
+    if (
+      identityRole !== "operator" ||
+      !smokeWorkspaceRoles.has(identityRole) ||
+      smokeWorkspaceMembershipRoles.get(identityRole) !== "owner"
+    ) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const participantStatus =
+      smokeInvitation.status === "accepted"
+        ? "joined"
+        : smokeInvitation.status === "pending"
+          ? "claim_pending"
+          : "not_invited";
+    return Promise.resolve(json({
+      workspaceId: smokeWorkspaceIds.operator,
+      participantStatus,
+      reportBack: participantStatus === "joined" ? (smokeReportBack.get("viewer") ?? null) : null
+    }));
+  }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/report-back") {
     if (init.method === "PUT" && role === "viewer") {
       return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
@@ -692,6 +712,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("same-actor viewer report-back exact GET and PUT denial");
     expect(report).toContain("internal synthetic invitation claim");
     expect(report).toContain("participant persisted trial lifecycle");
+    expect(report).toContain("owner-visible participant report-back");
     expect(report).toContain("exact API handoff transition event budget");
     expect(report).toContain("cross-actor packet/report-back isolation and reset");
     expect(report).toContain("workspace reset");
@@ -853,6 +874,9 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Evaluation did not own exactly one scoped browser checkpoint.");
     expect(runner).toContain("clinic-case-manager-caseproof-synthetic-trial-evaluation-run-v1");
     expect(runner).toContain("Internal synthetic claim handoff");
+    expect(runner).toContain("Owner participant report-back");
+    expect(runner).toContain("Refresh participant status");
+    expect(runner).toContain("Owner participant report-back did not render exactly five bounded categories.");
     expect(runner).toContain("Browser attempted a request outside the approved synthetic target.");
     expect(runner).toContain("Browser received an unexpected client error response.");
     expect(runner).toContain("Browser console emitted an error.");

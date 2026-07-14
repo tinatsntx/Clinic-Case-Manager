@@ -19,6 +19,7 @@ const LAB_ROUTE = `${ROUTE}/lab-route`;
 const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
 const HANDOFF_REHEARSALS_ROUTE = `${ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
+const PARTICIPANT_REPORT_BACK_ROUTE = `${ROUTE}/participant-report-back`;
 
 const INVITE_PREVIEW = {
   contractVersion: 1,
@@ -127,6 +128,12 @@ export type MinimizedSyntheticTrialReportBack = {
   routeOwnerClarity: "unanswered" | "clear" | "needs_follow_up";
   trialReadoutClarity: "unanswered" | "clear" | "needs_follow_up";
   revision: number;
+};
+
+export type MinimizedSyntheticTrialParticipantReportBack = {
+  workspaceId: string;
+  participantStatus: "not_invited" | "claim_pending" | "joined";
+  reportBack: MinimizedSyntheticTrialReportBack | null;
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -511,6 +518,40 @@ function minimizeReportBack(reportBack: unknown): MinimizedSyntheticTrialReportB
   };
 }
 
+function minimizeParticipantReportBack(
+  participantReportBack: unknown
+): MinimizedSyntheticTrialParticipantReportBack | null {
+  if (
+    typeof participantReportBack !== "object" ||
+    participantReportBack === null ||
+    Array.isArray(participantReportBack)
+  ) {
+    return null;
+  }
+  const candidate = participantReportBack as Record<string, unknown>;
+  const minimizedReportBack =
+    candidate.reportBack === null ? null : minimizeReportBack(candidate.reportBack);
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    !["not_invited", "claim_pending", "joined"].includes(
+      String(candidate.participantStatus)
+    ) ||
+    (candidate.reportBack === null) !== (minimizedReportBack === null) ||
+    (candidate.participantStatus !== "joined" && minimizedReportBack !== null) ||
+    (minimizedReportBack !== null &&
+      minimizedReportBack.workspaceId !== candidate.workspaceId)
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    participantStatus:
+      candidate.participantStatus as MinimizedSyntheticTrialParticipantReportBack["participantStatus"],
+    reportBack: minimizedReportBack
+  };
+}
+
 function reportBackEtag(reportBack: MinimizedSyntheticTrialReportBack): string {
   return `"${reportBack.workspaceId}:${reportBack.revision}"`;
 }
@@ -699,6 +740,35 @@ function sendReportBackLookupResult(
   }
   reply.header("ETag", reportBackEtag(reportBack));
   return reply.send({ reportBack });
+}
+
+function sendParticipantReportBackLookupResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["getParticipantReportBackForOwnerActor"]
+      >
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "unavailable") {
+    return reply
+      .code(503)
+      .send({ error: "synthetic_trial_participant_report_back_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const participantReportBack = minimizeParticipantReportBack(
+    result.participantReportBack
+  );
+  return participantReportBack === null
+    ? reply.code(409).send({ error: "conflict" })
+    : reply.send(participantReportBack);
 }
 
 function sendReportBackSaveResult(
@@ -1205,6 +1275,37 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
           expected.workspaceId,
           expected.revision
         )
+      );
+    }
+  );
+
+  app.get(
+    PARTICIPANT_REPORT_BACK_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store?.getParticipantReportBackForOwnerActor) {
+        return reply
+          .code(503)
+          .send({ error: "synthetic_trial_participant_report_back_store_unavailable" });
+      }
+      return sendParticipantReportBackLookupResult(
+        reply,
+        await store.getParticipantReportBackForOwnerActor(request.actor!.id)
       );
     }
   );

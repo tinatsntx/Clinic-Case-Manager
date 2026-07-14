@@ -494,6 +494,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "getInvitationForOwnerActor",
       "getLabRouteForActor",
       "getOnboardingProgressForActor",
+      "getParticipantReportBackForOwnerActor",
       "getReportBackForActor",
       "listCaseSummariesForActor",
       "listHandoffRehearsalsForActor",
@@ -1897,6 +1898,152 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     ]);
     const malformedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool, options);
     await expect(malformedStore.getReportBackForActor(actorId)).resolves.toEqual({ status: "ambiguous" });
+  });
+
+  it("projects owner-visible participant handoff state without identity or free text", async () => {
+    const options = { caseSummariesEnabled: true, reviewProgressEnabled: true };
+    const ownerMembership = insertedMembershipRow(membershipId, workspaceId);
+
+    const notInvitedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([[candidateRow()], [], [ownerMembership]]),
+      options
+    );
+    await expect(notInvitedStore.getParticipantReportBackForOwnerActor(actorId)).resolves.toEqual({
+      status: "ready",
+      participantReportBack: { workspaceId, participantStatus: "not_invited", reportBack: null }
+    });
+
+    const pendingStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([[candidateRow()], [invitationRow()], [ownerMembership]]),
+      options
+    );
+    await expect(pendingStore.getParticipantReportBackForOwnerActor(actorId)).resolves.toEqual({
+      status: "ready",
+      participantReportBack: { workspaceId, participantStatus: "claim_pending", reportBack: null }
+    });
+
+    const acceptedInvitation = invitationRow({
+      invitation_status: "accepted",
+      accepted_by_user_id: participantActorId,
+      accepted_at: now
+    });
+    const memberships = [
+      ownerMembership,
+      insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
+    ];
+    const joinedPool = new QueueingPool([[candidateRow()], [acceptedInvitation], memberships, []]);
+    const joinedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(joinedPool, options);
+    const joined = await joinedStore.getParticipantReportBackForOwnerActor(actorId);
+    expect(joined).toEqual({
+      status: "ready",
+      participantReportBack: { workspaceId, participantStatus: "joined", reportBack: null }
+    });
+    expect(JSON.stringify(joined)).not.toContain(participantActorId);
+    expect(joinedPool.queries[3].values).toEqual([workspaceId, participantActorId]);
+  });
+
+  it("returns only the accepted participant's bounded report-back to the workspace owner", async () => {
+    const options = { caseSummariesEnabled: true, reviewProgressEnabled: true };
+    const acceptedInvitation = invitationRow({
+      invitation_status: "accepted",
+      accepted_by_user_id: participantActorId,
+      accepted_at: now
+    });
+    const memberships = [
+      insertedMembershipRow(membershipId, workspaceId),
+      insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
+    ];
+    const pool = new QueueingPool([
+      [candidateRow()],
+      [acceptedInvitation],
+      memberships,
+      [reportBackRow({ user_id: participantActorId })]
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, options);
+
+    const result = await store.getParticipantReportBackForOwnerActor(actorId);
+    expect(result).toEqual({
+      status: "ready",
+      participantReportBack: {
+        workspaceId,
+        participantStatus: "joined",
+        reportBack: {
+          workspaceId,
+          workflowClarity: "clear",
+          packetEvidenceClarity: "unanswered",
+          missingInformationClarity: "needs_follow_up",
+          routeOwnerClarity: "clear",
+          trialReadoutClarity: "unanswered",
+          revision: 1
+        }
+      }
+    });
+    expect(JSON.stringify(result)).not.toContain(participantActorId);
+    expect(normalizedSql(pool.queries[3].text)).toContain(
+      "FROM caseproof_synthetic_trial_report_back"
+    );
+    expect(pool.queries[3].values).toEqual([workspaceId, participantActorId]);
+  });
+
+  it("fails participant report-back closed for non-owners and contradictory active state", async () => {
+    const options = { caseSummariesEnabled: true, reviewProgressEnabled: true };
+    const operatorStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([
+        [
+          candidateRow({}, {
+            membership_id: participantMembershipId,
+            membership_user_id: participantActorId,
+            membership_role: "operator"
+          })
+        ]
+      ]),
+      options
+    );
+    await expect(
+      operatorStore.getParticipantReportBackForOwnerActor(participantActorId)
+    ).resolves.toEqual({ status: "not_found" });
+
+    const acceptedInvitation = invitationRow({
+      invitation_status: "accepted",
+      accepted_by_user_id: participantActorId,
+      accepted_at: now
+    });
+    const duplicateMembershipStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([
+        [candidateRow()],
+        [acceptedInvitation],
+        [
+          insertedMembershipRow(membershipId, workspaceId),
+          insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator"),
+          insertedMembershipRow(
+            "00000000-0000-0000-0000-000000000906",
+            workspaceId,
+            "synthetic_actor_03",
+            "operator"
+          )
+        ]
+      ]),
+      options
+    );
+    await expect(
+      duplicateMembershipStore.getParticipantReportBackForOwnerActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+
+    const malformedReportStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([
+        [candidateRow()],
+        [acceptedInvitation],
+        [
+          insertedMembershipRow(membershipId, workspaceId),
+          insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
+        ],
+        [reportBackRow({ user_id: actorId })]
+      ]),
+      options
+    );
+    await expect(
+      malformedReportStore.getParticipantReportBackForOwnerActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
   });
 
   it("projects exactly three actor-scoped handoff rehearsals with revision-zero defaults", async () => {

@@ -2873,6 +2873,40 @@ label {
   font-size: 0.8rem;
 }
 
+.caseproof-participant-report-back {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-participant-report-back-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.caseproof-participant-report-back-actions button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.caseproof-participant-report-back-actions span,
+.caseproof-participant-report-back > small {
+  min-width: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .caseproof-invite-code-value strong {
   min-width: 0;
   flex: 1 1 160px;
@@ -5173,6 +5207,7 @@ textarea {
   .caseproof-workspace-case-summaries-heading,
   .caseproof-workspace-preview-actions,
   .caseproof-invite-claim-heading,
+  .caseproof-participant-report-back-actions,
   .caseproof-invite-simulation-heading,
   .caseproof-invite-simulation-empty,
   .caseproof-invite-simulation-actions,
@@ -5214,6 +5249,8 @@ textarea {
   .caseproof-workspace-runtime-actions button,
   .caseproof-workspace-preview-actions button,
   .caseproof-invite-claim-heading,
+  .caseproof-participant-report-back-actions,
+  .caseproof-participant-report-back-actions button,
   .caseproof-invite-simulation-actions,
   .caseproof-invite-simulation-actions button,
   .caseproof-invite-simulation-empty button {

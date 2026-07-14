@@ -2591,6 +2591,47 @@ async function runOwnerResetJourney(page, stage) {
     0,
     "Owner reload recovered a one-time claim code after participant acceptance."
   );
+  stage.value = "owner refreshes participant report-back after completed claim";
+  const participantReportBack = claimHandoff.getByRole("region", {
+    name: "Owner participant report-back",
+    exact: true
+  });
+  await waitForVisible(participantReportBack);
+  const refreshParticipantStatus = participantReportBack.getByRole("button", {
+    name: "Refresh participant status",
+    exact: true
+  });
+  await (await waitForEnabled(refreshParticipantStatus)).click();
+  await waitForVisible(participantReportBack.getByText("All 5 clear", { exact: true }));
+  const participantTotals = participantReportBack.getByLabel("Participant report-back totals", {
+    exact: true
+  });
+  await waitForVisible(participantTotals.getByText("5 of 5", { exact: true }));
+  const participantCategories = participantReportBack.getByRole("list", {
+    name: "Participant report-back categories",
+    exact: true
+  });
+  assert.equal(
+    await participantCategories.getByRole("listitem").count(),
+    REPORT_BACK_PROMPT_LABELS.length,
+    "Owner participant report-back did not render exactly five bounded categories."
+  );
+  assert.equal(
+    await participantCategories.getByText("Clear", { exact: true }).count(),
+    REPORT_BACK_PROMPT_LABELS.length,
+    "Owner participant report-back did not render the participant's exact all-clear choices."
+  );
+  assert.equal(
+    await participantReportBack.getByText("Participant identity", { exact: true }).count(),
+    0,
+    "Owner participant report-back exposed participant identity."
+  );
+  assert.equal(
+    await participantReportBack.getByRole("textbox").count(),
+    0,
+    "Owner participant report-back exposed free-text input."
+  );
+  await assertNoHorizontalOverflow(page, participantReportBack);
   stage.value = "owner reset after participant claim";
   await workspace.getByRole("button", { name: "Reset workspace", exact: true }).click();
   await waitForVisible(workspace.getByText(/^Ready to create(?: or join)?$/u));

@@ -18,6 +18,7 @@ const labRouteEndpoint = `${endpoint}/lab-route`;
 const reviewProgressEndpoint = `${endpoint}/review-progress`;
 const handoffRehearsalsEndpoint = `${endpoint}/handoff-rehearsals`;
 const reportBackEndpoint = `${endpoint}/report-back`;
+const participantReportBackEndpoint = `${endpoint}/participant-report-back`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
 const labDirectoryEntryId = "33333333-3333-4333-8333-333333333333";
@@ -136,6 +137,12 @@ const reportBackRecord = (extra: Record<string, unknown> = {}) => ({
   revision: 2,
   ...extra
 });
+const participantReportBackRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  participantStatus: "joined" as const,
+  reportBack: reportBackRecord(),
+  ...extra
+});
 
 class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   readonly calls: Array<{
@@ -212,6 +219,16 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   reportBackLookupResult: NonNullable<
     Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getReportBackForActor"]>>>
   > = { status: "ready", reportBack: reportBackRecord() as never };
+  participantReportBackLookupResult: NonNullable<
+    Awaited<
+      ReturnType<
+        NonNullable<CaseProofSyntheticTrialWorkspaceStore["getParticipantReportBackForOwnerActor"]>
+      >
+    >
+  > = {
+    status: "ready",
+    participantReportBack: participantReportBackRecord() as never
+  };
   reportBackSaveResult: NonNullable<
     Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveReportBackForActor"]>>>
   > = { status: "saved", reportBack: reportBackRecord({ revision: 3 }) as never };
@@ -337,6 +354,11 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   async getReportBackForActor(actorId: string) {
     this.calls.push({ method: "get-report-back", actorId });
     return this.reportBackLookupResult;
+  }
+
+  async getParticipantReportBackForOwnerActor(actorId: string) {
+    this.calls.push({ method: "get-participant-report-back", actorId });
+    return this.participantReportBackLookupResult;
   }
 
   async saveReportBackForActor(
@@ -503,6 +525,106 @@ describe("CaseProof synthetic trial workspace routes", () => {
         expectedRevision: 2
       }
     ]);
+  });
+
+  it("returns only the owner-visible participant status and bounded report-back", async () => {
+    const store = new FakeStore();
+    store.participantReportBackLookupResult = {
+      status: "ready",
+      participantReportBack: participantReportBackRecord({
+        participantId: "hidden-participant",
+        claimCode: "hidden-code",
+        reportBack: reportBackRecord({ actorId: "hidden-participant", note: "hidden" })
+      }) as never
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const response = await app.inject({
+      method: "GET",
+      url: participantReportBackEndpoint,
+      headers: { ...authHeaders("viewer"), "x-caseproof-actor-id": "spoofed" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(participantReportBackRecord());
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(JSON.stringify(response.json())).not.toMatch(/participantId|claimCode|actorId|note/iu);
+    expect(store.calls).toEqual([{ method: "get-participant-report-back", actorId }]);
+  });
+
+  it("keeps participant report-back read-only and fails closed for gated or ambiguous state", async () => {
+    const pendingStore = new FakeStore();
+    pendingStore.participantReportBackLookupResult = {
+      status: "ready",
+      participantReportBack: participantReportBackRecord({
+        participantStatus: "claim_pending",
+        reportBack: null
+      }) as never
+    };
+    const pendingApp = buildRouteApp(pendingStore);
+    apps.push(pendingApp);
+    const pending = await pendingApp.inject({
+      method: "GET",
+      url: participantReportBackEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(pending.statusCode).toBe(200);
+    expect(pending.json()).toEqual({ workspaceId, participantStatus: "claim_pending", reportBack: null });
+
+    const joinedPendingStore = new FakeStore();
+    joinedPendingStore.participantReportBackLookupResult = {
+      status: "ready",
+      participantReportBack: participantReportBackRecord({ reportBack: null }) as never
+    };
+    const joinedPendingApp = buildRouteApp(joinedPendingStore);
+    apps.push(joinedPendingApp);
+    const joinedPending = await joinedPendingApp.inject({
+      method: "GET",
+      url: participantReportBackEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(joinedPending.statusCode).toBe(200);
+    expect(joinedPending.json()).toEqual({ workspaceId, participantStatus: "joined", reportBack: null });
+
+    for (const [result, expectedCode] of [
+      [{ status: "not_found" }, 404],
+      [{ status: "ambiguous" }, 409],
+      [{ status: "unavailable" }, 503]
+    ] as const) {
+      const store = new FakeStore();
+      store.participantReportBackLookupResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "GET",
+        url: participantReportBackEndpoint,
+        headers: authHeaders("viewer")
+      });
+      expect(response.statusCode).toBe(expectedCode);
+    }
+
+    const disabledStore = new FakeStore();
+    const disabledApp = buildRouteApp(disabledStore, {
+      caseProofSyntheticTrialReviewProgressEnabled: false
+    });
+    apps.push(disabledApp);
+    const disabled = await disabledApp.inject({
+      method: "GET",
+      url: participantReportBackEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(disabled.statusCode).toBe(404);
+    expect(disabledStore.calls).toEqual([]);
+
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      const response = await pendingApp.inject({
+        method,
+        url: participantReportBackEndpoint,
+        headers: authHeaders("admin")
+      });
+      expect(response.statusCode).toBe(404);
+    }
   });
 
   it("rejects report-back free text, missing or malformed preconditions, and incomplete gates", async () => {

@@ -17,6 +17,7 @@ import type {
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialParticipantReportBack,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReportBackChoices,
   CaseProofSyntheticTrialReviewCheckpointId,
@@ -109,6 +110,10 @@ export interface ApiClient {
   getCaseProofSyntheticTrialReportBack?(): Promise<{
     available: boolean;
     reportBack: CaseProofSyntheticTrialReportBack | null;
+  }>;
+  getCaseProofSyntheticTrialParticipantReportBack?(): Promise<{
+    available: boolean;
+    participantReportBack: CaseProofSyntheticTrialParticipantReportBack | null;
   }>;
   saveCaseProofSyntheticTrialReportBack?(
     choices: CaseProofSyntheticTrialReportBackChoices,
@@ -686,6 +691,42 @@ function parseCaseProofSyntheticTrialReportBack(value: unknown): CaseProofSynthe
   };
 }
 
+function parseCaseProofSyntheticTrialParticipantReportBack(
+  value: unknown
+): CaseProofSyntheticTrialParticipantReportBack {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial participant report-back response");
+  }
+  const source = value as Record<string, unknown>;
+  const expectedKeys = ["workspaceId", "participantStatus", "reportBack"];
+  if (
+    Object.keys(source).length !== expectedKeys.length ||
+    !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
+    !isUuid(source.workspaceId) ||
+    !["not_invited", "claim_pending", "joined"].includes(
+      String(source.participantStatus)
+    )
+  ) {
+    throw new Error("Malformed synthetic trial participant report-back response");
+  }
+  const reportBack =
+    source.reportBack === null
+      ? null
+      : parseCaseProofSyntheticTrialReportBack(source.reportBack);
+  if (
+    (source.participantStatus !== "joined" && reportBack !== null) ||
+    (reportBack !== null && reportBack.workspaceId !== source.workspaceId)
+  ) {
+    throw new Error("Malformed synthetic trial participant report-back response");
+  }
+  return {
+    workspaceId: source.workspaceId,
+    participantStatus:
+      source.participantStatus as CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
+    reportBack
+  };
+}
+
 function parseCaseProofSyntheticTrialReviewProgress(
   value: unknown
 ): CaseProofSyntheticTrialReviewProgress {
@@ -1249,6 +1290,23 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         throw new Error("Malformed synthetic trial onboarding progress response");
       }
       return saved;
+    },
+    getCaseProofSyntheticTrialParticipantReportBack: async () => {
+      try {
+        return {
+          available: true,
+          participantReportBack: parseCaseProofSyntheticTrialParticipantReportBack(
+            await request<unknown>(
+              "/v1/caseproof/synthetic-trial-workspace/participant-report-back"
+            )
+          )
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, participantReportBack: null };
+        }
+        throw error;
+      }
     },
     getCaseProofSyntheticTrialReportBack: async () => {
       try {

@@ -33,6 +33,7 @@ const LAB_ROUTE_PATH = `${WORKSPACE_PATH}/lab-route`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
 const HANDOFF_REHEARSALS_PATH = `${WORKSPACE_PATH}/handoff-rehearsals`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
+const PARTICIPANT_REPORT_BACK_PATH = `${WORKSPACE_PATH}/participant-report-back`;
 const LAB_DIRECTORY_PATH = "/v1/caseproof/lab-directory";
 export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   "POST /synthetic-oidc/token",
@@ -220,6 +221,7 @@ export function buildSyntheticStagingSmokePlan(
       "closed invite-preview write methods",
       "internal synthetic invitation claim",
       "participant persisted trial lifecycle",
+      "owner-visible participant report-back",
       "exact API handoff transition event budget",
       "cross-actor packet/report-back isolation and reset"
     ]
@@ -1566,6 +1568,41 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }),
       "Participant report-back did not persist its exact fixed all-clear choices."
     );
+  });
+
+  await check("owner-visible participant report-back", async () => {
+    requireCondition(
+      Boolean(operatorToken && participantOperatorToken && workspaceId),
+      "Owner or participant workspace context was unavailable for report-back projection."
+    );
+    const ownerProjection = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      PARTICIPANT_REPORT_BACK_PATH
+    );
+    expectStatus(ownerProjection, 200, "Owner-visible participant report-back");
+    requireCondition(
+      Object.keys(ownerProjection.json ?? {}).sort().join(",") ===
+        ["participantStatus", "reportBack", "workspaceId"].sort().join(",") &&
+        ownerProjection.json?.workspaceId === workspaceId &&
+        ownerProjection.json?.participantStatus === "joined" &&
+        JSON.stringify(ownerProjection.json?.reportBack) ===
+          JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }) &&
+        !hasForbiddenAuditKey(
+          ownerProjection.json,
+          new Set(["actorid", "userid", "participantid", "invitationid", "claimcode", "note", "freetext"])
+        ),
+      "Owner-visible participant report-back was expanded, mismatched, or identity-bearing."
+    );
+
+    const participantDenied = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      PARTICIPANT_REPORT_BACK_PATH
+    );
+    expectStatus(participantDenied, 404, "Participant owner-only report-back denial");
   });
 
   await check("exact API handoff transition event budget", async () => {

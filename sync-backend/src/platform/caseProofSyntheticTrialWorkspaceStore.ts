@@ -262,6 +262,27 @@ export type CaseProofSyntheticTrialReportBackSaveResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export const CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STATUSES = [
+  "not_invited",
+  "claim_pending",
+  "joined"
+] as const;
+
+export type CaseProofSyntheticTrialParticipantStatus =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STATUSES)[number];
+
+export interface CaseProofSyntheticTrialParticipantReportBack {
+  workspaceId: string;
+  participantStatus: CaseProofSyntheticTrialParticipantStatus;
+  reportBack: CaseProofSyntheticTrialReportBack | null;
+}
+
+export type CaseProofSyntheticTrialParticipantReportBackLookupResult =
+  | { status: "ready"; participantReportBack: CaseProofSyntheticTrialParticipantReportBack }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export interface CaseProofSyntheticTrialWorkspaceStore {
   getForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceLookupResult>;
   createForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceCreateResult>;
@@ -323,6 +344,9 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
   getReportBackForActor?(
     actorId: string
   ): Promise<CaseProofSyntheticTrialReportBackLookupResult>;
+  getParticipantReportBackForOwnerActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialParticipantReportBackLookupResult>;
   saveReportBackForActor?(
     actorId: string,
     choices: Readonly<{

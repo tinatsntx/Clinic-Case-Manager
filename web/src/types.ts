@@ -151,6 +151,12 @@ export interface CaseProofSyntheticTrialReportBack {
   revision: number;
 }
 
+export interface CaseProofSyntheticTrialParticipantReportBack {
+  workspaceId: string;
+  participantStatus: "not_invited" | "claim_pending" | "joined";
+  reportBack: CaseProofSyntheticTrialReportBack | null;
+}
+
 export type CaseProofSyntheticTrialReportBackChoices = Omit<
   CaseProofSyntheticTrialReportBack,
   "workspaceId" | "revision"

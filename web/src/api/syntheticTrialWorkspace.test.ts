@@ -10,6 +10,7 @@ const caseSummariesPath = `${path}/case-summaries`;
 const reviewProgressPath = `${path}/review-progress`;
 const handoffRehearsalsPath = `${path}/handoff-rehearsals`;
 const reportBackPath = `${path}/report-back`;
+const participantReportBackPath = `${path}/participant-report-back`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -115,6 +116,11 @@ const reportBack = {
   routeOwnerClarity: "unanswered",
   trialReadoutClarity: "clear",
   revision: 2
+} as const;
+const participantReportBack = {
+  workspaceId: workspace.workspaceId,
+  participantStatus: "joined",
+  reportBack
 } as const;
 
 function response(status: number, body: unknown) {
@@ -480,6 +486,68 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       available: false,
       reportBack: null
     });
+  });
+
+  it("gets the strict owner-visible participant report-back and preserves response pending", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, participantReportBack))
+      .mockResolvedValueOnce(
+        response(200, {
+          workspaceId: workspace.workspaceId,
+          participantStatus: "joined",
+          reportBack: null
+        })
+      )
+      .mockResolvedValueOnce(response(404, { error: "not_found" }));
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+    ).resolves.toEqual({ available: true, participantReportBack });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      participantReportBackPath,
+      expect.objectContaining({ credentials: "omit" })
+    );
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+    ).resolves.toEqual({
+      available: true,
+      participantReportBack: {
+        workspaceId: workspace.workspaceId,
+        participantStatus: "joined",
+        reportBack: null
+      }
+    });
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+    ).resolves.toEqual({ available: false, participantReportBack: null });
+  });
+
+  it("rejects expanded, contradictory, or cross-workspace participant report-back", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { ...participantReportBack, participantId: "hidden" }))
+      .mockResolvedValueOnce(
+        response(200, {
+          ...participantReportBack,
+          participantStatus: "claim_pending"
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          ...participantReportBack,
+          reportBack: {
+            ...reportBack,
+            workspaceId: "22222222-2222-4222-8222-222222222222"
+          }
+        })
+      );
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await expect(
+        makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+      ).rejects.toThrow("Malformed synthetic trial participant report-back response");
+    }
   });
 
   it("saves exact fixed report-back choices with the expected revision ETag", async () => {

@@ -11,6 +11,7 @@ import {
   KeyRound,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -130,6 +131,7 @@ import type {
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialParticipantReportBack,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReportBackChoice,
   CaseProofSyntheticTrialReportBackChoices,
@@ -159,6 +161,7 @@ type CaseProofTrialWorkspaceClient = Pick<
       ApiClient,
       | "getCaseProofSyntheticTrialInvitation"
       | "getCaseProofSyntheticTrialOnboardingProgress"
+      | "getCaseProofSyntheticTrialParticipantReportBack"
       | "getCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialInvitePreview"
       | "getCaseProofSyntheticTrialCaseSummaries"
@@ -191,6 +194,17 @@ type CaseProofTrialReportBackRuntimeState =
 type CaseProofTrialInvitationRuntimeState =
   | { status: "unavailable" | "loading" | "no_workspace" | "not_owner" | "error"; invitation: null }
   | { status: "ready"; invitation: CaseProofSyntheticTrialInvitation | null };
+
+type CaseProofParticipantReportBackRuntimeState =
+  | {
+      status: "unavailable" | "loading" | "no_workspace" | "not_owner" | "error";
+      participantReportBack: null;
+    }
+  | {
+      status: "ready";
+      participantReportBack: CaseProofSyntheticTrialParticipantReportBack;
+      scopeKey: string;
+    };
 
 type CaseProofTrialReportBackDraftState = {
   client: CaseProofTrialWorkspaceClient;
@@ -853,6 +867,15 @@ export function CaseProofPage({
     );
   const [trialInvitationBusy, setTrialInvitationBusy] = useState(false);
   const [trialInvitationFeedback, setTrialInvitationFeedback] = useState<string | null>(null);
+  const [participantReportBackRuntime, setParticipantReportBackRuntime] =
+    useState<CaseProofParticipantReportBackRuntimeState>(() =>
+      trialWorkspaceClient
+        ? { status: "loading", participantReportBack: null }
+        : { status: "unavailable", participantReportBack: null }
+    );
+  const [participantReportBackFeedback, setParticipantReportBackFeedback] =
+    useState<string | null>(null);
+  const [ownerHandoffRefreshCount, setOwnerHandoffRefreshCount] = useState(0);
   const [createdInvitationClaimCode, setCreatedInvitationClaimCode] = useState<string | null>(null);
   const [claimCodeCopyFeedback, setClaimCodeCopyFeedback] = useState<string | null>(null);
   const [trialWorkspacePath, setTrialWorkspacePath] = useState<CaseProofTrialWorkspacePath>("create");
@@ -901,6 +924,7 @@ export function CaseProofPage({
   const canManageTrialWorkspaceRef = useRef(canManageTrialWorkspace);
   const syntheticInvitePreviewGenerationRef = useRef(0);
   const ownerInvitationGenerationRef = useRef(0);
+  const participantReportBackGenerationRef = useRef(0);
   const joinClaimGenerationRef = useRef(0);
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
@@ -1387,12 +1411,14 @@ export function CaseProofPage({
 
     ownerInvitationScopeKeyRef.current = ownerInvitationScopeKey;
     ownerInvitationGenerationRef.current += 1;
+    participantReportBackGenerationRef.current += 1;
     setSyntheticInvitePreview(null);
     setSyntheticInvitePreviewBusy(false);
     setSyntheticInvitePreviewFeedback(null);
     setCreatedInvitationClaimCode(null);
     setClaimCodeCopyFeedback(null);
     setTrialInvitationFeedback(null);
+    setParticipantReportBackFeedback(null);
   }, [ownerInvitationScopeKey]);
   const joinClaimScopeKey = `${trialWorkspaceActorKey ?? "anonymous"}:${currentTrialWorkspaceRuntime.status}:${
     activeTrialWorkspaceId ?? "no-workspace"
@@ -1461,6 +1487,19 @@ export function CaseProofPage({
         : trialInvitationRuntime;
   const currentTrialInvitation =
     currentTrialInvitationRuntime.status === "ready" ? currentTrialInvitationRuntime.invitation : null;
+  const currentParticipantReportBackRuntime: CaseProofParticipantReportBackRuntimeState =
+    !activeTrialWorkspace
+      ? currentTrialWorkspaceRuntime.status === "unavailable"
+        ? { status: "unavailable", participantReportBack: null }
+        : { status: "no_workspace", participantReportBack: null }
+      : activeTrialWorkspace.membershipRole !== "owner"
+        ? { status: "not_owner", participantReportBack: null }
+        : participantReportBackRuntime.status === "ready" &&
+            (participantReportBackRuntime.scopeKey !== ownerInvitationScopeKey ||
+              participantReportBackRuntime.participantReportBack.workspaceId !==
+                activeTrialWorkspace.workspaceId)
+          ? { status: "loading", participantReportBack: null }
+          : participantReportBackRuntime;
   const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(
     selectedSyntheticPacketPresentation
   );
@@ -1605,6 +1644,65 @@ export function CaseProofPage({
           currentTrialWorkspaceRuntime.workspace.workspaceId
         )
       : null;
+  const participantReportBackReadout =
+    currentTrialWorkspaceRuntime.status === "ready" &&
+    currentParticipantReportBackRuntime.status === "ready" &&
+    currentParticipantReportBackRuntime.participantReportBack.participantStatus === "joined" &&
+    currentParticipantReportBackRuntime.participantReportBack.reportBack
+      ? deriveCaseProofSyntheticTrialReportBackReadout(
+          currentParticipantReportBackRuntime.participantReportBack.reportBack,
+          currentTrialWorkspaceRuntime.workspace.workspaceId
+        )
+      : null;
+  const participantReportBackSummary: CaseProofSignal =
+    currentParticipantReportBackRuntime.status === "ready"
+      ? currentParticipantReportBackRuntime.participantReportBack.participantStatus === "not_invited"
+        ? {
+            label: "Participant report-back",
+            status: "Not invited",
+            tone: "neutral",
+            detail: "No participant claim handoff exists for this workspace."
+          }
+        : currentParticipantReportBackRuntime.participantReportBack.participantStatus === "claim_pending"
+          ? {
+              label: "Participant report-back",
+              status: "Claim pending",
+              tone: "warn",
+              detail: "A manual claim code is pending. No participant has joined or submitted feedback."
+            }
+          : participantReportBackReadout
+            ? {
+                label: "Participant report-back",
+                status: participantReportBackReadout.statusLabel,
+                tone: participantReportBackReadout.statusTone,
+                detail: participantReportBackReadout.statusDetail
+              }
+            : {
+                label: "Participant report-back",
+                status: "Response pending",
+                tone: "warn",
+                detail: "A participant joined, but no bounded report-back has been saved yet."
+              }
+      : currentParticipantReportBackRuntime.status === "loading"
+        ? {
+            label: "Participant report-back",
+            status: "Refreshing",
+            tone: "neutral",
+            detail: "Checking the owner-visible participant status for this workspace."
+          }
+        : currentParticipantReportBackRuntime.status === "error"
+          ? {
+              label: "Participant report-back",
+              status: "Unavailable",
+              tone: "danger",
+              detail: "Participant status could not be verified, so no fallback data is shown."
+            }
+          : {
+              label: "Participant report-back",
+              status: "Unavailable",
+              tone: "neutral",
+              detail: "This environment does not expose an owner-visible participant report-back."
+            };
   const trialFollowUpWorklist =
     currentTrialWorkspaceRuntime.status === "ready" &&
     currentReportBackRuntime.status === "ready" &&
@@ -1982,7 +2080,94 @@ export function CaseProofPage({
     return () => {
       cancelled = true;
     };
-  }, [activeTrialWorkspace, currentTrialWorkspaceRuntime.status, trialWorkspaceClient]);
+  }, [
+    activeTrialWorkspace,
+    currentTrialWorkspaceRuntime.status,
+    ownerHandoffRefreshCount,
+    trialWorkspaceClient
+  ]);
+  useEffect(() => {
+    const loadParticipantReportBack =
+      trialWorkspaceClient?.getCaseProofSyntheticTrialParticipantReportBack;
+    if (!activeTrialWorkspace) {
+      setParticipantReportBackRuntime(
+        currentTrialWorkspaceRuntime.status === "unavailable"
+          ? { status: "unavailable", participantReportBack: null }
+          : { status: "no_workspace", participantReportBack: null }
+      );
+      return;
+    }
+    if (activeTrialWorkspace.membershipRole !== "owner") {
+      setParticipantReportBackRuntime({ status: "not_owner", participantReportBack: null });
+      return;
+    }
+    if (!loadParticipantReportBack) {
+      setParticipantReportBackRuntime({ status: "unavailable", participantReportBack: null });
+      return;
+    }
+
+    let cancelled = false;
+    const operationGeneration = participantReportBackGenerationRef.current;
+    const operationScopeKey = ownerInvitationScopeKey;
+    const isCurrentLoad = () =>
+      !cancelled &&
+      participantReportBackGenerationRef.current === operationGeneration &&
+      ownerInvitationScopeKeyRef.current === operationScopeKey;
+    setParticipantReportBackFeedback(null);
+    setParticipantReportBackRuntime({ status: "loading", participantReportBack: null });
+    void loadParticipantReportBack()
+      .then((result) => {
+        if (!isCurrentLoad()) {
+          return;
+        }
+        if (!result.available || !result.participantReportBack) {
+          setParticipantReportBackRuntime({ status: "unavailable", participantReportBack: null });
+          return;
+        }
+        const participantReportBack = result.participantReportBack;
+        const reportBackReadout = participantReportBack.reportBack
+          ? deriveCaseProofSyntheticTrialReportBackReadout(
+              participantReportBack.reportBack,
+              activeTrialWorkspace.workspaceId
+            )
+          : null;
+        if (
+          participantReportBack.workspaceId !== activeTrialWorkspace.workspaceId ||
+          (participantReportBack.participantStatus !== "joined" &&
+            participantReportBack.reportBack !== null) ||
+          (participantReportBack.reportBack !== null && reportBackReadout === null)
+        ) {
+          setParticipantReportBackRuntime({ status: "error", participantReportBack: null });
+          setParticipantReportBackFeedback(
+            "Participant report-back could not be verified for the active workspace. No fallback data is shown."
+          );
+          return;
+        }
+        setParticipantReportBackRuntime({
+          status: "ready",
+          participantReportBack,
+          scopeKey: operationScopeKey
+        });
+      })
+      .catch(() => {
+        if (isCurrentLoad()) {
+          setParticipantReportBackRuntime({ status: "error", participantReportBack: null });
+          setParticipantReportBackFeedback(
+            "Participant report-back could not be loaded. No changes were made."
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTrialWorkspace,
+    currentTrialWorkspaceRuntime.status,
+    ownerInvitationScopeKey,
+    ownerHandoffRefreshCount,
+    trialWorkspaceClient
+  ]);
   useEffect(() => {
     const activeWorkspace =
       currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
@@ -5849,8 +6034,18 @@ export function CaseProofPage({
       if (result.invitation.workspaceId !== expectedWorkspaceId || result.invitation.status !== "pending") {
         throw new Error("Mismatched synthetic trial invitation");
       }
+      participantReportBackGenerationRef.current += 1;
       setTrialInvitationRuntime({ status: "ready", invitation: result.invitation });
       setCreatedInvitationClaimCode(result.claimCode);
+      setParticipantReportBackRuntime({
+        status: "ready",
+        participantReportBack: {
+          workspaceId: expectedWorkspaceId,
+          participantStatus: "claim_pending",
+          reportBack: null
+        },
+        scopeKey: ownerInvitationScopeKey
+      });
       setTrialInvitationFeedback(
         "One-time internal claim code created. Copy it now; a reload keeps only the pending status."
       );
@@ -5899,8 +6094,18 @@ export function CaseProofPage({
       if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
         return;
       }
+      participantReportBackGenerationRef.current += 1;
       setTrialInvitationRuntime({ status: "ready", invitation: null });
       setCreatedInvitationClaimCode(null);
+      setParticipantReportBackRuntime({
+        status: "ready",
+        participantReportBack: {
+          workspaceId: expectedWorkspaceId,
+          participantStatus: "not_invited",
+          reportBack: null
+        },
+        scopeKey: ownerInvitationScopeKey
+      });
       setTrialInvitationFeedback(
         "Pending internal claim code revoked. Review remains local to this session, and a new code can be created."
       );
@@ -5930,6 +6135,19 @@ export function CaseProofPage({
     } catch {
       setClaimCodeCopyFeedback("Copy unavailable. Select and copy the claim code manually.");
     }
+  };
+  const refreshOwnerHandoff = () => {
+    if (
+      activeTrialWorkspaceMembershipRole !== "owner" ||
+      currentTrialWorkspaceRuntime.status !== "ready" ||
+      trialInvitationBusy ||
+      currentParticipantReportBackRuntime.status === "loading"
+    ) {
+      return;
+    }
+    participantReportBackGenerationRef.current += 1;
+    setParticipantReportBackFeedback("Refreshing participant status and bounded report-back.");
+    setOwnerHandoffRefreshCount((current) => current + 1);
   };
   const joinSyntheticTrialWithClaimCode = async () => {
     const acceptInvitation = trialWorkspaceClient?.acceptCaseProofSyntheticTrialInvitation;
@@ -6131,6 +6349,9 @@ export function CaseProofPage({
       setOnboardingProgressFeedback(null);
       setTrialInvitationRuntime({ status: "no_workspace", invitation: null });
       setTrialInvitationFeedback(null);
+      participantReportBackGenerationRef.current += 1;
+      setParticipantReportBackRuntime({ status: "no_workspace", participantReportBack: null });
+      setParticipantReportBackFeedback(null);
       setCreatedInvitationClaimCode(null);
       setClaimCodeCopyFeedback(null);
       setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
@@ -9235,7 +9456,8 @@ export function CaseProofPage({
               </div>
             )}
             {activeTrialWorkspaceMembershipRole === "owner" ? (
-              <div className="caseproof-invite-claim" aria-label="Internal claim code management">
+              <>
+                <div className="caseproof-invite-claim" aria-label="Internal claim code management">
                 <div className="caseproof-invite-claim-heading">
                   <div>
                     <span>Workspace claim code</span>
@@ -9327,7 +9549,91 @@ export function CaseProofPage({
                     </button>
                   ) : null}
                 </div>
-              </div>
+                </div>
+                <div
+                  className="caseproof-participant-report-back"
+                  role="region"
+                  aria-label="Owner participant report-back"
+                >
+                  <div className="caseproof-report-back-readout-heading">
+                    <div>
+                      <span>Owner-visible bounded feedback</span>
+                      <h3>Participant Report-Back</h3>
+                      <p>Participation state and five fixed choices, loaded from the active workspace.</p>
+                    </div>
+                    <StatusPill tone={participantReportBackSummary.tone}>
+                      {participantReportBackSummary.status}
+                    </StatusPill>
+                  </div>
+                  {participantReportBackReadout ? (
+                    <>
+                      <div
+                        className="caseproof-report-back-readout-facts"
+                        aria-label="Participant report-back totals"
+                      >
+                        <div>
+                          <span>Answered</span>
+                          <strong>{`${participantReportBackReadout.answeredCount} of 5`}</strong>
+                        </div>
+                        <div>
+                          <span>Clear</span>
+                          <strong>{participantReportBackReadout.clearCount}</strong>
+                        </div>
+                        <div>
+                          <span>Needs follow-up</span>
+                          <strong>{participantReportBackReadout.needsFollowUpCount}</strong>
+                        </div>
+                        <div>
+                          <span>Unanswered</span>
+                          <strong>{participantReportBackReadout.unansweredCount}</strong>
+                        </div>
+                      </div>
+                      <div
+                        className="caseproof-report-back-readout-categories"
+                        role="list"
+                        aria-label="Participant report-back categories"
+                      >
+                        {participantReportBackReadout.categories.map((category) => (
+                          <div
+                            key={category.key}
+                            className="caseproof-report-back-readout-category"
+                            role="listitem"
+                          >
+                            <span>{category.label}</span>
+                            <StatusPill tone={category.tone}>{category.choiceLabel}</StatusPill>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="caseproof-report-back-readout-unavailable">
+                      <strong>{participantReportBackSummary.status}</strong>
+                      <span>{participantReportBackSummary.detail}</span>
+                    </div>
+                  )}
+                  <div className="caseproof-participant-report-back-actions">
+                    <button
+                      type="button"
+                      onClick={refreshOwnerHandoff}
+                      disabled={
+                        trialInvitationBusy ||
+                        currentParticipantReportBackRuntime.status === "loading"
+                      }
+                    >
+                      <RefreshCw size={17} />
+                      {currentParticipantReportBackRuntime.status === "loading"
+                        ? "Refreshing status"
+                        : "Refresh participant status"}
+                    </button>
+                    <span role="status" aria-live="polite">
+                      {participantReportBackFeedback ?? participantReportBackSummary.detail}
+                    </span>
+                  </div>
+                  <small>
+                    This owner view excludes participant identity, claim codes, free text, and write controls.
+                  </small>
+                </div>
+              </>
             ) : null}
             <div
               ref={invitePreviewStatusRef}

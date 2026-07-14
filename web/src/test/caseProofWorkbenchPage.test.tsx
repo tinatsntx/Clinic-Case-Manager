@@ -37,6 +37,7 @@ type TrialWorkspaceClient = Pick<
       | "getCaseProofSyntheticTrialCaseSummaries"
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
+      | "getCaseProofSyntheticTrialParticipantReportBack"
       | "getCaseProofSyntheticTrialReportBack"
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
@@ -1121,6 +1122,67 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(claimManagement).getByRole("button", { name: "Create claim code" })).toBeInTheDocument();
   });
 
+  it("ignores a stale participant lookup after claim-code creation", async () => {
+    const claimCode = `CPTRIAL-${"E".repeat(24)}`;
+    type ParticipantLookup = Awaited<
+      ReturnType<NonNullable<ApiClient["getCaseProofSyntheticTrialParticipantReportBack"]>>
+    >;
+    let resolveStaleLookup: ((result: ParticipantLookup) => void) | null = null;
+    const getParticipantReportBack = vi.fn(
+      () =>
+        new Promise<ParticipantLookup>((resolve) => {
+          resolveStaleLookup = resolve;
+        })
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: null
+      }),
+      getCaseProofSyntheticTrialInvitePreview: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        preview: invitePreviewContract
+      }),
+      createCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        invitation: pendingTrialInvitation,
+        claimCode
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: getParticipantReportBack
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const simulation = screen.getByRole("region", { name: "Internal synthetic claim handoff" });
+    fireEvent.click(await within(simulation).findByRole("button", { name: "Prepare owner review" }));
+    fireEvent.click(await within(simulation).findByRole("button", { name: "Mark preview reviewed" }));
+    const claimManagement = screen.getByLabelText("Internal claim code management");
+    fireEvent.click(within(claimManagement).getByRole("button", { name: "Create claim code" }));
+    expect(await within(claimManagement).findByText(claimCode)).toBeInTheDocument();
+
+    const ownerReadout = screen.getByRole("region", { name: "Owner participant report-back" });
+    expect((await within(ownerReadout).findAllByText("Claim pending")).length).toBeGreaterThan(0);
+    await act(async () => {
+      resolveStaleLookup?.({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "not_invited",
+          reportBack: null
+        }
+      });
+    });
+
+    expect(within(ownerReadout).getAllByText("Claim pending").length).toBeGreaterThan(0);
+    expect(within(ownerReadout).queryByText("Not invited")).not.toBeInTheDocument();
+  });
+
   it("keeps a pending claim code hidden after an owner reload", async () => {
     const claimCode = `CPTRIAL-${"B".repeat(24)}`;
     const getInvitation = vi
@@ -1186,6 +1248,169 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(claimManagement).queryByRole("button", { name: "Revoke pending code" })).not.toBeInTheDocument();
   });
 
+  it("lets the owner refresh a joined participant's bounded report-back", async () => {
+    const participantReport = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "needs_follow_up",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "unanswered",
+        trialReadoutClarity: "clear"
+      },
+      1
+    );
+    const getParticipantReportBack = vi
+      .fn()
+      .mockResolvedValueOnce({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          reportBack: null
+        }
+      })
+      .mockResolvedValueOnce({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          reportBack: participantReport
+        }
+      });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: acceptedTrialInvitation
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: getParticipantReportBack
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const ownerReadout = await screen.findByRole("region", {
+      name: "Owner participant report-back"
+    });
+    expect((await within(ownerReadout).findAllByText("Response pending")).length).toBeGreaterThan(0);
+    expect(
+      within(ownerReadout).getAllByText(
+        "A participant joined, but no bounded report-back has been saved yet."
+      ).length
+    ).toBeGreaterThan(0);
+
+    fireEvent.click(
+      within(ownerReadout).getByRole("button", { name: "Refresh participant status" })
+    );
+
+    expect(await within(ownerReadout).findByText("4 of 5")).toBeInTheDocument();
+    expect(within(ownerReadout).getByText("Synthetic workflow entry")).toBeInTheDocument();
+    expect(within(ownerReadout).getByText("Packet evidence")).toBeInTheDocument();
+    expect(within(ownerReadout).getAllByText("Needs follow-up").length).toBeGreaterThan(0);
+    expect(within(ownerReadout).getAllByText("Unanswered").length).toBeGreaterThan(0);
+    expect(getParticipantReportBack).toHaveBeenCalledTimes(2);
+    expect(within(ownerReadout).queryByText("synthetic_actor_02")).not.toBeInTheDocument();
+    expect(within(ownerReadout).queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("does not show a previous actor's participant report-back during a workspace transition", async () => {
+    const firstClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: acceptedTrialInvitation
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          reportBack: reportBack(
+            {
+              workflowClarity: "clear",
+              packetEvidenceClarity: "clear",
+              missingInformationClarity: "clear",
+              routeOwnerClarity: "clear",
+              trialReadoutClarity: "clear"
+            },
+            1
+          )
+        }
+      })
+    };
+    const firstView = renderCaseProofPage({
+      trialWorkspaceClient: firstClient,
+      trialWorkspaceActorKey: "synthetic-owner-one",
+      canManageTrialWorkspace: true
+    });
+    const ownerReadout = await screen.findByRole("region", {
+      name: "Owner participant report-back"
+    });
+    expect(await within(ownerReadout).findByText("All 5 clear")).toBeInTheDocument();
+
+    const nextWorkspace: CaseProofSyntheticTrialWorkspace = {
+      ...activeWorkspace,
+      workspaceId: "44444444-4444-4444-8444-444444444444"
+    };
+    type ParticipantLookup = Awaited<
+      ReturnType<NonNullable<ApiClient["getCaseProofSyntheticTrialParticipantReportBack"]>>
+    >;
+    let resolveNextLookup: ((result: ParticipantLookup) => void) | null = null;
+    const getNextParticipantReportBack = vi.fn(
+      () =>
+        new Promise<ParticipantLookup>((resolve) => {
+          resolveNextLookup = resolve;
+        })
+    );
+    const nextClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: nextWorkspace
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: { ...pendingTrialInvitation, workspaceId: nextWorkspace.workspaceId }
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: getNextParticipantReportBack
+    };
+    firstView.rerender(
+      caseProofPage({
+        trialWorkspaceClient: nextClient,
+        trialWorkspaceActorKey: "synthetic-owner-two",
+        canManageTrialWorkspace: true
+      })
+    );
+
+    await waitFor(() => expect(screen.queryByText("All 5 clear")).not.toBeInTheDocument());
+    await waitFor(() => expect(getNextParticipantReportBack).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      resolveNextLookup?.({
+        available: true,
+        participantReportBack: {
+          workspaceId: nextWorkspace.workspaceId,
+          participantStatus: "claim_pending",
+          reportBack: null
+        }
+      });
+    });
+    const nextOwnerReadout = await screen.findByRole("region", {
+      name: "Owner participant report-back"
+    });
+    expect((await within(nextOwnerReadout).findAllByText("Claim pending")).length).toBeGreaterThan(0);
+    expect(within(nextOwnerReadout).queryByText("All 5 clear")).not.toBeInTheDocument();
+  });
+
   it("joins a distinct operator participant with a normalized code and hides owner controls", async () => {
     const joinedWorkspace: CaseProofSyntheticTrialWorkspace = {
       ...activeWorkspace,
@@ -1197,6 +1422,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       .mockResolvedValueOnce({ available: true, workspace: null })
       .mockResolvedValueOnce({ available: true, workspace: joinedWorkspace });
     const acceptInvitation = vi.fn().mockResolvedValue({ available: true, workspace: joinedWorkspace });
+    const getParticipantReportBack = vi.fn();
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: getWorkspace,
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(joinedWorkspace.workspaceId),
@@ -1206,7 +1432,8 @@ describe("CaseProof synthetic trial workbench page", () => {
       }),
       createCaseProofSyntheticTrialWorkspace: vi.fn(),
       resetCaseProofSyntheticTrialWorkspace: vi.fn(),
-      acceptCaseProofSyntheticTrialInvitation: acceptInvitation
+      acceptCaseProofSyntheticTrialInvitation: acceptInvitation,
+      getCaseProofSyntheticTrialParticipantReportBack: getParticipantReportBack
     };
     const view = renderCaseProofPage({
       trialWorkspaceClient,
@@ -1250,10 +1477,12 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(screen.queryByRole("group", { name: "Trial workspace path" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Join synthetic trial code" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Internal claim code management")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Owner participant report-back" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Claim handoff" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Prepare owner review" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create claim code" })).not.toBeInTheDocument();
+    expect(getParticipantReportBack).not.toHaveBeenCalled();
   });
 
   it("keeps a malformed or failed claim empty and fail-closed", async () => {

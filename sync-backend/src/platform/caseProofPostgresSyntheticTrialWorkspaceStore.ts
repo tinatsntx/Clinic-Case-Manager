@@ -32,6 +32,8 @@ import type {
   CaseProofSyntheticTrialOnboardingProgressLookupResult,
   CaseProofSyntheticTrialOnboardingProgressSaveResult,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialParticipantReportBack,
+  CaseProofSyntheticTrialParticipantReportBackLookupResult,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReportBackChoice,
   CaseProofSyntheticTrialReportBackLookupResult,
@@ -1332,6 +1334,122 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         : reportBackLookupResult("ready", reportBack);
     } catch {
       return reportBackLookupResult("unavailable");
+    }
+  }
+
+  async getParticipantReportBackForOwnerActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialParticipantReportBackLookupResult> {
+    if (!this.options.caseSummariesEnabled || !this.options.reviewProgressEnabled) {
+      return participantReportBackLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return participantReportBackLookupResult("ambiguous");
+    }
+
+    try {
+      const candidates = await this.client.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
+      if (ownerAccess.kind === "ambiguous") {
+        return participantReportBackLookupResult("ambiguous");
+      }
+      if (ownerAccess.kind === "none" || ownerAccess.kind === "role_mismatch") {
+        return participantReportBackLookupResult("not_found");
+      }
+
+      const invitationRows = (
+        await this.client.query(ownerInvitationSelectSql(), [ownerAccess.workspace.workspaceId])
+      ).rows;
+      const currentInvitation = mapOwnerInvitationRows(
+        invitationRows,
+        ownerAccess.workspace.workspaceId
+      );
+      if (currentInvitation === "ambiguous") {
+        return participantReportBackLookupResult("ambiguous");
+      }
+
+      const membershipSet = mapWorkspaceResetMembershipRows(
+        (
+          await this.client.query(workspaceActiveSyntheticMembershipsSql(), [
+            ownerAccess.workspace.workspaceId
+          ])
+        ).rows,
+        ownerAccess.workspace.workspaceId
+      );
+      if (membershipSet === null) {
+        return participantReportBackLookupResult("ambiguous");
+      }
+      const memberships = [...membershipSet.byId.values()];
+      const ownerMemberships = memberships.filter((membership) => membership.role === "owner");
+      const participantMemberships = memberships.filter(
+        (membership) => membership.role === "operator"
+      );
+      if (ownerMemberships.length !== 1 || ownerMemberships[0]?.userId !== actorId) {
+        return participantReportBackLookupResult("ambiguous");
+      }
+
+      if (currentInvitation === null) {
+        return participantMemberships.length === 0
+          ? participantReportBackLookupResult(
+              "ready",
+              participantReportBack(ownerAccess.workspace.workspaceId, "not_invited", null)
+            )
+          : participantReportBackLookupResult("ambiguous");
+      }
+
+      const invitationRow = invitationRows[0];
+      if (invitationRow?.created_by_user_id !== actorId) {
+        return participantReportBackLookupResult("ambiguous");
+      }
+      if (currentInvitation.status === "pending") {
+        return participantMemberships.length === 0
+          ? participantReportBackLookupResult(
+              "ready",
+              participantReportBack(ownerAccess.workspace.workspaceId, "claim_pending", null)
+            )
+          : participantReportBackLookupResult("ambiguous");
+      }
+      if (currentInvitation.status !== "accepted" || participantMemberships.length !== 1) {
+        return participantReportBackLookupResult("ambiguous");
+      }
+
+      const participantActorId = invitationRow?.accepted_by_user_id;
+      if (
+        typeof participantActorId !== "string" ||
+        !isSafeActorId(participantActorId) ||
+        participantMemberships[0]?.userId !== participantActorId
+      ) {
+        return participantReportBackLookupResult("ambiguous");
+      }
+      const participantReportRows = (
+        await this.client.query(reportBackSelectSql(), [
+          ownerAccess.workspace.workspaceId,
+          participantActorId
+        ])
+      ).rows;
+      if (participantReportRows.length === 0) {
+        return participantReportBackLookupResult(
+          "ready",
+          participantReportBack(ownerAccess.workspace.workspaceId, "joined", null)
+        );
+      }
+      const participantReport = mapReportBackRows(
+        participantReportRows,
+        ownerAccess.workspace.workspaceId,
+        participantActorId
+      );
+      return participantReport === null
+        ? participantReportBackLookupResult("ambiguous")
+        : participantReportBackLookupResult(
+            "ready",
+            participantReportBack(
+              ownerAccess.workspace.workspaceId,
+              "joined",
+              participantReport
+            )
+          );
+    } catch {
+      return participantReportBackLookupResult("unavailable");
     }
   }
 
@@ -3334,6 +3452,21 @@ function reportBack(
   return Object.freeze({ workspaceId, ...choices, revision });
 }
 
+function participantReportBack(
+  workspaceId: string,
+  participantStatus: CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
+  currentReportBack: CaseProofSyntheticTrialReportBack | null
+): CaseProofSyntheticTrialParticipantReportBack {
+  return Object.freeze({
+    workspaceId,
+    participantStatus,
+    reportBack:
+      currentReportBack === null
+        ? null
+        : reportBack(workspaceId, currentReportBack, currentReportBack.revision)
+  });
+}
+
 function mapJoinedReviewProgressRow(
   row: QueryRow,
   workspaceId: string,
@@ -4265,6 +4398,33 @@ function reportBackLookupResult(
         )
       })
     : Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function participantReportBackLookupResult(
+  status: CaseProofSyntheticTrialParticipantReportBackLookupResult["status"],
+  currentParticipantReportBack?: CaseProofSyntheticTrialParticipantReportBack
+): CaseProofSyntheticTrialParticipantReportBackLookupResult {
+  if (status !== "ready") {
+    return Object.freeze({ status });
+  }
+  if (
+    !currentParticipantReportBack ||
+    (currentParticipantReportBack.participantStatus !== "joined" &&
+      currentParticipantReportBack.reportBack !== null) ||
+    (currentParticipantReportBack.reportBack !== null &&
+      currentParticipantReportBack.reportBack.workspaceId !==
+        currentParticipantReportBack.workspaceId)
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  return Object.freeze({
+    status,
+    participantReportBack: participantReportBack(
+      currentParticipantReportBack.workspaceId,
+      currentParticipantReportBack.participantStatus,
+      currentParticipantReportBack.reportBack
+    )
+  });
 }
 
 function reportBackSaveResult(

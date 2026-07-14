@@ -74,6 +74,13 @@ import {
   type CaseProofSyntheticTrialEvaluationRunStepId
 } from "../domain/caseProofSyntheticTrialEvaluationRun";
 import {
+  caseProofSyntheticTrialEvaluationRunPersistenceAllowed,
+  clearCaseProofSyntheticTrialEvaluationRun,
+  loadCaseProofSyntheticTrialEvaluationRun,
+  saveCaseProofSyntheticTrialEvaluationRun,
+  type CaseProofSyntheticTrialEvaluationRunPersistenceState
+} from "../domain/caseProofSyntheticTrialEvaluationRunStore";
+import {
   createSyntheticCaseProofTrialWorkspaceDraft,
   type CaseProofSyntheticTrialWorkspaceDraft
 } from "../domain/caseProofSyntheticTrialWorkspaceDraft";
@@ -929,6 +936,8 @@ export function CaseProofPage({
     useState<CaseProofSyntheticStagingRehearsalState | null>(null);
   const [syntheticTrialEvaluationRun, setSyntheticTrialEvaluationRun] =
     useState<CaseProofSyntheticTrialEvaluationRunState | null>(null);
+  const [syntheticTrialEvaluationRunPersistence, setSyntheticTrialEvaluationRunPersistence] =
+    useState<CaseProofSyntheticTrialEvaluationRunPersistenceState>({ status: "disabled" });
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
   const prepareTrialWorkspaceButtonRef = useRef<HTMLButtonElement>(null);
   const invitePreviewHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -1586,20 +1595,29 @@ export function CaseProofPage({
           actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
-  const syntheticTrialEvaluationRunScope: CaseProofSyntheticTrialEvaluationRunScope | null =
+  const syntheticTrialEvaluationCheckpointScope: CaseProofSyntheticTrialEvaluationRunScope | null =
     typeof trialWorkspaceActorKey === "string" &&
     trialWorkspaceActorKey.length > 0 &&
     trialWorkspaceActorKey.length <= 256 &&
     trialWorkspaceActorKey.trim() === trialWorkspaceActorKey &&
-    currentTrialWorkspaceRuntime.status === "ready" &&
-    trialFollowUpWorklist !== null &&
-    trialFollowUpWorklist.workspaceId === currentTrialWorkspaceRuntime.workspace.workspaceId &&
-    trialFollowUpWorklist.items.length === 0
+    currentTrialWorkspaceRuntime.status === "ready"
       ? {
           actorKey: trialWorkspaceActorKey,
           workspaceId: currentTrialWorkspaceRuntime.workspace.workspaceId
         }
       : null;
+  const syntheticTrialEvaluationRunScope: CaseProofSyntheticTrialEvaluationRunScope | null =
+    syntheticTrialEvaluationCheckpointScope &&
+    trialFollowUpWorklist !== null &&
+    trialFollowUpWorklist.workspaceId === syntheticTrialEvaluationCheckpointScope.workspaceId &&
+    trialFollowUpWorklist.items.length === 0
+      ? syntheticTrialEvaluationCheckpointScope
+      : null;
+  const syntheticTrialEvaluationPersistenceAllowed =
+    caseProofSyntheticTrialEvaluationRunPersistenceAllowed(
+      syntheticDraftPersistenceAllowed,
+      runtimePosture
+    );
   const currentSyntheticTrialEvaluationRun =
     syntheticTrialEvaluationRun && syntheticTrialEvaluationRunScope
       ? resolveCaseProofSyntheticTrialEvaluationRun(
@@ -1608,6 +1626,22 @@ export function CaseProofPage({
         )
       : null;
   const syntheticTrialEvaluationRunComplete = currentSyntheticTrialEvaluationRun?.status === "complete";
+  const syntheticTrialEvaluationActionLabel =
+    currentSyntheticTrialEvaluationRun?.status === "in_progress"
+      ? `Resume ${currentSyntheticTrialEvaluationRun.activeStep.label}`
+      : currentSyntheticTrialEvaluationRun?.status === "complete"
+        ? "Open Trial Readout"
+        : "Start self-guided evaluation";
+  const syntheticTrialEvaluationPersistenceDetail =
+    syntheticTrialEvaluationRunPersistence.status === "saved"
+      ? "This browser remembers only the synthetic evaluation step for the verified actor and workspace."
+      : syntheticTrialEvaluationRunPersistence.status === "unavailable"
+        ? "Browser checkpoint saving is unavailable; the evaluation remains usable for this session."
+        : syntheticTrialEvaluationRunPersistence.status === "invalid"
+          ? "An invalid or stale browser checkpoint was discarded; start a fresh evaluation when ready."
+          : syntheticTrialEvaluationPersistenceAllowed
+            ? "The next evaluation step will be saved in this browser after you start."
+            : "Evaluation progress is session-only in this environment.";
   const syntheticTrialEvaluationRunContinuationLabel = (
     stepId: CaseProofSyntheticTrialEvaluationRunStepId
   ): string =>
@@ -1628,15 +1662,29 @@ export function CaseProofPage({
       />
     ) : null;
   useEffect(() => {
-    setSyntheticTrialEvaluationRun((current) => {
-      if (!current || !syntheticTrialEvaluationRunScope) {
-        return null;
+    if (!syntheticTrialEvaluationRunScope) {
+      setSyntheticTrialEvaluationRun(null);
+      setSyntheticTrialEvaluationRunPersistence(
+        syntheticTrialEvaluationPersistenceAllowed ? { status: "empty" } : { status: "disabled" }
+      );
+      return;
+    }
+
+    const loaded = loadCaseProofSyntheticTrialEvaluationRun(
+      syntheticTrialEvaluationRunScope,
+      {
+        enabled: syntheticTrialEvaluationPersistenceAllowed,
+        storage: syntheticDraftStorage
       }
-      return resolveCaseProofSyntheticTrialEvaluationRun(current, syntheticTrialEvaluationRunScope)
-        ? current
-        : null;
-    });
-  }, [syntheticTrialEvaluationRunScope?.actorKey, syntheticTrialEvaluationRunScope?.workspaceId]);
+    );
+    setSyntheticTrialEvaluationRunPersistence(loaded);
+    setSyntheticTrialEvaluationRun(loaded.status === "saved" ? loaded.state : null);
+  }, [
+    syntheticDraftStorage,
+    syntheticTrialEvaluationPersistenceAllowed,
+    syntheticTrialEvaluationRunScope?.actorKey,
+    syntheticTrialEvaluationRunScope?.workspaceId
+  ]);
   const reportBackReviewPrerequisitesMet =
     currentOnboardingProgressRuntime.status === "ready" &&
     currentOnboardingProgressRuntime.progress.completedStepIds.length === caseProofOnboardingSteps.length &&
@@ -5162,6 +5210,17 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openModuleSection("caseproof-trial-readiness-questions");
   };
+  const persistSyntheticTrialEvaluationRun = (
+    run: CaseProofSyntheticTrialEvaluationRunState,
+    scope: CaseProofSyntheticTrialEvaluationRunScope
+  ) => {
+    setSyntheticTrialEvaluationRunPersistence(
+      saveCaseProofSyntheticTrialEvaluationRun(run, scope, {
+        enabled: syntheticTrialEvaluationPersistenceAllowed,
+        storage: syntheticDraftStorage
+      })
+    );
+  };
   const startSyntheticTrialEvaluationRun = () => {
     if (!syntheticTrialEvaluationRunScope) {
       setSyntheticTrialEvaluationRun(null);
@@ -5171,32 +5230,51 @@ export function CaseProofPage({
     const run = createCaseProofSyntheticTrialEvaluationRun(syntheticTrialEvaluationRunScope);
     setSyntheticTrialEvaluationRun(run);
     if (run) {
+      persistSyntheticTrialEvaluationRun(run, syntheticTrialEvaluationRunScope);
       openTrialReadinessQuestionsFromReportBack();
     }
   };
   const advanceSyntheticTrialEvaluationRun = (
     expectedStepId: CaseProofSyntheticTrialEvaluationRunStepId
   ) => {
-    setSyntheticTrialEvaluationRun((current) => {
-      if (!current || !syntheticTrialEvaluationRunScope) {
-        return null;
-      }
-      const resolved = resolveCaseProofSyntheticTrialEvaluationRun(
-        current,
-        syntheticTrialEvaluationRunScope
-      );
-      if (!resolved) {
-        return null;
-      }
-      if (resolved.status !== "in_progress" || resolved.activeStep.id !== expectedStepId) {
-        return current;
-      }
-      return advanceCaseProofSyntheticTrialEvaluationRun(
-        current,
-        syntheticTrialEvaluationRunScope,
-        expectedStepId
-      );
-    });
+    if (!syntheticTrialEvaluationRun || !syntheticTrialEvaluationRunScope) {
+      setSyntheticTrialEvaluationRun(null);
+      return;
+    }
+    const resolved = resolveCaseProofSyntheticTrialEvaluationRun(
+      syntheticTrialEvaluationRun,
+      syntheticTrialEvaluationRunScope
+    );
+    if (!resolved) {
+      setSyntheticTrialEvaluationRun(null);
+      return;
+    }
+    if (resolved.status !== "in_progress" || resolved.activeStep.id !== expectedStepId) {
+      return;
+    }
+
+    const next = advanceCaseProofSyntheticTrialEvaluationRun(
+      syntheticTrialEvaluationRun,
+      syntheticTrialEvaluationRunScope,
+      expectedStepId
+    );
+    setSyntheticTrialEvaluationRun(next);
+    if (next) {
+      persistSyntheticTrialEvaluationRun(next, syntheticTrialEvaluationRunScope);
+    }
+  };
+  const openOrStartSyntheticTrialEvaluationRun = () => {
+    if (currentSyntheticTrialEvaluationRun?.status === "in_progress") {
+      setActiveModulePhase("review");
+      openModuleSection(currentSyntheticTrialEvaluationRun.activeStep.targetId);
+      return;
+    }
+    if (currentSyntheticTrialEvaluationRun?.status === "complete") {
+      setActiveModulePhase("review");
+      openModuleSection("caseproof-trial-readout");
+      return;
+    }
+    startSyntheticTrialEvaluationRun();
   };
   const openTrialEvaluationFromReadiness = () => {
     advanceSyntheticTrialEvaluationRun("readiness_questions");
@@ -5812,6 +5890,10 @@ export function CaseProofPage({
     const operationClient = trialWorkspaceClient;
     const operationActorKey = trialWorkspaceActorKey;
     const expectedWorkspaceId = currentTrialWorkspaceRuntime.workspace.workspaceId;
+    const evaluationCheckpointScope =
+      syntheticTrialEvaluationCheckpointScope?.workspaceId === expectedWorkspaceId
+        ? syntheticTrialEvaluationCheckpointScope
+        : null;
     setTrialWorkspaceRuntimeBusy(true);
     setTrialWorkspaceRuntimeFeedback(null);
     try {
@@ -5819,6 +5901,14 @@ export function CaseProofPage({
       if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         return;
       }
+      const evaluationCheckpointClearResult = evaluationCheckpointScope
+        ? clearCaseProofSyntheticTrialEvaluationRun(evaluationCheckpointScope, {
+            enabled: true,
+            storage: syntheticDraftStorage
+          })
+        : ({ status: "empty" } as const);
+      setSyntheticTrialEvaluationRun(null);
+      setSyntheticTrialEvaluationRunPersistence(evaluationCheckpointClearResult);
       resetTrialWorkspaceFlow();
       setTrialWorkspaceRuntime({ status: "empty", workspace: null });
       setPendingRuntimeCreateDraft(null);
@@ -5834,7 +5924,9 @@ export function CaseProofPage({
       setTrialHandoffFollowUpDraft(null);
       setTrialHandoffRehearsalFeedback(null);
       setTrialWorkspaceRuntimeFeedback(
-        "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; any browser-local demo draft was left unchanged."
+        evaluationCheckpointClearResult.status === "unavailable"
+          ? "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; browser storage was unavailable, so the local evaluation checkpoint could not be removed."
+          : "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; the scoped evaluation checkpoint was cleared and any browser-local demo draft was left unchanged."
       );
       await onRefreshReadiness?.();
     } catch {
@@ -6827,19 +6919,27 @@ export function CaseProofPage({
             case "start_evaluation":
               return {
                 title: "Start self-guided evaluation",
-                detail: "All five saved evaluator categories are clear. Begin the six-step session-only evaluation.",
+                detail: syntheticTrialEvaluationPersistenceAllowed
+                  ? "All five saved evaluator categories are clear. Begin the six-step evaluation; this browser will remember the next step."
+                  : "All five saved evaluator categories are clear. Begin the six-step evaluation for this session.",
                 tone: "good"
               };
             case "resume_evaluation":
               return {
-                title: "Continue self-guided evaluation",
-                detail: "Return to the exact active session-only evaluation step for this actor and workspace.",
+                title: "Resume self-guided evaluation",
+                detail:
+                  syntheticTrialEvaluationRunPersistence.status === "saved"
+                    ? "Return to the exact browser-saved evaluation step for this verified actor and workspace."
+                    : "Return to the exact active evaluation step for this actor and workspace.",
                 tone: "good"
               };
             case "open_readout":
               return {
                 title: "Open your Trial Readout",
-                detail: "The session-only evaluation is complete. Review the existing workspace readout and closed boundaries.",
+                detail:
+                  syntheticTrialEvaluationRunPersistence.status === "saved"
+                    ? "The browser-saved evaluation is complete. Review the existing workspace readout and closed boundaries."
+                    : "The evaluation is complete for this session. Review the existing workspace readout and closed boundaries.",
                 tone: "good"
               };
             default:
@@ -9427,7 +9527,9 @@ export function CaseProofPage({
             <h2>Trial Readout</h2>
             <span>
               {syntheticTrialEvaluationRunComplete
-                ? "Trial Readout reached for this session-only evaluation run."
+                ? syntheticTrialEvaluationRunPersistence.status === "saved"
+                  ? "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser."
+                  : "Trial Readout reached for this evaluation session."
                 : "Progress snapshot for the synthetic demo before any staging decision."}
             </span>
             {syntheticTrialEvaluationRunComplete && currentSyntheticTrialEvaluationRun ? (
@@ -9708,18 +9810,20 @@ export function CaseProofPage({
                         <button
                           type="button"
                           className="primary-button"
-                          onClick={startSyntheticTrialEvaluationRun}
+                          onClick={openOrStartSyntheticTrialEvaluationRun}
                           disabled={!syntheticTrialEvaluationRunScope}
                         >
                           <Compass size={17} />
-                          Open Trial Readiness Questions
+                          {syntheticTrialEvaluationActionLabel}
                         </button>
                       </div>
+                      <small>{syntheticTrialEvaluationPersistenceDetail}</small>
                     </>
                   )}
                   <small>
-                    Navigation and session guidance only. Opening an item or starting the evaluation changes no saved
-                    report-back choice, review checkpoint, approval, route, send, staging, or production state.
+                    Navigation and bounded browser checkpoint guidance only. Opening an item or starting the evaluation
+                    changes no saved report-back choice, review checkpoint, approval, route, send, staging, or production
+                    state.
                   </small>
                 </div>
               ) : null}

@@ -833,7 +833,12 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Self-guided evaluation complete");
     expect(runner).toContain("Self-guided evaluation attempted a mutation request.");
     expect(runner).toContain("Self-guided evaluation changed browser history.");
-    expect(runner).toContain("Self-guided evaluation changed browser storage.");
+    expect(runner).toContain("Resume self-guided evaluation");
+    expect(runner).toContain("Continue Trial Evaluation Scorecard");
+    expect(runner).toContain("Self-guided evaluation changed session storage.");
+    expect(runner).toContain("Self-guided evaluation changed browser storage outside its scoped checkpoint.");
+    expect(runner).toContain("Evaluation did not own exactly one scoped browser checkpoint.");
+    expect(runner).toContain("clinic-case-manager-caseproof-synthetic-trial-evaluation-run-v1");
     expect(runner).toContain("Internal synthetic claim handoff");
     expect(runner).toContain("Browser attempted a request outside the approved synthetic target.");
     expect(runner).toContain("Browser received an unexpected client error response.");

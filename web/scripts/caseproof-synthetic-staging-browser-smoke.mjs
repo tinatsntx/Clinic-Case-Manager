@@ -39,6 +39,8 @@ const REVIEW_CHECKPOINT_LABELS = [
   "route draft",
   "human review"
 ];
+const SYNTHETIC_TRIAL_EVALUATION_STORAGE_KEY_PREFIX =
+  "clinic-case-manager-caseproof-synthetic-trial-evaluation-run-v1";
 const SELF_GUIDED_EVALUATION_STEPS = [
   [
     1,
@@ -88,6 +90,14 @@ const SELF_GUIDED_EVALUATION_STEPS = [
     "Continue to Trial Readout",
     "CaseProof trial readout section"
   ]
+];
+const SELF_GUIDED_EVALUATION_NEXT_STEP_IDS = [
+  "trial_evaluation",
+  "evaluation_scorecard",
+  "review_worksheet",
+  "self_guided_review",
+  "review_to_readout_handoff",
+  null
 ];
 const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /favicon.ico",
@@ -194,13 +204,13 @@ export function buildCaseProofBrowserSmokePlan(
       "three-packet manual-handoff rehearsal and follow-up marker",
       "synthetic workspace Trial Readout",
       "persisted report-back readout synthesis and follow-up action",
-      "session-only all-clear self-guided evaluation",
+      "browser-resumable all-clear self-guided evaluation",
       "owner-reviewed internal manual-code invitation lifecycle",
       "distinct synthetic operator participant join and full persisted trial at 320px",
       "participant owner-control boundary at 320px",
       "same-actor viewer all-clear evaluation at 320px",
       "same-actor viewer read-only handoff rehearsal state",
-      "evaluation progress semantics and no-side-effect proof",
+      "evaluation checkpoint isolation, reload resume, progress semantics, and no-network-side-effect proof",
       "review staging and status navigation",
       "owner reset removes the participant workspace",
       "mobile operator actor-scoped workbench",
@@ -496,6 +506,50 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
     localStorage: Object.fromEntries(Object.entries(localStorage)),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
+  let checkpointStorageKey = null;
+  const assertCheckpoint = async (expectedActiveStepId, expectedStatus = "in_progress") => {
+    const candidates = await page.evaluate(
+      ({ prefix, previous, knownKey }) =>
+        Object.entries(window.localStorage)
+          .filter(([key]) => key.startsWith(prefix))
+          .filter(([key, value]) => key === knownKey || previous[key] !== value),
+      {
+        prefix: SYNTHETIC_TRIAL_EVALUATION_STORAGE_KEY_PREFIX,
+        previous: storageBeforeRun.localStorage,
+        knownKey: checkpointStorageKey
+      }
+    );
+    assert.equal(candidates.length, 1, "Evaluation did not own exactly one scoped browser checkpoint.");
+    const [storageKey, serialized] = candidates[0];
+    checkpointStorageKey ??= storageKey;
+    assert.equal(storageKey, checkpointStorageKey, "Evaluation changed browser checkpoint scope.");
+    const record = JSON.parse(serialized);
+    assert.deepEqual(
+      Object.keys(record).sort(),
+      ["activeStepId", "savedAt", "schemaVersion", "scope", "status"],
+      "Evaluation checkpoint fields changed."
+    );
+    assert.deepEqual(
+      Object.keys(record.scope ?? {}).sort(),
+      ["actorKey", "workspaceId"],
+      "Evaluation checkpoint scope fields changed."
+    );
+    assert.equal(record.schemaVersion, 1);
+    assert.equal(record.status, expectedStatus);
+    assert.equal(record.activeStepId, expectedActiveStepId);
+    assert.equal(typeof record.scope.actorKey, "string");
+    assert.ok(record.scope.actorKey.length > 0 && record.scope.actorKey.length <= 256);
+    assert.match(
+      record.scope.workspaceId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
+    );
+    assert.equal(new Date(record.savedAt).toISOString(), record.savedAt);
+    assert.doesNotMatch(
+      serialized,
+      /patient|clinic|recipient|invitee|email|contact|attachment|ocr|base64|blob|token|secret|password|upload|download|\bsend\b|openai|prompt|response|answer|note|decision|approval/iu,
+      "Evaluation checkpoint contained a prohibited field or value."
+    );
+  };
   page.on("request", recordMutation);
   try {
     stage.value = `saved all-clear trial readiness continuation ${viewportLabel}`;
@@ -508,12 +562,10 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
       name: "CaseProof trial readiness questions",
       exact: true
     });
-    await runNavigationOnlyAction(
-      page,
-      continuation,
-      readinessQuestions,
-      `Start self-guided evaluation ${viewportLabel}`
-    );
+    await (await waitForEnabled(continuation)).click();
+    await waitForVisible(readinessQuestions);
+    await waitForFocused(readinessQuestions);
+    await assertCheckpoint("readiness_questions");
 
     for (const [
       step,
@@ -548,6 +600,26 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
       await waitForVisible(target);
       await waitForFocused(target);
       await assertNoHorizontalOverflow(page, target);
+      const nextStepId = SELF_GUIDED_EVALUATION_NEXT_STEP_IDS[step - 1];
+      await assertCheckpoint(nextStepId, nextStepId === null ? "complete" : "in_progress");
+
+      if (step === 2) {
+        stage.value = `self-guided evaluation reload resume ${viewportLabel}`;
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+        await openCaseProof(page, stage);
+        const reloadedTrialEntry = page.getByRole("region", { name: "CaseProof demo start", exact: true });
+        await waitForVisible(
+          reloadedTrialEntry.getByRole("heading", { name: "Resume self-guided evaluation", exact: true })
+        );
+        await waitForVisible(
+          reloadedTrialEntry.getByRole("button", {
+            name: "Continue Trial Evaluation Scorecard",
+            exact: true
+          })
+        );
+        await assertCheckpoint("evaluation_scorecard");
+      }
     }
 
     const completedReadout = page.getByRole("region", {
@@ -566,11 +638,30 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
     const navigator = page.getByRole("region", { name: "CaseProof module sections", exact: true });
     await navigator.getByRole("button", { name: "Trial Readiness Questions", exact: true }).click();
     await waitForFocused(readinessQuestions);
+    stage.value = `completed self-guided evaluation reload ${viewportLabel}`;
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    await openCaseProof(page, stage);
+    const reloadedTrialEntry = page.getByRole("region", { name: "CaseProof demo start", exact: true });
+    await waitForVisible(
+      reloadedTrialEntry.getByRole("heading", { name: "Open your Trial Readout", exact: true })
+    );
+    await assertCheckpoint(null, "complete");
+    const reloadedReadout = page.getByRole("region", {
+      name: "CaseProof trial readout section",
+      exact: true
+    });
     await runNavigationOnlyAction(
       page,
-      trialEntry.getByRole("button", { name: "Open Trial Readout", exact: true }),
-      completedReadout,
+      reloadedTrialEntry.getByRole("button", { name: "Open Trial Readout", exact: true }),
+      reloadedReadout,
       `Open completed Trial Readout ${viewportLabel}`
+    );
+    await waitForVisible(
+      reloadedReadout.getByText(
+        "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser.",
+        { exact: true }
+      )
     );
   } finally {
     page.off("request", recordMutation);
@@ -587,7 +678,19 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
     historyStateBeforeRun,
     "Self-guided evaluation changed browser history."
   );
-  assert.deepEqual(storageAfterRun, storageBeforeRun, "Self-guided evaluation changed browser storage.");
+  assert.deepEqual(
+    storageAfterRun.sessionStorage,
+    storageBeforeRun.sessionStorage,
+    "Self-guided evaluation changed session storage."
+  );
+  assert.ok(checkpointStorageKey, "Self-guided evaluation did not create a scoped browser checkpoint.");
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(storageAfterRun.localStorage).filter(([key]) => key !== checkpointStorageKey)
+    ),
+    storageBeforeRun.localStorage,
+    "Self-guided evaluation changed browser storage outside its scoped checkpoint."
+  );
 }
 
 async function openCaseProof(page, stage) {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
+import { CASEPROOF_SYNTHETIC_TRIAL_EVALUATION_RUN_STORAGE_KEY_PREFIX } from "../domain/caseProofSyntheticTrialEvaluationRunStore";
 import { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
 import { CaseProofPage } from "../pages/CaseProofPage";
 import type {
@@ -442,7 +443,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(runtime).queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument();
     expect(
       within(runtime).getByText(
-        "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; any browser-local demo draft was left unchanged."
+        "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; the scoped evaluation checkpoint was cleared and any browser-local demo draft was left unchanged."
       )
     ).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
@@ -4535,6 +4536,197 @@ describe("CaseProof synthetic trial workbench page", () => {
     );
     expect(screen.queryByText(/Self-guided evaluation \| Step/u)).not.toBeInTheDocument();
     expect(screen.queryByText("Self-guided evaluation complete")).not.toBeInTheDocument();
+  });
+
+  it("resumes the scoped self-guided evaluation after reload and clears it with workspace reset", async () => {
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(
+          activeWorkspace.workspaceId,
+          [
+            "review-demo-workflow",
+            "inspect-packet-readiness",
+            "review-closed-actions",
+            "identify-next-safe-action"
+          ],
+          4
+        )
+      }),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({
+          1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          2: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
+          3: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
+        })
+      ),
+      getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(
+        handoffRehearsalRecords([
+          "rehearsal_recorded",
+          "rehearsal_recorded",
+          "rehearsal_recorded"
+        ])
+      ),
+      getCaseProofSyntheticTrialReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        reportBack: reportBack(
+          {
+            workflowClarity: "clear",
+            packetEvidenceClarity: "clear",
+            missingInformationClarity: "clear",
+            routeOwnerClarity: "clear",
+            trialReadoutClarity: "clear"
+          },
+          1
+        )
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined)
+    };
+    const evaluationStorageKeys = () =>
+      Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)).filter(
+        (key): key is string =>
+          typeof key === "string" &&
+          key.startsWith(CASEPROOF_SYNTHETIC_TRIAL_EVALUATION_RUN_STORAGE_KEY_PREFIX)
+      );
+
+    const firstVisit = renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: false,
+      persistenceEnabled: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+    const firstEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    fireEvent.click(
+      await within(firstEntry).findByRole("button", { name: "Start self-guided evaluation" })
+    );
+    const readinessHandoff = screen.getByRole("region", {
+      name: "Trial Readiness Questions to evaluation handoff"
+    });
+    fireEvent.click(
+      within(readinessHandoff).getByRole("button", { name: "Continue to Trial Evaluation" })
+    );
+    const evaluationHandoff = screen.getByRole("region", {
+      name: "Trial Evaluation to scorecard handoff"
+    });
+    fireEvent.click(
+      within(evaluationHandoff).getByRole("button", {
+        name: "Continue to Trial Evaluation Scorecard"
+      })
+    );
+    expect(evaluationStorageKeys()).toHaveLength(1);
+    firstVisit.unmount();
+
+    const resumedVisit = renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: false,
+      persistenceEnabled: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+    const resumedEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      await within(resumedEntry).findByRole("heading", { name: "Resume self-guided evaluation" })
+    ).toBeInTheDocument();
+    expect(
+      within(resumedEntry).getByText(
+        "Return to the exact browser-saved evaluation step for this verified actor and workspace."
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(resumedEntry).getByRole("button", { name: "Continue Trial Evaluation Scorecard" })
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "CaseProof trial evaluation scorecard section" })).toHaveFocus()
+    );
+    const synthesis = screen.getByRole("region", { name: "Saved trial report-back synthesis" });
+    expect(
+      within(synthesis).getByRole("button", { name: "Resume Trial Evaluation Scorecard" })
+    ).toBeEnabled();
+    expect(
+      within(synthesis).getByText(
+        "This browser remembers only the synthetic evaluation step for the verified actor and workspace."
+      )
+    ).toBeInTheDocument();
+    resumedVisit.unmount();
+
+    const otherActorVisit = renderCaseProofPage({
+      trialWorkspaceClient,
+      trialWorkspaceActorKey: "other-synthetic-evaluator",
+      canManageTrialWorkspace: false,
+      persistenceEnabled: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+    const otherActorEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      await within(otherActorEntry).findByRole("button", { name: "Start self-guided evaluation" })
+    ).toBeEnabled();
+    expect(within(otherActorEntry).queryByText("Resume self-guided evaluation")).not.toBeInTheDocument();
+    otherActorVisit.unmount();
+
+    const completionVisit = renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: false,
+      persistenceEnabled: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+    const completionEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    fireEvent.click(
+      await within(completionEntry).findByRole("button", {
+        name: "Continue Trial Evaluation Scorecard"
+      })
+    );
+    for (const [regionName, buttonName] of [
+      ["Trial Evaluation Scorecard to worksheet handoff", "Continue to Trial Review Worksheet"],
+      ["Trial Review Worksheet to self-guided review handoff", "Continue to Self-Guided Review"],
+      ["Self-Guided Review to readout handoff", "Continue to Review-To-Readout Handoff"],
+      ["Review-To-Readout Handoff to Trial Readout", "Continue to Trial Readout"]
+    ] as const) {
+      fireEvent.click(
+        within(screen.getByRole("region", { name: regionName })).getByRole("button", {
+          name: buttonName
+        })
+      );
+    }
+    completionVisit.unmount();
+
+    const completedReload = renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      persistenceEnabled: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+    const completedEntry = screen.getByRole("region", { name: "CaseProof demo start" });
+    expect(
+      await within(completedEntry).findByRole("heading", { name: "Open your Trial Readout" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(completedEntry).getByRole("button", { name: "Open Trial Readout" }));
+    const readout = screen.getByRole("region", { name: "CaseProof trial readout section" });
+    await waitFor(() => expect(readout).toHaveFocus());
+    expect(
+      within(readout).getByText(
+        "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser."
+      )
+    ).toBeInTheDocument();
+
+    const runtime = screen.getByLabelText("Synthetic workspace runtime");
+    fireEvent.click(within(runtime).getByRole("button", { name: "Reset workspace" }));
+    await waitFor(() =>
+      expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).toHaveBeenCalledWith(
+        activeWorkspace.workspaceId
+      )
+    );
+    expect(evaluationStorageKeys()).toHaveLength(0);
+    expect(
+      within(runtime).getByText(
+        "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; the scoped evaluation checkpoint was cleared and any browser-local demo draft was left unchanged."
+      )
+    ).toBeInTheDocument();
+    completedReload.unmount();
   });
 
   it("keeps the handoff loader and Report-Back closed until the exact lab route is verified", async () => {

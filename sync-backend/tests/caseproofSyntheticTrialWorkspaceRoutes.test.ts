@@ -7,6 +7,7 @@ import type { CaseProofSyntheticTrialWorkspaceStore } from "../src/platform/case
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const invitationId = "22222222-2222-4222-8222-222222222222";
+const replacementInvitationId = "44444444-4444-4444-8444-444444444444";
 const actorId = "actor-from-auth";
 const endpoint = "/v1/caseproof/synthetic-trial-workspace";
 const invitationEndpoint = `${endpoint}/invitation`;
@@ -218,6 +219,17 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   invitationRevokeResult: NonNullable<
     Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["revokeInvitationForOwnerActor"]>>>
   > = { status: "revoked" };
+  invitationReplaceResult: NonNullable<
+    Awaited<
+      ReturnType<
+        NonNullable<CaseProofSyntheticTrialWorkspaceStore["replacePendingInvitationForOwnerActor"]>
+      >
+    >
+  > = {
+    status: "replaced",
+    invitation: invitationRecord({ invitationId: replacementInvitationId }) as never,
+    claimCode
+  };
   invitationAcceptResult: NonNullable<
     Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["acceptInvitationForActor"]>>>
   > = {
@@ -310,6 +322,11 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   async revokeInvitationForOwnerActor(actorId: string, expectedInvitationId: string) {
     this.calls.push({ method: "revoke-invitation", actorId, expectedInvitationId });
     return this.invitationRevokeResult;
+  }
+
+  async replacePendingInvitationForOwnerActor(actorId: string, expectedInvitationId: string) {
+    this.calls.push({ method: "replace-invitation", actorId, expectedInvitationId });
+    return this.invitationReplaceResult;
   }
 
   async acceptInvitationForActor(actorId: string, acceptedClaimCode: string) {
@@ -592,6 +609,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
       }),
       snapshotRecord({ reportBackState: "ready", reportBack: reportBackRecord() }),
       readySnapshotRecord({ reportBackState: "locked", reportBack: null }),
+      readySnapshotRecord({ reportBack: reportBackRecord({ revision: 0 }) }),
       snapshotRecord({
         handoffRehearsals: [
           handoffRehearsalRecord(1, { followUpRequired: true }),
@@ -735,6 +753,45 @@ describe("CaseProof synthetic trial workspace routes", () => {
         expectedRevision: 2
       }
     ]);
+  });
+
+  it("rejects contradictory revision-zero report-back results from reads and saves", async () => {
+    const contradictory = reportBackRecord({ revision: 0 });
+
+    const readStore = new FakeStore();
+    readStore.reportBackLookupResult = { status: "ready", reportBack: contradictory };
+    const readApp = buildRouteApp(readStore);
+    apps.push(readApp);
+    const read = await readApp.inject({
+      method: "GET",
+      url: reportBackEndpoint,
+      headers: authHeaders("operator")
+    });
+    expect(read.statusCode).toBe(409);
+    expect(read.json()).toEqual({ error: "conflict" });
+
+    const saveStore = new FakeStore();
+    saveStore.reportBackSaveResult = { status: "saved", reportBack: contradictory };
+    const saveApp = buildRouteApp(saveStore);
+    apps.push(saveApp);
+    const saved = await saveApp.inject({
+      method: "PUT",
+      url: reportBackEndpoint,
+      headers: {
+        ...authHeaders("operator"),
+        "content-type": "application/json",
+        "if-match": `"${workspaceId}:0"`
+      },
+      payload: {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "clear",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "clear",
+        trialReadoutClarity: "clear"
+      }
+    });
+    expect(saved.statusCode).toBe(409);
+    expect(saved.json()).toEqual({ error: "conflict" });
   });
 
   it("returns only the owner-visible participant status and bounded report-back", async () => {
@@ -1259,6 +1316,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
       { method: "GET" as const, url: invitationEndpoint },
       { method: "POST" as const, url: invitationEndpoint, headers: { "if-match": `"${workspaceId}"` } },
       { method: "DELETE" as const, url: invitationEndpoint, headers: { "if-match": `"${invitationId}"` } },
+      { method: "PUT" as const, url: invitationEndpoint, headers: { "if-match": `"${invitationId}"` } },
       {
         method: "POST" as const,
         url: acceptInvitationEndpoint,
@@ -1303,7 +1361,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(noInvitation.json()).toEqual({ invitation: null });
   });
 
-  it("creates and revokes owner invitations only through strict If-Match preconditions", async () => {
+  it("creates, atomically replaces, and revokes owner invitations through strict If-Match preconditions", async () => {
     const store = new FakeStore();
     const app = buildRouteApp(store);
     apps.push(app);
@@ -1316,6 +1374,21 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(created.statusCode).toBe(201);
     expect(created.json()).toEqual({ invitation: invitationRecord(), claimCode });
 
+    const replaced = await app.inject({
+      method: "PUT",
+      url: invitationEndpoint,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${invitationId}"`,
+        "x-caseproof-actor-id": "spoofed-header"
+      }
+    });
+    expect(replaced.statusCode).toBe(200);
+    expect(replaced.json()).toEqual({
+      invitation: invitationRecord({ invitationId: replacementInvitationId }),
+      claimCode
+    });
+
     const revoked = await app.inject({
       method: "DELETE",
       url: invitationEndpoint,
@@ -1325,6 +1398,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(revoked.body).toBe("");
     expect(store.calls).toEqual([
       { method: "create-invitation", actorId, expectedWorkspaceId: workspaceId },
+      { method: "replace-invitation", actorId, expectedInvitationId: invitationId },
       { method: "revoke-invitation", actorId, expectedInvitationId: invitationId }
     ]);
 
@@ -1342,6 +1416,18 @@ describe("CaseProof synthetic trial workspace routes", () => {
         method: "DELETE" as const,
         url: invitationEndpoint,
         headers: { ...authHeaders("operator"), "if-match": `W/"${invitationId}"` }
+      },
+      { method: "PUT" as const, url: invitationEndpoint, headers: authHeaders("viewer") },
+      {
+        method: "PUT" as const,
+        url: invitationEndpoint,
+        headers: { ...authHeaders("operator"), "content-type": "application/json", "if-match": `"${invitationId}"` },
+        payload: JSON.stringify({ invitationId })
+      },
+      {
+        method: "PUT" as const,
+        url: invitationEndpoint,
+        headers: { ...authHeaders("operator"), "if-match": invitationId }
       }
     ]) {
       const isolatedStore = new FakeStore();
@@ -1351,12 +1437,53 @@ describe("CaseProof synthetic trial workspace routes", () => {
       expect(response.statusCode).toBe(
         request.headers["x-dev-role"] === "viewer"
           ? 403
-          : request.method === "DELETE" || request.method === "POST"
+          : request.method === "DELETE" || request.method === "POST" || request.method === "PUT"
             ? 400
             : 400
       );
       expect(isolatedStore.calls).toEqual([]);
     }
+  });
+
+  it("maps atomic invitation replacement failures without widening the response", async () => {
+    for (const [result, statusCode, body] of [
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [{ status: "stale" }, 412, { error: "precondition_failed" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [{ status: "unavailable" }, 503, { error: "synthetic_trial_invitation_store_unavailable" }]
+    ] as const) {
+      const store = new FakeStore();
+      store.invitationReplaceResult = result;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: invitationEndpoint,
+        headers: { ...authHeaders("operator"), "if-match": `"${invitationId}"` }
+      });
+      expect(response.statusCode).toBe(statusCode);
+      expect(response.json()).toEqual(body);
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(store.calls).toEqual([
+        { method: "replace-invitation", actorId, expectedInvitationId: invitationId }
+      ]);
+    }
+
+    const malformedStore = new FakeStore();
+    malformedStore.invitationReplaceResult = {
+      status: "replaced",
+      invitation: invitationRecord({ workspaceId: "not-a-workspace" }) as never,
+      claimCode
+    };
+    const malformedApp = buildRouteApp(malformedStore);
+    apps.push(malformedApp);
+    const malformed = await malformedApp.inject({
+      method: "PUT",
+      url: invitationEndpoint,
+      headers: { ...authHeaders("operator"), "if-match": `"${invitationId}"` }
+    });
+    expect(malformed.statusCode).toBe(409);
+    expect(malformed.json()).toEqual({ error: "conflict" });
   });
 
   it("accepts only exact claim-code bodies and returns the operator workspace", async () => {

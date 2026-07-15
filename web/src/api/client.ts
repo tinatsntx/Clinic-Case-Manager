@@ -89,6 +89,9 @@ export interface ApiClient {
     workspaceId: string
   ): Promise<{ invitation: CaseProofSyntheticTrialInvitation; claimCode: string }>;
   revokeCaseProofSyntheticTrialInvitation?(invitationId: string): Promise<void>;
+  replaceCaseProofSyntheticTrialInvitation?(
+    invitationId: string
+  ): Promise<{ invitation: CaseProofSyntheticTrialInvitation; claimCode: string }>;
   acceptCaseProofSyntheticTrialInvitation?(claimCode: string): Promise<{
     available: boolean;
     workspace: CaseProofSyntheticTrialWorkspace | null;
@@ -1401,6 +1404,41 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         method: "DELETE",
         headers: { "If-Match": `"${invitationId}"` }
       });
+    },
+    replaceCaseProofSyntheticTrialInvitation: async (invitationId) => {
+      if (!isUuid(invitationId)) {
+        throw new Error("Invalid synthetic trial invitation id");
+      }
+      const response = await request<{ invitation: unknown; claimCode: unknown }>(
+        "/v1/caseproof/synthetic-trial-workspace/invitation",
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${invitationId}"` }
+        }
+      );
+      if (
+        typeof response !== "object" ||
+        response === null ||
+        Array.isArray(response) ||
+        Object.keys(response).length !== 2 ||
+        !Object.prototype.hasOwnProperty.call(response, "invitation") ||
+        !Object.prototype.hasOwnProperty.call(response, "claimCode") ||
+        !syntheticTrialClaimCodePattern.test(String(response.claimCode))
+      ) {
+        throw new Error("Malformed synthetic trial invitation response");
+      }
+      const invitation = parseCaseProofSyntheticTrialInvitation(response.invitation);
+      if (
+        invitation.invitationId === invitationId ||
+        invitation.status !== "pending" ||
+        invitation.acceptedAt !== null
+      ) {
+        throw new Error("Malformed synthetic trial invitation response");
+      }
+      return {
+        invitation,
+        claimCode: response.claimCode as string
+      };
     },
     acceptCaseProofSyntheticTrialInvitation: async (claimCode) => {
       if (!syntheticTrialClaimCodePattern.test(claimCode)) {

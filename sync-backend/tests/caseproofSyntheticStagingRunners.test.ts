@@ -66,7 +66,9 @@ const smokeOnboarding = new Map<SmokeRole, {
   completedStepIds: string[];
   revision: number;
 }>();
-const smokeClaimCode = `CPTRIAL-${"A".repeat(24)}`;
+const initialSmokeClaimCode = `CPTRIAL-${"A".repeat(24)}`;
+const replacementSmokeClaimCode = `CPTRIAL-${"B".repeat(24)}`;
+let smokeClaimCode = initialSmokeClaimCode;
 const smokeInvitation = {
   invitationId: "33333333-3333-4333-8333-333333333333",
   workspaceId: smokeWorkspaceIds.operator,
@@ -626,13 +628,25 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       if (smokeInvitation.status === "pending" || smokeInvitation.status === "accepted") {
         return Promise.resolve(json({ error: "conflict" }, { status: 409 }));
       }
+      smokeInvitation.invitationId = "33333333-3333-4333-8333-333333333333";
+      smokeClaimCode = initialSmokeClaimCode;
       smokeInvitation.status = "pending";
       smokeInvitation.acceptedAt = null;
       return Promise.resolve(json({ invitation: { ...smokeInvitation }, claimCode: smokeClaimCode }, { status: 201 }));
     }
+    if (init.method === "PUT") {
+      const expected = new Headers(init.headers).get("if-match");
+      if (smokeInvitation.status !== "pending" || expected !== `"${smokeInvitation.invitationId}"`) {
+        return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+      }
+      smokeInvitation.invitationId = "77777777-7777-4777-8777-777777777777";
+      smokeInvitation.createdAt = "2026-07-12T12:02:00.000Z";
+      smokeClaimCode = replacementSmokeClaimCode;
+      return Promise.resolve(json({ invitation: { ...smokeInvitation }, claimCode: smokeClaimCode }));
+    }
     if (init.method === "DELETE") {
-      const expected = new Headers(init.headers).get("if-match")?.replaceAll('"', "");
-      if (smokeInvitation.status !== "pending" || expected !== smokeInvitation.invitationId) {
+      const expected = new Headers(init.headers).get("if-match");
+      if (smokeInvitation.status !== "pending" || expected !== `"${smokeInvitation.invitationId}"`) {
         return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
       }
       smokeInvitation.status = "revoked";

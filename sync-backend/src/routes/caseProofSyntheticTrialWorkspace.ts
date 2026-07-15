@@ -514,7 +514,8 @@ function minimizeReportBack(reportBack: unknown): MinimizedSyntheticTrialReportB
     !values.every((value) => typeof value === "string" && REPORT_BACK_CHOICES.has(value)) ||
     typeof candidate.revision !== "number" ||
     !Number.isSafeInteger(candidate.revision) ||
-    candidate.revision < 0
+    candidate.revision < 0 ||
+    (candidate.revision === 0 && values.some((value) => value !== "unanswered"))
   ) {
     return null;
   }
@@ -1014,6 +1015,32 @@ function sendInvitationRevokeResult(
     return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
   }
   return reply.code(409).send({ error: "conflict" });
+}
+
+function sendInvitationReplaceResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<CaseProofSyntheticTrialWorkspaceStore["replacePendingInvitationForOwnerActor"]>
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const invitation = minimizeInvitation(result.invitation);
+  return invitation && CLAIM_CODE_PATTERN.test(result.claimCode)
+    ? reply.send({ invitation, claimCode: result.claimCode })
+    : reply.code(409).send({ error: "conflict" });
 }
 
 function sendInvitationAcceptResult(
@@ -1779,6 +1806,38 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
       return sendInvitationRevokeResult(
         reply,
         await store.revokeInvitationForOwnerActor(request.actor!.id, expectedId)
+      );
+    }
+  );
+
+  app.put(
+    INVITATION_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (!config.caseProofSyntheticTrialWorkspaceEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const expectedId = expectedInvitationId(request);
+      if (expectedId === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expectedId === undefined) {
+        return invalidRequest(reply);
+      }
+      if (!store?.replacePendingInvitationForOwnerActor) {
+        return reply.code(503).send({ error: "synthetic_trial_invitation_store_unavailable" });
+      }
+      return sendInvitationReplaceResult(
+        reply,
+        await store.replacePendingInvitationForOwnerActor(request.actor!.id, expectedId)
       );
     }
   );

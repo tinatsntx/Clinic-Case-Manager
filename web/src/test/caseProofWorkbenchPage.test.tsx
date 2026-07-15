@@ -47,6 +47,7 @@ type TrialWorkspaceClient = Pick<
       | "getCaseProofSyntheticTrialHandoffRehearsals"
       | "saveCaseProofSyntheticTrialHandoffRehearsal"
       | "revokeCaseProofSyntheticTrialInvitation"
+      | "replaceCaseProofSyntheticTrialInvitation"
     >
   >;
 
@@ -648,18 +649,30 @@ describe("CaseProof synthetic trial workbench page", () => {
   });
 
   it("keeps hidden claim-code replacement closed until the atomic snapshot is verified", async () => {
+    const resetWorkspace = vi.fn();
+    const prepareInvitePreview = vi.fn().mockResolvedValue({
+      available: true,
+      workspaceId: activeWorkspace.workspaceId,
+      preview: invitePreviewContract
+    });
+    const saveOnboarding = vi.fn();
     const revokeInvitation = vi.fn();
     const createInvitation = vi.fn();
+    const replaceInvitation = vi.fn();
     const trialWorkspaceClient: TrialWorkspaceClient = {
       ...snapshotTrialWorkspaceClient({
         snapshotRead: vi.fn().mockResolvedValue({ available: false, snapshot: null })
       }),
+      resetCaseProofSyntheticTrialWorkspace: resetWorkspace,
       getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
         available: true,
         invitation: pendingTrialInvitation
       }),
+      getCaseProofSyntheticTrialInvitePreview: prepareInvitePreview,
+      saveCaseProofSyntheticTrialOnboardingProgress: saveOnboarding,
       revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
-      createCaseProofSyntheticTrialInvitation: createInvitation
+      createCaseProofSyntheticTrialInvitation: createInvitation,
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
     };
 
     renderCaseProofPage({
@@ -673,7 +686,16 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       await within(trialEntry).findByRole("button", { name: "Verified trial state unavailable" })
     ).toBeDisabled();
-    expect(within(trialEntry).queryByRole("button", { name: "Replace hidden code" })).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText("Synthetic workspace runtime")).getByRole("button", { name: "Reset workspace" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reference" }));
+    const handoff = screen.getByRole("region", { name: "Internal synthetic claim handoff" });
+    expect(within(handoff).getByRole("button", { name: "Prepare owner review" })).toBeDisabled();
+    const claimManagement = screen.getByLabelText("Internal claim code management");
+    expect(within(claimManagement).getByRole("button", { name: "Replace hidden code" })).toBeDisabled();
+    const gettingStarted = screen.getByRole("region", { name: "CaseProof getting started checklist" });
+    within(gettingStarted)
+      .getAllByRole("checkbox")
+      .forEach((checkbox) => expect(checkbox).toBeDisabled());
     const stages = within(trialEntry).getByRole("list", { name: "CaseProof trial progress" });
     expect(within(stages).getByText("Invite / Join").closest("li")).toHaveAttribute(
       "aria-current",
@@ -681,6 +703,139 @@ describe("CaseProof synthetic trial workbench page", () => {
     );
     expect(revokeInvitation).not.toHaveBeenCalled();
     expect(createInvitation).not.toHaveBeenCalled();
+    expect(replaceInvitation).not.toHaveBeenCalled();
+    expect(prepareInvitePreview).not.toHaveBeenCalled();
+    expect(saveOnboarding).not.toHaveBeenCalled();
+    expect(resetWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("hides a revealed claim code as soon as the active workspace snapshot loses verification", async () => {
+    const replacementClaimCode = `CPTRIAL-${"V".repeat(24)}`;
+    const replacementInvitation: CaseProofSyntheticTrialInvitation = {
+      ...pendingTrialInvitation,
+      invitationId: "77777777-7777-4777-8777-777777777777",
+      createdAt: "2026-07-13T16:20:00.000Z"
+    };
+    const getSnapshot = vi
+      .fn()
+      .mockResolvedValueOnce({
+        available: true,
+        snapshot: trialWorkspaceSnapshot({ participantStatus: "claim_pending" })
+      })
+      .mockResolvedValue({ available: false, snapshot: null });
+    const savedOnboarding = onboardingProgress(
+      activeWorkspace.workspaceId,
+      ["review-demo-workflow"],
+      1
+    );
+    const replaceInvitation = vi.fn().mockResolvedValue({
+      invitation: replacementInvitation,
+      claimCode: replacementClaimCode
+    });
+    const saveOnboarding = vi.fn().mockResolvedValue(savedOnboarding);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      ...snapshotTrialWorkspaceClient({ snapshotRead: getSnapshot }),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: pendingTrialInvitation
+      }),
+      createCaseProofSyntheticTrialInvitation: vi.fn(),
+      revokeCaseProofSyntheticTrialInvitation: vi.fn(),
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation,
+      saveCaseProofSyntheticTrialOnboardingProgress: saveOnboarding
+    };
+
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(await within(trialEntry).findByText("Verified synthetic workspace")).toBeInTheDocument();
+    fireEvent.click(within(trialEntry).getByRole("button", { name: "Replace hidden code" }));
+    await waitFor(() => expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId));
+    fireEvent.click(screen.getByRole("button", { name: "Reference" }));
+    const claimManagement = screen.getByLabelText("Internal claim code management");
+    expect(await within(claimManagement).findByText(replacementClaimCode)).toBeInTheDocument();
+    expect(within(claimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
+
+    const gettingStarted = screen.getByRole("region", { name: "CaseProof getting started checklist" });
+    fireEvent.click(
+      within(gettingStarted).getByRole("checkbox", { name: "Review synthetic demo workflow" })
+    );
+    await waitFor(() => expect(saveOnboarding).toHaveBeenCalled());
+    await waitFor(() => expect(getSnapshot.mock.calls.length).toBeGreaterThan(1));
+    await waitFor(() => expect(within(claimManagement).queryByText(replacementClaimCode)).not.toBeInTheDocument());
+    expect(within(claimManagement).queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("discards an in-flight replacement when the same workspace snapshot loses verification", async () => {
+    const replacementClaimCode = `CPTRIAL-${"W".repeat(24)}`;
+    const replacementInvitation: CaseProofSyntheticTrialInvitation = {
+      ...pendingTrialInvitation,
+      invitationId: "88888888-8888-4888-8888-888888888888",
+      createdAt: "2026-07-13T16:25:00.000Z"
+    };
+    type ReplaceInvitationResult = Awaited<
+      ReturnType<NonNullable<ApiClient["replaceCaseProofSyntheticTrialInvitation"]>>
+    >;
+    let resolveReplacement: ((result: ReplaceInvitationResult) => void) | null = null;
+    const replaceInvitation = vi.fn(
+      () =>
+        new Promise<ReplaceInvitationResult>((resolve) => {
+          resolveReplacement = resolve;
+        })
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      ...snapshotTrialWorkspaceClient({
+        snapshotRead: vi.fn().mockResolvedValue({
+          available: true,
+          snapshot: trialWorkspaceSnapshot({ participantStatus: "claim_pending" })
+        })
+      }),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: pendingTrialInvitation
+      }),
+      createCaseProofSyntheticTrialInvitation: vi.fn(),
+      revokeCaseProofSyntheticTrialInvitation: vi.fn(),
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
+    };
+    const view = renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(await within(trialEntry).findByText("Verified synthetic workspace")).toBeInTheDocument();
+    fireEvent.click(within(trialEntry).getByRole("button", { name: "Replace hidden code" }));
+    await waitFor(() => expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId));
+
+    view.rerender(
+      caseProofPage({
+        referenceView: false,
+        trialWorkspaceClient,
+        canManageTrialWorkspace: true,
+        runtimePosture: handoffEnabledRuntimePosture,
+        syntheticTrialLabRouteError: true
+      })
+    );
+    expect(
+      await within(trialEntry).findByRole("button", { name: "Verified trial state could not be loaded" })
+    ).toBeDisabled();
+    await act(async () => {
+      resolveReplacement?.({ invitation: replacementInvitation, claimCode: replacementClaimCode });
+    });
+
+    expect(screen.queryByText(replacementClaimCode)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
   });
 
   it("ignores a stale snapshot response after the signed-in actor changes", async () => {
@@ -1431,6 +1586,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(await within(claimManagement).findByText(claimCode)).toBeInTheDocument();
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialInvitation).toHaveBeenCalledWith(activeWorkspace.workspaceId);
     expect(within(claimManagement).getByText("Pending handoff")).toBeInTheDocument();
+    expect(within(claimManagement).getByText("7 days from creation")).toBeInTheDocument();
     expect(within(claimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
 
     fireEvent.click(within(claimManagement).getByRole("button", { name: "Copy claim code" }));
@@ -1576,11 +1732,11 @@ describe("CaseProof synthetic trial workbench page", () => {
       .mockResolvedValueOnce({ available: true, invitation: pendingTrialInvitation });
     const createInvitation = vi
       .fn()
-      .mockResolvedValueOnce({
+      .mockResolvedValue({
         invitation: pendingTrialInvitation,
         claimCode
-      })
-      .mockResolvedValueOnce({
+      });
+    const replaceInvitation = vi.fn().mockResolvedValue({
         invitation: replacementInvitation,
         claimCode: replacementClaimCode
       });
@@ -1597,7 +1753,8 @@ describe("CaseProof synthetic trial workbench page", () => {
         preview: invitePreviewContract
       }),
       createCaseProofSyntheticTrialInvitation: createInvitation,
-      revokeCaseProofSyntheticTrialInvitation: revokeInvitation
+      revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
     };
     const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
     const simulation = screen.getByRole("region", { name: "Internal synthetic claim handoff" });
@@ -1639,7 +1796,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(reloadedClaimManagement).queryByRole("button", { name: "Revoke pending code" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Trial" }));
     fireEvent.click(within(reloadedTrialHome).getByRole("button", { name: "Replace hidden code" }));
-    await waitFor(() => expect(createInvitation).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId));
     fireEvent.click(screen.getByRole("button", { name: "Reference" }));
 
     expect(await within(reloadedClaimManagement).findByText(replacementClaimCode)).toBeInTheDocument();
@@ -1647,24 +1804,24 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(reloadedClaimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
     expect(within(reloadedClaimManagement).getByRole("button", { name: "Revoke pending code" })).toBeInTheDocument();
     expect(within(reloadedClaimManagement).queryByRole("button", { name: "Replace hidden code" })).not.toBeInTheDocument();
-    expect(revokeInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId);
-    expect(createInvitation).toHaveBeenLastCalledWith(activeWorkspace.workspaceId);
-    expect(revokeInvitation.mock.invocationCallOrder[0]).toBeLessThan(createInvitation.mock.invocationCallOrder[1]);
+    expect(revokeInvitation).not.toHaveBeenCalled();
+    expect(createInvitation).toHaveBeenCalledTimes(1);
     expect(
       await within(screen.getByRole("region", { name: "Internal synthetic claim handoff" })).findByText(
-        "Replacement internal claim code created. Copy it now; a reload keeps only the pending status."
+        "Replacement internal claim code created. The previous code was revoked only when this replacement succeeded."
       )
     ).toBeInTheDocument();
     expect(getInvitation).toHaveBeenCalledTimes(2);
   });
 
-  it("does not create a replacement when hidden-code revocation fails", async () => {
+  it("keeps the pending claim code active when atomic replacement fails", async () => {
     const getInvitation = vi
       .fn()
       .mockResolvedValueOnce({ available: true, invitation: pendingTrialInvitation })
       .mockResolvedValueOnce({ available: true, invitation: pendingTrialInvitation });
     const createInvitation = vi.fn();
-    const revokeInvitation = vi.fn().mockRejectedValue(new Error("revoke failed"));
+    const revokeInvitation = vi.fn();
+    const replaceInvitation = vi.fn().mockRejectedValue(new Error("replacement failed"));
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
@@ -1672,7 +1829,8 @@ describe("CaseProof synthetic trial workbench page", () => {
       resetCaseProofSyntheticTrialWorkspace: vi.fn(),
       getCaseProofSyntheticTrialInvitation: getInvitation,
       createCaseProofSyntheticTrialInvitation: createInvitation,
-      revokeCaseProofSyntheticTrialInvitation: revokeInvitation
+      revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
     };
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
@@ -1680,13 +1838,14 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(within(claimManagement).getByRole("button", { name: "Replace hidden code" }));
 
     await waitFor(() => expect(getInvitation).toHaveBeenCalledTimes(2));
-    expect(revokeInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId);
+    expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId);
+    expect(revokeInvitation).not.toHaveBeenCalled();
     expect(createInvitation).not.toHaveBeenCalled();
     expect(within(claimManagement).getByText("Hidden after reload")).toBeInTheDocument();
     expect(within(claimManagement).getByRole("button", { name: "Replace hidden code" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The hidden code could not be replaced. Authoritative invitation status is being refreshed before another action is allowed."
+        "The hidden code could not be replaced. The previous pending code remains active while authoritative status is refreshed."
       )
     ).toBeInTheDocument();
   });
@@ -1697,7 +1856,8 @@ describe("CaseProof synthetic trial workbench page", () => {
       .mockResolvedValueOnce({ available: true, invitation: pendingTrialInvitation })
       .mockResolvedValueOnce({ available: true, invitation: acceptedTrialInvitation });
     const createInvitation = vi.fn();
-    const revokeInvitation = vi.fn().mockRejectedValue(new Error("invitation already accepted"));
+    const revokeInvitation = vi.fn();
+    const replaceInvitation = vi.fn().mockRejectedValue(new Error("invitation already accepted"));
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
@@ -1705,7 +1865,8 @@ describe("CaseProof synthetic trial workbench page", () => {
       resetCaseProofSyntheticTrialWorkspace: vi.fn(),
       getCaseProofSyntheticTrialInvitation: getInvitation,
       createCaseProofSyntheticTrialInvitation: createInvitation,
-      revokeCaseProofSyntheticTrialInvitation: revokeInvitation
+      revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
     };
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
@@ -1713,21 +1874,33 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(within(claimManagement).getByRole("button", { name: "Replace hidden code" }));
 
     await waitFor(() => expect(getInvitation).toHaveBeenCalledTimes(2));
+    expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId);
+    expect(revokeInvitation).not.toHaveBeenCalled();
     expect(createInvitation).not.toHaveBeenCalled();
     expect(await within(claimManagement).findByText("Participant joined")).toBeInTheDocument();
     expect(within(claimManagement).queryByRole("button", { name: "Replace hidden code" })).not.toBeInTheDocument();
     expect(within(claimManagement).queryByRole("button", { name: "Revoke pending code" })).not.toBeInTheDocument();
   });
 
-  it("does not create a replacement after the signed-in actor changes during revocation", async () => {
-    let resolveRevoke: (() => void) | null = null;
-    const revokeInvitation = vi.fn(
+  it("discards an atomic replacement after the signed-in actor changes", async () => {
+    const replacementClaimCode = `CPTRIAL-${"R".repeat(24)}`;
+    const replacementInvitation: CaseProofSyntheticTrialInvitation = {
+      ...pendingTrialInvitation,
+      invitationId: "44444444-4444-4444-8444-444444444444",
+      createdAt: "2026-07-13T16:15:00.000Z"
+    };
+    type ReplaceInvitationResult = Awaited<
+      ReturnType<NonNullable<ApiClient["replaceCaseProofSyntheticTrialInvitation"]>>
+    >;
+    let resolveReplace: ((result: ReplaceInvitationResult) => void) | null = null;
+    const replaceInvitation = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
-          resolveRevoke = resolve;
+        new Promise<ReplaceInvitationResult>((resolve) => {
+          resolveReplace = resolve;
         })
     );
     const createInvitation = vi.fn();
+    const revokeInvitation = vi.fn();
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
@@ -1738,13 +1911,14 @@ describe("CaseProof synthetic trial workbench page", () => {
         invitation: pendingTrialInvitation
       }),
       createCaseProofSyntheticTrialInvitation: createInvitation,
-      revokeCaseProofSyntheticTrialInvitation: revokeInvitation
+      revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
     };
     const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
     const claimManagement = await screen.findByLabelText("Internal claim code management");
     fireEvent.click(within(claimManagement).getByRole("button", { name: "Replace hidden code" }));
-    await waitFor(() => expect(revokeInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId));
+    await waitFor(() => expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId));
 
     view.rerender(
       caseProofPage({
@@ -1754,30 +1928,33 @@ describe("CaseProof synthetic trial workbench page", () => {
       })
     );
     await act(async () => {
-      resolveRevoke?.();
+      resolveReplace?.({ invitation: replacementInvitation, claimCode: replacementClaimCode });
     });
 
+    expect(revokeInvitation).not.toHaveBeenCalled();
     expect(createInvitation).not.toHaveBeenCalled();
-    expect(screen.queryByText(/^CPTRIAL-/)).not.toBeInTheDocument();
+    expect(screen.queryByText(replacementClaimCode)).not.toBeInTheDocument();
   });
 
-  it("discards replacement creation after the signed-in actor changes", async () => {
+  it("keeps the pending invitation visible while atomic replacement is in flight", async () => {
     const replacementClaimCode = `CPTRIAL-${"S".repeat(24)}`;
     const replacementInvitation: CaseProofSyntheticTrialInvitation = {
       ...pendingTrialInvitation,
       invitationId: "44444444-4444-4444-8444-444444444444",
       createdAt: "2026-07-13T16:15:00.000Z"
     };
-    type CreateInvitationResult = Awaited<
-      ReturnType<NonNullable<ApiClient["createCaseProofSyntheticTrialInvitation"]>>
+    type ReplaceInvitationResult = Awaited<
+      ReturnType<NonNullable<ApiClient["replaceCaseProofSyntheticTrialInvitation"]>>
     >;
-    let resolveCreate: ((result: CreateInvitationResult) => void) | null = null;
-    const createInvitation = vi.fn(
+    let resolveReplace: ((result: ReplaceInvitationResult) => void) | null = null;
+    const replaceInvitation = vi.fn(
       () =>
-        new Promise<CreateInvitationResult>((resolve) => {
-          resolveCreate = resolve;
+        new Promise<ReplaceInvitationResult>((resolve) => {
+          resolveReplace = resolve;
         })
     );
+    const createInvitation = vi.fn();
+    const revokeInvitation = vi.fn();
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
@@ -1788,36 +1965,43 @@ describe("CaseProof synthetic trial workbench page", () => {
         invitation: pendingTrialInvitation
       }),
       createCaseProofSyntheticTrialInvitation: createInvitation,
-      revokeCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue(undefined)
+      revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
     };
-    const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
     const claimManagement = await screen.findByLabelText("Internal claim code management");
     fireEvent.click(within(claimManagement).getByRole("button", { name: "Replace hidden code" }));
-    await waitFor(() => expect(createInvitation).toHaveBeenCalledWith(activeWorkspace.workspaceId));
+    await waitFor(() => expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId));
+    expect(within(claimManagement).getByText("Pending handoff")).toBeInTheDocument();
+    expect(within(claimManagement).getByText("Hidden after reload")).toBeInTheDocument();
+    expect(within(claimManagement).queryByText(replacementClaimCode)).not.toBeInTheDocument();
+    expect(revokeInvitation).not.toHaveBeenCalled();
+    expect(createInvitation).not.toHaveBeenCalled();
 
-    view.rerender(
-      caseProofPage({
-        trialWorkspaceClient,
-        trialWorkspaceActorKey: "different-synthetic-operator",
-        canManageTrialWorkspace: true
-      })
-    );
     await act(async () => {
-      resolveCreate?.({ invitation: replacementInvitation, claimCode: replacementClaimCode });
+      resolveReplace?.({ invitation: replacementInvitation, claimCode: replacementClaimCode });
     });
 
-    expect(screen.queryByText(replacementClaimCode)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
+    expect(await within(claimManagement).findByText(replacementClaimCode)).toBeInTheDocument();
+    expect(within(claimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
   });
 
-  it("fails closed when replacement creation fails after revocation", async () => {
+  it("fails closed when atomic replacement returns a mismatched workspace", async () => {
     const getInvitation = vi
       .fn()
       .mockResolvedValueOnce({ available: true, invitation: pendingTrialInvitation })
-      .mockResolvedValueOnce({ available: true, invitation: null });
-    const createInvitation = vi.fn().mockRejectedValue(new Error("create failed"));
-    const revokeInvitation = vi.fn().mockResolvedValue(undefined);
+      .mockResolvedValueOnce({ available: true, invitation: pendingTrialInvitation });
+    const createInvitation = vi.fn();
+    const revokeInvitation = vi.fn();
+    const replaceInvitation = vi.fn().mockResolvedValue({
+      invitation: {
+        ...pendingTrialInvitation,
+        invitationId: "55555555-5555-4555-8555-555555555555",
+        workspaceId: "66666666-6666-4666-8666-666666666666"
+      },
+      claimCode: `CPTRIAL-${"T".repeat(24)}`
+    });
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: activeWorkspace }),
       getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
@@ -1830,7 +2014,8 @@ describe("CaseProof synthetic trial workbench page", () => {
         preview: invitePreviewContract
       }),
       createCaseProofSyntheticTrialInvitation: createInvitation,
-      revokeCaseProofSyntheticTrialInvitation: revokeInvitation
+      revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
+      replaceCaseProofSyntheticTrialInvitation: replaceInvitation
     };
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
@@ -1838,20 +2023,16 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(within(claimManagement).getByRole("button", { name: "Replace hidden code" }));
 
     await waitFor(() => expect(getInvitation).toHaveBeenCalledTimes(2));
-    expect(revokeInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId);
-    expect(createInvitation).toHaveBeenCalledWith(activeWorkspace.workspaceId);
+    expect(replaceInvitation).toHaveBeenCalledWith(pendingTrialInvitation.invitationId);
+    expect(revokeInvitation).not.toHaveBeenCalled();
+    expect(createInvitation).not.toHaveBeenCalled();
     expect(within(claimManagement).queryByText(/^CPTRIAL-/)).not.toBeInTheDocument();
-    expect(within(claimManagement).queryByRole("button", { name: "Replace hidden code" })).not.toBeInTheDocument();
+    expect(within(claimManagement).getByRole("button", { name: "Replace hidden code" })).toBeInTheDocument();
     expect(within(claimManagement).queryByRole("button", { name: "Create claim code" })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        "The hidden code was revoked, but replacement creation could not be verified. Authoritative status is being refreshed; if no code is active, prepare owner review before creating a new code."
+        "The hidden code could not be replaced. The previous pending code remains active while authoritative status is refreshed."
       )
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("region", { name: "Internal synthetic claim handoff" })).getByRole("button", {
-        name: "Prepare owner review"
-      })
     ).toBeInTheDocument();
   });
 

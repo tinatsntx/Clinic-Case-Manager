@@ -7,6 +7,7 @@ import {
 import {
   CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT,
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
+  CASEPROOF_SYNTHETIC_TRIAL_INVITATION_CLAIM_TTL_DAYS,
   CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
@@ -26,6 +27,7 @@ import type {
   CaseProofSyntheticTrialInvitationCreateResult,
   CaseProofSyntheticTrialInvitationLookupResult,
   CaseProofSyntheticTrialInvitationRecord,
+  CaseProofSyntheticTrialInvitationReplaceResult,
   CaseProofSyntheticTrialInvitationRevokeResult,
   CaseProofSyntheticTrialInvitationStatus,
   CaseProofSyntheticTrialOnboardingProgress,
@@ -885,6 +887,111 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }, invitationRevokeResult("unavailable"));
   }
 
+  async replacePendingInvitationForOwnerActor(
+    actorId: string,
+    expectedInvitationId: string
+  ): Promise<CaseProofSyntheticTrialInvitationReplaceResult> {
+    if (!isSafeActorId(actorId) || !UUID_PATTERN.test(expectedInvitationId)) {
+      return invitationReplaceResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
+      if (ownerAccess.kind === "ambiguous") {
+        return rollbackTransaction(invitationReplaceResult("ambiguous"));
+      }
+      if (ownerAccess.kind === "none" || ownerAccess.kind === "role_mismatch") {
+        return rollbackTransaction(invitationReplaceResult("not_found"));
+      }
+
+      const invitationRows = (
+        await transactionClient.query(ownerInvitationSelectSql(), [ownerAccess.workspace.workspaceId])
+      ).rows;
+      const existingInvitation = mapOwnerInvitationRows(
+        invitationRows,
+        ownerAccess.workspace.workspaceId
+      );
+      if (existingInvitation === "ambiguous") {
+        return rollbackTransaction(invitationReplaceResult("ambiguous"));
+      }
+      if (existingInvitation === null) {
+        return rollbackTransaction(invitationReplaceResult("not_found"));
+      }
+      if (
+        existingInvitation.invitationId !== expectedInvitationId ||
+        existingInvitation.status !== "pending"
+      ) {
+        return rollbackTransaction(invitationReplaceResult("stale"));
+      }
+
+      const membershipSet = mapWorkspaceResetMembershipRows(
+        (
+          await transactionClient.query(workspaceActiveSyntheticMembershipsSql(), [
+            ownerAccess.workspace.workspaceId
+          ])
+        ).rows,
+        ownerAccess.workspace.workspaceId
+      );
+      if (membershipSet === null) {
+        return rollbackTransaction(invitationReplaceResult("ambiguous"));
+      }
+      const memberships = [...membershipSet.byId.values()];
+      const owners = memberships.filter((membership) => membership.role === "owner");
+      const operators = memberships.filter((membership) => membership.role === "operator");
+      if (
+        owners.length !== 1 ||
+        owners[0]?.userId !== actorId ||
+        operators.length !== 0 ||
+        invitationRows[0]?.created_by_user_id !== actorId
+      ) {
+        return rollbackTransaction(invitationReplaceResult("ambiguous"));
+      }
+
+      const claimCode =
+        this.options.generateInvitationClaimCode?.() ?? generateSyntheticTrialInvitationClaimCode();
+      if (!INVITATION_CLAIM_CODE_PATTERN.test(claimCode)) {
+        return rollbackTransaction(invitationReplaceResult("ambiguous"));
+      }
+
+      const revoked = await transactionClient.query(
+        `UPDATE caseproof_synthetic_trial_invitations
+         SET invitation_status = 'revoked',
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1
+           AND workspace_id = $2
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+           AND invitation_status = 'pending'
+           AND created_by_user_id = $3
+           AND accepted_by_user_id IS NULL
+           AND accepted_at IS NULL
+         RETURNING id`,
+        [expectedInvitationId, ownerAccess.workspace.workspaceId, actorId]
+      );
+      if (revoked.rows.length !== 1 || revoked.rows[0]?.id !== expectedInvitationId) {
+        return rollbackTransaction(invitationReplaceResult("stale"));
+      }
+
+      const inserted = mapInsertedInvitationRows(
+        (
+          await transactionClient.query(invitationInsertSql(), [
+            randomUUID(),
+            ownerAccess.workspace.workspaceId,
+            hashInvitationClaimCode(claimCode),
+            actorId
+          ])
+        ).rows,
+        ownerAccess.workspace.workspaceId
+      );
+      return inserted === null
+        ? rollbackTransaction(invitationReplaceResult("ambiguous"))
+        : commitTransaction(invitationReplaceResult("replaced", inserted, claimCode));
+    }, invitationReplaceResult("unavailable"));
+  }
+
   async acceptInvitationForActor(
     actorId: string,
     claimCode: string
@@ -962,6 +1069,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
            AND account_kind = 'demo'
            AND synthetic = TRUE
            AND invitation_status = 'pending'
+           AND created_at > CURRENT_TIMESTAMP - INTERVAL '${CASEPROOF_SYNTHETIC_TRIAL_INVITATION_CLAIM_TTL_DAYS} days'
            AND accepted_by_user_id IS NULL
            AND accepted_at IS NULL
          RETURNING ${INVITATION_COLUMNS}`,
@@ -2393,6 +2501,7 @@ function pendingInvitationClaimLookupSql(): string {
             AND invitation.account_kind = 'demo'
             AND invitation.synthetic = TRUE
             AND invitation.invitation_status = 'pending'
+            AND invitation.created_at > CURRENT_TIMESTAMP - INTERVAL '${CASEPROOF_SYNTHETIC_TRIAL_INVITATION_CLAIM_TTL_DAYS} days'
             AND invitation.participant_role = 'operator'
             AND invitation.delivery = 'manual_code_only'
             AND invitation.public_link = 'disabled'
@@ -3547,7 +3656,10 @@ function mapReportBackRow(
     routeOwnerClarity: row.route_owner_clarity,
     trialReadoutClarity: row.trial_readout_clarity
   });
-  return choices === null ? null : reportBack(workspaceId, choices, row.revision);
+  return choices === null ||
+    (row.revision === 0 && Object.values(choices).some((choice) => choice !== "unanswered"))
+    ? null
+    : reportBack(workspaceId, choices, row.revision);
 }
 
 function canonicalReportBackChoices(
@@ -4554,6 +4666,32 @@ function invitationRevokeResult(
   status: CaseProofSyntheticTrialInvitationRevokeResult["status"]
 ): CaseProofSyntheticTrialInvitationRevokeResult {
   return Object.freeze({ status });
+}
+
+function invitationReplaceResult(
+  status: CaseProofSyntheticTrialInvitationReplaceResult["status"],
+  currentInvitation?: CaseProofSyntheticTrialInvitationRecord,
+  claimCode?: string
+): CaseProofSyntheticTrialInvitationReplaceResult {
+  if (status === "replaced" && currentInvitation !== undefined && claimCode !== undefined) {
+    return Object.freeze({
+      status,
+      invitation: invitation(
+        currentInvitation.invitationId,
+        currentInvitation.workspaceId,
+        currentInvitation.status,
+        currentInvitation.createdAt,
+        currentInvitation.acceptedAt
+      ),
+      claimCode
+    });
+  }
+  return Object.freeze({
+    status:
+      status === "not_found" || status === "stale" || status === "unavailable"
+        ? status
+        : "ambiguous"
+  });
 }
 
 function invitationAcceptResult(

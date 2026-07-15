@@ -171,6 +171,7 @@ const ALLOWED_BROWSER_MUTATIONS = new Set([
   "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress",
   "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
   "POST /v1/caseproof/synthetic-trial-workspace/invitation",
+  "PUT /v1/caseproof/synthetic-trial-workspace/invitation",
   "DELETE /v1/caseproof/synthetic-trial-workspace/invitation",
   "POST /v1/caseproof/synthetic-trial-invitations/accept"
 ]);
@@ -1306,6 +1307,7 @@ async function assertSyntheticWorkspaceTrialReadout(
 async function runOperatorJourney(page, stage) {
   let workspaceActive = false;
   let preserveWorkspaceForViewer = false;
+  let createdWorkspaceId = null;
   try {
     stage.value = "operator sign-in";
     await signIn(page, "operator");
@@ -1359,7 +1361,23 @@ async function runOperatorJourney(page, stage) {
       "The manual claim form was visible before the owner selected the join path."
     );
     const create = trialEntry.getByRole("button", { name: "Create synthetic workspace", exact: true });
+    const createWorkspaceResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === "POST" &&
+        url.pathname === "/v1/caseproof/synthetic-trial-workspace"
+      );
+    });
     await (await waitForVisible(create)).click();
+    const createWorkspaceResponse = await createWorkspaceResponsePromise;
+    assert.equal(createWorkspaceResponse.status(), 201, "Synthetic workspace creation did not return Created.");
+    const createWorkspacePayload = await createWorkspaceResponse.json();
+    createdWorkspaceId = createWorkspacePayload?.workspace?.workspaceId;
+    assert.match(
+      createdWorkspaceId,
+      SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN,
+      "Synthetic workspace creation did not return one workspace UUID."
+    );
     workspaceActive = true;
     await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
     await assertCaseProofTrialHome(page, {
@@ -2252,7 +2270,7 @@ async function runOperatorJourney(page, stage) {
     const replacementResponsePromise = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return (
-        response.request().method() === "POST" &&
+        response.request().method() === "PUT" &&
         url.pathname === "/v1/caseproof/synthetic-trial-workspace/invitation"
       );
     });
@@ -2262,14 +2280,14 @@ async function runOperatorJourney(page, stage) {
     )).click();
     stage.value = "owner replacement response";
     const replacementResponse = await replacementResponsePromise;
-    assert.equal(replacementResponse.status(), 201, "Claim-code replacement did not return Created.");
+    assert.equal(replacementResponse.status(), 200, "Atomic claim-code replacement did not return OK.");
     const replacementPayload = await replacementResponse.json();
     const workspaceId = replacementPayload?.invitation?.workspaceId;
     stage.value = "owner replacement workspace binding";
-    assert.match(
+    assert.equal(
       workspaceId,
-      SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN,
-      "Claim-code replacement did not remain bound to one synthetic workspace."
+      createdWorkspaceId,
+      "Claim-code replacement did not remain bound to the originally created synthetic workspace."
     );
     stage.value = "owner replacement code visibility";
     await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
@@ -2277,7 +2295,7 @@ async function runOperatorJourney(page, stage) {
     assert.notEqual(claimCode, originalClaimCode, "Claim-code replacement returned the revoked code.");
     await waitForVisible(
       claimHandoff.getByText(
-        "Replacement internal claim code created. Copy it now; a reload keeps only the pending status.",
+        "Replacement internal claim code created. The previous code was revoked only when this replacement succeeded.",
         { exact: true }
       )
     );
@@ -2286,10 +2304,9 @@ async function runOperatorJourney(page, stage) {
       ownerInvitationMutations,
       [
         "POST /v1/caseproof/synthetic-trial-workspace/invitation",
-        "DELETE /v1/caseproof/synthetic-trial-workspace/invitation",
-        "POST /v1/caseproof/synthetic-trial-workspace/invitation"
+        "PUT /v1/caseproof/synthetic-trial-workspace/invitation"
       ],
-      "Owner claim-code recovery did not revoke before creating exactly one replacement."
+      "Owner claim-code recovery did not use exactly one atomic replacement mutation."
     );
     page.off("request", recordOwnerInvitationMutation);
     stage.value = "owner replacement layout";

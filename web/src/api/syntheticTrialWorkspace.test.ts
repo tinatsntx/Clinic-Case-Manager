@@ -53,6 +53,10 @@ const invitation = {
   createdAt: "2026-07-13T12:00:00.000Z",
   acceptedAt: null
 } as const;
+const replacementInvitation = {
+  ...invitation,
+  invitationId: "44444444-4444-4444-8444-444444444444"
+} as const;
 
 const claimCode = "CPTRIAL-AAAAAAAAAAAAAAAAAAAAAAAA";
 const participantWorkspace = {
@@ -440,10 +444,11 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     });
   });
 
-  it("gets, creates, and revokes the owner invitation with exact envelopes and request guards", async () => {
+  it("gets, creates, atomically replaces, and revokes the owner invitation with exact request guards", async () => {
     fetchMock
       .mockResolvedValueOnce(response(200, { invitation }))
       .mockResolvedValueOnce(response(201, { invitation, claimCode }))
+      .mockResolvedValueOnce(response(200, { invitation: replacementInvitation, claimCode }))
       .mockResolvedValueOnce(response(204, undefined));
 
     await expect(makeClient().getCaseProofSyntheticTrialInvitation!()).resolves.toEqual({
@@ -462,11 +467,39 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     expect(request.body).toBeUndefined();
     expect((request.headers as Headers).get("If-Match")).toBe(`"${workspace.workspaceId}"`);
 
+    await expect(
+      makeClient().replaceCaseProofSyntheticTrialInvitation!(invitation.invitationId)
+    ).resolves.toEqual({ invitation: replacementInvitation, claimCode });
+    expect(fetchMock).toHaveBeenLastCalledWith(invitationPath, expect.objectContaining({ method: "PUT" }));
+    request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBeUndefined();
+    expect((request.headers as Headers).get("If-Match")).toBe(`"${invitation.invitationId}"`);
+
     await expect(makeClient().revokeCaseProofSyntheticTrialInvitation!(invitation.invitationId)).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenLastCalledWith(invitationPath, expect.objectContaining({ method: "DELETE" }));
     request = fetchMock.mock.lastCall?.[1] as RequestInit;
     expect(request.body).toBeUndefined();
     expect((request.headers as Headers).get("If-Match")).toBe(`"${invitation.invitationId}"`);
+  });
+
+  it("fails closed for malformed atomic invitation replacement responses", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { invitation, claimCode }))
+      .mockResolvedValueOnce(
+        response(200, { invitation: replacementInvitation, claimCode: "CPTRIAL-invalid" })
+      )
+      .mockResolvedValueOnce(
+        response(200, { invitation: { ...replacementInvitation, status: "accepted" }, claimCode })
+      )
+      .mockResolvedValueOnce(
+        response(200, { invitation: replacementInvitation, claimCode, extra: true })
+      );
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await expect(
+        makeClient().replaceCaseProofSyntheticTrialInvitation!(invitation.invitationId)
+      ).rejects.toThrow("Malformed synthetic trial invitation response");
+    }
   });
 
   it("accepts an exact claim-code envelope into an operator workspace", async () => {
@@ -542,6 +575,9 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     ).rejects.toThrow("Invalid synthetic trial workspace id");
     await expect(
       makeClient().revokeCaseProofSyntheticTrialInvitation!("not-an-invitation")
+    ).rejects.toThrow("Invalid synthetic trial invitation id");
+    await expect(
+      makeClient().replaceCaseProofSyntheticTrialInvitation!("not-an-invitation")
     ).rejects.toThrow("Invalid synthetic trial invitation id");
     await expect(makeClient().acceptCaseProofSyntheticTrialInvitation!("cptrial-aaaaaaaaaaaaaaaaaaaaaaaa")).rejects.toThrow(
       "Invalid synthetic trial claim code"

@@ -12,6 +12,7 @@ const membershipId = "00000000-0000-0000-0000-000000000902";
 const participantMembershipId = "00000000-0000-0000-0000-000000000903";
 const invitationId = "00000000-0000-4000-8000-000000000904";
 const syntheticLabId = "00000000-0000-4000-8000-000000000905";
+const replacementInvitationId = "00000000-0000-4000-8000-000000000906";
 const now = "2026-07-10T12:00:00.000Z";
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
 const onboardingSteps = [
@@ -41,6 +42,7 @@ class QueueingTransactionClient implements CaseProofSyntheticTrialWorkspaceStore
   releaseCount = 0;
   throwOnMembershipUpdate = false;
   throwOnOnboardingMutation = false;
+  throwOnInvitationInsert = false;
   throwOnCommit = false;
 
   constructor(private readonly queuedRows: Record<string, unknown>[][] = []) {}
@@ -55,6 +57,12 @@ class QueueingTransactionClient implements CaseProofSyntheticTrialWorkspaceStore
       /(?:INSERT\s+INTO|UPDATE)\s+caseproof_synthetic_trial_onboarding_progress/iu.test(text)
     ) {
       throw new Error("synthetic onboarding progress mutation failure");
+    }
+    if (
+      this.throwOnInvitationInsert &&
+      /INSERT\s+INTO\s+caseproof_synthetic_trial_invitations/iu.test(text)
+    ) {
+      throw new Error("synthetic invitation insert failure");
     }
     if (this.throwOnCommit && /^COMMIT$/iu.test(text.trim())) {
       throw new Error("synthetic transaction commit failure");
@@ -504,6 +512,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "listCaseSummariesForActor",
       "listHandoffRehearsalsForActor",
       "listReviewProgressForActor",
+      "replacePendingInvitationForOwnerActor",
       "resetForActor",
       "revokeInvitationForOwnerActor",
       "saveHandoffRehearsalForActor",
@@ -948,7 +957,131 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(revokePool.queries[4].values).toEqual([invitationId, workspaceId]);
   });
 
-  it("rejects a revoked invitation claim code before provisioning participant membership", async () => {
+  it("atomically replaces one pending owner invitation without passing the raw claim code to SQL", async () => {
+    const pool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [invitationRow()],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ id: invitationId }],
+      [invitationRow({ id: replacementInvitationId })],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      generateInvitationClaimCode: () => claimCode,
+      caseSummariesEnabled: true
+    });
+
+    await expect(
+      store.replacePendingInvitationForOwnerActor(actorId, invitationId)
+    ).resolves.toEqual({
+      status: "replaced",
+      claimCode,
+      invitation: {
+        invitationId: replacementInvitationId,
+        workspaceId,
+        status: "pending",
+        participantRole: "operator",
+        delivery: "manual_code_only",
+        publicLink: "disabled",
+        createdAt: now,
+        acceptedAt: null
+      }
+    });
+    expect(pool.queries.flatMap((query) => query.values ?? [])).not.toContain(claimCode);
+    expect(normalizedSql(pool.queries[5].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_invitations"
+    );
+    expect(pool.queries[5].values).toEqual([invitationId, workspaceId, actorId]);
+    expect(normalizedSql(pool.queries[6].text)).toContain(
+      "INSERT INTO caseproof_synthetic_trial_invitations"
+    );
+    expect(String(pool.queries[6].values?.[2] ?? "")).toMatch(/^[0-9a-f]{64}$/iu);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("rolls back the old invitation when atomic replacement insertion fails", async () => {
+    const pool = new ConnectedQueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [invitationRow()],
+      [{ id: membershipId, user_id: actorId, role: "owner" }],
+      [{ id: invitationId }]
+    ]);
+    pool.transactionClient.throwOnInvitationInsert = true;
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      generateInvitationClaimCode: () => claimCode,
+      caseSummariesEnabled: true
+    });
+
+    await expect(
+      store.replacePendingInvitationForOwnerActor(actorId, invitationId)
+    ).resolves.toEqual({ status: "unavailable" });
+    expect(
+      pool.transactionClient.queries.some((query) =>
+        /UPDATE\s+caseproof_synthetic_trial_invitations/iu.test(query.text)
+      )
+    ).toBe(true);
+    expect(normalizedSql(pool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+    expect(
+      pool.transactionClient.queries.some((query) => normalizedSql(query.text) === "COMMIT")
+    ).toBe(false);
+    expect(pool.transactionClient.releaseCount).toBe(1);
+  });
+
+  it("keeps atomic replacement closed for stale, malformed, or participant-active state", async () => {
+    const stalePool = new QueueingPool([[], [], [candidateRow()], [invitationRow()], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(stalePool)
+        .replacePendingInvitationForOwnerActor(
+          actorId,
+          replacementInvitationId
+        )
+    ).resolves.toEqual({ status: "stale" });
+    expect(
+      stalePool.queries.some((query) => /UPDATE\s+caseproof_synthetic_trial_invitations/iu.test(query.text))
+    ).toBe(false);
+
+    const malformedPool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [invitationRow({ claim_code_sha256: "invalid" })],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool)
+        .replacePendingInvitationForOwnerActor(actorId, invitationId)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(
+      malformedPool.queries.some((query) => /UPDATE\s+caseproof_synthetic_trial_invitations/iu.test(query.text))
+    ).toBe(false);
+
+    const participantActivePool = new QueueingPool([
+      [],
+      [],
+      [candidateRow()],
+      [invitationRow()],
+      [
+        { id: membershipId, user_id: actorId, role: "owner" },
+        { id: participantMembershipId, user_id: participantActorId, role: "operator" }
+      ],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(participantActivePool, {
+        generateInvitationClaimCode: () => claimCode,
+        caseSummariesEnabled: true
+      }).replacePendingInvitationForOwnerActor(actorId, invitationId)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(
+      participantActivePool.queries.some((query) => /UPDATE\s+caseproof_synthetic_trial_invitations/iu.test(query.text))
+    ).toBe(false);
+  });
+
+  it("rejects a revoked or expired invitation claim code before provisioning participant membership", async () => {
     const revokedClaimPool = new QueueingPool([[], [], [], [], []]);
 
     await expect(
@@ -959,6 +1092,9 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     ).resolves.toEqual({ status: "not_found" });
     expect(normalizedSql(revokedClaimPool.queries[3].text)).toContain(
       "invitation.invitation_status = 'pending'"
+    );
+    expect(normalizedSql(revokedClaimPool.queries[3].text)).toContain(
+      "invitation.created_at > CURRENT_TIMESTAMP - INTERVAL '7 days'"
     );
     expect(
       revokedClaimPool.queries.some((query) => /INSERT INTO caseproof_account_memberships/iu.test(query.text))
@@ -1054,6 +1190,9 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(String(acceptPool.queries[3].values?.[0] ?? "")).toMatch(/^[0-9a-f]{64}$/iu);
     expect(normalizedSql(acceptPool.queries[4].text)).toContain(
       "$1, $2, 'demo', TRUE, $3, 'operator', 'active'"
+    );
+    expect(normalizedSql(acceptPool.queries[5].text)).toContain(
+      "created_at > CURRENT_TIMESTAMP - INTERVAL '7 days'"
     );
 
     const duplicateInvitationPool = new QueueingPool([[], [], [], [pendingInvitationClaimRow(), pendingInvitationClaimRow({ membership_id: participantMembershipId })], []]);
@@ -2424,6 +2563,18 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(prerequisiteSql).toContain("state = 'rehearsal_recorded' AND revision = 2");
     expect(prerequisiteSql).toContain("display_name = 'Synthetic Review Lab'");
     expect(prerequisiteSql).toContain("WHERE workspace_id = $1 AND user_id = $2");
+
+    const contradictoryRevisionZeroPool = new QueueingPool([
+      [candidateRow()],
+      [reportBackHandoffPrerequisitesRow()],
+      [reportBackRow({ revision: 0 })]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        contradictoryRevisionZeroPool,
+        options
+      ).getReportBackForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
     expect(prerequisiteSql).toContain("lab.id = rehearsal.lab_directory_entry_id");
     expect(prerequisiteSql).toContain("lab.exact_manual_route = TRUE");
     expect(prerequisiteSql).toContain(

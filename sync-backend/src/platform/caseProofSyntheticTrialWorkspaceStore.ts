@@ -77,6 +77,7 @@ export const CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES = [
   "accepted",
   "revoked"
 ] as const;
+export const CASEPROOF_SYNTHETIC_TRIAL_INVITATION_CLAIM_TTL_DAYS = 7;
 
 export type CaseProofSyntheticTrialInvitationStatus =
   (typeof CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES)[number];
@@ -112,6 +113,17 @@ export type CaseProofSyntheticTrialInvitationCreateResult =
 
 export type CaseProofSyntheticTrialInvitationRevokeResult =
   | { status: "revoked" }
+  | { status: "not_found" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialInvitationReplaceResult =
+  | {
+      status: "replaced";
+      invitation: CaseProofSyntheticTrialInvitationRecord;
+      claimCode: string;
+    }
   | { status: "not_found" }
   | { status: "stale" }
   | { status: "ambiguous" }
@@ -244,6 +256,7 @@ export interface CaseProofSyntheticTrialReportBack {
   missingInformationClarity: CaseProofSyntheticTrialReportBackChoice;
   routeOwnerClarity: CaseProofSyntheticTrialReportBackChoice;
   trialReadoutClarity: CaseProofSyntheticTrialReportBackChoice;
+  /** Revision zero is the unsaved default and requires all five choices to be unanswered. */
   revision: number;
 }
 
@@ -325,6 +338,10 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     actorId: string,
     expectedInvitationId: string
   ): Promise<CaseProofSyntheticTrialInvitationRevokeResult>;
+  replacePendingInvitationForOwnerActor?(
+    actorId: string,
+    expectedInvitationId: string
+  ): Promise<CaseProofSyntheticTrialInvitationReplaceResult>;
   acceptInvitationForActor?(
     actorId: string,
     claimCode: string

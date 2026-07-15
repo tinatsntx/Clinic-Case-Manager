@@ -51,6 +51,7 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `PATCH ${INVITE_PREVIEW_PATH}`,
   `DELETE ${INVITE_PREVIEW_PATH}`,
   `POST ${INVITATION_PATH}`,
+  `PUT ${INVITATION_PATH}`,
   `POST ${INVITATION_ACCEPT_PATH}`,
   `POST ${LAB_DIRECTORY_PATH}`,
   `PUT ${LAB_DIRECTORY_PATH}`,
@@ -1286,6 +1287,40 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
         !Object.hasOwn(pending.json?.invitation ?? {}, "claimCode"),
       "Pending invitation reload recovered or changed the one-time claim code."
     );
+
+    const originalInvitationId = invitationId;
+    const originalInvitationClaimCode = invitationClaimCode;
+    const replaced = await authenticatedRequest(fetchImpl, plan, operatorToken, INVITATION_PATH, {
+      method: "PUT",
+      headers: { "If-Match": `"${originalInvitationId}"` }
+    });
+    expectStatus(replaced, 200, "Owner atomic invitation replacement");
+    invitationId = requireUuid(
+      replaced.json?.invitation?.invitationId,
+      "Atomic invitation replacement did not return a UUID invitation."
+    );
+    invitationClaimCode = replaced.json?.claimCode;
+    requireCondition(
+      invitationId !== originalInvitationId &&
+        INVITATION_CLAIM_CODE_PATTERN.test(String(invitationClaimCode)) &&
+        invitationClaimCode !== originalInvitationClaimCode &&
+        replaced.json?.invitation?.workspaceId === workspaceId &&
+        replaced.json?.invitation?.status === "pending" &&
+        replaced.json?.invitation?.acceptedAt === null,
+      "Atomic invitation replacement did not swap the pending one-time claim contract."
+    );
+
+    const rejectedOriginal = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      INVITATION_ACCEPT_PATH,
+      {
+        method: "POST",
+        body: JSON.stringify({ claimCode: originalInvitationClaimCode })
+      }
+    );
+    expectStatus(rejectedOriginal, 404, "Replaced invitation claim rejection");
 
     const accepted = await authenticatedRequest(
       fetchImpl,

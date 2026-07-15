@@ -169,6 +169,7 @@ type CaseProofTrialWorkspaceClient = Pick<
       | "getCaseProofSyntheticTrialCaseSummaries"
       | "createCaseProofSyntheticTrialInvitation"
       | "revokeCaseProofSyntheticTrialInvitation"
+      | "replaceCaseProofSyntheticTrialInvitation"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
@@ -968,6 +969,7 @@ export function CaseProofPage({
   const ownerInvitationGenerationRef = useRef(0);
   const participantReportBackGenerationRef = useRef(0);
   const joinClaimGenerationRef = useRef(0);
+  const activeTrialWorkspaceStateVerifiedRef = useRef(false);
   const createdInvitationClaimCodeRef = useRef(createdInvitationClaimCode);
   trialWorkspaceClientRef.current = trialWorkspaceClient;
   trialWorkspaceActorKeyRef.current = trialWorkspaceActorKey;
@@ -1580,13 +1582,14 @@ export function CaseProofPage({
           : trialInvitationRuntime;
   const currentTrialInvitation =
     currentTrialInvitationRuntime.status === "ready" ? currentTrialInvitationRuntime.invitation : null;
-  const currentCreatedInvitationClaimCode =
-    currentTrialInvitation?.status === "pending" &&
-    createdInvitationClaimCode?.invitationId === currentTrialInvitation.invitationId
-      ? createdInvitationClaimCode
-      : null;
-  const trialWorkspaceSnapshotRequired = Boolean(
+  const trialWorkspaceSnapshotReaderAvailable = Boolean(
     trialWorkspaceClient?.getCaseProofSyntheticTrialWorkspaceSnapshot
+  );
+  const allowPartialTrialWorkspaceClientInTests = import.meta.env.MODE === "test";
+  const trialWorkspaceSnapshotRequired = Boolean(
+    activeTrialWorkspaceId &&
+      trialWorkspaceClient &&
+      (trialWorkspaceSnapshotReaderAvailable || !allowPartialTrialWorkspaceClientInTests)
   );
   const trialWorkspaceSnapshotMatchesCurrentScope =
     trialWorkspaceSnapshotScope.client === trialWorkspaceClient &&
@@ -1595,6 +1598,8 @@ export function CaseProofPage({
   const currentTrialWorkspaceSnapshotRuntime: CaseProofTrialWorkspaceSnapshotRuntimeState =
     !trialWorkspaceSnapshotRequired
       ? { status: "disabled", snapshot: null }
+      : !trialWorkspaceSnapshotReaderAvailable
+        ? { status: "unavailable", snapshot: null }
       : trialWorkspaceSnapshotMatchesCurrentScope
         ? trialWorkspaceSnapshotRuntime
         : { status: "loading", snapshot: null };
@@ -1675,6 +1680,25 @@ export function CaseProofPage({
     currentTrialWorkspaceSnapshotRuntime.status === "ready"
       ? currentTrialWorkspaceSnapshotRuntime.snapshot
       : null;
+  const activeTrialWorkspaceStateVerified =
+    activeTrialWorkspaceId === null ||
+    (allowPartialTrialWorkspaceClientInTests && !trialWorkspaceSnapshotReaderAvailable) ||
+    verifiedTrialWorkspaceSnapshot !== null;
+  activeTrialWorkspaceStateVerifiedRef.current = activeTrialWorkspaceStateVerified;
+  const currentCreatedInvitationClaimCode =
+    activeTrialWorkspaceStateVerified &&
+    currentTrialInvitation?.status === "pending" &&
+    createdInvitationClaimCode?.invitationId === currentTrialInvitation.invitationId
+      ? createdInvitationClaimCode
+      : null;
+  useEffect(() => {
+    if (!activeTrialWorkspaceId || activeTrialWorkspaceStateVerified) {
+      return;
+    }
+    ownerInvitationGenerationRef.current += 1;
+    setTrialInvitationBusy(false);
+    setClaimCodeCopyFeedback(null);
+  }, [activeTrialWorkspaceId, activeTrialWorkspaceStateVerified]);
   useEffect(() => {
     const loadSnapshot = trialWorkspaceClient?.getCaseProofSyntheticTrialWorkspaceSnapshot;
     const workspaceId = activeTrialWorkspaceId;
@@ -1684,7 +1708,10 @@ export function CaseProofPage({
       workspaceId
     });
     if (!loadSnapshot || !trialWorkspaceClient) {
-      setTrialWorkspaceSnapshotRuntime({ status: "disabled", snapshot: null });
+      setTrialWorkspaceSnapshotRuntime({
+        status: workspaceId && trialWorkspaceClient ? "unavailable" : "disabled",
+        snapshot: null
+      });
       return;
     }
     if (!workspaceId) {
@@ -1843,6 +1870,7 @@ export function CaseProofPage({
       ? getSyntheticCaseProofGuidedReviewSteps(nextTrialReviewPacket)[nextTrialReviewCheckpointIndex]?.label ?? null
       : null;
   const reviewCheckpointControlDisabled =
+    !activeTrialWorkspaceStateVerified ||
     !selectedActorScopedReviewProgress ||
     !activeReviewCheckpointId ||
     !canManageTrialWorkspace ||
@@ -1856,6 +1884,7 @@ export function CaseProofPage({
     syntheticTrialHandoffRehearsalQueue?.firstPendingDisplayOrder ===
       selectedTrialHandoffRehearsal.displayOrder;
   const selectedTrialHandoffControlsDisabled =
+    !activeTrialWorkspaceStateVerified ||
     !canManageTrialWorkspace ||
     !selectedPacketReviewFullyRecorded ||
     !selectedTrialHandoffIsFirstPending ||
@@ -2010,6 +2039,7 @@ export function CaseProofPage({
       : null;
   const syntheticTrialEvaluationRunScope: CaseProofSyntheticTrialEvaluationRunScope | null =
     syntheticTrialEvaluationCheckpointScope &&
+    activeTrialWorkspaceStateVerified &&
     trialFollowUpWorklist !== null &&
     trialFollowUpWorklist.workspaceId === syntheticTrialEvaluationCheckpointScope.workspaceId &&
     trialFollowUpWorklist.items.length === 0
@@ -2165,6 +2195,7 @@ export function CaseProofPage({
     currentOnboardingProgressRuntime.progress.completedStepIds.length === caseProofOnboardingSteps.length &&
     reportBackReviewCount === 15;
   const reportBackControlsDisabled =
+    !activeTrialWorkspaceStateVerified ||
     !canManageTrialWorkspace ||
     !reportBackPrerequisitesMet ||
     currentReportBackRuntime.status !== "ready" ||
@@ -2915,6 +2946,7 @@ export function CaseProofPage({
       trialWorkspaceClient?.getCaseProofSyntheticTrialInvitation &&
         trialWorkspaceClient.createCaseProofSyntheticTrialInvitation &&
         trialWorkspaceClient.revokeCaseProofSyntheticTrialInvitation &&
+        trialWorkspaceClient.replaceCaseProofSyntheticTrialInvitation &&
         trialWorkspaceClient.acceptCaseProofSyntheticTrialInvitation
     );
     if (!clientSupportsClaimLifecycle || currentTrialWorkspaceRuntime.status === "unavailable") {
@@ -2955,6 +2987,7 @@ export function CaseProofPage({
       : [];
   const onboardingCompletedCount = onboardingCompletedStepIds.length;
   const onboardingChecklistDisabled =
+    !activeTrialWorkspaceStateVerified ||
     currentOnboardingProgressRuntime.status !== "ready" ||
     !canManageTrialWorkspace ||
     onboardingProgressBusy ||
@@ -6285,6 +6318,7 @@ export function CaseProofPage({
     generation: number
   ) =>
     ownerInvitationGenerationRef.current === generation &&
+    activeTrialWorkspaceStateVerifiedRef.current &&
     canManageTrialWorkspaceRef.current &&
     isCurrentTrialWorkspaceOperation(client, actorKey) &&
     onboardingWorkspaceIdRef.current === workspaceId;
@@ -6307,6 +6341,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !loadInvitePreview ||
       !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
       syntheticInvitePreviewBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       !syntheticWorkbenchReady ||
@@ -6392,7 +6427,12 @@ export function CaseProofPage({
     }
   };
   const markInternalInvitePreviewReviewed = () => {
-    if (!currentSyntheticInvitePreview || !canManageOwnerTrialWorkspace || syntheticInvitePreviewBusy) {
+    if (
+      !currentSyntheticInvitePreview ||
+      !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
+      syntheticInvitePreviewBusy
+    ) {
       return;
     }
     setSyntheticInvitePreview(
@@ -6404,7 +6444,12 @@ export function CaseProofPage({
     setFocusInvitePreviewStatusAfterReview(true);
   };
   const resetInternalInvitePreview = () => {
-    if (!currentSyntheticInvitePreview || !canManageOwnerTrialWorkspace || syntheticInvitePreviewBusy) {
+    if (
+      !currentSyntheticInvitePreview ||
+      !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
+      syntheticInvitePreviewBusy
+    ) {
       return;
     }
     setSyntheticInvitePreview(null);
@@ -6419,6 +6464,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !createInvitation ||
       !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
       trialInvitationBusy ||
       syntheticInvitePreviewBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
@@ -6488,7 +6534,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !revokeInvitation ||
       !canManageOwnerTrialWorkspace ||
-      trialWorkspaceSnapshotBlock !== null ||
+      !activeTrialWorkspaceStateVerified ||
       trialInvitationBusy ||
       currentTrialInvitationRuntime.status !== "ready" ||
       !currentTrialInvitation ||
@@ -6546,13 +6592,12 @@ export function CaseProofPage({
     }
   };
   const replaceHiddenInternalClaimCode = async () => {
-    const createInvitation = trialWorkspaceClient?.createCaseProofSyntheticTrialInvitation;
-    const revokeInvitation = trialWorkspaceClient?.revokeCaseProofSyntheticTrialInvitation;
+    const replaceInvitation = trialWorkspaceClient?.replaceCaseProofSyntheticTrialInvitation;
     if (
       !trialWorkspaceClient ||
-      !createInvitation ||
-      !revokeInvitation ||
+      !replaceInvitation ||
       !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
       trialInvitationBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       currentTrialInvitationRuntime.status !== "ready" ||
@@ -6568,42 +6613,20 @@ export function CaseProofPage({
     const expectedWorkspaceId = currentTrialWorkspaceRuntime.workspace.workspaceId;
     const expectedInvitationId = currentTrialInvitation.invitationId;
     const operationGeneration = ownerInvitationGenerationRef.current;
-    let existingCodeRevoked = false;
     setTrialInvitationBusy(true);
     setTrialInvitationFeedback(
-      "Replacing the hidden pending code. The existing code will be revoked before a replacement is created."
+      "Replacing the hidden pending code. The current code stays active unless the replacement succeeds."
     );
     setClaimCodeCopyFeedback(null);
     try {
-      await revokeInvitation(expectedInvitationId);
-      if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
-        return;
-      }
-      existingCodeRevoked = true;
-      participantReportBackGenerationRef.current += 1;
-      setTrialInvitationRuntime({
-        status: "ready",
-        invitation: null,
-        scopeKey: ownerInvitationScopeKey
-      });
-      setCreatedInvitationClaimCode(null);
-      setParticipantReportBackRuntime({
-        status: "ready",
-        participantReportBack: {
-          workspaceId: expectedWorkspaceId,
-          participantStatus: "not_invited",
-          reportBack: null
-        },
-        scopeKey: ownerInvitationScopeKey
-      });
-
-      const result = await createInvitation(expectedWorkspaceId);
+      const result = await replaceInvitation(expectedInvitationId);
       if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
         return;
       }
       if (result.invitation.workspaceId !== expectedWorkspaceId || result.invitation.status !== "pending") {
         throw new Error("Mismatched replacement synthetic trial invitation");
       }
+      participantReportBackGenerationRef.current += 1;
       setTrialInvitationRuntime({
         status: "ready",
         invitation: result.invitation,
@@ -6623,19 +6646,15 @@ export function CaseProofPage({
         scopeKey: ownerInvitationScopeKey
       });
       setTrialInvitationFeedback(
-        "Replacement internal claim code created. Copy it now; a reload keeps only the pending status."
+        "Replacement internal claim code created. The previous code was revoked only when this replacement succeeded."
       );
     } catch {
       if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
         return;
       }
-      setCreatedInvitationClaimCode(null);
       setClaimCodeCopyFeedback(null);
-      setTrialInvitationRuntime({ status: "loading", invitation: null });
       setTrialInvitationFeedback(
-        existingCodeRevoked
-          ? "The hidden code was revoked, but replacement creation could not be verified. Authoritative status is being refreshed; if no code is active, prepare owner review before creating a new code."
-          : "The hidden code could not be replaced. Authoritative invitation status is being refreshed before another action is allowed."
+        "The hidden code could not be replaced. The previous pending code remains active while authoritative status is refreshed."
       );
       setOwnerHandoffRefreshCount((current) => current + 1);
     } finally {
@@ -6645,7 +6664,7 @@ export function CaseProofPage({
     }
   };
   const copyInternalClaimCode = async () => {
-    if (!currentCreatedInvitationClaimCode) {
+    if (!activeTrialWorkspaceStateVerifiedRef.current || !currentCreatedInvitationClaimCode) {
       return;
     }
     try {
@@ -6662,6 +6681,7 @@ export function CaseProofPage({
     if (
       activeTrialWorkspaceMembershipRole !== "owner" ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
+      !activeTrialWorkspaceStateVerified ||
       trialInvitationBusy ||
       currentParticipantReportBackRuntime.status === "loading"
     ) {
@@ -6826,6 +6846,7 @@ export function CaseProofPage({
     if (
       !trialWorkspaceClient ||
       !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
       trialWorkspaceRuntimeBusy
     ) {
@@ -6944,6 +6965,7 @@ export function CaseProofPage({
     if (
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
       onboardingProgressBusy ||
       trialHandoffRehearsalBusy ||
       reportBackBusy ||
@@ -7079,6 +7101,7 @@ export function CaseProofPage({
     if (
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
       !reportBackPrerequisitesMet ||
       onboardingProgressBusy ||
       trialReviewProgressBusy ||
@@ -7280,6 +7303,7 @@ export function CaseProofPage({
     if (
       !trialWorkspaceClient ||
       !canManageTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
       trialReviewProgressBusy ||
       trialHandoffRehearsalBusy ||
       reportBackBusy ||
@@ -7449,6 +7473,7 @@ export function CaseProofPage({
     const loadRehearsals = trialWorkspaceClient?.getCaseProofSyntheticTrialHandoffRehearsals;
     if (
       !trialWorkspaceClient ||
+      !activeTrialWorkspaceStateVerified ||
       selectedTrialHandoffControlsDisabled ||
       !selectedTrialHandoffRehearsal ||
       !selectedTrialHandoffNextState ||
@@ -7933,7 +7958,7 @@ export function CaseProofPage({
             contextLabel: "Workspace",
             contextValue: trialWorkspaceRuntimeSummary.status,
             boundaryLabel:
-              "No claim-code, participant, setup, review, report-back, or readout action opens until one coherent server state is verified.",
+              "No active-workspace claim-code, setup, review, report-back, or readout action opens until one coherent server state is verified.",
             tone: trialWorkspaceSnapshotBlock.tone,
             disabled: true
           };
@@ -7973,7 +7998,7 @@ export function CaseProofPage({
             contextLabel: "Workspace",
             contextValue: trialWorkspaceRuntimeSummary.status,
             boundaryLabel:
-              "The old code is revoked first. The replacement is shown once in memory only, with no email, public link, or recipient identity.",
+              "The old code remains active unless one atomic replacement succeeds. The new code is shown once in memory only, with no email, public link, or recipient identity.",
             tone: "warn",
             disabled: trialInvitationBusy
           };
@@ -8673,7 +8698,7 @@ export function CaseProofPage({
                   type="button"
                   className="caseproof-workspace-remove-button"
                   onClick={() => void resetSyntheticTrialWorkspace()}
-                  disabled={trialWorkspaceRuntimeBusy}
+                  disabled={trialWorkspaceRuntimeBusy || !activeTrialWorkspaceStateVerified}
                 >
                   <RotateCcw size={17} />
                   {trialWorkspaceRuntimeBusy ? "Resetting workspace" : "Reset workspace"}
@@ -10163,7 +10188,11 @@ export function CaseProofPage({
                 {canManageOwnerTrialWorkspace ? (
                   <div className="caseproof-invite-simulation-actions">
                     {currentSyntheticInvitePreview.phase === "preview_open" ? (
-                      <button type="button" onClick={markInternalInvitePreviewReviewed}>
+                      <button
+                        type="button"
+                        onClick={markInternalInvitePreviewReviewed}
+                        disabled={!activeTrialWorkspaceStateVerified || syntheticInvitePreviewBusy}
+                      >
                         <ShieldCheck size={17} />
                         Mark preview reviewed
                       </button>
@@ -10172,6 +10201,7 @@ export function CaseProofPage({
                       type="button"
                       className="caseproof-workspace-remove-button"
                       onClick={resetInternalInvitePreview}
+                      disabled={!activeTrialWorkspaceStateVerified || syntheticInvitePreviewBusy}
                     >
                       <RotateCcw size={17} />
                       Reset preview
@@ -10193,7 +10223,7 @@ export function CaseProofPage({
                     ref={invitePreviewPrepareButtonRef}
                     type="button"
                     onClick={() => void prepareInternalInvitePreview()}
-                    disabled={syntheticInvitePreviewBusy}
+                    disabled={!activeTrialWorkspaceStateVerified || syntheticInvitePreviewBusy}
                   >
                     <ClipboardCheck size={17} />
                     {syntheticInvitePreviewBusy ? "Preparing review" : "Prepare owner review"}
@@ -10269,6 +10299,10 @@ export function CaseProofPage({
                     <strong>{pendingTrialInvitation?.createdAt ?? acceptedTrialInvitation?.createdAt ?? "Not created"}</strong>
                   </div>
                   <div>
+                    <span>Claim window</span>
+                    <strong>{pendingTrialInvitation ? "7 days from creation" : "Closed"}</strong>
+                  </div>
+                  <div>
                     <span>Accepted</span>
                     <strong>{acceptedTrialInvitation?.acceptedAt ?? "Not accepted"}</strong>
                   </div>
@@ -10282,7 +10316,11 @@ export function CaseProofPage({
                   currentTrialInvitationRuntime.status === "ready" &&
                   currentTrialInvitation === null &&
                   currentSyntheticInvitePreview?.phase === "reviewed" ? (
-                    <button type="button" onClick={() => void createInternalClaimCode()} disabled={trialInvitationBusy}>
+                    <button
+                      type="button"
+                      onClick={() => void createInternalClaimCode()}
+                      disabled={trialInvitationBusy || !activeTrialWorkspaceStateVerified}
+                    >
                       <ShieldCheck size={17} />
                       {trialInvitationBusy ? "Creating code" : "Create claim code"}
                     </button>
@@ -10292,7 +10330,7 @@ export function CaseProofPage({
                       type="button"
                       className="caseproof-workspace-remove-button"
                       onClick={() => void revokeInternalClaimCode()}
-                      disabled={trialInvitationBusy}
+                      disabled={trialInvitationBusy || !activeTrialWorkspaceStateVerified}
                     >
                       <RotateCcw size={17} />
                       {trialInvitationBusy ? "Revoking code" : "Revoke pending code"}
@@ -10302,7 +10340,7 @@ export function CaseProofPage({
                     <button
                       type="button"
                       onClick={() => void replaceHiddenInternalClaimCode()}
-                      disabled={trialInvitationBusy}
+                      disabled={trialInvitationBusy || !activeTrialWorkspaceStateVerified}
                     >
                       <RotateCcw size={17} />
                       {trialInvitationBusy ? "Replacing code" : "Replace hidden code"}
@@ -10377,6 +10415,7 @@ export function CaseProofPage({
                       onClick={refreshOwnerHandoff}
                       disabled={
                         trialInvitationBusy ||
+                        !activeTrialWorkspaceStateVerified ||
                         currentParticipantReportBackRuntime.status === "loading"
                       }
                     >

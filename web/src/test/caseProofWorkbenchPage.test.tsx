@@ -5028,6 +5028,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     const savedWorklist = within(synthesis).getByRole("region", { name: "Saved trial follow-up worklist" });
     expect(within(savedWorklist).getByText("4 open items")).toBeInTheDocument();
     expect(within(savedWorklist).getAllByRole("listitem")).toHaveLength(4);
+    expect(
+      within(savedWorklist).queryByRole("button", { name: "Start self-guided evaluation" })
+    ).not.toBeInTheDocument();
     expect(within(synthesis).queryByRole("button", { name: "Open Trial Readiness Questions" })).not.toBeInTheDocument();
     const continueSavedFollowUp = await within(trialEntry).findByRole("button", {
       name: "Continue with Synthetic workflow entry"
@@ -5183,13 +5186,9 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
     expect(
-      await within(trialEntry).findByRole("heading", { name: "Continue saved follow-up" })
+      await within(trialEntry).findByRole("heading", { name: "Start self-guided evaluation" })
     ).toBeInTheDocument();
-    fireEvent.click(
-      await within(trialEntry).findByRole("button", {
-        name: "Continue with Route and owner posture"
-      })
-    );
+    fireEvent.click(within(item).getByRole("button", { name: "Review route and owner posture" }));
     const exchange = screen.getByRole("region", { name: "CaseProof external exchange drafts section" });
     await waitFor(() => expect(exchange).toHaveFocus());
     expect(within(exchange).getAllByText("SYN-TRIAL-002").length).toBeGreaterThan(0);
@@ -5340,7 +5339,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     const changedActorEntry = await screen.findByRole("region", { name: "CaseProof Trial Home" });
     expect(
-      await within(changedActorEntry).findByRole("button", { name: "Continue with Packet evidence" })
+      await within(changedActorEntry).findByRole("button", { name: "Start self-guided evaluation" })
     ).toBeEnabled();
     expect(
       within(changedActorEntry).queryByRole("button", { name: "Continue with Route and owner posture" })
@@ -5406,7 +5405,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     const trialEntry = await screen.findByRole("region", { name: "CaseProof Trial Home" });
     expect(
-      await within(trialEntry).findByRole("button", { name: "Continue with Packet evidence" })
+      await within(trialEntry).findByRole("button", { name: "Start self-guided evaluation" })
     ).toBeEnabled();
     expect(
       window.sessionStorage.getItem(CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY)
@@ -5710,7 +5709,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(viewerSynthesis).queryByRole("button", { name: /Save/u })).not.toBeInTheDocument();
   });
 
-  it("runs the saved all-clear viewer through the session-only self-guided evaluation", async () => {
+  it("runs fully answered feedback through the evaluation without clearing a follow-up finding", async () => {
     const storageWrite = vi.spyOn(Storage.prototype, "setItem");
     const historyWrite = vi.spyOn(window.history, "pushState");
     const networkRequest = vi.spyOn(globalThis, "fetch");
@@ -5743,7 +5742,7 @@ describe("CaseProof synthetic trial workbench page", () => {
             packetEvidenceClarity: "clear",
             missingInformationClarity: "clear",
             routeOwnerClarity: "clear",
-            trialReadoutClarity: "clear"
+            trialReadoutClarity: "needs_follow_up"
           },
           1
         )
@@ -5755,10 +5754,19 @@ describe("CaseProof synthetic trial workbench page", () => {
     const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
     const synthesis = await screen.findByRole("region", { name: "Saved trial report-back synthesis" });
     const worklist = within(synthesis).getByRole("region", { name: "Saved trial follow-up worklist" });
-    expect(within(worklist).getByText("All clear")).toBeInTheDocument();
-    expect(within(worklist).getByText("No open follow-up items")).toBeInTheDocument();
+    expect(within(worklist).getByText("1 open item")).toBeInTheDocument();
+    expect(within(worklist).getByText("Trial readout")).toBeInTheDocument();
+    expect(within(worklist).getByText("Needs follow-up")).toBeInTheDocument();
+    expect(worklist).toHaveTextContent(
+      "Saved follow-up findings remain unchanged and visible; completing the evaluation is not approval or staging."
+    );
+    expect(
+      within(worklist).getByRole("button", { name: "Start self-guided evaluation" })
+    ).toBeEnabled();
 
     const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    const reportBackStage = within(trialEntry).getByText("Report-Back").closest("li");
+    expect(reportBackStage).toHaveTextContent("Answered");
     const readiness = screen.getByRole("region", { name: "CaseProof trial readiness questions" });
     expect(
       within(trialEntry).getByRole("heading", { name: "Start self-guided evaluation" })
@@ -5769,7 +5777,19 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(continuation).toBeEnabled();
     const locationBeforeRun = window.location.href;
     const historyStateBeforeRun = window.history.state;
-    fireEvent.click(continuation);
+    fireEvent.click(within(worklist).getByRole("button", { name: "Review trial readout" }));
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "CaseProof trial readout section" })).toHaveFocus()
+    );
+    const recoveryContinuation = await within(trialEntry).findByRole("button", {
+      name: "Continue with Trial readout"
+    });
+    expect(recoveryContinuation).toBeEnabled();
+    fireEvent.click(recoveryContinuation);
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "CaseProof trial readout section" })).toHaveFocus()
+    );
+    fireEvent.click(within(worklist).getByRole("button", { name: "Start self-guided evaluation" }));
     await waitFor(() => expect(readiness).toHaveFocus());
 
     for (const [
@@ -5852,6 +5872,8 @@ describe("CaseProof synthetic trial workbench page", () => {
       .toHaveAttribute("value", "6");
     expect(within(readout).getByRole("progressbar", { name: "Self-guided evaluation progress" }))
       .toHaveAttribute("max", "6");
+    expect(within(worklist).getByText("1 open item")).toBeInTheDocument();
+    expect(within(worklist).getByText("Needs follow-up")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reference" }));
     const navigator = screen.getByRole("region", { name: "CaseProof module sections" });
     fireEvent.click(within(navigator).getByRole("button", { name: "Trial Readiness Questions" }));

@@ -360,11 +360,11 @@ export function buildCaseProofBrowserSmokePlan(
       "persisted report-back readout synthesis and follow-up action",
       "saved follow-up evidence-to-fixed-choice recovery loop",
       "non-first saved follow-up mid-recovery reload at 320px",
-      "browser-resumable all-clear self-guided evaluation",
+      "browser-resumable follow-up-preserving self-guided evaluation",
       "owner-reviewed internal manual-code lifecycle with reload replacement",
       "scripted unfamiliar-evaluator proxy completes the visible invite-to-readout journey at 320px",
       "participant owner-control boundary at 320px",
-      "same-actor viewer all-clear evaluation at 320px",
+      "same-actor viewer follow-up-preserving evaluation at 320px",
       "same-actor viewer read-only handoff rehearsal state",
       "evaluation checkpoint isolation, reload resume, progress semantics, and no-network-side-effect proof",
       "review staging and status navigation",
@@ -723,7 +723,14 @@ async function signIn(page, role, identityRole) {
   await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
 }
 
-async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
+async function runSelfGuidedEvaluation(
+  page,
+  stage,
+  viewportLabel,
+  continuationStateLabel = "all-clear",
+  expectedTrialHomeActionLabel = "Start self-guided evaluation",
+  launchFromWorklist = false
+) {
   const mutationRequests = [];
   const recordMutation = (request) => {
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
@@ -783,12 +790,28 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
   };
   page.on("request", recordMutation);
   try {
-    stage.value = `saved all-clear trial readiness continuation ${viewportLabel}`;
+    stage.value = `saved ${continuationStateLabel} trial readiness continuation ${viewportLabel}`;
     const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
-    const continuation = trialEntry.getByRole("button", {
-      name: "Start self-guided evaluation",
+    const primaryContinuation = trialEntry.getByRole("button", {
+      name: expectedTrialHomeActionLabel,
       exact: true
     });
+    await waitForVisible(primaryContinuation);
+    await waitForEnabled(primaryContinuation);
+    if (launchFromWorklist) {
+      await runNavigationOnlyAction(
+        page,
+        primaryContinuation,
+        page.getByRole("region", { name: "CaseProof trial readout section", exact: true }),
+        `Primary saved-recovery continuation ${viewportLabel}`,
+        { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+      );
+    }
+    const continuation = launchFromWorklist
+      ? page
+        .getByRole("region", { name: "Saved trial follow-up worklist", exact: true })
+        .getByRole("button", { name: "Start self-guided evaluation", exact: true })
+      : primaryContinuation;
     const readinessQuestions = page.getByRole("region", {
       name: "CaseProof trial readiness questions",
       exact: true
@@ -918,10 +941,16 @@ async function runSelfGuidedEvaluation(page, stage, viewportLabel) {
     historyStateBeforeRun,
     "Self-guided evaluation changed browser history."
   );
+  const evaluationSessionStorage = (storage) =>
+    Object.fromEntries(
+      Object.entries(storage).filter(
+        ([key]) => !launchFromWorklist || key !== SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY
+      )
+    );
   assert.deepEqual(
-    storageAfterRun.sessionStorage,
-    storageBeforeRun.sessionStorage,
-    "Self-guided evaluation changed session storage."
+    evaluationSessionStorage(storageAfterRun.sessionStorage),
+    evaluationSessionStorage(storageBeforeRun.sessionStorage),
+    "Self-guided evaluation changed session storage outside its scoped recovery marker."
   );
   assert.ok(checkpointStorageKey, "Self-guided evaluation did not create a scoped browser checkpoint.");
   assert.deepEqual(
@@ -1912,12 +1941,12 @@ async function runOperatorJourney(page, stage) {
     });
     await runNavigationOnlyAction(
       page,
-      trialEntry.getByRole("button", {
-        name: "Continue with Synthetic workflow entry",
+      followUpWorklist.getByRole("button", {
+        name: "Review workflow entry",
         exact: true
       }),
       workflowTarget,
-      "Continue saved follow-up",
+      "Review saved workflow follow-up",
       { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
     );
     const workflowRecovery = page.getByRole("region", {
@@ -2128,51 +2157,137 @@ async function runOperatorJourney(page, stage) {
       name: "Resolve saved trial follow-up",
       exact: true
     });
+    stage.value = "reopen remaining trial readout follow-up at 320px";
+    await followUpWorklist
+      .getByRole("button", { name: "Review trial readout", exact: true })
+      .click();
+    await waitForVisible(remainingRecovery);
+    stage.value = "open remaining fixed-choice update at 320px";
     await remainingRecovery.getByRole("button", { name: "Update saved choice", exact: true }).click();
     const editableReportBack = page.getByRole("region", {
       name: "CaseProof trial report-back checklist",
       exact: true
     });
-    await waitForFocused(editableReportBack.getByRole("group", { name: "Trial readout", exact: true }));
-    for (const [prompt] of reportBackChoices.slice(1)) {
+    const remainingChoiceGroup = editableReportBack.getByRole("group", {
+      name: "Trial readout",
+      exact: true
+    });
+    await waitForVisible(remainingChoiceGroup);
+    await page.waitForTimeout(1_000);
+    const settledReportBackFocus = await page.evaluate(() => ({
+      tag: document.activeElement?.tagName.toLowerCase() ?? "none",
+      id: document.activeElement?.id || "none"
+    }));
+    stage.value = `focus remaining fixed-choice update at 320px (settled ${settledReportBackFocus.tag}#${settledReportBackFocus.id})`;
+    assert.equal(
+      settledReportBackFocus.id,
+      "caseproof-report-back-choice-trialReadoutClarity",
+      "The exact remaining fixed-choice target did not retain focus."
+    );
+    for (const [prompt] of reportBackChoices.slice(1, -1)) {
       await editableReportBack
         .getByRole("group", { name: prompt, exact: true })
         .getByRole("radio", { name: "Clear", exact: true })
         .click();
     }
-    const saveAllClearReportBack = editableReportBack.getByRole("button", {
+    const saveFollowUpPreservingReportBack = editableReportBack.getByRole("button", {
       name: "Save report-back",
       exact: true
     });
-    await (await waitForEnabled(saveAllClearReportBack)).click();
-    await waitForFocused(trialReadoutSection);
-    await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
-    await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
+    stage.value = "save follow-up-preserving report-back at 320px";
+    await (await waitForEnabled(saveFollowUpPreservingReportBack)).click();
+    await waitForFocused(saveFollowUpPreservingReportBack);
+    stage.value = "switch to Reference after follow-up-preserving save at 320px";
+    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    stage.value = "open Review after follow-up-preserving save at 320px";
+    await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
+    stage.value = "open follow-up-preserving Trial Readout at 320px";
+    await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
+    await page.waitForTimeout(1_000);
+    const settledTrialReadoutFocus = await page.evaluate(() => ({
+      tag: document.activeElement?.tagName.toLowerCase() ?? "none",
+      id: document.activeElement?.id || "none"
+    }));
+    stage.value = `focus follow-up-preserving Trial Readout at 320px (settled ${settledTrialReadoutFocus.tag}#${settledTrialReadoutFocus.id})`;
     assert.equal(
-      await followUpWorklist.getByRole("list", { name: "Saved trial follow-up items", exact: true }).count(),
-      0,
-      "All-clear saved feedback retained an open follow-up list."
+      settledTrialReadoutFocus.id,
+      "caseproof-trial-readout",
+      "The follow-up-preserving Trial Readout did not retain focus."
+    );
+    stage.value = "verify follow-up-preserving readout at 320px";
+    await waitForVisible(reportBackSynthesis.getByText("1 needs follow-up", { exact: true }));
+    const preservedSynthesisTotals = reportBackSynthesis.getByLabel("Saved report-back totals", { exact: true });
+    for (const [label, value] of [
+      ["Answered", "5 of 5"],
+      ["Clear", "4"],
+      ["Needs follow-up", "1"],
+      ["Unanswered", "0"]
+    ]) {
+      await waitForVisible(
+        preservedSynthesisTotals.getByText(label, { exact: true }).locator("..").getByText(value, { exact: true })
+      );
+    }
+    await waitForVisible(followUpWorklist.getByText("1 open item", { exact: true }));
+    assert.equal(
+      await followUpWorklist
+        .getByRole("list", { name: "Saved trial follow-up items", exact: true })
+        .getByRole("listitem")
+        .count(),
+      1,
+      "Follow-up-preserving saved feedback did not retain exactly one open item."
+    );
+    assert.equal(
+      await followUpWorklist.getByRole("button", { name: "Review trial readout", exact: true }).count(),
+      1,
+      "Follow-up-preserving saved feedback did not retain Trial readout as the open item."
     );
     await assertNoHorizontalOverflow(page, reportBackSynthesis);
     await assertNoHorizontalOverflow(page, followUpWorklist);
 
-    stage.value = "persisted all-clear trial readiness reload at 320px";
+    stage.value = "persisted follow-up-preserving trial readiness reload at 320px";
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
     await openCaseProof(page, stage);
     await openTrialReportBack(page);
-    await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
-    await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
+    await waitForVisible(reportBackSynthesis.getByText("1 needs follow-up", { exact: true }));
+    const reloadedPreservedSynthesisTotals = reportBackSynthesis.getByLabel("Saved report-back totals", { exact: true });
+    for (const [label, value] of [
+      ["Answered", "5 of 5"],
+      ["Clear", "4"],
+      ["Needs follow-up", "1"],
+      ["Unanswered", "0"]
+    ]) {
+      await waitForVisible(
+        reloadedPreservedSynthesisTotals.getByText(label, { exact: true }).locator("..").getByText(value, { exact: true })
+      );
+    }
+    await waitForVisible(followUpWorklist.getByText("1 open item", { exact: true }));
     assert.equal(
-      await followUpWorklist.getByRole("list", { name: "Saved trial follow-up items", exact: true }).count(),
-      0,
-      "Reloaded all-clear saved feedback retained an open follow-up list."
+      await followUpWorklist
+        .getByRole("list", { name: "Saved trial follow-up items", exact: true })
+        .getByRole("listitem")
+        .count(),
+      1,
+      "Reloaded follow-up-preserving saved feedback did not retain exactly one open item."
+    );
+    assert.equal(
+      await followUpWorklist.getByRole("button", { name: "Review trial readout", exact: true }).count(),
+      1,
+      "Reloaded follow-up-preserving saved feedback did not retain Trial readout as the open item."
     );
     await assertNoHorizontalOverflow(page);
     await assertNoHorizontalOverflow(page, reportBackSynthesis);
     await assertNoHorizontalOverflow(page, followUpWorklist);
 
-    await runSelfGuidedEvaluation(page, stage, "at 320px");
+    stage.value = "follow-up-preserving self-guided evaluation at 320px";
+    await runSelfGuidedEvaluation(
+      page,
+      stage,
+      "at 320px with Trial readout follow-up preserved",
+      "follow-up-preserving",
+      "Continue with Trial readout",
+      true
+    );
     await page.setViewportSize(desktopViewport);
     await assertNoHorizontalOverflow(page);
     assert.equal(
@@ -3296,11 +3411,17 @@ async function runViewerJourney(page, stage) {
     name: "Saved trial report-back synthesis",
     exact: true
   });
-  await waitForVisible(viewerSynthesis.getByText("All 5 clear", { exact: true }));
-  await waitForVisible(
-    viewerSynthesis
-      .getByRole("region", { name: "Saved trial follow-up worklist", exact: true })
-      .getByText("All clear", { exact: true })
+  await waitForVisible(viewerSynthesis.getByText("1 needs follow-up", { exact: true }));
+  const viewerFollowUpWorklist = viewerSynthesis.getByRole("region", {
+    name: "Saved trial follow-up worklist",
+    exact: true
+  });
+  await waitForVisible(viewerFollowUpWorklist.getByText("1 open item", { exact: true }));
+  await waitForVisible(viewerFollowUpWorklist.getByText("Trial readout", { exact: true }));
+  assert.equal(
+    await viewerFollowUpWorklist.getByRole("button", { name: "Start self-guided evaluation", exact: true }).count(),
+    1,
+    "The same-actor viewer could not evaluate while preserving the saved follow-up."
   );
   await runSelfGuidedEvaluation(page, stage, "as a same-actor viewer at 320px");
 

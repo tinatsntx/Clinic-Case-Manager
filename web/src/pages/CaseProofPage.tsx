@@ -1087,7 +1087,7 @@ export function CaseProofPage({
     section.focus({ preventScroll: true });
     section.scrollIntoView?.({ behavior: "smooth", block: "start" });
     setPendingModuleSectionTarget(null);
-  }, [activeModulePhase, moduleView, pendingModuleSectionTarget]);
+  }, [activeModulePhase, activeTrialSectionTarget, moduleView, pendingModuleSectionTarget]);
   const actorScopedTrialCaseSummariesRuntime: CaseProofTrialCaseSummaryRuntimeState =
     trialCaseSummariesRuntime.status === "ready" &&
     (trialCaseSummariesRuntime.actorKey !== trialWorkspaceActorKey ||
@@ -2040,9 +2040,13 @@ export function CaseProofPage({
   const syntheticTrialEvaluationRunScope: CaseProofSyntheticTrialEvaluationRunScope | null =
     syntheticTrialEvaluationCheckpointScope &&
     activeTrialWorkspaceStateVerified &&
+    persistedReportBackReadout?.persisted === true &&
+    persistedReportBackReadout.answeredCount === 5 &&
+    persistedReportBackReadout.unansweredCount === 0 &&
     trialFollowUpWorklist !== null &&
     trialFollowUpWorklist.workspaceId === syntheticTrialEvaluationCheckpointScope.workspaceId &&
-    trialFollowUpWorklist.items.length === 0
+    trialFollowUpWorklist.openItemCount === persistedReportBackReadout.needsFollowUpCount &&
+    trialFollowUpWorklist.items.every((item) => item.choice === "needs_follow_up")
       ? syntheticTrialEvaluationCheckpointScope
       : null;
   const syntheticTrialEvaluationPersistenceAllowed =
@@ -3198,34 +3202,47 @@ export function CaseProofPage({
     ) {
       return { kind: "blocked", label: "Restoring saved follow-up", disabled: true };
     }
-    const nextFollowUpItem = activeTrialFollowUpRecoveryItem ?? trialFollowUpWorklist.items[0];
-    if (nextFollowUpItem) {
+    const allFeedbackAnswered =
+      trialFollowUpWorklist.openItemCount === persistedReportBackReadout.needsFollowUpCount &&
+      trialFollowUpWorklist.items.every((item) => item.choice === "needs_follow_up") &&
+      persistedReportBackReadout.answeredCount === 5 &&
+      persistedReportBackReadout.clearCount + persistedReportBackReadout.needsFollowUpCount === 5 &&
+      persistedReportBackReadout.unansweredCount === 0;
+    if (allFeedbackAnswered && syntheticTrialEvaluationRunScope) {
+      if (currentSyntheticTrialEvaluationRun?.status === "in_progress") {
+        return {
+          kind: "resume_evaluation",
+          label: `Continue ${currentSyntheticTrialEvaluationRun.activeStep.label}`,
+          disabled: continuationBusy,
+          targetId: currentSyntheticTrialEvaluationRun.activeStep.targetId
+        };
+      }
+      if (currentSyntheticTrialEvaluationRun?.status === "complete") {
+        return { kind: "open_readout", label: "Open Trial Readout", disabled: continuationBusy };
+      }
+    }
+    if (activeTrialFollowUpRecoveryItem) {
       return {
         kind: "open_follow_up",
-        label: `Continue with ${nextFollowUpItem.label}`,
+        label: `Continue with ${activeTrialFollowUpRecoveryItem.label}`,
         disabled: continuationBusy,
-        itemKey: nextFollowUpItem.key
+        itemKey: activeTrialFollowUpRecoveryItem.key
       };
     }
-    const exactAllClear =
-      trialFollowUpWorklist.openItemCount === 0 &&
-      persistedReportBackReadout.answeredCount === 5 &&
-      persistedReportBackReadout.clearCount === 5 &&
-      persistedReportBackReadout.needsFollowUpCount === 0 &&
-      persistedReportBackReadout.unansweredCount === 0;
-    if (!exactAllClear || !syntheticTrialEvaluationRunScope) {
+    if (persistedReportBackReadout.unansweredCount > 0) {
+      const nextFollowUpItem = trialFollowUpWorklist.items[0];
+      if (nextFollowUpItem) {
+        return {
+          kind: "open_follow_up",
+          label: `Continue with ${nextFollowUpItem.label}`,
+          disabled: continuationBusy,
+          itemKey: nextFollowUpItem.key
+        };
+      }
+      return { kind: "blocked", label: "Complete all feedback", disabled: true };
+    }
+    if (!allFeedbackAnswered || !syntheticTrialEvaluationRunScope) {
       return { kind: "blocked", label: "Evaluation unavailable", disabled: true };
-    }
-    if (currentSyntheticTrialEvaluationRun?.status === "in_progress") {
-      return {
-        kind: "resume_evaluation",
-        label: `Continue ${currentSyntheticTrialEvaluationRun.activeStep.label}`,
-        disabled: continuationBusy,
-        targetId: currentSyntheticTrialEvaluationRun.activeStep.targetId
-      };
-    }
-    if (currentSyntheticTrialEvaluationRun?.status === "complete") {
-      return { kind: "open_readout", label: "Open Trial Readout", disabled: continuationBusy };
     }
     return {
       kind: "start_evaluation",
@@ -8032,9 +8049,12 @@ export function CaseProofPage({
             case "start_evaluation":
               return {
                 title: "Start self-guided evaluation",
-                detail: syntheticTrialEvaluationPersistenceAllowed
-                  ? "All five saved evaluator categories are clear. Begin the six-step evaluation; this browser will remember the next step."
-                  : "All five saved evaluator categories are clear. Begin the six-step evaluation for this session.",
+                detail:
+                  persistedReportBackReadout && persistedReportBackReadout.needsFollowUpCount > 0
+                    ? `All five saved evaluator categories are answered. ${persistedReportBackReadout.needsFollowUpCount} follow-up ${persistedReportBackReadout.needsFollowUpCount === 1 ? "finding remains" : "findings remain"} visible while you begin the six-step evaluation${syntheticTrialEvaluationPersistenceAllowed ? "; this browser will remember the next step" : " for this session"}.`
+                    : syntheticTrialEvaluationPersistenceAllowed
+                      ? "All five saved evaluator categories are clear. Begin the six-step evaluation; this browser will remember the next step."
+                      : "All five saved evaluator categories are clear. Begin the six-step evaluation for this session.",
                 tone: "good"
               };
             case "resume_evaluation":
@@ -8189,14 +8209,24 @@ export function CaseProofPage({
           verifiedTrialWorkspaceSnapshot.reportBack.missingInformationClarity,
           verifiedTrialWorkspaceSnapshot.reportBack.routeOwnerClarity,
           verifiedTrialWorkspaceSnapshot.reportBack.trialReadoutClarity
-        ].every((choice) => choice === "clear")
+        ].every((choice) => choice !== "unanswered")
       : currentReportBackRuntime.status === "ready" &&
         persistedReportBackReadout?.persisted === true &&
         persistedReportBackReadout.answeredCount === 5 &&
-        persistedReportBackReadout.clearCount === 5 &&
-        persistedReportBackReadout.needsFollowUpCount === 0 &&
         persistedReportBackReadout.unansweredCount === 0 &&
-        trialFollowUpWorklist?.openItemCount === 0);
+        trialFollowUpWorklist?.openItemCount === persistedReportBackReadout.needsFollowUpCount &&
+        trialFollowUpWorklist.items.every((item) => item.choice === "needs_follow_up"));
+  const trialHomeReportBackNeedsFollowUp = trialWorkspaceSnapshotRequired
+    ? verifiedTrialWorkspaceSnapshot?.reportBack !== null &&
+      verifiedTrialWorkspaceSnapshot?.reportBack !== undefined &&
+      [
+        verifiedTrialWorkspaceSnapshot.reportBack.workflowClarity,
+        verifiedTrialWorkspaceSnapshot.reportBack.packetEvidenceClarity,
+        verifiedTrialWorkspaceSnapshot.reportBack.missingInformationClarity,
+        verifiedTrialWorkspaceSnapshot.reportBack.routeOwnerClarity,
+        verifiedTrialWorkspaceSnapshot.reportBack.trialReadoutClarity
+      ].some((choice) => choice === "needs_follow_up")
+    : (persistedReportBackReadout?.needsFollowUpCount ?? 0) > 0;
   const trialHomeCurrentStageIndex =
     trialWorkspaceSnapshotBlock !== null ||
     primaryTrialEntry.action === "replace_hidden_code" ||
@@ -8225,7 +8255,9 @@ export function CaseProofPage({
       state,
       statusLabel:
         state === "complete"
-          ? "Complete"
+          ? index === 3 && trialHomeReportBackNeedsFollowUp
+            ? "Answered"
+            : "Complete"
           : state === "blocked"
             ? "Needs attention"
             : state === "current"
@@ -11178,66 +11210,63 @@ export function CaseProofPage({
                     </p>
                   ) : null}
                   {trialFollowUpWorklist.items.length > 0 ? (
-                    <>
-                      <div
-                        className="caseproof-trial-follow-up-worklist-items"
-                        role="list"
-                        aria-label="Saved trial follow-up items"
-                      >
-                        {trialFollowUpWorklist.items.map((item) => (
-                          <div className="caseproof-trial-follow-up-worklist-item" role="listitem" key={item.key}>
-                            <div>
-                              <span>{item.choiceLabel}</span>
-                              <strong>{item.label}</strong>
-                              <p>{item.detail}</p>
-                              <small>{item.packetLabel}</small>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => openTrialFollowUpWorkItem(item.key)}
-                              disabled={reportBackBusy}
-                            >
-                              <ChevronRight size={17} />
-                              {item.actionLabel}
-                            </button>
+                    <div
+                      className="caseproof-trial-follow-up-worklist-items"
+                      role="list"
+                      aria-label="Saved trial follow-up items"
+                    >
+                      {trialFollowUpWorklist.items.map((item) => (
+                        <div className="caseproof-trial-follow-up-worklist-item" role="listitem" key={item.key}>
+                          <div>
+                            <span>{item.choiceLabel}</span>
+                            <strong>{item.label}</strong>
+                            <p>{item.detail}</p>
+                            <small>{item.packetLabel}</small>
                           </div>
-                        ))}
-                      </div>
-                      <div className="caseproof-report-back-readout-action">
-                        <div>
-                          <span>Next safe question</span>
-                          <strong>{persistedReportBackReadout.nextSafeQuestion}</strong>
-                          <p>{persistedReportBackReadout.statusDetail}</p>
+                          <button
+                            type="button"
+                            onClick={() => openTrialFollowUpWorkItem(item.key)}
+                            disabled={reportBackBusy}
+                          >
+                            <ChevronRight size={17} />
+                            {item.actionLabel}
+                          </button>
                         </div>
-                      </div>
-                    </>
+                      ))}
+                    </div>
                   ) : (
-                    <>
-                      <div className="caseproof-trial-follow-up-worklist-empty">
-                        <strong>No open follow-up items</strong>
-                        <span>
-                          All five saved evaluator categories are clear. This does not grant approval or start staging.
-                        </span>
-                      </div>
-                      <div className="caseproof-report-back-readout-action">
-                        <div>
-                          <span>Next safe question</span>
-                          <strong>{persistedReportBackReadout.nextSafeQuestion}</strong>
-                          <p>{persistedReportBackReadout.statusDetail}</p>
-                        </div>
-                        <button
-                          type="button"
-                          className="primary-button"
-                          onClick={openOrStartSyntheticTrialEvaluationRun}
-                          disabled={!syntheticTrialEvaluationRunScope}
-                        >
-                          <Compass size={17} />
-                          {syntheticTrialEvaluationActionLabel}
-                        </button>
-                      </div>
-                      <small>{syntheticTrialEvaluationPersistenceDetail}</small>
-                    </>
+                    <div className="caseproof-trial-follow-up-worklist-empty">
+                      <strong>No open follow-up items</strong>
+                      <span>
+                        All five saved evaluator categories are clear. This does not grant approval or start staging.
+                      </span>
+                    </div>
                   )}
+                  <div className="caseproof-report-back-readout-action">
+                    <div>
+                      <span>Next safe question</span>
+                      <strong>{persistedReportBackReadout.nextSafeQuestion}</strong>
+                      <p>{persistedReportBackReadout.statusDetail}</p>
+                    </div>
+                    {syntheticTrialEvaluationRunScope ? (
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={openOrStartSyntheticTrialEvaluationRun}
+                      >
+                        <Compass size={17} />
+                        {syntheticTrialEvaluationActionLabel}
+                      </button>
+                    ) : null}
+                  </div>
+                  {syntheticTrialEvaluationRunScope ? (
+                    <small>
+                      {syntheticTrialEvaluationPersistenceDetail}
+                      {persistedReportBackReadout.needsFollowUpCount > 0
+                        ? " Saved follow-up findings remain unchanged and visible; completing the evaluation is not approval or staging."
+                        : ""}
+                    </small>
+                  ) : null}
                   <small>
                     Evidence navigation returns to the existing fixed-choice checklist. Only an authorized synthetic
                     workspace operator can save a choice; no free text, approval, route, send, upload, exchange, AI,
@@ -12410,7 +12439,12 @@ export function CaseProofPage({
                     key={prompt.key}
                     id={`caseproof-report-back-choice-${prompt.key}`}
                     className="caseproof-trial-report-back-row"
-                    tabIndex={activeTrialFollowUpRecoveryItem?.key === prompt.key ? -1 : undefined}
+                    tabIndex={
+                      activeTrialFollowUpRecoveryItem?.key === prompt.key ||
+                      activeTrialSectionTarget === `caseproof-report-back-choice-${prompt.key}`
+                        ? -1
+                        : undefined
+                    }
                     data-follow-up-active={activeTrialFollowUpRecoveryItem?.key === prompt.key ? "true" : undefined}
                   >
                     <legend>{prompt.label}</legend>

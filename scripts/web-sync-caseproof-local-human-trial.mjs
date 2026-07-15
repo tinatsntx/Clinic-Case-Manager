@@ -504,7 +504,11 @@ export async function main(
   writeOutput = (value) => process.stdout.write(value),
   dependencies = {}
 ) {
-  const plan = buildLocalHumanTrialLauncherPlan(argv, inputEnv);
+  const plan = buildLocalHumanTrialLauncherPlan(
+    argv,
+    inputEnv,
+    dependencies.pathExists ?? existsSync
+  );
   if (!plan.ok) {
     writeOutput(formatLocalHumanTrialLauncherPlan(plan, false));
     return 2;

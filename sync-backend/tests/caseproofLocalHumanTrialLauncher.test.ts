@@ -45,6 +45,7 @@ type LauncherModule = {
       inspectDocker?: (
         env: Record<string, string | undefined>
       ) => Promise<{ ok: boolean; endpoint: string }>;
+      pathExists?: (path: string) => boolean;
       signalTarget?: EventEmitter;
     }
   ) => Promise<number>;
@@ -120,6 +121,7 @@ function safeDependencies() {
     release,
     value: {
       acquireLock: () => ({ ok: true, nonce, release }),
+      pathExists: () => true,
       inspectDocker: async () => ({
         ok: true,
         endpoint: "npipe:////./pipe/dockerDesktopLinuxEngine"
@@ -486,6 +488,7 @@ describe("CaseProof local human-trial launcher", () => {
         () => undefined,
         {
           acquireLock: () => ({ ok: false, nonce: "", release() {} }),
+          pathExists: () => true,
           inspectDocker: async () => ({
             ok: true,
             endpoint: "npipe:////./pipe/dockerDesktopLinuxEngine"
@@ -505,6 +508,7 @@ describe("CaseProof local human-trial launcher", () => {
         () => undefined,
         {
           acquireLock: () => ({ ok: true, nonce: "a".repeat(64), release }),
+          pathExists: () => true,
           inspectDocker: async () => ({ ok: false, endpoint: "" })
         }
       )

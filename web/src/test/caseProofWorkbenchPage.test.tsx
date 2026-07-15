@@ -17,7 +17,8 @@ import type {
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReviewProgress,
-  CaseProofSyntheticTrialWorkspace
+  CaseProofSyntheticTrialWorkspace,
+  CaseProofSyntheticTrialWorkspaceSnapshot
 } from "../types";
 import { CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS } from "../types";
 
@@ -34,6 +35,7 @@ type TrialWorkspaceClient = Pick<
       | "createCaseProofSyntheticTrialInvitation"
       | "getCaseProofSyntheticTrialInvitePreview"
       | "getCaseProofSyntheticTrialInvitation"
+      | "getCaseProofSyntheticTrialWorkspaceSnapshot"
       | "getCaseProofSyntheticTrialCaseSummaries"
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
@@ -215,6 +217,63 @@ function mockActiveWorkspaceHandoffRehearsalRead(
   });
 }
 
+function trialWorkspaceSnapshot({
+  participantStatus = "not_invited",
+  onboarding = onboardingProgress(),
+  review = reviewProgressRecords(),
+  rehearsals = handoffRehearsalRecords(),
+  savedReportBack = null
+}: {
+  participantStatus?: CaseProofSyntheticTrialWorkspaceSnapshot["participantStatus"];
+  onboarding?: CaseProofSyntheticTrialOnboardingProgress;
+  review?: readonly CaseProofSyntheticTrialReviewProgress[];
+  rehearsals?: readonly CaseProofSyntheticTrialHandoffRehearsal[];
+  savedReportBack?: CaseProofSyntheticTrialReportBack | null;
+} = {}): CaseProofSyntheticTrialWorkspaceSnapshot {
+  return {
+    workspace: activeWorkspace,
+    participantStatus,
+    onboardingProgress: onboarding,
+    caseSummaries: activeWorkspaceCaseSummaries,
+    labRoute: activeWorkspaceLabRoute.labRoute,
+    summaryBindings: activeWorkspaceLabRoute.summaryBindings,
+    reviewProgress: review,
+    handoffRehearsals: rehearsals,
+    reportBackState: savedReportBack ? "ready" : "locked",
+    reportBack: savedReportBack
+  };
+}
+
+function snapshotTrialWorkspaceClient({
+  snapshotRead,
+  onboarding = onboardingProgress(),
+  review = reviewProgressRecords(),
+  rehearsals = handoffRehearsalRecords()
+}: {
+  snapshotRead: TrialWorkspaceClient["getCaseProofSyntheticTrialWorkspaceSnapshot"];
+  onboarding?: CaseProofSyntheticTrialOnboardingProgress;
+  review?: readonly CaseProofSyntheticTrialReviewProgress[];
+  rehearsals?: readonly CaseProofSyntheticTrialHandoffRehearsal[];
+}): TrialWorkspaceClient {
+  return {
+    getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+      available: true,
+      workspace: activeWorkspace
+    }),
+    getCaseProofSyntheticTrialWorkspaceSnapshot: snapshotRead,
+    getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+    getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+      available: true,
+      progress: onboarding
+    }),
+    getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(review),
+    getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(rehearsals),
+    createCaseProofSyntheticTrialWorkspace: vi.fn(),
+    resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+    acceptCaseProofSyntheticTrialInvitation: vi.fn()
+  };
+}
+
 function fullyRecordedReviewProgress() {
   return reviewProgressRecords({
     1: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
@@ -314,6 +373,7 @@ type RenderCaseProofPageOptions = {
   syntheticTrialLabRoute?: CaseProofSyntheticTrialLabRoute | null;
   syntheticTrialLabRouteError?: boolean;
   runtimePosture?: CaseProofRuntimePosture;
+  onRefreshReadiness?: () => Promise<void>;
 };
 
 const defaultInvitationClientCache = new WeakMap<TrialWorkspaceClient, TrialWorkspaceClient>();
@@ -344,7 +404,8 @@ function caseProofPage({
   canManageTrialWorkspace = false,
   syntheticTrialLabRoute = activeWorkspaceLabRoute,
   syntheticTrialLabRouteError = false,
-  runtimePosture
+  runtimePosture,
+  onRefreshReadiness
 }: RenderCaseProofPageOptions = {}) {
   const resolvedTrialWorkspaceClient =
     trialWorkspaceClient &&
@@ -365,6 +426,7 @@ function caseProofPage({
       lastRefreshedAt="2026-07-09T20:00:00.000Z"
       webBuildLabel="synthetic-build"
       onOpenSettings={vi.fn()}
+      onRefreshReadiness={onRefreshReadiness}
       trialWorkspaceClient={resolvedTrialWorkspaceClient}
       trialWorkspaceActorKey={trialWorkspaceActorKey}
       canManageTrialWorkspace={canManageTrialWorkspace}
@@ -515,6 +577,178 @@ describe("CaseProof synthetic trial workbench page", () => {
       within(trialEntry).getByRole("heading", { name: "Create your synthetic trial workspace" })
     ).toBeInTheDocument();
   }, 10_000);
+
+  it("uses one matching server snapshot as the Trial Home consistency gate", async () => {
+    const getSnapshot = vi.fn().mockResolvedValue({
+      available: true,
+      snapshot: trialWorkspaceSnapshot()
+    });
+    const trialWorkspaceClient = snapshotTrialWorkspaceClient({ snapshotRead: getSnapshot });
+
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(await within(trialEntry).findByText("Verified synthetic workspace")).toBeInTheDocument();
+    const continueOnboarding = within(trialEntry).getByRole("button", {
+      name: "Continue onboarding"
+    });
+    await waitFor(() => expect(continueOnboarding).toBeEnabled());
+    expect(getSnapshot).toHaveBeenCalled();
+    expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+    expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("reconciles once and stays fail closed when the atomic snapshot disagrees with detailed reads", async () => {
+    const getSnapshot = vi.fn().mockResolvedValue({
+      available: true,
+      snapshot: trialWorkspaceSnapshot({
+        onboarding: onboardingProgress(
+          activeWorkspace.workspaceId,
+          [
+            "review-demo-workflow",
+            "inspect-packet-readiness",
+            "review-closed-actions",
+            "identify-next-safe-action"
+          ],
+          4
+        )
+      })
+    });
+    const trialWorkspaceClient = snapshotTrialWorkspaceClient({ snapshotRead: getSnapshot });
+    const onRefreshReadiness = vi.fn().mockResolvedValue(undefined);
+
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture,
+      onRefreshReadiness
+    });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialEntry).findByRole("button", {
+        name: "Reconciling verified trial state"
+      })
+    ).toBeDisabled();
+    expect(within(trialEntry).getByText("Verifying synthetic workspace")).toBeInTheDocument();
+    await waitFor(() => expect(getSnapshot.mock.calls.length).toBeGreaterThan(1));
+    await waitFor(() => expect(onRefreshReadiness).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    });
+    expect(onRefreshReadiness).toHaveBeenCalledTimes(1);
+    expect(trialWorkspaceClient.createCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+    expect(trialWorkspaceClient.resetCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("keeps hidden claim-code replacement closed until the atomic snapshot is verified", async () => {
+    const revokeInvitation = vi.fn();
+    const createInvitation = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      ...snapshotTrialWorkspaceClient({
+        snapshotRead: vi.fn().mockResolvedValue({ available: false, snapshot: null })
+      }),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: pendingTrialInvitation
+      }),
+      revokeCaseProofSyntheticTrialInvitation: revokeInvitation,
+      createCaseProofSyntheticTrialInvitation: createInvitation
+    };
+
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialEntry).findByRole("button", { name: "Verified trial state unavailable" })
+    ).toBeDisabled();
+    expect(within(trialEntry).queryByRole("button", { name: "Replace hidden code" })).not.toBeInTheDocument();
+    const stages = within(trialEntry).getByRole("list", { name: "CaseProof trial progress" });
+    expect(within(stages).getByText("Invite / Join").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step"
+    );
+    expect(revokeInvitation).not.toHaveBeenCalled();
+    expect(createInvitation).not.toHaveBeenCalled();
+  });
+
+  it("ignores a stale snapshot response after the signed-in actor changes", async () => {
+    let resolveFirstSnapshot: ((value: {
+      available: boolean;
+      snapshot: CaseProofSyntheticTrialWorkspaceSnapshot | null;
+    }) => void) | null = null;
+    const firstSnapshot = new Promise<{
+      available: boolean;
+      snapshot: CaseProofSyntheticTrialWorkspaceSnapshot | null;
+    }>((resolve) => {
+      resolveFirstSnapshot = resolve;
+    });
+    const getFirstSnapshot = vi.fn().mockImplementation(() => firstSnapshot);
+    const firstTrialWorkspaceClient = snapshotTrialWorkspaceClient({
+      snapshotRead: getFirstSnapshot
+    });
+    const getSecondSnapshot = vi.fn().mockResolvedValue({
+      available: true,
+      snapshot: trialWorkspaceSnapshot()
+    });
+    const secondTrialWorkspaceClient = snapshotTrialWorkspaceClient({
+      snapshotRead: getSecondSnapshot
+    });
+    const view = renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient: firstTrialWorkspaceClient,
+      trialWorkspaceActorKey: "synthetic-operator-a",
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+    await waitFor(() => expect(getFirstSnapshot).toHaveBeenCalledTimes(1));
+
+    view.rerender(
+      caseProofPage({
+        referenceView: false,
+        trialWorkspaceClient: secondTrialWorkspaceClient,
+        trialWorkspaceActorKey: "synthetic-operator-b",
+        canManageTrialWorkspace: true,
+        runtimePosture: handoffEnabledRuntimePosture
+      })
+    );
+    const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(await within(trialEntry).findByText("Verified synthetic workspace")).toBeInTheDocument();
+    const continueOnboarding = within(trialEntry).getByRole("button", {
+      name: "Continue onboarding"
+    });
+    await waitFor(() => expect(continueOnboarding).toBeEnabled());
+    expect(getSecondSnapshot).toHaveBeenCalled();
+
+    await act(async () => {
+      resolveFirstSnapshot?.({
+        available: true,
+        snapshot: {
+          ...trialWorkspaceSnapshot(),
+          workspace: {
+            ...activeWorkspace,
+            workspaceId: "99999999-9999-4999-8999-999999999999"
+          }
+        }
+      });
+      await Promise.resolve();
+    });
+    expect(within(trialEntry).getByText("Verified synthetic workspace")).toBeInTheDocument();
+    expect(
+      within(trialEntry).getByRole("button", { name: "Continue onboarding" })
+    ).toBeEnabled();
+  });
 
   it("keeps a viewer without a workspace read-only at the primary trial entry", async () => {
     const createWorkspace = vi.fn();

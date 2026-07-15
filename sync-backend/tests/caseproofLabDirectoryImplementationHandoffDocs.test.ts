@@ -238,7 +238,10 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       .concat(sourceFilesUnder("sync-backend/src/auth"))
       .concat(sourceFilesUnder("sync-backend/src/reporting"))
       .concat(sourceFilesUnder("sync-backend/src/validation"));
-    const webRuntimeFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
+    const webRuntimeFiles = sourceFilesUnder("web/src").filter(
+      (relativePath) =>
+        !relativePath.startsWith("web/src/test/") && !relativePath.includes(".test.")
+    );
 
     expect(migrationFiles.filter((relativePath) => /019_caseproof_lab_directory\.sql/u.test(relativePath))).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"

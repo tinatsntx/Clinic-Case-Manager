@@ -137,7 +137,8 @@ import type {
   CaseProofSyntheticTrialReportBackChoices,
   CaseProofSyntheticTrialReviewCheckpointId,
   CaseProofSyntheticTrialReviewProgress,
-  CaseProofSyntheticTrialHandoffRehearsal
+  CaseProofSyntheticTrialHandoffRehearsal,
+  CaseProofSyntheticTrialWorkspaceSnapshot
 } from "../types";
 
 type CaseProofTone = "neutral" | "good" | "warn" | "danger";
@@ -160,6 +161,7 @@ type CaseProofTrialWorkspaceClient = Pick<
     Pick<
       ApiClient,
       | "getCaseProofSyntheticTrialInvitation"
+      | "getCaseProofSyntheticTrialWorkspaceSnapshot"
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "getCaseProofSyntheticTrialParticipantReportBack"
       | "getCaseProofSyntheticTrialReportBack"
@@ -179,6 +181,13 @@ type CaseProofTrialWorkspaceClient = Pick<
 type CaseProofTrialWorkspaceRuntimeState =
   | { status: "unavailable" | "loading" | "empty" | "error"; workspace: null }
   | { status: "ready"; workspace: CaseProofSyntheticTrialWorkspace };
+
+type CaseProofTrialWorkspaceSnapshotRuntimeState =
+  | {
+      status: "disabled" | "unavailable" | "loading" | "no_workspace" | "error";
+      snapshot: null;
+    }
+  | { status: "ready"; snapshot: CaseProofSyntheticTrialWorkspaceSnapshot };
 
 type CaseProofOnboardingProgressRuntimeState =
   | { status: "unavailable" | "loading" | "no_workspace" | "error"; progress: null }
@@ -856,6 +865,19 @@ export function CaseProofPage({
     client: trialWorkspaceClient,
     actorKey: trialWorkspaceActorKey
   }));
+  const [trialWorkspaceSnapshotRuntime, setTrialWorkspaceSnapshotRuntime] =
+    useState<CaseProofTrialWorkspaceSnapshotRuntimeState>(() =>
+      trialWorkspaceClient?.getCaseProofSyntheticTrialWorkspaceSnapshot
+        ? { status: "loading", snapshot: null }
+        : { status: "disabled", snapshot: null }
+    );
+  const [trialWorkspaceSnapshotScope, setTrialWorkspaceSnapshotScope] = useState(() => ({
+    client: trialWorkspaceClient,
+    actorKey: trialWorkspaceActorKey,
+    workspaceId: null as string | null
+  }));
+  const [trialStateRefreshCount, setTrialStateRefreshCount] = useState(0);
+  const lastTrialSnapshotMismatchRef = useRef<string | null>(null);
   const [onboardingProgressRuntime, setOnboardingProgressRuntime] =
     useState<CaseProofOnboardingProgressRuntimeState>(() =>
       trialWorkspaceClient ? { status: "loading", progress: null } : { status: "unavailable", progress: null }
@@ -1193,10 +1215,22 @@ export function CaseProofPage({
     reportBackReviewCount === 15 &&
     (!syntheticTrialHandoffRehearsalGateEnabled ||
       syntheticTrialHandoffRehearsalQueue?.allRecorded === true);
+  const reportBackPrerequisitesLoading =
+    currentOnboardingProgressRuntime.status === "loading" ||
+    actorScopedTrialCaseSummariesRuntime.status === "loading" ||
+    actorScopedTrialReviewProgressRuntime.status === "loading" ||
+    syntheticTrialLabRoute === undefined ||
+    (syntheticTrialHandoffRehearsalGateEnabled &&
+      actorScopedTrialHandoffRehearsalRuntime.status === "loading");
+  useEffect(() => {
+    setReportBackFeedback(null);
+  }, [activeTrialWorkspaceId, trialWorkspaceActorKey, trialWorkspaceClient]);
   useEffect(() => {
     const activeWorkspace =
       currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
     const loadReportBack = trialWorkspaceClient?.getCaseProofSyntheticTrialReportBack;
+    const actorKey = trialWorkspaceActorKey;
+    setReportBackScope({ client: trialWorkspaceClient, actorKey });
     if (!activeWorkspace) {
       setReportBackBusy(false);
       setReportBackDraft(null);
@@ -1209,7 +1243,9 @@ export function CaseProofPage({
     if (!reportBackPrerequisitesMet) {
       setReportBackBusy(false);
       setReportBackDraft(null);
-      setReportBackFeedback(null);
+      if (!reportBackPrerequisitesLoading) {
+        setReportBackFeedback(null);
+      }
       setReportBackRuntime({ status: "prerequisite_required", reportBack: null });
       return;
     }
@@ -1221,12 +1257,9 @@ export function CaseProofPage({
       return;
     }
 
-    const actorKey = trialWorkspaceActorKey;
     let cancelled = false;
-    setReportBackScope({ client: trialWorkspaceClient, actorKey });
     setReportBackBusy(false);
     setReportBackDraft(null);
-    setReportBackFeedback(null);
     setReportBackRuntime({ status: "loading", reportBack: null });
     void loadReportBack()
       .then((result) => {
@@ -1283,7 +1316,9 @@ export function CaseProofPage({
   }, [
     currentTrialWorkspaceRuntime.status,
     activeTrialWorkspaceId,
+    reportBackPrerequisitesLoading,
     reportBackPrerequisitesMet,
+    trialStateRefreshCount,
     trialWorkspaceActorKey,
     trialWorkspaceClient
   ]);
@@ -1550,6 +1585,174 @@ export function CaseProofPage({
     createdInvitationClaimCode?.invitationId === currentTrialInvitation.invitationId
       ? createdInvitationClaimCode
       : null;
+  const trialWorkspaceSnapshotRequired = Boolean(
+    trialWorkspaceClient?.getCaseProofSyntheticTrialWorkspaceSnapshot
+  );
+  const trialWorkspaceSnapshotMatchesCurrentScope =
+    trialWorkspaceSnapshotScope.client === trialWorkspaceClient &&
+    trialWorkspaceSnapshotScope.actorKey === trialWorkspaceActorKey &&
+    trialWorkspaceSnapshotScope.workspaceId === activeTrialWorkspaceId;
+  const currentTrialWorkspaceSnapshotRuntime: CaseProofTrialWorkspaceSnapshotRuntimeState =
+    !trialWorkspaceSnapshotRequired
+      ? { status: "disabled", snapshot: null }
+      : trialWorkspaceSnapshotMatchesCurrentScope
+        ? trialWorkspaceSnapshotRuntime
+        : { status: "loading", snapshot: null };
+  const expectedSnapshotParticipantStatus:
+    | CaseProofSyntheticTrialWorkspaceSnapshot["participantStatus"]
+    | null =
+    activeTrialWorkspaceMembershipRole === "operator"
+      ? "joined"
+      : currentTrialInvitationRuntime.status !== "ready"
+        ? null
+        : currentTrialInvitation === null
+          ? "not_invited"
+          : currentTrialInvitation.status === "pending"
+            ? "claim_pending"
+            : currentTrialInvitation.status === "accepted"
+              ? "joined"
+              : null;
+  const expectedSnapshotReportBack =
+    currentReportBackRuntime.status === "prerequisite_required"
+      ? ({ state: "locked", reportBack: null } as const)
+      : currentReportBackRuntime.status === "ready"
+        ? ({ state: "ready", reportBack: currentReportBackRuntime.reportBack } as const)
+        : null;
+  const expectedTrialWorkspaceSnapshot: CaseProofSyntheticTrialWorkspaceSnapshot | null =
+    activeTrialWorkspace &&
+    expectedSnapshotParticipantStatus &&
+    currentOnboardingProgressRuntime.status === "ready" &&
+    actorScopedTrialCaseSummariesRuntime.status === "ready" &&
+    !syntheticTrialLabRouteError &&
+    syntheticTrialLabRoute &&
+    syntheticTrialLabRoute.workspaceId === activeTrialWorkspace.workspaceId &&
+    actorScopedTrialReviewProgressRuntime.status === "ready" &&
+    actorScopedTrialHandoffRehearsalRuntime.status === "ready" &&
+    expectedSnapshotReportBack
+      ? {
+          workspace: activeTrialWorkspace,
+          participantStatus: expectedSnapshotParticipantStatus,
+          onboardingProgress: currentOnboardingProgressRuntime.progress,
+          caseSummaries: actorScopedTrialCaseSummariesRuntime.summaries,
+          labRoute: syntheticTrialLabRoute.labRoute,
+          summaryBindings: syntheticTrialLabRoute.summaryBindings,
+          reviewProgress: actorScopedTrialReviewProgressRuntime.progress,
+          handoffRehearsals: actorScopedTrialHandoffRehearsalRuntime.rehearsals,
+          reportBackState: expectedSnapshotReportBack.state,
+          reportBack: expectedSnapshotReportBack.reportBack
+        }
+      : null;
+  const trialSnapshotReadFingerprint = JSON.stringify({
+    invitation:
+      currentTrialInvitationRuntime.status === "ready"
+        ? currentTrialInvitationRuntime.invitation
+        : currentTrialInvitationRuntime.status,
+    onboarding: currentOnboardingProgressRuntime,
+    summaries: actorScopedTrialCaseSummariesRuntime,
+    labRoute: syntheticTrialLabRouteError ? "error" : syntheticTrialLabRoute,
+    review: actorScopedTrialReviewProgressRuntime,
+    handoff: actorScopedTrialHandoffRehearsalRuntime,
+    reportBack: currentReportBackRuntime
+  });
+  const trialWorkspaceSnapshotConsistent =
+    !trialWorkspaceSnapshotRequired ||
+    (currentTrialWorkspaceSnapshotRuntime.status === "ready" &&
+      expectedTrialWorkspaceSnapshot !== null &&
+      JSON.stringify(currentTrialWorkspaceSnapshotRuntime.snapshot) ===
+        JSON.stringify(expectedTrialWorkspaceSnapshot));
+  const trialSnapshotDetailedReadsReady = expectedTrialWorkspaceSnapshot !== null;
+  const trialSnapshotDetailedReadsLoading =
+    currentTrialInvitationRuntime.status === "loading" ||
+    currentOnboardingProgressRuntime.status === "loading" ||
+    actorScopedTrialCaseSummariesRuntime.status === "loading" ||
+    syntheticTrialLabRoute === undefined ||
+    actorScopedTrialReviewProgressRuntime.status === "loading" ||
+    actorScopedTrialHandoffRehearsalRuntime.status === "loading" ||
+    currentReportBackRuntime.status === "loading";
+  const verifiedTrialWorkspaceSnapshot =
+    trialWorkspaceSnapshotRequired &&
+    trialWorkspaceSnapshotConsistent &&
+    currentTrialWorkspaceSnapshotRuntime.status === "ready"
+      ? currentTrialWorkspaceSnapshotRuntime.snapshot
+      : null;
+  useEffect(() => {
+    const loadSnapshot = trialWorkspaceClient?.getCaseProofSyntheticTrialWorkspaceSnapshot;
+    const workspaceId = activeTrialWorkspaceId;
+    setTrialWorkspaceSnapshotScope({
+      client: trialWorkspaceClient,
+      actorKey: trialWorkspaceActorKey,
+      workspaceId
+    });
+    if (!loadSnapshot || !trialWorkspaceClient) {
+      setTrialWorkspaceSnapshotRuntime({ status: "disabled", snapshot: null });
+      return;
+    }
+    if (!workspaceId) {
+      setTrialWorkspaceSnapshotRuntime({ status: "no_workspace", snapshot: null });
+      return;
+    }
+
+    let cancelled = false;
+    setTrialWorkspaceSnapshotRuntime({ status: "loading", snapshot: null });
+    void loadSnapshot()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available || !result.snapshot) {
+          setTrialWorkspaceSnapshotRuntime({ status: "unavailable", snapshot: null });
+          return;
+        }
+        if (result.snapshot.workspace.workspaceId !== workspaceId) {
+          setTrialWorkspaceSnapshotRuntime({ status: "error", snapshot: null });
+          return;
+        }
+        setTrialWorkspaceSnapshotRuntime({ status: "ready", snapshot: result.snapshot });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrialWorkspaceSnapshotRuntime({ status: "error", snapshot: null });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTrialWorkspaceId,
+    trialStateRefreshCount,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
+  useEffect(() => {
+    lastTrialSnapshotMismatchRef.current = null;
+  }, [activeTrialWorkspaceId, trialWorkspaceActorKey, trialWorkspaceClient]);
+  useEffect(() => {
+    if (
+      !trialWorkspaceSnapshotRequired ||
+      currentTrialWorkspaceSnapshotRuntime.status !== "ready" ||
+      !trialSnapshotDetailedReadsReady
+    ) {
+      return;
+    }
+    if (trialWorkspaceSnapshotConsistent) {
+      lastTrialSnapshotMismatchRef.current = null;
+      return;
+    }
+    if (lastTrialSnapshotMismatchRef.current === "attempted") {
+      return;
+    }
+    lastTrialSnapshotMismatchRef.current = "attempted";
+    setTrialStateRefreshCount((count) => count + 1);
+    void onRefreshReadiness?.().catch(() => undefined);
+  }, [
+    currentTrialWorkspaceSnapshotRuntime,
+    onRefreshReadiness,
+    trialSnapshotReadFingerprint,
+    trialSnapshotDetailedReadsReady,
+    trialWorkspaceSnapshotConsistent,
+    trialWorkspaceSnapshotRequired
+  ]);
   const currentParticipantReportBackRuntime: CaseProofParticipantReportBackRuntimeState =
     !activeTrialWorkspace
       ? currentTrialWorkspaceRuntime.status === "unavailable"
@@ -2157,6 +2360,7 @@ export function CaseProofPage({
     currentTrialWorkspaceRuntime.status,
     ownerHandoffRefreshCount,
     ownerInvitationScopeKey,
+    trialStateRefreshCount,
     trialWorkspaceClient
   ]);
   useEffect(() => {
@@ -2264,7 +2468,6 @@ export function CaseProofPage({
     let cancelled = false;
     setOnboardingProgressScope({ client: trialWorkspaceClient, actorKey: trialWorkspaceActorKey });
     setOnboardingProgressBusy(false);
-    setOnboardingProgressFeedback(null);
     setOnboardingProgressRuntime({ status: "loading", progress: null });
     void loadProgress()
       .then((result) => {
@@ -2297,7 +2500,8 @@ export function CaseProofPage({
     trialWorkspaceActorKey,
     trialWorkspaceClient,
     currentTrialWorkspaceRuntime.status,
-    activeTrialWorkspaceId
+    activeTrialWorkspaceId,
+    trialStateRefreshCount
   ]);
   useEffect(() => {
     const activeWorkspace =
@@ -2366,7 +2570,8 @@ export function CaseProofPage({
     trialWorkspaceActorKey,
     trialWorkspaceClient,
     currentTrialWorkspaceRuntime.status,
-    activeTrialWorkspaceId
+    activeTrialWorkspaceId,
+    trialStateRefreshCount
   ]);
   useEffect(() => {
     const activeWorkspace =
@@ -2425,15 +2630,18 @@ export function CaseProofPage({
     trialWorkspaceActorKey,
     trialWorkspaceClient,
     currentTrialWorkspaceRuntime.status,
-    activeTrialWorkspaceId
+    activeTrialWorkspaceId,
+    trialStateRefreshCount
   ]);
+  useEffect(() => {
+    setTrialHandoffFollowUpDraft(null);
+    setTrialHandoffRehearsalFeedback(null);
+  }, [activeTrialWorkspaceId, trialWorkspaceActorKey, trialWorkspaceClient]);
   useEffect(() => {
     const activeWorkspace =
       currentTrialWorkspaceRuntime.status === "ready" ? currentTrialWorkspaceRuntime.workspace : null;
     const loadRehearsals = trialWorkspaceClient?.getCaseProofSyntheticTrialHandoffRehearsals;
     setTrialHandoffRehearsalBusy(false);
-    setTrialHandoffFollowUpDraft(null);
-    setTrialHandoffRehearsalFeedback(null);
     if (!syntheticTrialHandoffRehearsalGateEnabled) {
       setTrialHandoffRehearsalRuntime({ status: "disabled", workspaceId: null, rehearsals: [] });
       return;
@@ -2533,6 +2741,7 @@ export function CaseProofPage({
     syntheticTrialHandoffRehearsalGateEnabled,
     syntheticTrialLabRoute,
     syntheticTrialLabRouteError,
+    trialStateRefreshCount,
     trialWorkspaceActorKey,
     trialWorkspaceClient
   ]);
@@ -2580,7 +2789,7 @@ export function CaseProofPage({
     }
   }, [currentSyntheticInvitePreview, focusInvitePreviewPrepareAfterReset]);
   useEffect(() => {
-    if (guidedReviewActive) {
+    if (moduleView === "guided" && activeTrialSectionTarget === null && guidedReviewActive) {
       if (guidedReviewAtFinalStep) {
         trialTerminalReadoutRef.current?.focus();
         if (focusTrialHandoffAfterOpen) {
@@ -2590,7 +2799,14 @@ export function CaseProofPage({
       }
       guidedReviewHeadingRef.current?.focus();
     }
-  }, [focusTrialHandoffAfterOpen, guidedReviewActive, guidedReviewAtFinalStep, guidedReviewStepIndex]);
+  }, [
+    activeTrialSectionTarget,
+    focusTrialHandoffAfterOpen,
+    guidedReviewActive,
+    guidedReviewAtFinalStep,
+    guidedReviewStepIndex,
+    moduleView
+  ]);
   useEffect(() => {
     if (!trialWorkspaceDraft && focusWorkspacePrepareAfterReset) {
       prepareTrialWorkspaceButtonRef.current?.focus();
@@ -2604,11 +2820,20 @@ export function CaseProofPage({
     }
   }, [focusWorkspaceDraftAfterPersistence, trialWorkspaceDraft, trialWorkspacePersistence]);
   useEffect(() => {
-    if (focusReportBackSaveAfterPersistence) {
+    if (
+      focusReportBackSaveAfterPersistence &&
+      currentReportBackRuntime.status === "ready" &&
+      (!trialWorkspaceSnapshotRequired || trialWorkspaceSnapshotConsistent)
+    ) {
       reportBackSaveButtonRef.current?.focus();
       setFocusReportBackSaveAfterPersistence(false);
     }
-  }, [focusReportBackSaveAfterPersistence, currentReportBackRuntime.status]);
+  }, [
+    focusReportBackSaveAfterPersistence,
+    currentReportBackRuntime.status,
+    trialWorkspaceSnapshotConsistent,
+    trialWorkspaceSnapshotRequired
+  ]);
   const runtimePostureSignal = summarizeCaseProofRuntimePosture(runtimePosture);
   const signals = [
     readinessStatus({ backendConnected, accountScopes, labDirectoryEntries, labDirectoryError, runtimePosture }),
@@ -2785,6 +3010,55 @@ export function CaseProofPage({
         };
     }
   })();
+  const trialWorkspaceSnapshotBlock: {
+    label: string;
+    detail: string;
+    tone: CaseProofTone;
+  } | null = (() => {
+    if (!trialWorkspaceSnapshotRequired) {
+      return null;
+    }
+    if (
+      currentTrialWorkspaceSnapshotRuntime.status === "loading" ||
+      currentTrialWorkspaceSnapshotRuntime.status === "no_workspace" ||
+      (!trialSnapshotDetailedReadsReady && trialSnapshotDetailedReadsLoading)
+    ) {
+      return {
+        label: "Checking verified trial state",
+        detail: "The active synthetic workspace remains closed while its atomic server state is checked.",
+        tone: "neutral"
+      };
+    }
+    if (currentTrialWorkspaceSnapshotRuntime.status === "unavailable") {
+      return {
+        label: "Verified trial state unavailable",
+        detail: "The atomic workspace read is unavailable, so no trial action can continue.",
+        tone: "warn"
+      };
+    }
+    if (currentTrialWorkspaceSnapshotRuntime.status === "error") {
+      return {
+        label: "Verified trial state could not be loaded",
+        detail: "The atomic workspace read failed closed, so no trial action can continue.",
+        tone: "danger"
+      };
+    }
+    if (!trialSnapshotDetailedReadsReady) {
+      return {
+        label: "Verified trial state could not be loaded",
+        detail: "One or more scoped trial reads failed closed, so no trial action can continue.",
+        tone: "danger"
+      };
+    }
+    if (!trialWorkspaceSnapshotConsistent) {
+      return {
+        label: "Reconciling verified trial state",
+        detail: "The atomic workspace read and detailed controls do not agree, so all trial actions remain closed.",
+        tone: "danger"
+      };
+    }
+    return null;
+  })();
   const workspaceContinuation: CaseProofTrialWorkspaceContinuation = (() => {
     const continuationBusy =
       trialWorkspaceRuntimeBusy ||
@@ -2792,6 +3066,9 @@ export function CaseProofPage({
       trialReviewProgressBusy ||
       trialHandoffRehearsalBusy ||
       reportBackBusy;
+    if (trialWorkspaceSnapshotBlock) {
+      return { kind: "blocked", label: trialWorkspaceSnapshotBlock.label, disabled: true };
+    }
     if (!syntheticWorkbenchReady) {
       return { kind: "blocked", label: "Workspace summaries unavailable", disabled: true };
     }
@@ -6211,6 +6488,7 @@ export function CaseProofPage({
       !trialWorkspaceClient ||
       !revokeInvitation ||
       !canManageOwnerTrialWorkspace ||
+      trialWorkspaceSnapshotBlock !== null ||
       trialInvitationBusy ||
       currentTrialInvitationRuntime.status !== "ready" ||
       !currentTrialInvitation ||
@@ -7644,6 +7922,22 @@ export function CaseProofPage({
           disabled: trialWorkspaceLifecycleBusy
         };
       case "ready": {
+        if (trialWorkspaceSnapshotBlock) {
+          return {
+            action: "blocked",
+            eyebrowLabel: "Verified trial state",
+            title: trialWorkspaceSnapshotBlock.label,
+            detail: trialWorkspaceSnapshotBlock.detail,
+            progressLabel: trialWorkspaceSnapshotBlock.label,
+            actionLabel: trialWorkspaceSnapshotBlock.label,
+            contextLabel: "Workspace",
+            contextValue: trialWorkspaceRuntimeSummary.status,
+            boundaryLabel:
+              "No claim-code, participant, setup, review, report-back, or readout action opens until one coherent server state is verified.",
+            tone: trialWorkspaceSnapshotBlock.tone,
+            disabled: true
+          };
+        }
         if (trialHomeOwnerInvitationUnverified) {
           const checkingHandoff = currentTrialInvitationRuntime.status === "loading";
           return {
@@ -7800,12 +8094,24 @@ export function CaseProofPage({
         : "Workspace manager";
   const trialHomeWorkspaceLabel =
     currentTrialWorkspaceRuntime.status === "ready"
-      ? "Active synthetic workspace"
+      ? trialWorkspaceSnapshotRequired
+        ? verifiedTrialWorkspaceSnapshot
+          ? "Verified synthetic workspace"
+          : "Verifying synthetic workspace"
+        : "Active synthetic workspace"
       : currentTrialWorkspaceRuntime.status === "empty"
         ? "Not created"
         : trialWorkspaceRuntimeSummary.status;
   const trialHomeHandoffLabel =
-    trialHomeOwnerInvitationUnverified
+    verifiedTrialWorkspaceSnapshot?.participantStatus === "joined"
+      ? "Participant joined"
+      : verifiedTrialWorkspaceSnapshot?.participantStatus === "claim_pending"
+        ? currentCreatedInvitationClaimCode
+          ? "Code visible once"
+          : "Replacement required"
+        : verifiedTrialWorkspaceSnapshot?.participantStatus === "not_invited"
+          ? "No participant yet"
+          : trialHomeOwnerInvitationUnverified
       ? currentTrialInvitationRuntime.status === "loading"
         ? "Checking handoff"
         : "Handoff unavailable"
@@ -7826,24 +8132,48 @@ export function CaseProofPage({
     : primaryTrialEntry.contextValue;
   const trialHomeOnboardingComplete =
     currentTrialWorkspaceRuntime.status === "ready" &&
-    currentOnboardingProgressRuntime.status === "ready" &&
-    onboardingCompletedCount === caseProofOnboardingSteps.length;
+    (trialWorkspaceSnapshotRequired
+      ? verifiedTrialWorkspaceSnapshot?.onboardingProgress.completedStepIds.length ===
+        caseProofOnboardingSteps.length
+      : currentOnboardingProgressRuntime.status === "ready" &&
+        onboardingCompletedCount === caseProofOnboardingSteps.length);
   const trialHomeReviewComplete =
     trialHomeOnboardingComplete &&
-    syntheticTrialWorkspaceReadout?.recordedCheckpoints === 15 &&
-    syntheticTrialWorkspaceReadout.fullyRecordedPackets === 3 &&
-    syntheticTrialWorkspaceReadout.allCheckpointsRecorded &&
-    (!syntheticTrialHandoffRehearsalGateEnabled || syntheticTrialHandoffRehearsalQueue?.allRecorded === true);
+    (trialWorkspaceSnapshotRequired
+      ? verifiedTrialWorkspaceSnapshot?.reviewProgress.every(
+          (progress) =>
+            progress.completedCheckpointIds.length ===
+            CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length
+        ) === true &&
+        verifiedTrialWorkspaceSnapshot.handoffRehearsals.every(
+          (rehearsal) => rehearsal.state === "rehearsal_recorded"
+        )
+      : syntheticTrialWorkspaceReadout?.recordedCheckpoints === 15 &&
+        syntheticTrialWorkspaceReadout.fullyRecordedPackets === 3 &&
+        syntheticTrialWorkspaceReadout.allCheckpointsRecorded &&
+        (!syntheticTrialHandoffRehearsalGateEnabled ||
+          syntheticTrialHandoffRehearsalQueue?.allRecorded === true));
   const trialHomeReportBackComplete =
     trialHomeReviewComplete &&
-    currentReportBackRuntime.status === "ready" &&
-    persistedReportBackReadout?.persisted === true &&
-    persistedReportBackReadout.answeredCount === 5 &&
-    persistedReportBackReadout.clearCount === 5 &&
-    persistedReportBackReadout.needsFollowUpCount === 0 &&
-    persistedReportBackReadout.unansweredCount === 0 &&
-    trialFollowUpWorklist?.openItemCount === 0;
+    (trialWorkspaceSnapshotRequired
+      ? verifiedTrialWorkspaceSnapshot?.reportBackState === "ready" &&
+        verifiedTrialWorkspaceSnapshot.reportBack !== null &&
+        [
+          verifiedTrialWorkspaceSnapshot.reportBack.workflowClarity,
+          verifiedTrialWorkspaceSnapshot.reportBack.packetEvidenceClarity,
+          verifiedTrialWorkspaceSnapshot.reportBack.missingInformationClarity,
+          verifiedTrialWorkspaceSnapshot.reportBack.routeOwnerClarity,
+          verifiedTrialWorkspaceSnapshot.reportBack.trialReadoutClarity
+        ].every((choice) => choice === "clear")
+      : currentReportBackRuntime.status === "ready" &&
+        persistedReportBackReadout?.persisted === true &&
+        persistedReportBackReadout.answeredCount === 5 &&
+        persistedReportBackReadout.clearCount === 5 &&
+        persistedReportBackReadout.needsFollowUpCount === 0 &&
+        persistedReportBackReadout.unansweredCount === 0 &&
+        trialFollowUpWorklist?.openItemCount === 0);
   const trialHomeCurrentStageIndex =
+    trialWorkspaceSnapshotBlock !== null ||
     primaryTrialEntry.action === "replace_hidden_code" ||
     trialHomeOwnerInvitationUnverified ||
     currentTrialWorkspaceRuntime.status !== "ready"

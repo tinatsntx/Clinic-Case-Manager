@@ -20,6 +20,7 @@ const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
 const HANDOFF_REHEARSALS_ROUTE = `${ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 const PARTICIPANT_REPORT_BACK_ROUTE = `${ROUTE}/participant-report-back`;
+const SNAPSHOT_ROUTE = `${ROUTE}/snapshot`;
 
 const INVITE_PREVIEW = {
   contractVersion: 1,
@@ -133,6 +134,19 @@ export type MinimizedSyntheticTrialReportBack = {
 export type MinimizedSyntheticTrialParticipantReportBack = {
   workspaceId: string;
   participantStatus: "not_invited" | "claim_pending" | "joined";
+  reportBack: MinimizedSyntheticTrialReportBack | null;
+};
+
+export type MinimizedSyntheticTrialWorkspaceSnapshot = {
+  workspace: MinimizedSyntheticTrialWorkspace;
+  participantStatus: "not_invited" | "claim_pending" | "joined";
+  onboardingProgress: MinimizedSyntheticTrialWorkspaceOnboardingProgress;
+  caseSummaries: MinimizedSyntheticTrialCaseSummary[];
+  labRoute: MinimizedSyntheticTrialLabRoute;
+  summaryBindings: MinimizedSyntheticTrialLabRouteSummaryBinding[];
+  reviewProgress: MinimizedSyntheticTrialReviewProgress[];
+  handoffRehearsals: MinimizedSyntheticTrialHandoffRehearsal[];
+  reportBackState: "locked" | "ready";
   reportBack: MinimizedSyntheticTrialReportBack | null;
 };
 
@@ -550,6 +564,131 @@ function minimizeParticipantReportBack(
       candidate.participantStatus as MinimizedSyntheticTrialParticipantReportBack["participantStatus"],
     reportBack: minimizedReportBack
   };
+}
+
+function minimizeSnapshot(snapshot: unknown): MinimizedSyntheticTrialWorkspaceSnapshot | null {
+  if (typeof snapshot !== "object" || snapshot === null || Array.isArray(snapshot)) {
+    return null;
+  }
+  const candidate = snapshot as Record<string, unknown>;
+  const workspace = minimizeWorkspace(candidate.workspace);
+  const onboardingProgress = minimizeOnboardingProgress(candidate.onboardingProgress);
+  const lab = minimizeLabRouteResponse({
+    workspaceId: workspace?.workspaceId,
+    labRoute: candidate.labRoute,
+    summaryBindings: candidate.summaryBindings
+  });
+  const caseSummaries = Array.isArray(candidate.caseSummaries)
+    ? candidate.caseSummaries.map(minimizeCaseSummary)
+    : [];
+  const reviewProgress = Array.isArray(candidate.reviewProgress)
+    ? candidate.reviewProgress.map(minimizeReviewProgress)
+    : [];
+  const handoffRehearsals = Array.isArray(candidate.handoffRehearsals)
+    ? candidate.handoffRehearsals.map(minimizeHandoffRehearsal)
+    : [];
+  const currentReportBack =
+    candidate.reportBack === null ? null : minimizeReportBack(candidate.reportBack);
+  if (
+    workspace === null ||
+    onboardingProgress === null ||
+    onboardingProgress.workspaceId !== workspace.workspaceId ||
+    lab === null ||
+    lab.workspaceId !== workspace.workspaceId ||
+    !["not_invited", "claim_pending", "joined"].includes(String(candidate.participantStatus)) ||
+    (candidate.reportBackState !== "locked" && candidate.reportBackState !== "ready") ||
+    (candidate.reportBackState === "locked") !== (candidate.reportBack === null) ||
+    (candidate.reportBack === null) !== (currentReportBack === null) ||
+    (currentReportBack !== null && currentReportBack.workspaceId !== workspace.workspaceId) ||
+    caseSummaries.length !== 3 ||
+    reviewProgress.length !== 3 ||
+    handoffRehearsals.length !== 3 ||
+    caseSummaries.some((summary) => summary === null) ||
+    reviewProgress.some((progress) => progress === null) ||
+    handoffRehearsals.some((rehearsal) => rehearsal === null)
+  ) {
+    return null;
+  }
+  const summaries = caseSummaries as MinimizedSyntheticTrialCaseSummary[];
+  const progress = reviewProgress as MinimizedSyntheticTrialReviewProgress[];
+  const rehearsals = handoffRehearsals as MinimizedSyntheticTrialHandoffRehearsal[];
+  const onboardingComplete =
+    onboardingProgress.completedStepIds.length ===
+      CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.length &&
+    CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.every(
+      (stepId, index) => onboardingProgress.completedStepIds[index] === stepId
+    );
+  const reviewComplete = progress.every(
+    (entry) =>
+      entry.completedCheckpointIds.length ===
+        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length &&
+      CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.every(
+        (checkpointId, index) => entry.completedCheckpointIds[index] === checkpointId
+      )
+  );
+  const rehearsalsComplete = rehearsals.every(
+    (entry) => entry.state === "rehearsal_recorded"
+  );
+  const reportBackReady = candidate.reportBackState === "ready";
+  if (
+    (workspace.membershipRole === "operator" && candidate.participantStatus !== "joined") ||
+    summaries.some((summary, index) => summary.displayOrder !== index + 1) ||
+    progress.some(
+      (entry, index) =>
+        entry.workspaceId !== workspace.workspaceId ||
+        entry.summaryId !== summaries[index]?.summaryId ||
+        entry.displayOrder !== summaries[index]?.displayOrder
+    ) ||
+    rehearsals.some(
+      (entry, index) =>
+        entry.workspaceId !== workspace.workspaceId ||
+        entry.summaryId !== summaries[index]?.summaryId ||
+        entry.displayOrder !== summaries[index]?.displayOrder ||
+        entry.labDirectoryEntryId !== lab.labRoute.labDirectoryEntryId
+    ) ||
+    lab.summaryBindings.some(
+      (binding, index) =>
+        binding.summaryId !== summaries[index]?.summaryId ||
+        binding.displayOrder !== summaries[index]?.displayOrder
+    ) ||
+    rehearsals.some((entry) => entry.state === "not_started" && entry.followUpRequired) ||
+    reportBackReady !== (onboardingComplete && reviewComplete && rehearsalsComplete)
+  ) {
+    return null;
+  }
+  return {
+    workspace,
+    participantStatus: candidate.participantStatus as MinimizedSyntheticTrialWorkspaceSnapshot["participantStatus"],
+    onboardingProgress,
+    caseSummaries: summaries,
+    labRoute: lab.labRoute,
+    summaryBindings: lab.summaryBindings,
+    reviewProgress: progress,
+    handoffRehearsals: rehearsals,
+    reportBackState: candidate.reportBackState as MinimizedSyntheticTrialWorkspaceSnapshot["reportBackState"],
+    reportBack: currentReportBack
+  };
+}
+
+function sendSnapshotLookupResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getSnapshotForActor"]>>
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_snapshot_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const snapshot = minimizeSnapshot(result.snapshot);
+  return snapshot === null
+    ? reply.code(409).send({ error: "conflict" })
+    : reply.send(snapshot);
 }
 
 function reportBackEtag(reportBack: MinimizedSyntheticTrialReportBack): string {
@@ -1194,6 +1333,34 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
   config: SyntheticTrialWorkspaceConfig,
   store?: CaseProofSyntheticTrialWorkspaceStore
 ): void {
+  app.get(
+    SNAPSHOT_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofLabDirectoryEnabled ||
+          !config.caseProofSyntheticTrialHandoffRehearsalEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store?.getSnapshotForActor) {
+        return reply.code(503).send({ error: "synthetic_trial_snapshot_store_unavailable" });
+      }
+      return sendSnapshotLookupResult(reply, await store.getSnapshotForActor(request.actor!.id));
+    }
+  );
+
   app.get(
     HANDOFF_REHEARSALS_ROUTE,
     {

@@ -283,7 +283,31 @@ export type CaseProofSyntheticTrialParticipantReportBackLookupResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export type CaseProofSyntheticTrialSnapshotReportBackState = "locked" | "ready";
+
+export interface CaseProofSyntheticTrialWorkspaceSnapshot {
+  workspace: CaseProofSyntheticTrialWorkspaceRecord;
+  participantStatus: CaseProofSyntheticTrialParticipantStatus;
+  onboardingProgress: CaseProofSyntheticTrialOnboardingProgress;
+  caseSummaries: readonly CaseProofSyntheticTrialCaseSummary[];
+  labRoute: CaseProofSyntheticTrialLabRoute;
+  summaryBindings: readonly CaseProofSyntheticTrialLabRouteSummaryBinding[];
+  reviewProgress: readonly CaseProofSyntheticTrialReviewProgress[];
+  handoffRehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[];
+  reportBackState: CaseProofSyntheticTrialSnapshotReportBackState;
+  reportBack: CaseProofSyntheticTrialReportBack | null;
+}
+
+export type CaseProofSyntheticTrialWorkspaceSnapshotLookupResult =
+  | { status: "ready"; snapshot: CaseProofSyntheticTrialWorkspaceSnapshot }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export interface CaseProofSyntheticTrialWorkspaceStore {
+  getSnapshotForActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialWorkspaceSnapshotLookupResult>;
   getForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceLookupResult>;
   createForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceCreateResult>;
   resetForActor(

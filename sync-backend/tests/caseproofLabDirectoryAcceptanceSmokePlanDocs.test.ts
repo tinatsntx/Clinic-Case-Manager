@@ -212,7 +212,10 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       .concat(sourceFilesUnder("web/src/components"))
       .concat(sourceFilesUnder("web/src/routes"))
       .concat(sourceFilesUnder("web/src/utils"))
-      .filter((relativePath) => !relativePath.startsWith("web/src/test/"));
+      .filter(
+        (relativePath) =>
+          !relativePath.startsWith("web/src/test/") && !relativePath.includes(".test.")
+      );
 
     expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|CREATE TABLE IF NOT EXISTS caseproof_lab_directory_entries/iu)).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"

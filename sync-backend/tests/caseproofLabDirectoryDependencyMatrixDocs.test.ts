@@ -164,7 +164,10 @@ describe("CaseProof lab directory dependency matrix docs", () => {
       .concat(sourceFilesUnder("web/src/components"))
       .concat(sourceFilesUnder("web/src/routes"))
       .concat(sourceFilesUnder("web/src/utils"))
-      .filter((relativePath) => !relativePath.startsWith("web/src/test/"));
+      .filter(
+        (relativePath) =>
+          !relativePath.startsWith("web/src/test/") && !relativePath.includes(".test.")
+      );
 
     expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([
       "scripts/web-sync-phi-production-gate.mjs",

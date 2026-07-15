@@ -41,6 +41,7 @@ class QueueingTransactionClient implements CaseProofSyntheticTrialWorkspaceStore
   releaseCount = 0;
   throwOnMembershipUpdate = false;
   throwOnOnboardingMutation = false;
+  throwOnCommit = false;
 
   constructor(private readonly queuedRows: Record<string, unknown>[][] = []) {}
 
@@ -54,6 +55,9 @@ class QueueingTransactionClient implements CaseProofSyntheticTrialWorkspaceStore
       /(?:INSERT\s+INTO|UPDATE)\s+caseproof_synthetic_trial_onboarding_progress/iu.test(text)
     ) {
       throw new Error("synthetic onboarding progress mutation failure");
+    }
+    if (this.throwOnCommit && /^COMMIT$/iu.test(text.trim())) {
+      throw new Error("synthetic transaction commit failure");
     }
     return { rows: this.queuedRows.shift() ?? [] };
   }
@@ -496,6 +500,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "getOnboardingProgressForActor",
       "getParticipantReportBackForOwnerActor",
       "getReportBackForActor",
+      "getSnapshotForActor",
       "listCaseSummariesForActor",
       "listHandoffRehearsalsForActor",
       "listReviewProgressForActor",
@@ -2526,5 +2531,256 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(historicalBehaviorPool.queries[1].text)).not.toContain(
       "caseproof_synthetic_trial_handoff_rehearsals"
     );
+  });
+
+  it("reads the owner snapshot from one leased repeatable-read read-only transaction", async () => {
+    const pendingInvitation = invitationRow();
+    const summaries = [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)];
+    const reviewRows = [1, 2, 3].map((displayOrder) =>
+      joinedReviewProgressRow(displayOrder, {
+        evidence_reviewed: true,
+        missing_information_reviewed: true,
+        route_posture_reviewed: true,
+        human_ownership_reviewed: true
+      })
+    );
+    const rehearsalRows = [1, 2, 3].map((displayOrder) =>
+      handoffRehearsalRow(displayOrder, {
+        state: "rehearsal_recorded",
+        revision: 2,
+        follow_up_required: false
+      })
+    );
+    const pool = new ConnectedQueueingPool([
+      [],
+      [candidateRow()],
+      summaries,
+      [syntheticLabRow()],
+      [onboardingProgressRow({
+        inspect_packet_readiness: true,
+        identify_next_safe_action: true
+      })],
+      reviewRows,
+      rehearsalRows,
+      [pendingInvitation],
+      [insertedMembershipRow(membershipId, workspaceId)],
+      [reportBackHandoffPrerequisitesRow()],
+      [],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    });
+
+    const result = await store.getSnapshotForActor(actorId);
+
+    expect(result).toMatchObject({
+      status: "ready",
+      snapshot: {
+        workspace: { workspaceId, membershipRole: "owner" },
+        participantStatus: "claim_pending",
+        onboardingProgress: { workspaceId, revision: 1 },
+        reportBackState: "ready",
+        reportBack: {
+          workspaceId,
+          workflowClarity: "unanswered",
+          packetEvidenceClarity: "unanswered",
+          missingInformationClarity: "unanswered",
+          routeOwnerClarity: "unanswered",
+          trialReadoutClarity: "unanswered",
+          revision: 0
+        }
+      }
+    });
+    expect(result.status === "ready" ? result.snapshot.caseSummaries : []).toHaveLength(3);
+    expect(result.status === "ready" ? result.snapshot.reviewProgress : []).toHaveLength(3);
+    expect(result.status === "ready" ? result.snapshot.handoffRehearsals : []).toHaveLength(3);
+    expect(pool.connectCount).toBe(1);
+    expect(pool.queries).toEqual([]);
+    expect(normalizedSql(pool.transactionClient.queries[0].text)).toBe(
+      "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+    );
+    expect(normalizedSql(pool.transactionClient.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+    expect(pool.transactionClient.releaseCount).toBe(1);
+  });
+
+  it("returns a joined participant snapshot only for the matching accepted invitation", async () => {
+    const participantCandidate = candidateRow({}, {
+      membership_id: participantMembershipId,
+      membership_user_id: participantActorId,
+      membership_role: "operator"
+    });
+    const acceptedInvitation = invitationRow({
+      invitation_status: "accepted",
+      accepted_by_user_id: participantActorId,
+      accepted_at: now
+    });
+    const pool = new ConnectedQueueingPool([
+      [],
+      [participantCandidate],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()],
+      [onboardingProgressRow({ user_id: participantActorId })],
+      [1, 2, 3].map((displayOrder) =>
+        joinedReviewProgressRow(displayOrder, { progress_user_id: participantActorId })
+      ),
+      [],
+      [acceptedInvitation],
+      [
+        insertedMembershipRow(membershipId, workspaceId),
+        insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
+      ],
+      [reportBackHandoffPrerequisitesRow({
+        onboarding_complete: false,
+        actor_handoff_count: 0,
+        actor_handoff_summary_count: 0,
+        handoff_count: 0,
+        handoff_summary_count: 0,
+        handoff_bound_lab_count: 0,
+        handoff_recorded: false
+      })],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    });
+
+    await expect(store.getSnapshotForActor(participantActorId)).resolves.toMatchObject({
+      status: "ready",
+      snapshot: {
+        workspace: { workspaceId, membershipRole: "operator" },
+        participantStatus: "joined",
+        reportBackState: "locked",
+        reportBack: null
+      }
+    });
+    expect(JSON.stringify(await Promise.resolve(pool.transactionClient.queries))).not.toContain(
+      "participantActorId"
+    );
+    expect(normalizedSql(pool.transactionClient.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("rolls back, releases, and returns unavailable when the snapshot commit fails", async () => {
+    const pool = new ConnectedQueueingPool([
+      [],
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()],
+      [onboardingProgressRow()],
+      [joinedReviewProgressRow(1), joinedReviewProgressRow(2), joinedReviewProgressRow(3)],
+      [],
+      [invitationRow()],
+      [insertedMembershipRow(membershipId, workspaceId)],
+      [reportBackHandoffPrerequisitesRow({
+        onboarding_complete: false,
+        actor_handoff_count: 0,
+        actor_handoff_summary_count: 0,
+        handoff_count: 0,
+        handoff_summary_count: 0,
+        handoff_bound_lab_count: 0,
+        handoff_recorded: false
+      })],
+      [],
+      []
+    ]);
+    pool.transactionClient.throwOnCommit = true;
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    });
+
+    await expect(store.getSnapshotForActor(actorId)).resolves.toEqual({ status: "unavailable" });
+    expect(normalizedSql(pool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+    expect(pool.transactionClient.releaseCount).toBe(1);
+  });
+
+  it("fails snapshot reads closed for missing, contradictory, malformed, or unleased state", async () => {
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true
+    };
+    const missingPool = new ConnectedQueueingPool([[], [], []]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(missingPool, options).getSnapshotForActor(actorId)
+    ).resolves.toEqual({ status: "not_found" });
+    expect(normalizedSql(missingPool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const malformedPool = new ConnectedQueueingPool([
+      [],
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2)],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(malformedPool, options).getSnapshotForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(malformedPool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const contradictoryPool = new ConnectedQueueingPool([
+      [],
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()],
+      [onboardingProgressRow()],
+      [joinedReviewProgressRow(1), joinedReviewProgressRow(2), joinedReviewProgressRow(3)],
+      [],
+      [invitationRow({
+        invitation_status: "accepted",
+        accepted_by_user_id: participantActorId,
+        accepted_at: now
+      })],
+      [insertedMembershipRow(membershipId, workspaceId)],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(contradictoryPool, options).getSnapshotForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(contradictoryPool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const lockedWithReportBackPool = new ConnectedQueueingPool([
+      [],
+      [candidateRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [syntheticLabRow()],
+      [onboardingProgressRow()],
+      [joinedReviewProgressRow(1), joinedReviewProgressRow(2), joinedReviewProgressRow(3)],
+      [],
+      [invitationRow()],
+      [insertedMembershipRow(membershipId, workspaceId)],
+      [reportBackHandoffPrerequisitesRow({
+        onboarding_complete: false,
+        actor_handoff_count: 0,
+        actor_handoff_summary_count: 0,
+        handoff_count: 0,
+        handoff_summary_count: 0,
+        handoff_bound_lab_count: 0,
+        handoff_recorded: false
+      })],
+      [reportBackRow()],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        lockedWithReportBackPool,
+        options
+      ).getSnapshotForActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(
+      normalizedSql(lockedWithReportBackPool.transactionClient.queries.at(-1)?.text ?? "")
+    ).toBe("ROLLBACK");
+
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(new QueueingPool(), options).getSnapshotForActor(actorId)
+    ).resolves.toEqual({ status: "unavailable" });
   });
 });

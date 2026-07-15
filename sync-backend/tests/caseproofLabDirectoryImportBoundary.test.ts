@@ -201,7 +201,10 @@ function runtimeSourceFiles(): string[] {
     ...sourceFilesUnder("sync-backend/src"),
     ...sourceFilesUnder("sync-backend/scripts"),
     ...sourceFilesUnder("scripts"),
-    ...sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"))
+    ...sourceFilesUnder("web/src").filter(
+      (relativePath) =>
+        !relativePath.startsWith("web/src/test/") && !relativePath.includes(".test.")
+    )
   ].sort();
 }
 
@@ -316,7 +319,10 @@ describe("CaseProof lab-directory import boundary", () => {
       ...sourceFilesUnder("sync-backend/src/services")
     ];
     const platformFiles = sourceFilesUnder("sync-backend/src/platform");
-    const webRuntimeFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
+    const webRuntimeFiles = sourceFilesUnder("web/src").filter(
+      (relativePath) =>
+        !relativePath.startsWith("web/src/test/") && !relativePath.includes(".test.")
+    );
 
     expect(migrationFiles.filter((relativePath) => /019_caseproof_lab_directory\.sql/u.test(relativePath))).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"

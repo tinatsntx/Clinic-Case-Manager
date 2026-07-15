@@ -24,6 +24,7 @@ import type {
   CaseProofSyntheticTrialReviewProgress,
   CaseProofSyntheticTrialHandoffRehearsal,
   CaseProofSyntheticTrialHandoffRehearsalState,
+  CaseProofSyntheticTrialWorkspaceSnapshot,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
   ExtractCasePayload,
@@ -70,6 +71,10 @@ export interface ApiClient {
   getCaseProofSyntheticTrialWorkspace(): Promise<{
     available: boolean;
     workspace: CaseProofSyntheticTrialWorkspace | null;
+  }>;
+  getCaseProofSyntheticTrialWorkspaceSnapshot?(): Promise<{
+    available: boolean;
+    snapshot: CaseProofSyntheticTrialWorkspaceSnapshot | null;
   }>;
   getCaseProofSyntheticTrialInvitePreview?(): Promise<{
     available: boolean;
@@ -244,6 +249,13 @@ function isUuid(value: unknown): value is string {
 
 function isIsoDateTime(value: unknown): value is string {
   return typeof value === "string" && isoDateTimePattern.test(value);
+}
+
+function hasExactKeys(value: Record<string, unknown>, expectedKeys: readonly string[]): boolean {
+  return (
+    Object.keys(value).length === expectedKeys.length &&
+    expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
+  );
 }
 
 function parseCaseProofLabDirectoryEntry(value: unknown): CaseProofLabDirectoryEntry | null {
@@ -824,6 +836,226 @@ function parseCaseProofSyntheticTrialHandoffRehearsal(
   });
 }
 
+function parseCaseProofSyntheticTrialWorkspaceSnapshot(
+  value: unknown
+): CaseProofSyntheticTrialWorkspaceSnapshot {
+  const malformed = () => new Error("Malformed synthetic trial workspace snapshot response");
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw malformed();
+  }
+
+  const source = value as Record<string, unknown>;
+  const expectedKeys = [
+    "workspace",
+    "participantStatus",
+    "onboardingProgress",
+    "caseSummaries",
+    "labRoute",
+    "summaryBindings",
+    "reviewProgress",
+    "handoffRehearsals",
+    "reportBackState",
+    "reportBack"
+  ] as const;
+  if (
+    !hasExactKeys(source, expectedKeys) ||
+    !["not_invited", "claim_pending", "joined"].includes(String(source.participantStatus)) ||
+    !["locked", "ready"].includes(String(source.reportBackState)) ||
+    typeof source.workspace !== "object" ||
+    source.workspace === null ||
+    Array.isArray(source.workspace) ||
+    !hasExactKeys(source.workspace as Record<string, unknown>, [
+      "workspaceId",
+      "accountKind",
+      "environment",
+      "synthetic",
+      "membershipRole"
+    ]) ||
+    typeof source.onboardingProgress !== "object" ||
+    source.onboardingProgress === null ||
+    Array.isArray(source.onboardingProgress) ||
+    !hasExactKeys(source.onboardingProgress as Record<string, unknown>, [
+      "workspaceId",
+      "completedStepIds",
+      "revision"
+    ]) ||
+    !Array.isArray(source.caseSummaries) ||
+    source.caseSummaries.length !== 3 ||
+    typeof source.labRoute !== "object" ||
+    source.labRoute === null ||
+    Array.isArray(source.labRoute) ||
+    !Array.isArray(source.summaryBindings) ||
+    source.summaryBindings.length !== 3 ||
+    !Array.isArray(source.reviewProgress) ||
+    source.reviewProgress.length !== 3 ||
+    !Array.isArray(source.handoffRehearsals) ||
+    source.handoffRehearsals.length !== 3
+  ) {
+    throw malformed();
+  }
+
+  try {
+    const workspace = parseCaseProofSyntheticTrialWorkspace(source.workspace);
+    const onboardingProgress = parseCaseProofSyntheticTrialOnboardingProgress(
+      source.onboardingProgress
+    );
+    const rawCompletedStepIds = (
+      source.onboardingProgress as Record<string, unknown>
+    ).completedStepIds;
+    if (
+      !Array.isArray(rawCompletedStepIds) ||
+      rawCompletedStepIds.length !== onboardingProgress.completedStepIds.length ||
+      rawCompletedStepIds.some(
+        (stepId, index) => stepId !== onboardingProgress.completedStepIds[index]
+      )
+    ) {
+      throw malformed();
+    }
+
+    const caseSummaries = source.caseSummaries.map(parseCaseProofSyntheticTrialCaseSummary);
+    const route = parseCaseProofSyntheticTrialLabRoute({
+      workspaceId: workspace.workspaceId,
+      labRoute: source.labRoute,
+      summaryBindings: source.summaryBindings
+    });
+    const reviewProgress = source.reviewProgress.map((entry) => {
+      const parsed = parseCaseProofSyntheticTrialReviewProgress(entry);
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        throw malformed();
+      }
+      const rawCheckpointIds = (entry as Record<string, unknown>).completedCheckpointIds;
+      if (
+        !Array.isArray(rawCheckpointIds) ||
+        rawCheckpointIds.length !== parsed.completedCheckpointIds.length ||
+        rawCheckpointIds.some(
+          (checkpointId, index) => checkpointId !== parsed.completedCheckpointIds[index]
+        )
+      ) {
+        throw malformed();
+      }
+      return parsed;
+    });
+    const handoffRehearsals = source.handoffRehearsals.map(
+      parseCaseProofSyntheticTrialHandoffRehearsal
+    );
+    const reportBack =
+      source.reportBack === null
+        ? null
+        : (() => {
+            if (
+              typeof source.reportBack !== "object" ||
+              Array.isArray(source.reportBack) ||
+              !hasExactKeys(source.reportBack as Record<string, unknown>, [
+                "workspaceId",
+                "workflowClarity",
+                "packetEvidenceClarity",
+                "missingInformationClarity",
+                "routeOwnerClarity",
+                "trialReadoutClarity",
+                "revision"
+              ])
+            ) {
+              throw malformed();
+            }
+            return parseCaseProofSyntheticTrialReportBack(source.reportBack);
+          })();
+
+    const workspaceId = workspace.workspaceId;
+    const labDirectoryEntryId = route.labRoute.labDirectoryEntryId;
+    const reportBackReady = source.reportBackState === "ready";
+    const onboardingComplete =
+      onboardingProgress.completedStepIds.length ===
+        CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.length &&
+      CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.every(
+        (stepId, index) => onboardingProgress.completedStepIds[index] === stepId
+      );
+    const reviewComplete = reviewProgress.every(
+      (entry) =>
+        entry.completedCheckpointIds.length ===
+          CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.length &&
+        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.every(
+          (checkpointId, index) => entry.completedCheckpointIds[index] === checkpointId
+        )
+    );
+    const rehearsalsComplete = handoffRehearsals.every(
+      (entry) => entry.state === "rehearsal_recorded"
+    );
+    const reportBackIsInitial =
+      reportBack?.revision === 0 &&
+      [
+        reportBack.workflowClarity,
+        reportBack.packetEvidenceClarity,
+        reportBack.missingInformationClarity,
+        reportBack.routeOwnerClarity,
+        reportBack.trialReadoutClarity
+      ].some((choice) => choice !== "unanswered");
+
+    if (
+      onboardingProgress.workspaceId !== workspaceId ||
+      (workspace.membershipRole === "operator" && source.participantStatus !== "joined") ||
+      caseSummaries.some((summary, index) => summary.displayOrder !== index + 1) ||
+      new Set(caseSummaries.map((summary) => summary.summaryId)).size !== 3 ||
+      route.workspaceId !== workspaceId ||
+      route.summaryBindings.some(
+        (binding, index) =>
+          binding.displayOrder !== index + 1 ||
+          binding.summaryId !== caseSummaries[index]?.summaryId ||
+          binding.labDirectoryEntryId !== labDirectoryEntryId
+      ) ||
+      reviewProgress.some(
+        (entry, index) =>
+          entry.workspaceId !== workspaceId ||
+          entry.displayOrder !== index + 1 ||
+          entry.summaryId !== caseSummaries[index]?.summaryId
+      ) ||
+      handoffRehearsals.some(
+        (entry, index) =>
+          entry.workspaceId !== workspaceId ||
+          entry.displayOrder !== index + 1 ||
+          entry.summaryId !== caseSummaries[index]?.summaryId ||
+          entry.labDirectoryEntryId !== labDirectoryEntryId ||
+          (entry.state === "not_started" && entry.followUpRequired)
+      ) ||
+      reportBackReady !== (onboardingComplete && reviewComplete && rehearsalsComplete) ||
+      reportBackReady !== (reportBack !== null) ||
+      (reportBack !== null && reportBack.workspaceId !== workspaceId) ||
+      reportBackIsInitial
+    ) {
+      throw malformed();
+    }
+
+    return Object.freeze({
+      workspace: Object.freeze(workspace),
+      participantStatus:
+        source.participantStatus as CaseProofSyntheticTrialWorkspaceSnapshot["participantStatus"],
+      onboardingProgress: Object.freeze({
+        ...onboardingProgress,
+        completedStepIds: Object.freeze([...onboardingProgress.completedStepIds])
+      }),
+      caseSummaries: Object.freeze(caseSummaries.map((summary) => Object.freeze(summary))),
+      labRoute: route.labRoute,
+      summaryBindings: route.summaryBindings,
+      reviewProgress: Object.freeze(
+        reviewProgress.map((entry) =>
+          Object.freeze({
+            ...entry,
+            completedCheckpointIds: Object.freeze([...entry.completedCheckpointIds])
+          })
+        )
+      ),
+      handoffRehearsals: Object.freeze(handoffRehearsals),
+      reportBackState:
+        source.reportBackState as CaseProofSyntheticTrialWorkspaceSnapshot["reportBackState"],
+      reportBack: reportBack === null ? null : Object.freeze(reportBack)
+    });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    throw malformed();
+  }
+}
+
 export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode }: CreateApiClientOptions): ApiClient {
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
@@ -1054,6 +1286,23 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
           return { available: false, workspace: null };
+        }
+        throw error;
+      }
+    },
+    getCaseProofSyntheticTrialWorkspaceSnapshot: async () => {
+      try {
+        return {
+          available: true,
+          snapshot: parseCaseProofSyntheticTrialWorkspaceSnapshot(
+            await request<unknown>(
+              "/v1/caseproof/synthetic-trial-workspace/snapshot"
+            )
+          )
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, snapshot: null };
         }
         throw error;
       }

@@ -19,6 +19,7 @@ const reviewProgressEndpoint = `${endpoint}/review-progress`;
 const handoffRehearsalsEndpoint = `${endpoint}/handoff-rehearsals`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const participantReportBackEndpoint = `${endpoint}/participant-report-back`;
+const snapshotEndpoint = `${endpoint}/snapshot`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
 const labDirectoryEntryId = "33333333-3333-4333-8333-333333333333";
@@ -143,6 +144,46 @@ const participantReportBackRecord = (extra: Record<string, unknown> = {}) => ({
   reportBack: reportBackRecord(),
   ...extra
 });
+const snapshotRecord = (extra: Record<string, unknown> = {}) => ({
+  workspace: workspaceRecord(),
+  participantStatus: "joined" as const,
+  onboardingProgress: onboardingProgressRecord(),
+  caseSummaries: caseSummaryRecords(),
+  labRoute: labRouteRecord(),
+  summaryBindings: labRouteSummaryBindings(),
+  reviewProgress: reviewProgressRecords(),
+  handoffRehearsals: handoffRehearsalRecords(),
+  reportBackState: "locked" as const,
+  reportBack: null,
+  ...extra
+});
+const readySnapshotRecord = (extra: Record<string, unknown> = {}) =>
+  snapshotRecord({
+    onboardingProgress: onboardingProgressRecord({
+      completedStepIds: [
+        "review-demo-workflow",
+        "inspect-packet-readiness",
+        "review-closed-actions",
+        "identify-next-safe-action"
+      ],
+      revision: 4
+    }),
+    reviewProgress: [1, 2, 3].map((displayOrder) =>
+      reviewProgressRecord(displayOrder, {
+        completedCheckpointIds: ["intake", "evidence", "missing", "route", "review"],
+        revision: 5
+      })
+    ),
+    handoffRehearsals: [1, 2, 3].map((displayOrder) =>
+      handoffRehearsalRecord(displayOrder, {
+        state: "rehearsal_recorded",
+        revision: 2
+      })
+    ),
+    reportBackState: "ready",
+    reportBack: reportBackRecord(),
+    ...extra
+  });
 
 class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   readonly calls: Array<{
@@ -160,6 +201,9 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     claimCode?: string;
   }> = [];
   lookupResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>> = { status: "not_found" };
+  snapshotLookupResult: Awaited<
+    ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["getSnapshotForActor"]>>
+  > = { status: "ready", snapshot: snapshotRecord() as never };
   createResult: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["createForActor"]>> = {
     status: "created",
     workspace: workspaceRecord()
@@ -232,6 +276,11 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   reportBackSaveResult: NonNullable<
     Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveReportBackForActor"]>>>
   > = { status: "saved", reportBack: reportBackRecord({ revision: 3 }) as never };
+
+  async getSnapshotForActor(actorId: string) {
+    this.calls.push({ method: "get-snapshot", actorId });
+    return this.snapshotLookupResult;
+  }
 
   async getForActor(actorId: string) {
     this.calls.push({ method: "get", actorId });
@@ -419,6 +468,167 @@ afterEach(async () => {
 });
 
 describe("CaseProof synthetic trial workspace routes", () => {
+  it("returns one minimized atomic snapshot to viewer-plus with private no-store headers", async () => {
+    for (const role of ["viewer", "operator", "admin"] as const) {
+      const store = new FakeStore();
+      store.snapshotLookupResult = {
+        status: "ready",
+        snapshot: readySnapshotRecord({
+          actorId: "hidden",
+          caseSummaries: caseSummaryRecords().map((summary) => ({ ...summary, patientName: "hidden" })),
+          reportBack: reportBackRecord({ note: "hidden" })
+        }) as never
+      };
+      const app = buildRouteApp(store);
+      apps.push(app);
+
+      const response = await app.inject({
+        method: "GET",
+        url: snapshotEndpoint,
+        headers: authHeaders(role)
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(readySnapshotRecord());
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(String(response.headers.vary).split(/,\s*/u)).toEqual(
+        expect.arrayContaining(["Authorization", "X-Dev-User", "X-Dev-Role"])
+      );
+      expect(JSON.stringify(response.json())).not.toMatch(/actorId|patientName|note/iu);
+      expect(store.calls).toEqual([{ method: "get-snapshot", actorId }]);
+    }
+  });
+
+  it("keeps the snapshot disabled before auth and rejects query or body input before store access", async () => {
+    for (const overrides of [
+      { caseProofSyntheticTrialWorkspaceEnabled: false },
+      { caseProofSyntheticCaseSummariesEnabled: false },
+      { caseProofSyntheticTrialReviewProgressEnabled: false },
+      { caseProofLabDirectoryEnabled: false },
+      { caseProofSyntheticTrialHandoffRehearsalEnabled: false }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store, { ...overrides, devAuthEnabled: false });
+      apps.push(app);
+      const response = await app.inject({ method: "GET", url: snapshotEndpoint });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+      expect(store.calls).toEqual([]);
+    }
+
+    const unauthenticatedStore = new FakeStore();
+    const unauthenticatedApp = buildRouteApp(unauthenticatedStore, { devAuthEnabled: false });
+    apps.push(unauthenticatedApp);
+    const unauthenticated = await unauthenticatedApp.inject({ method: "GET", url: snapshotEndpoint });
+    expect(unauthenticated.statusCode).toBe(401);
+    expect(unauthenticated.headers["cache-control"]).toBe("no-store, private");
+    expect(unauthenticatedStore.calls).toEqual([]);
+
+    for (const request of [
+      { url: `${snapshotEndpoint}?workspaceId=${workspaceId}` },
+      {
+        url: snapshotEndpoint,
+        headers: { "content-type": "application/json", "content-length": "21" },
+        payload: JSON.stringify({ actorId: "spoofed" })
+      }
+    ]) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "GET",
+        headers: { ...authHeaders(), ...request.headers },
+        url: request.url,
+        payload: request.payload
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_request" });
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  it("maps snapshot not-found, conflict, malformed, and unavailable outcomes", async () => {
+    for (const [result, statusCode, body] of [
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [{ status: "unavailable" }, 503, { error: "synthetic_trial_snapshot_store_unavailable" }]
+    ] as const) {
+      const store = new FakeStore();
+      store.snapshotLookupResult = result;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({ method: "GET", url: snapshotEndpoint, headers: authHeaders() });
+      expect(response.statusCode).toBe(statusCode);
+      expect(response.json()).toEqual(body);
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+      expect(String(response.headers.vary).split(/,\s*/u)).toEqual(
+        expect.arrayContaining(["Authorization", "X-Dev-User", "X-Dev-Role"])
+      );
+    }
+
+    const malformedStore = new FakeStore();
+    malformedStore.snapshotLookupResult = {
+      status: "ready",
+      snapshot: snapshotRecord({
+        summaryBindings: labRouteSummaryBindings().map((binding, index) =>
+          index === 0 ? { ...binding, summaryId: caseSummaryRecord(2).summaryId } : binding
+        )
+      }) as never
+    };
+    const malformedApp = buildRouteApp(malformedStore);
+    apps.push(malformedApp);
+    const malformed = await malformedApp.inject({
+      method: "GET",
+      url: snapshotEndpoint,
+      headers: authHeaders()
+    });
+    expect(malformed.statusCode).toBe(409);
+    expect(malformed.json()).toEqual({ error: "conflict" });
+
+    for (const contradictorySnapshot of [
+      snapshotRecord({
+        workspace: workspaceRecord({ membershipRole: "operator" }),
+        participantStatus: "not_invited"
+      }),
+      snapshotRecord({ reportBackState: "ready", reportBack: reportBackRecord() }),
+      readySnapshotRecord({ reportBackState: "locked", reportBack: null }),
+      snapshotRecord({
+        handoffRehearsals: [
+          handoffRehearsalRecord(1, { followUpRequired: true }),
+          handoffRehearsalRecord(2),
+          handoffRehearsalRecord(3)
+        ]
+      })
+    ]) {
+      const contradictoryStore = new FakeStore();
+      contradictoryStore.snapshotLookupResult = {
+        status: "ready",
+        snapshot: contradictorySnapshot as never
+      };
+      const contradictoryApp = buildRouteApp(contradictoryStore);
+      apps.push(contradictoryApp);
+      const contradictory = await contradictoryApp.inject({
+        method: "GET",
+        url: snapshotEndpoint,
+        headers: authHeaders()
+      });
+      expect(contradictory.statusCode).toBe(409);
+      expect(contradictory.json()).toEqual({ error: "conflict" });
+    }
+
+    const missingStoreApp = buildRouteApp({
+      ...new FakeStore(),
+      getSnapshotForActor: undefined
+    } as never);
+    apps.push(missingStoreApp);
+    const missingStore = await missingStoreApp.inject({
+      method: "GET",
+      url: snapshotEndpoint,
+      headers: authHeaders()
+    });
+    expect(missingStore.statusCode).toBe(503);
+  });
+
   it("registers lifecycle, onboarding, and lab-route reads through the application", async () => {
     const store = new FakeStore();
     store.lookupResult = { status: "ready", workspace: workspaceRecord() };

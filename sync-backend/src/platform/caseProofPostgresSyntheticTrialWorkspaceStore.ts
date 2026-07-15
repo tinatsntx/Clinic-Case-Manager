@@ -46,6 +46,8 @@ import type {
   CaseProofSyntheticTrialWorkspaceLookupResult,
   CaseProofSyntheticTrialWorkspaceRecord,
   CaseProofSyntheticTrialWorkspaceResetResult,
+  CaseProofSyntheticTrialWorkspaceSnapshot,
+  CaseProofSyntheticTrialWorkspaceSnapshotLookupResult,
   CaseProofSyntheticTrialWorkspaceStore
 } from "./caseProofSyntheticTrialWorkspaceStore";
 
@@ -243,6 +245,161 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       reviewProgressEnabled: false
     }
   ) {}
+
+  async getSnapshotForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialWorkspaceSnapshotLookupResult> {
+    if (
+      !this.options.caseSummariesEnabled ||
+      !this.options.reviewProgressEnabled ||
+      !this.options.syntheticLabRouteEnabled ||
+      !this.options.handoffRehearsalEnabled
+    ) {
+      return snapshotLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return snapshotLookupResult("ambiguous");
+    }
+    if (!hasConnectionProvider(this.client)) {
+      return snapshotLookupResult("unavailable");
+    }
+
+    return withRepeatableReadOnlyTransaction(
+      this.client,
+      async (transactionClient) => {
+        const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+        const access = actorWorkspaceAccessFromRows(candidates.rows, actorId, ["owner", "operator"]);
+        if (access.kind === "none") {
+          return rollbackTransaction(snapshotLookupResult("not_found"));
+        }
+        if (access.kind !== "ready") {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+        const workspaceId = access.workspace.workspaceId;
+
+        const summaries = mapCaseSummaryRows(
+          (await transactionClient.query(caseSummarySelectSql(), [workspaceId])).rows,
+          workspaceId
+        );
+        if (summaries === null) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+
+        const labRoute = mapSelectedSyntheticLabRouteRows(
+          (await transactionClient.query(syntheticLabRouteSelectSql(), [workspaceId])).rows,
+          workspaceId
+        );
+        if (labRoute === null) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+        const summaryBindings = summaries.map((summary) =>
+          Object.freeze({
+            summaryId: summary.summaryId,
+            displayOrder: summary.displayOrder,
+            labDirectoryEntryId: labRoute.labDirectoryEntryId
+          })
+        );
+
+        const onboardingProgress = mapOnboardingProgressRows(
+          (await transactionClient.query(onboardingProgressSelectSql(), [workspaceId, actorId])).rows,
+          workspaceId,
+          actorId
+        );
+        if (onboardingProgress === null) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+
+        const reviewResult = mapReviewProgressLookupRows(
+          (await transactionClient.query(reviewProgressActorScopeSql(), [actorId])).rows,
+          actorId
+        );
+        if (reviewResult.status !== "ready" || reviewResult.workspaceId !== workspaceId) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+        const reviewProgress = reviewResult.progress;
+        if (!matchesSummaryProjection(summaries, reviewProgress)) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+
+        const handoffRehearsals = mapHandoffRehearsalRows(
+          (await transactionClient.query(handoffRehearsalSelectSql(), [workspaceId, actorId])).rows,
+          workspaceId,
+          actorId,
+          summaries,
+          labRoute.labDirectoryEntryId
+        );
+        if (
+          handoffRehearsals === null ||
+          !matchesSummaryProjection(summaries, handoffRehearsals) ||
+          handoffRehearsals.some(
+            (rehearsal) => rehearsal.labDirectoryEntryId !== labRoute.labDirectoryEntryId
+          )
+        ) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+
+        const invitationRows = (
+          await transactionClient.query(ownerInvitationSelectSql(), [workspaceId])
+        ).rows;
+        const currentInvitation = mapOwnerInvitationRows(invitationRows, workspaceId);
+        const membershipSet = mapWorkspaceResetMembershipRows(
+          (await transactionClient.query(workspaceActiveSyntheticMembershipsSql(), [workspaceId])).rows,
+          workspaceId
+        );
+        const participantStatus = participantStatusForSnapshot(
+          access.workspace,
+          actorId,
+          invitationRows,
+          currentInvitation,
+          membershipSet
+        );
+        if (participantStatus === null) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+
+        const prerequisites = mapReportBackPrerequisitesRows(
+          (
+            await transactionClient.query(reportBackPrerequisitesSql(true), [workspaceId, actorId])
+          ).rows,
+          true
+        );
+        if (prerequisites === null) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+        const reportBackRows = (
+          await transactionClient.query(reportBackSelectSql(), [workspaceId, actorId])
+        ).rows;
+        if (!prerequisites && reportBackRows.length > 0) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+        const currentReportBack = prerequisites
+          ? mapReportBackRows(reportBackRows, workspaceId, actorId)
+          : null;
+        if (prerequisites && currentReportBack === null) {
+          return rollbackTransaction(snapshotLookupResult("ambiguous"));
+        }
+
+        return commitTransaction(
+          snapshotLookupResult(
+            "ready",
+            workspaceSnapshot(
+              access.workspace,
+              participantStatus,
+              onboardingProgress,
+              summaries,
+              labRoute,
+              summaryBindings,
+              reviewProgress,
+              handoffRehearsals,
+              prerequisites ? "ready" : "locked",
+              currentReportBack
+            )
+          )
+        );
+      },
+      snapshotLookupResult("unavailable")
+    );
+  }
 
   async getForActor(actorId: string): Promise<CaseProofSyntheticTrialWorkspaceLookupResult> {
     if (!isSafeActorId(actorId)) {
@@ -4114,6 +4271,161 @@ function labRouteLookupResult(
   return Object.freeze({ status: status === "ready" ? "ambiguous" : status });
 }
 
+function mapSelectedSyntheticLabRouteRows(
+  rows: readonly QueryRow[],
+  workspaceId: string
+): CaseProofSyntheticTrialLabRoute | null {
+  if (rows.length !== 1) {
+    return null;
+  }
+  const row = rows[0];
+  return mapSyntheticLabRouteRow(
+    {
+      lab_id: row.id,
+      lab_created_by_account_id: row.created_by_account_id,
+      lab_entry_kind: row.entry_kind,
+      lab_display_name: row.display_name,
+      lab_connection_status: row.connection_status,
+      lab_caseproof_verification_status: row.caseproof_verification_status,
+      lab_owning_account_id: row.owning_account_id,
+      lab_linked_caseproof_account_id: row.linked_caseproof_account_id,
+      lab_synthetic: row.synthetic,
+      lab_created_at: row.created_at,
+      lab_updated_at: row.updated_at,
+      lab_deleted_at: row.deleted_at
+    },
+    workspaceId
+  );
+}
+
+function matchesSummaryProjection(
+  summaries: readonly CaseProofSyntheticTrialCaseSummary[],
+  projection: readonly Readonly<{ summaryId: string; displayOrder: number }>[]
+): boolean {
+  return (
+    projection.length === summaries.length &&
+    projection.every(
+      (entry, index) =>
+        entry.summaryId === summaries[index]?.summaryId &&
+        entry.displayOrder === summaries[index]?.displayOrder
+    )
+  );
+}
+
+function participantStatusForSnapshot(
+  actorWorkspace: CaseProofSyntheticTrialWorkspaceRecord,
+  actorId: string,
+  invitationRows: readonly QueryRow[],
+  currentInvitation: ReturnType<typeof mapOwnerInvitationRows>,
+  membershipSet: ReturnType<typeof mapWorkspaceResetMembershipRows>
+): CaseProofSyntheticTrialWorkspaceSnapshot["participantStatus"] | null {
+  if (currentInvitation === "ambiguous" || membershipSet === null) {
+    return null;
+  }
+  const memberships = [...membershipSet.byId.values()];
+  const owners = memberships.filter((membership) => membership.role === "owner");
+  const operators = memberships.filter((membership) => membership.role === "operator");
+  const owner = owners[0];
+  if (
+    owners.length !== 1 ||
+    !owner ||
+    (actorWorkspace.membershipRole === "owner" && owner.userId !== actorId) ||
+    (actorWorkspace.membershipRole === "operator" && operators[0]?.userId !== actorId)
+  ) {
+    return null;
+  }
+
+  if (currentInvitation === null) {
+    return operators.length === 0 && actorWorkspace.membershipRole === "owner"
+      ? "not_invited"
+      : null;
+  }
+  const invitationRow = invitationRows[0];
+  if (!invitationRow || invitationRow.created_by_user_id !== owner.userId) {
+    return null;
+  }
+  if (currentInvitation.status === "pending") {
+    return operators.length === 0 && actorWorkspace.membershipRole === "owner"
+      ? "claim_pending"
+      : null;
+  }
+  if (currentInvitation.status !== "accepted" || operators.length !== 1) {
+    return null;
+  }
+  const operator = operators[0];
+  return operator && invitationRow.accepted_by_user_id === operator.userId ? "joined" : null;
+}
+
+function workspaceSnapshot(
+  currentWorkspace: CaseProofSyntheticTrialWorkspaceRecord,
+  participantStatus: CaseProofSyntheticTrialWorkspaceSnapshot["participantStatus"],
+  currentOnboardingProgress: CaseProofSyntheticTrialOnboardingProgress,
+  caseSummaries: readonly CaseProofSyntheticTrialCaseSummary[],
+  labRoute: CaseProofSyntheticTrialLabRoute,
+  summaryBindings: readonly CaseProofSyntheticTrialLabRouteSummaryBinding[],
+  currentReviewProgress: readonly CaseProofSyntheticTrialReviewProgress[],
+  handoffRehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[],
+  reportBackState: CaseProofSyntheticTrialWorkspaceSnapshot["reportBackState"],
+  currentReportBack: CaseProofSyntheticTrialReportBack | null
+): CaseProofSyntheticTrialWorkspaceSnapshot {
+  return Object.freeze({
+    workspace: Object.freeze({ ...currentWorkspace }),
+    participantStatus,
+    onboardingProgress: onboardingProgress(
+      currentOnboardingProgress.workspaceId,
+      currentOnboardingProgress.completedStepIds,
+      currentOnboardingProgress.revision
+    ),
+    caseSummaries: Object.freeze(caseSummaries.map((summary) => Object.freeze({ ...summary }))),
+    labRoute: Object.freeze({ ...labRoute }),
+    summaryBindings: Object.freeze(
+      summaryBindings.map((binding) => Object.freeze({ ...binding }))
+    ),
+    reviewProgress: Object.freeze(
+      currentReviewProgress.map((progress) =>
+        reviewProgress(
+          progress.workspaceId,
+          progress.summaryId,
+          progress.displayOrder,
+          progress.completedCheckpointIds,
+          progress.revision
+        )
+      )
+    ),
+    handoffRehearsals: Object.freeze(
+      handoffRehearsals.map((rehearsal) =>
+        handoffRehearsal(
+          rehearsal.workspaceId,
+          rehearsal.summaryId,
+          rehearsal.displayOrder,
+          rehearsal.labDirectoryEntryId,
+          rehearsal.state,
+          rehearsal.followUpRequired,
+          rehearsal.revision
+        )
+      )
+    ),
+    reportBackState,
+    reportBack:
+      currentReportBack === null
+        ? null
+        : reportBack(
+            currentReportBack.workspaceId,
+            currentReportBack,
+            currentReportBack.revision
+          )
+  });
+}
+
+function snapshotLookupResult(
+  status: CaseProofSyntheticTrialWorkspaceSnapshotLookupResult["status"],
+  snapshot?: CaseProofSyntheticTrialWorkspaceSnapshot
+): CaseProofSyntheticTrialWorkspaceSnapshotLookupResult {
+  return status === "ready" && snapshot
+    ? Object.freeze({ status, snapshot })
+    : Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
 function isSafeActorId(actorId: string): boolean {
   return /^[A-Za-z0-9._:-]{1,160}$/u.test(actorId);
 }
@@ -4490,6 +4802,37 @@ async function withTransaction<T>(
         await (transactionClient ?? client).query("ROLLBACK");
       } catch {
         // Preserve the fail-closed result even if the transaction is already closed.
+      }
+    }
+    return failClosedResult;
+  } finally {
+    transactionClient?.release();
+  }
+}
+
+async function withRepeatableReadOnlyTransaction<T>(
+  client: CaseProofSyntheticTrialWorkspaceStoreConnectionProvider,
+  work: (
+    transactionClient: CaseProofSyntheticTrialWorkspaceStoreQueryClient
+  ) => Promise<TransactionDecision<T>>,
+  failClosedResult: T
+): Promise<T> {
+  let transactionClient: CaseProofSyntheticTrialWorkspaceStoreTransactionClient | null = null;
+  let transactionStarted = false;
+  try {
+    transactionClient = await client.connect();
+    await transactionClient.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    transactionStarted = true;
+    const decision = await work(transactionClient);
+    await transactionClient.query(decision.action === "commit" ? "COMMIT" : "ROLLBACK");
+    transactionStarted = false;
+    return decision.result;
+  } catch {
+    if (transactionStarted && transactionClient) {
+      try {
+        await transactionClient.query("ROLLBACK");
+      } catch {
+        // Preserve the fail-closed result if the database already closed the transaction.
       }
     }
     return failClosedResult;

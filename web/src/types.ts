@@ -200,6 +200,19 @@ export interface CaseProofSyntheticTrialHandoffRehearsal {
   revision: number;
 }
 
+export interface CaseProofSyntheticTrialWorkspaceSnapshot {
+  workspace: CaseProofSyntheticTrialWorkspace;
+  participantStatus: "not_invited" | "claim_pending" | "joined";
+  onboardingProgress: CaseProofSyntheticTrialOnboardingProgress;
+  caseSummaries: readonly CaseProofSyntheticTrialCaseSummary[];
+  labRoute: CaseProofSyntheticTrialLabRoute["labRoute"];
+  summaryBindings: CaseProofSyntheticTrialLabRoute["summaryBindings"];
+  reviewProgress: readonly CaseProofSyntheticTrialReviewProgress[];
+  handoffRehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[];
+  reportBackState: "locked" | "ready";
+  reportBack: CaseProofSyntheticTrialReportBack | null;
+}
+
 export interface CaseProofLabDirectoryEntry {
   id: string;
   entryKind: string;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiClient } from "./client";
 
 const path = "http://test.local/v1/caseproof/synthetic-trial-workspace";
+const snapshotPath = `${path}/snapshot`;
 const onboardingProgressPath = `${path}/onboarding-progress`;
 const invitePreviewPath = `${path}/invite-preview`;
 const invitationPath = `${path}/invitation`;
@@ -108,6 +109,21 @@ const handoffRehearsals = caseSummaries.map((summary, index) => ({
   revision: index === 0 ? 1 : 0
 }));
 
+const labRoute = {
+  labDirectoryEntryId: "33333333-3333-4333-8333-333333333333",
+  displayName: "Synthetic Review Lab",
+  routeMode: "manual_review",
+  manualPacketAllowed: true,
+  seamlessExchangeEligible: false,
+  synthetic: true
+} as const;
+
+const summaryBindings = caseSummaries.map((summary) => ({
+  summaryId: summary.summaryId,
+  displayOrder: summary.displayOrder,
+  labDirectoryEntryId: labRoute.labDirectoryEntryId
+}));
+
 const reportBack = {
   workspaceId: workspace.workspaceId,
   workflowClarity: "clear",
@@ -121,6 +137,61 @@ const participantReportBack = {
   workspaceId: workspace.workspaceId,
   participantStatus: "joined",
   reportBack
+} as const;
+
+const completeOnboardingProgress = {
+  workspaceId: workspace.workspaceId,
+  completedStepIds: [
+    "review-demo-workflow",
+    "inspect-packet-readiness",
+    "review-closed-actions",
+    "identify-next-safe-action"
+  ],
+  revision: 4
+} as const;
+
+const completeReviewProgress = caseSummaries.map((summary) => ({
+  workspaceId: workspace.workspaceId,
+  summaryId: summary.summaryId,
+  displayOrder: summary.displayOrder,
+  completedCheckpointIds: ["intake", "evidence", "missing", "route", "review"] as const,
+  revision: 5
+}));
+
+const completeHandoffRehearsals = caseSummaries.map((summary) => ({
+  workspaceId: workspace.workspaceId,
+  summaryId: summary.summaryId,
+  displayOrder: summary.displayOrder,
+  labDirectoryEntryId: labRoute.labDirectoryEntryId,
+  state: "rehearsal_recorded" as const,
+  followUpRequired: false,
+  revision: 2
+}));
+
+const readySnapshot = {
+  workspace,
+  participantStatus: "joined",
+  onboardingProgress: completeOnboardingProgress,
+  caseSummaries,
+  labRoute,
+  summaryBindings,
+  reviewProgress: completeReviewProgress,
+  handoffRehearsals: completeHandoffRehearsals,
+  reportBackState: "ready",
+  reportBack
+} as const;
+
+const lockedSnapshot = {
+  workspace,
+  participantStatus: "claim_pending",
+  onboardingProgress,
+  caseSummaries,
+  labRoute,
+  summaryBindings,
+  reviewProgress,
+  handoffRehearsals,
+  reportBackState: "locked",
+  reportBack: null
 } as const;
 
 function response(status: number, body: unknown) {
@@ -174,6 +245,182 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       available: true,
       workspace: null
     });
+  });
+
+  it("gets one exact atomic synthetic trial snapshot with a read-only request", async () => {
+    fetchMock.mockResolvedValue(response(200, readySnapshot));
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialWorkspaceSnapshot!()
+    ).resolves.toEqual({ available: true, snapshot: readySnapshot });
+    expect(fetchMock).toHaveBeenCalledWith(
+      snapshotPath,
+      expect.objectContaining({ credentials: "omit" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.method).toBeUndefined();
+    expect(request.body).toBeUndefined();
+  });
+
+  it("preserves a coherent locked snapshot and returns unavailable/null for a 404", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, lockedSnapshot))
+      .mockResolvedValueOnce(response(404, { error: "not_found" }));
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialWorkspaceSnapshot!()
+    ).resolves.toEqual({ available: true, snapshot: lockedSnapshot });
+    await expect(
+      makeClient().getCaseProofSyntheticTrialWorkspaceSnapshot!()
+    ).resolves.toEqual({ available: false, snapshot: null });
+  });
+
+  it.each([
+    ["expanded envelope", { ...readySnapshot, actorId: "hidden" }],
+    ["expanded workspace", { ...readySnapshot, workspace: { ...workspace, actorId: "hidden" } }],
+    [
+      "cross-workspace onboarding",
+      {
+        ...readySnapshot,
+        onboardingProgress: {
+          ...completeOnboardingProgress,
+          workspaceId: "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    ],
+    [
+      "non-canonical onboarding order",
+      {
+        ...readySnapshot,
+        onboardingProgress: {
+          ...completeOnboardingProgress,
+          completedStepIds: [
+            "inspect-packet-readiness",
+            "review-demo-workflow",
+            "review-closed-actions",
+            "identify-next-safe-action"
+          ]
+        }
+      }
+    ],
+    [
+      "reordered summaries",
+      {
+        ...readySnapshot,
+        caseSummaries: [caseSummaries[1], caseSummaries[0], caseSummaries[2]]
+      }
+    ],
+    [
+      "duplicate binding",
+      {
+        ...readySnapshot,
+        summaryBindings: [summaryBindings[0], summaryBindings[0], summaryBindings[2]]
+      }
+    ],
+    [
+      "binding-to-summary drift",
+      {
+        ...readySnapshot,
+        summaryBindings: summaryBindings.map((binding, index) =>
+          index === 1 ? { ...binding, summaryId: caseSummaries[0].summaryId } : binding
+        )
+      }
+    ],
+    [
+      "cross-workspace review progress",
+      {
+        ...readySnapshot,
+        reviewProgress: completeReviewProgress.map((entry, index) =>
+          index === 1
+            ? { ...entry, workspaceId: "22222222-2222-4222-8222-222222222222" }
+            : entry
+        )
+      }
+    ],
+    [
+      "non-canonical checkpoint order",
+      {
+        ...readySnapshot,
+        reviewProgress: completeReviewProgress.map((entry, index) =>
+          index === 0
+            ? { ...entry, completedCheckpointIds: ["evidence", "intake", "missing", "route", "review"] }
+            : entry
+        )
+      }
+    ],
+    [
+      "reordered rehearsals",
+      {
+        ...readySnapshot,
+        handoffRehearsals: [
+          completeHandoffRehearsals[1],
+          completeHandoffRehearsals[0],
+          completeHandoffRehearsals[2]
+        ]
+      }
+    ],
+    [
+      "cross-lab rehearsal",
+      {
+        ...readySnapshot,
+        handoffRehearsals: completeHandoffRehearsals.map((entry, index) =>
+          index === 2
+            ? { ...entry, labDirectoryEntryId: "44444444-4444-4444-8444-444444444444" }
+            : entry
+        )
+      }
+    ],
+    [
+      "contradictory untouched rehearsal",
+      {
+        ...lockedSnapshot,
+        handoffRehearsals: handoffRehearsals.map((entry, index) =>
+          index === 1 ? { ...entry, followUpRequired: true } : entry
+        )
+      }
+    ],
+    ["ready without report-back", { ...readySnapshot, reportBack: null }],
+    ["locked with report-back", { ...lockedSnapshot, reportBack }],
+    [
+      "ready before prerequisites",
+      { ...lockedSnapshot, reportBackState: "ready", reportBack }
+    ],
+    [
+      "locked after prerequisites",
+      { ...readySnapshot, reportBackState: "locked", reportBack: null }
+    ],
+    [
+      "cross-workspace report-back",
+      {
+        ...readySnapshot,
+        reportBack: {
+          ...reportBack,
+          workspaceId: "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    ],
+    [
+      "expanded report-back",
+      { ...readySnapshot, reportBack: { ...reportBack, notes: "hidden" } }
+    ],
+    [
+      "contradictory initial report-back",
+      { ...readySnapshot, reportBack: { ...reportBack, revision: 0 } }
+    ],
+    [
+      "unjoined operator",
+      {
+        ...lockedSnapshot,
+        workspace: { ...workspace, membershipRole: "operator" },
+        participantStatus: "claim_pending"
+      }
+    ]
+  ])("rejects %s in an atomic snapshot", async (_label, malformedSnapshot) => {
+    fetchMock.mockResolvedValue(response(200, malformedSnapshot));
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialWorkspaceSnapshot!()
+    ).rejects.toThrow("Malformed synthetic trial workspace snapshot response");
   });
 
   it("gets the exact synthetic invite preview contract and returns unavailable for a 404", async () => {

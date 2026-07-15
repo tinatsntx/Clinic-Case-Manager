@@ -324,6 +324,14 @@ function classifyBrowserFailure(error) {
   }
   if (message.includes("focus did not settle")) return "browser focus did not settle";
   if (message.includes("timeout")) return "browser checkpoint timed out";
+  if (message.includes("attempted a mutation request")) return "navigation attempted a mutation request";
+  if (message.includes("changed url, history, or browser storage")) {
+    return "navigation changed URL, history, or browser storage";
+  }
+  if (message.includes("changed url")) return "navigation changed the URL";
+  if (message.includes("changed browser history")) return "navigation changed browser history";
+  if (message.includes("changed local storage")) return "navigation changed local storage";
+  if (message.includes("changed session storage")) return "navigation changed session storage";
   if (message.includes("assertion") || error?.code === "ERR_ASSERTION") return "browser assertion failed";
   return "browser checkpoint failed";
 }
@@ -625,7 +633,9 @@ async function recordAllSyntheticManualHandoffRehearsals(
       await (await waitForEnabled(
         rehearsal.getByRole("button", { name: "Prepare rehearsal", exact: true })
       )).click();
+      stage.value = `${packetLabel} manual-handoff rehearsal prepared state ${viewportLabel}`;
       await waitForVisible(state.getByText("Prepared", { exact: true }));
+      stage.value = `${packetLabel} manual-handoff rehearsal prepared feedback ${viewportLabel}`;
       await waitForVisible(
         rehearsal.getByText("Synthetic manual-handoff rehearsal state saved. No delivery occurred.", {
           exact: true
@@ -636,7 +646,9 @@ async function recordAllSyntheticManualHandoffRehearsals(
       await (await waitForEnabled(
         rehearsal.getByRole("button", { name: "Record rehearsal", exact: true })
       )).click();
+      stage.value = `${packetLabel} manual-handoff rehearsal recorded state ${viewportLabel}`;
       await waitForVisible(state.getByText("Recorded", { exact: true }));
+      stage.value = `${packetLabel} manual-handoff rehearsal recorded feedback ${viewportLabel}`;
       await waitForVisible(
         rehearsal.getByText("Synthetic manual-handoff rehearsal state saved. No delivery occurred.", {
           exact: true
@@ -1601,11 +1613,13 @@ async function runOperatorJourney(page, stage) {
     });
     stage.value = "filtered workspace Trial Readout packet drilldown";
     const packetFilters = page.getByRole("group", { name: "Synthetic packet filters", exact: true });
+    stage.value = "filtered workspace Trial Readout filter selection";
     await packetFilters.getByRole("button", { name: "Needs info 1", exact: true }).click();
     const workspaceReadout = page.getByRole("region", {
       name: "Synthetic workspace Trial Readout",
       exact: true
     });
+    stage.value = "filtered workspace Trial Readout packet selection";
     await workspaceReadout
       .getByRole("button", { name: "Inspect SYN-TRIAL-002", exact: true })
       .click();
@@ -1613,28 +1627,65 @@ async function runOperatorJourney(page, stage) {
       name: "CaseProof case packets section",
       exact: true
     });
+    stage.value = "filtered workspace Trial Readout packet section";
     await waitForVisible(casePacketsSection);
-    await page.waitForFunction(
-      () => document.activeElement?.getAttribute("aria-label") === "CaseProof case packets section",
-      undefined,
-      { timeout: ACTION_TIMEOUT_MS }
-    );
+    stage.value = "filtered workspace Trial Readout packet focus";
+    try {
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-label") === "CaseProof case packets section",
+        undefined,
+        { timeout: ACTION_TIMEOUT_MS }
+      );
+    } catch (error) {
+      const focusClass = await page.evaluate(() => {
+        const activeElement = document.activeElement;
+        if (activeElement === document.body) return "body";
+        if (activeElement?.closest('[aria-label="Guided synthetic packet review"]')) return "guided_review";
+        if (activeElement?.tagName === "BUTTON") return "button";
+        return "other";
+      });
+      stage.value = `filtered workspace Trial Readout packet focus (${focusClass})`;
+      throw error;
+    }
+    stage.value = "filtered workspace Trial Readout restored packet filter";
     assert.equal(
       await packetFilters.getByRole("button", { name: "All 3", exact: true }).getAttribute("aria-pressed"),
       "true",
       "Workspace readout drill-down did not restore the complete packet inbox."
     );
-    await waitForVisible(
-      page
-        .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
-        .getByRole("heading", { name: "Demo bridge route review", exact: true })
-    );
+    stage.value = "filtered workspace Trial Readout selected packet detail";
+    const selectedPacketDetail = page.getByRole("region", {
+      name: "Selected synthetic packet detail",
+      exact: true
+    });
+    try {
+      await waitForVisible(
+        selectedPacketDetail.getByRole("heading", { name: "Demo bridge route review", exact: true })
+      );
+    } catch (error) {
+      const headingText = await selectedPacketDetail.getByRole("heading").textContent().catch(() => null);
+      const selectionClass =
+        headingText === "Demo crown readiness review"
+          ? "packet_001"
+          : headingText === "Demo bridge route review"
+            ? "packet_002"
+            : headingText === "Completed demo reference"
+              ? "packet_003"
+              : headingText === null
+                ? "missing"
+                : "other";
+      stage.value = `filtered workspace Trial Readout selected packet detail (${selectionClass})`;
+      throw error;
+    }
 
-    for (const label of ONBOARDING_LABELS.slice(1)) {
+    for (const [index, label] of ONBOARDING_LABELS.slice(1).entries()) {
       const checkbox = reloadedOnboarding.getByRole("checkbox", { name: label, exact: true });
+      stage.value = `remaining onboarding checkpoint ${index + 2} visible`;
       await waitForVisible(checkbox);
+      stage.value = `remaining onboarding checkpoint ${index + 2} enabled`;
       await waitForEnabled(checkbox);
       if (!(await checkbox.isChecked())) await checkbox.click();
+      stage.value = `remaining onboarding checkpoint ${index + 2} saved`;
       await waitForVisible(page.getByText(/Onboarding completion was saved\./u));
     }
     await waitForVisible(reloadedOnboarding.getByText("4 of 4 complete", { exact: true }));
@@ -1708,13 +1759,32 @@ async function runOperatorJourney(page, stage) {
       name: "CaseProof trial report-back checklist",
       exact: true
     });
+    const reportBackContinuation = trialEntry.getByRole("button", {
+      name: /^(?:Continue report-back|Review report-back status)$/u
+    });
+    stage.value = "runtime continuation action to fixed-choice trial report-back";
+    await waitForEnabled(reportBackContinuation);
+    stage.value = "runtime continuation navigation to fixed-choice trial report-back";
     await runNavigationOnlyAction(
       page,
-      trialEntry.getByRole("button", { name: /^(?:Continue report-back|Review report-back status)$/u }),
+      reportBackContinuation,
       reportBack,
       "Report-back continuation"
     );
-    await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
+    stage.value = "runtime continuation content at fixed-choice trial report-back";
+    try {
+      await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
+    } catch (error) {
+      const contentClass = (await reportBack.getByText("Loading", { exact: true }).count()) > 0
+        ? "loading"
+        : (await reportBack.getByText("Unavailable", { exact: true }).count()) > 0
+          ? "unavailable"
+          : (await reportBack.getByText(/of 3 rehearsals recorded/u).count()) > 0
+            ? "handoff_locked"
+            : "other";
+      stage.value = `runtime continuation content at fixed-choice trial report-back (${contentClass})`;
+      throw error;
+    }
     const reportBackChoices = [
       ["Synthetic workflow entry", "Needs follow-up"],
       ["Packet evidence", "Needs follow-up"],
@@ -1733,13 +1803,12 @@ async function runOperatorJourney(page, stage) {
       reportBack.getByText("What needs follow-up about the synthetic workflow entry?", { exact: true })
     );
     const saveReportBack = reportBack.getByRole("button", { name: "Save report-back", exact: true });
+    stage.value = "save fixed-choice trial report-back";
     await (await waitForEnabled(saveReportBack)).click();
+    stage.value = "saved fixed-choice trial report-back feedback";
     await waitForVisible(reportBack.getByText(/Synthetic report-back choices were saved\./u));
-    assert.equal(
-      await saveReportBack.evaluate((element) => element === document.activeElement),
-      true,
-      "Saving report-back did not preserve command focus."
-    );
+    stage.value = "saved fixed-choice trial report-back focus";
+    await waitForFocused(saveReportBack);
     await assertNoHorizontalOverflow(page);
 
     stage.value = "persisted trial report-back reload";
@@ -2386,13 +2455,16 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
     await openCaseProof(page, stage);
     const summaryStatus = page.getByRole("region", { name: "Workspace case summaries", exact: true });
+    stage.value = "mobile operator fail-closed summary unavailable status";
     await waitForVisible(summaryStatus.getByText("Summaries unavailable", { exact: true }));
+    stage.value = "mobile operator fail-closed summary inbox removal";
     assert.equal(await page.getByLabel("Synthetic demo packet inbox", { exact: true }).count(), 0);
     const demoEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
     const disabledDemo = demoEntry.getByRole("button", {
-      name: "Workspace summaries unavailable",
+      name: "Verified trial state could not be loaded",
       exact: true
     });
+    stage.value = "mobile operator fail-closed summary Trial Home";
     await waitForVisible(disabledDemo);
     assert.equal(await disabledDemo.isDisabled(), true, "Malformed summaries did not disable the demo entry.");
     assert.equal(await workspace.getByRole("button", { name: "Claim handoff", exact: true }).count(), 0);

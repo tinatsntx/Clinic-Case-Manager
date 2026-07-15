@@ -883,7 +883,9 @@ describe("CaseProof synthetic staging runners", () => {
     expect(EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT + EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT)
       .toBe(EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT);
     expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 24");
-    expect(runner).toContain("Continue with Synthetic workflow entry");
+    expect(runner).toContain('"Continue with Trial readout"');
+    expect(runner).toContain("Primary saved-recovery continuation");
+    expect(runner).toContain("expectedTrialHomeActionLabel");
     expect(runner).toContain("saved follow-up evidence-to-fixed-choice recovery loop");
     expect(runner).toContain("Resolve saved trial follow-up");
     expect(runner).toContain("Update saved choice");
@@ -909,7 +911,9 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Self-guided evaluation changed browser history.");
     expect(runner).toContain("Resume self-guided evaluation");
     expect(runner).toContain("Continue Trial Evaluation Scorecard");
-    expect(runner).toContain("Self-guided evaluation changed session storage.");
+    expect(runner).toContain(
+      "Self-guided evaluation changed session storage outside its scoped recovery marker."
+    );
     expect(runner).toContain("Self-guided evaluation changed browser storage outside its scoped checkpoint.");
     expect(runner).toContain("Evaluation did not own exactly one scoped browser checkpoint.");
     expect(runner).toContain("clinic-case-manager-caseproof-synthetic-trial-evaluation-run-v1");

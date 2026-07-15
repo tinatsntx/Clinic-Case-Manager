@@ -5769,7 +5769,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(reportBackStage).toHaveTextContent("Answered");
     const readiness = screen.getByRole("region", { name: "CaseProof trial readiness questions" });
     expect(
-      within(trialEntry).getByRole("heading", { name: "Start self-guided evaluation" })
+      await within(trialEntry).findByRole("heading", { name: "Start self-guided evaluation" })
     ).toBeInTheDocument();
     const continuation = await within(trialEntry).findByRole("button", {
       name: "Start self-guided evaluation"

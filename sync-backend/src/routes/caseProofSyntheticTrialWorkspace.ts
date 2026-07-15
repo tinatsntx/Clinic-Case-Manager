@@ -20,6 +20,7 @@ const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
 const HANDOFF_REHEARSALS_ROUTE = `${ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 const PARTICIPANT_REPORT_BACK_ROUTE = `${ROUTE}/participant-report-back`;
+const EVALUATION_RECEIPT_ROUTE = `${ROUTE}/evaluation-receipt`;
 const SNAPSHOT_ROUTE = `${ROUTE}/snapshot`;
 
 const INVITE_PREVIEW = {
@@ -135,6 +136,23 @@ export type MinimizedSyntheticTrialParticipantReportBack = {
   workspaceId: string;
   participantStatus: "not_invited" | "claim_pending" | "joined";
   reportBack: MinimizedSyntheticTrialReportBack | null;
+  evaluationReceipt: MinimizedSyntheticTrialEvaluationReceipt | null;
+};
+
+export type MinimizedSyntheticTrialEvaluationReceipt = {
+  workspaceId: string;
+  contractVersion: 1;
+  receiptType: "synthetic_trial_evaluation";
+  status: "recorded";
+  evaluationVersion: 1;
+  synthetic: true;
+  sourceReportBackRevision: number;
+  recordedAt: string;
+  approval: "not_granted";
+  humanVerification: "not_proven";
+  staging: "not_started";
+  production: "closed";
+  phi: "excluded";
 };
 
 export type MinimizedSyntheticTrialWorkspaceSnapshot = {
@@ -148,6 +166,7 @@ export type MinimizedSyntheticTrialWorkspaceSnapshot = {
   handoffRehearsals: MinimizedSyntheticTrialHandoffRehearsal[];
   reportBackState: "locked" | "ready";
   reportBack: MinimizedSyntheticTrialReportBack | null;
+  evaluationReceipt: MinimizedSyntheticTrialEvaluationReceipt | null;
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -533,6 +552,71 @@ function minimizeReportBack(reportBack: unknown): MinimizedSyntheticTrialReportB
   };
 }
 
+function minimizedReportBackIsFullyAnswered(
+  reportBack: MinimizedSyntheticTrialReportBack
+): boolean {
+  return (
+    reportBack.revision >= 1 &&
+    [
+      reportBack.workflowClarity,
+      reportBack.packetEvidenceClarity,
+      reportBack.missingInformationClarity,
+      reportBack.routeOwnerClarity,
+      reportBack.trialReadoutClarity
+    ].every((choice) => choice !== "unanswered")
+  );
+}
+
+function minimizeEvaluationReceipt(
+  evaluationReceipt: unknown
+): MinimizedSyntheticTrialEvaluationReceipt | null {
+  if (
+    typeof evaluationReceipt !== "object" ||
+    evaluationReceipt === null ||
+    Array.isArray(evaluationReceipt)
+  ) {
+    return null;
+  }
+  const candidate = evaluationReceipt as Record<string, unknown>;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    candidate.contractVersion !== 1 ||
+    candidate.receiptType !== "synthetic_trial_evaluation" ||
+    candidate.status !== "recorded" ||
+    candidate.evaluationVersion !== 1 ||
+    candidate.synthetic !== true ||
+    typeof candidate.sourceReportBackRevision !== "number" ||
+    !Number.isSafeInteger(candidate.sourceReportBackRevision) ||
+    candidate.sourceReportBackRevision < 1 ||
+    typeof candidate.recordedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T/iu.test(candidate.recordedAt) ||
+    Number.isNaN(Date.parse(candidate.recordedAt)) ||
+    candidate.approval !== "not_granted" ||
+    candidate.humanVerification !== "not_proven" ||
+    candidate.staging !== "not_started" ||
+    candidate.production !== "closed" ||
+    candidate.phi !== "excluded"
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    contractVersion: 1,
+    receiptType: "synthetic_trial_evaluation",
+    status: "recorded",
+    evaluationVersion: 1,
+    synthetic: true,
+    sourceReportBackRevision: candidate.sourceReportBackRevision,
+    recordedAt: candidate.recordedAt,
+    approval: "not_granted",
+    humanVerification: "not_proven",
+    staging: "not_started",
+    production: "closed",
+    phi: "excluded"
+  };
+}
+
 function minimizeParticipantReportBack(
   participantReportBack: unknown
 ): MinimizedSyntheticTrialParticipantReportBack | null {
@@ -546,6 +630,10 @@ function minimizeParticipantReportBack(
   const candidate = participantReportBack as Record<string, unknown>;
   const minimizedReportBack =
     candidate.reportBack === null ? null : minimizeReportBack(candidate.reportBack);
+  const minimizedEvaluationReceipt =
+    candidate.evaluationReceipt === null
+      ? null
+      : minimizeEvaluationReceipt(candidate.evaluationReceipt);
   if (
     typeof candidate.workspaceId !== "string" ||
     !UUID_PATTERN.test(candidate.workspaceId) ||
@@ -553,9 +641,16 @@ function minimizeParticipantReportBack(
       String(candidate.participantStatus)
     ) ||
     (candidate.reportBack === null) !== (minimizedReportBack === null) ||
+    (candidate.evaluationReceipt === null) !== (minimizedEvaluationReceipt === null) ||
     (candidate.participantStatus !== "joined" && minimizedReportBack !== null) ||
+    (candidate.participantStatus !== "joined" && minimizedEvaluationReceipt !== null) ||
     (minimizedReportBack !== null &&
-      minimizedReportBack.workspaceId !== candidate.workspaceId)
+      minimizedReportBack.workspaceId !== candidate.workspaceId) ||
+    (minimizedEvaluationReceipt !== null &&
+      (minimizedReportBack === null ||
+        minimizedEvaluationReceipt.workspaceId !== candidate.workspaceId ||
+        minimizedEvaluationReceipt.sourceReportBackRevision !== minimizedReportBack.revision ||
+        !minimizedReportBackIsFullyAnswered(minimizedReportBack)))
   ) {
     return null;
   }
@@ -563,7 +658,8 @@ function minimizeParticipantReportBack(
     workspaceId: candidate.workspaceId,
     participantStatus:
       candidate.participantStatus as MinimizedSyntheticTrialParticipantReportBack["participantStatus"],
-    reportBack: minimizedReportBack
+    reportBack: minimizedReportBack,
+    evaluationReceipt: minimizedEvaluationReceipt
   };
 }
 
@@ -590,6 +686,10 @@ function minimizeSnapshot(snapshot: unknown): MinimizedSyntheticTrialWorkspaceSn
     : [];
   const currentReportBack =
     candidate.reportBack === null ? null : minimizeReportBack(candidate.reportBack);
+  const currentEvaluationReceipt =
+    candidate.evaluationReceipt === null
+      ? null
+      : minimizeEvaluationReceipt(candidate.evaluationReceipt);
   if (
     workspace === null ||
     onboardingProgress === null ||
@@ -601,6 +701,12 @@ function minimizeSnapshot(snapshot: unknown): MinimizedSyntheticTrialWorkspaceSn
     (candidate.reportBackState === "locked") !== (candidate.reportBack === null) ||
     (candidate.reportBack === null) !== (currentReportBack === null) ||
     (currentReportBack !== null && currentReportBack.workspaceId !== workspace.workspaceId) ||
+    (candidate.evaluationReceipt === null) !== (currentEvaluationReceipt === null) ||
+    (currentEvaluationReceipt !== null &&
+      (currentReportBack === null ||
+        currentEvaluationReceipt.workspaceId !== workspace.workspaceId ||
+        currentEvaluationReceipt.sourceReportBackRevision !== currentReportBack.revision ||
+        !minimizedReportBackIsFullyAnswered(currentReportBack))) ||
     caseSummaries.length !== 3 ||
     reviewProgress.length !== 3 ||
     handoffRehearsals.length !== 3 ||
@@ -667,7 +773,8 @@ function minimizeSnapshot(snapshot: unknown): MinimizedSyntheticTrialWorkspaceSn
     reviewProgress: progress,
     handoffRehearsals: rehearsals,
     reportBackState: candidate.reportBackState as MinimizedSyntheticTrialWorkspaceSnapshot["reportBackState"],
-    reportBack: currentReportBack
+    reportBack: currentReportBack,
+    evaluationReceipt: currentEvaluationReceipt
   };
 }
 
@@ -936,6 +1043,35 @@ function sendReportBackSaveResult(
   }
   reply.header("ETag", reportBackEtag(reportBack));
   return reply.send({ reportBack });
+}
+
+function sendEvaluationReceiptSaveResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveEvaluationReceiptForActor"]>
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "evaluation_receipt_prerequisite_required" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_evaluation_receipt_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const evaluationReceipt = minimizeEvaluationReceipt(result.evaluationReceipt);
+  return evaluationReceipt === null
+    ? reply.code(409).send({ error: "conflict" })
+    : reply.send({ evaluationReceipt });
 }
 
 function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>) {
@@ -1565,6 +1701,50 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
         await store.saveReportBackForActor(
           request.actor!.id,
           choices,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
+  app.put(
+    EVALUATION_RECEIPT_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialHandoffRehearsalEnabled ||
+          !config.caseProofLabDirectoryEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const expected = expectedReportBackVersion(request);
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (!store?.saveEvaluationReceiptForActor) {
+        return reply
+          .code(503)
+          .send({ error: "synthetic_trial_evaluation_receipt_store_unavailable" });
+      }
+      return sendEvaluationReceiptSaveResult(
+        reply,
+        await store.saveEvaluationReceiptForActor(
+          request.actor!.id,
           expected.workspaceId,
           expected.revision
         )

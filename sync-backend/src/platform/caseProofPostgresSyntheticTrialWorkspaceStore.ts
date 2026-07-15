@@ -16,6 +16,8 @@ import {
 import type {
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialCaseSummaryLookupResult,
+  CaseProofSyntheticTrialEvaluationReceipt,
+  CaseProofSyntheticTrialEvaluationReceiptSaveResult,
   CaseProofSyntheticTrialHandoffRehearsal,
   CaseProofSyntheticTrialHandoffRehearsalLookupResult,
   CaseProofSyntheticTrialHandoffRehearsalSaveResult,
@@ -79,6 +81,7 @@ const INVITATION_TABLE = "caseproof_synthetic_trial_invitations";
 const HANDOFF_REHEARSAL_TABLE = "caseproof_synthetic_trial_handoff_rehearsals";
 const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
 const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
+const EVALUATION_RECEIPT_TABLE = "caseproof_synthetic_trial_evaluation_receipts";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const INVITATION_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
 const INVITATION_CLAIM_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789";
@@ -168,7 +171,7 @@ const HANDOFF_REHEARSAL_COLUMNS = [
   "created_at",
   "updated_at"
 ].join(", ");
-const REPORT_BACK_COLUMNS = [
+const REPORT_BACK_COLUMN_NAMES = [
   "workspace_id",
   "account_kind",
   "synthetic",
@@ -182,7 +185,20 @@ const REPORT_BACK_COLUMNS = [
   "trial_readout_clarity",
   "created_at",
   "updated_at"
-].join(", ");
+];
+const REPORT_BACK_COLUMNS = REPORT_BACK_COLUMN_NAMES.join(", ");
+const EVALUATION_RECEIPT_COLUMN_NAMES = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "user_id",
+  "schema_version",
+  "evaluation_version",
+  "status",
+  "source_report_back_revision",
+  "recorded_at"
+];
+const EVALUATION_RECEIPT_COLUMNS = EVALUATION_RECEIPT_COLUMN_NAMES.join(", ");
 const INVITATION_COLUMNS = [
   "id",
   "workspace_id",
@@ -240,6 +256,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       handoffRehearsalEnabled?: boolean;
       reviewProgressEnabled?: boolean;
       syntheticLabRouteEnabled?: boolean;
+      evaluationReceiptEnabled?: boolean;
       generateInvitationClaimCode?: () => string;
     }> = {
       caseSummariesEnabled: false,
@@ -381,6 +398,35 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
           return rollbackTransaction(snapshotLookupResult("ambiguous"));
         }
 
+        let currentEvaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null = null;
+        if (this.options.evaluationReceiptEnabled) {
+          const receiptRows = mapEvaluationReceiptRows(
+            (
+              await transactionClient.query(evaluationReceiptSelectSql(), [workspaceId, actorId])
+            ).rows,
+            workspaceId,
+            actorId
+          );
+          if (receiptRows.status === "ambiguous") {
+            return rollbackTransaction(snapshotLookupResult("ambiguous"));
+          }
+          if (receiptRows.status === "ready") {
+            if (
+              currentReportBack === null ||
+              receiptRows.evaluationReceipt.sourceReportBackRevision > currentReportBack.revision ||
+              (receiptRows.evaluationReceipt.sourceReportBackRevision === currentReportBack.revision &&
+                !reportBackIsFullyAnswered(currentReportBack))
+            ) {
+              return rollbackTransaction(snapshotLookupResult("ambiguous"));
+            }
+            if (
+              receiptRows.evaluationReceipt.sourceReportBackRevision === currentReportBack.revision
+            ) {
+              currentEvaluationReceipt = receiptRows.evaluationReceipt;
+            }
+          }
+        }
+
         return commitTransaction(
           snapshotLookupResult(
             "ready",
@@ -394,7 +440,8 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
               reviewProgress,
               handoffRehearsals,
               prerequisites ? "ready" : "locked",
-              currentReportBack
+              currentReportBack,
+              currentEvaluationReceipt
             )
           )
         );
@@ -511,14 +558,14 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     actorId: string,
     expectedWorkspaceId: string
   ): Promise<CaseProofSyntheticTrialWorkspaceResetResult> {
-    if (!isSafeActorId(actorId)) {
+    if (!isSafeActorId(actorId) || !UUID_PATTERN.test(expectedWorkspaceId)) {
       return resetResult("ambiguous");
     }
 
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
       if (ownerAccess.kind === "ambiguous") {
         return rollbackTransaction(resetResult("ambiguous"));
@@ -612,6 +659,27 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       const reportBackTablePresent = mapReportBackTablePresence(reportBackTableRows.rows);
       if (reportBackTablePresent === null) {
         return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      if (this.options.evaluationReceiptEnabled) {
+        const receiptTableRows = await transactionClient.query(
+          evaluationReceiptTablePresenceSql()
+        );
+        const receiptTablePresent = mapEvaluationReceiptTablePresence(receiptTableRows.rows);
+        if (receiptTablePresent !== true) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
+        const removedReceipts = await transactionClient.query(
+          `DELETE FROM caseproof_synthetic_trial_evaluation_receipts
+           WHERE workspace_id = $1
+             AND account_kind = 'demo'
+             AND synthetic = TRUE
+           RETURNING user_id`,
+          [ownerAccess.workspace.workspaceId]
+        );
+        if (!matchesWorkspaceScopedUserRows(removedReceipts.rows, membershipSet.userIds)) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       if (reportBackTablePresent) {
@@ -1657,7 +1725,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return participantMemberships.length === 0
           ? participantReportBackLookupResult(
               "ready",
-              participantReportBack(ownerAccess.workspace.workspaceId, "not_invited", null)
+              participantReportBack(ownerAccess.workspace.workspaceId, "not_invited", null, null)
             )
           : participantReportBackLookupResult("ambiguous");
       }
@@ -1670,7 +1738,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return participantMemberships.length === 0
           ? participantReportBackLookupResult(
               "ready",
-              participantReportBack(ownerAccess.workspace.workspaceId, "claim_pending", null)
+              participantReportBack(ownerAccess.workspace.workspaceId, "claim_pending", null, null)
             )
           : participantReportBackLookupResult("ambiguous");
       }
@@ -1687,15 +1755,28 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return participantReportBackLookupResult("ambiguous");
       }
       const participantReportRows = (
-        await this.client.query(reportBackSelectSql(), [
+        await this.client.query(participantReportBackSelectSql(this.options.evaluationReceiptEnabled === true), [
           ownerAccess.workspace.workspaceId,
           participantActorId
         ])
       ).rows;
+      const participantReceiptRows = this.options.evaluationReceiptEnabled
+        ? mapParticipantEvaluationReceiptRows(
+            participantReportRows,
+            ownerAccess.workspace.workspaceId,
+            participantActorId
+          )
+        : ({ status: "absent" } as const);
+      if (participantReceiptRows.status === "ambiguous") {
+        return participantReportBackLookupResult("ambiguous");
+      }
       if (participantReportRows.length === 0) {
+        if (participantReceiptRows.status === "ready") {
+          return participantReportBackLookupResult("ambiguous");
+        }
         return participantReportBackLookupResult(
           "ready",
-          participantReportBack(ownerAccess.workspace.workspaceId, "joined", null)
+          participantReportBack(ownerAccess.workspace.workspaceId, "joined", null, null)
         );
       }
       const participantReport = mapReportBackRows(
@@ -1705,12 +1786,24 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       );
       return participantReport === null
         ? participantReportBackLookupResult("ambiguous")
+        : participantReceiptRows.status === "ready" &&
+            (participantReceiptRows.evaluationReceipt.sourceReportBackRevision >
+              participantReport.revision ||
+              (participantReceiptRows.evaluationReceipt.sourceReportBackRevision ===
+                participantReport.revision &&
+                !reportBackIsFullyAnswered(participantReport)))
+          ? participantReportBackLookupResult("ambiguous")
         : participantReportBackLookupResult(
             "ready",
             participantReportBack(
               ownerAccess.workspace.workspaceId,
               "joined",
-              participantReport
+              participantReport,
+              participantReceiptRows.status === "ready" &&
+                participantReceiptRows.evaluationReceipt.sourceReportBackRevision ===
+                  participantReport.revision
+                ? participantReceiptRows.evaluationReceipt
+                : null
             )
           );
     } catch {
@@ -1807,6 +1900,147 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         ? rollbackTransaction(reportBackSaveResult(expectedRevision === 0 ? "ambiguous" : "stale"))
         : commitTransaction(reportBackSaveResult("saved", saved));
     }, reportBackSaveResult("unavailable"));
+  }
+
+  async saveEvaluationReceiptForActor(
+    actorId: string,
+    expectedWorkspaceId: string,
+    expectedReportBackRevision: number
+  ): Promise<CaseProofSyntheticTrialEvaluationReceiptSaveResult> {
+    if (
+      !this.options.caseSummariesEnabled ||
+      !this.options.reviewProgressEnabled ||
+      !this.options.syntheticLabRouteEnabled ||
+      !this.options.handoffRehearsalEnabled ||
+      !this.options.evaluationReceiptEnabled
+    ) {
+      return evaluationReceiptSaveResult("not_found");
+    }
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isStoredRevision(expectedReportBackRevision)
+    ) {
+      return evaluationReceiptSaveResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
+      const access = actorWorkspaceAccessFromRows(candidates.rows, actorId, ["owner", "operator"]);
+      if (access.kind === "none") {
+        return rollbackTransaction(evaluationReceiptSaveResult("not_found"));
+      }
+      if (access.kind !== "ready") {
+        return rollbackTransaction(evaluationReceiptSaveResult("ambiguous"));
+      }
+      if (access.workspace.workspaceId !== expectedWorkspaceId) {
+        return rollbackTransaction(evaluationReceiptSaveResult("stale"));
+      }
+
+      const invitationRows = (
+        await transactionClient.query(ownerInvitationSelectSql(), [expectedWorkspaceId])
+      ).rows;
+      const currentInvitation = mapOwnerInvitationRows(invitationRows, expectedWorkspaceId);
+      const membershipSet = mapWorkspaceResetMembershipRows(
+        (
+          await transactionClient.query(workspaceActiveSyntheticMembershipsSql(), [
+            expectedWorkspaceId
+          ])
+        ).rows,
+        expectedWorkspaceId
+      );
+      const participantStatus = participantStatusForSnapshot(
+        access.workspace,
+        actorId,
+        invitationRows,
+        currentInvitation,
+        membershipSet
+      );
+      if (
+        participantStatus === null ||
+        (access.workspace.membershipRole === "operator" && participantStatus !== "joined")
+      ) {
+        return rollbackTransaction(evaluationReceiptSaveResult("ambiguous"));
+      }
+
+      const prerequisites = mapReportBackPrerequisitesRows(
+        (
+          await transactionClient.query(reportBackPrerequisitesSql(true), [
+            expectedWorkspaceId,
+            actorId
+          ])
+        ).rows,
+        true
+      );
+      if (prerequisites === null) {
+        return rollbackTransaction(evaluationReceiptSaveResult("ambiguous"));
+      }
+      if (!prerequisites) {
+        return rollbackTransaction(evaluationReceiptSaveResult("prerequisite_required"));
+      }
+
+      const currentReportBack = mapReportBackRows(
+        (
+          await transactionClient.query(reportBackSelectSql(), [expectedWorkspaceId, actorId])
+        ).rows,
+        expectedWorkspaceId,
+        actorId
+      );
+      if (currentReportBack === null) {
+        return rollbackTransaction(evaluationReceiptSaveResult("ambiguous"));
+      }
+      if (currentReportBack.revision !== expectedReportBackRevision) {
+        return rollbackTransaction(evaluationReceiptSaveResult("stale"));
+      }
+      if (!reportBackIsFullyAnswered(currentReportBack)) {
+        return rollbackTransaction(evaluationReceiptSaveResult("prerequisite_required"));
+      }
+
+      const existing = mapEvaluationReceiptRows(
+        (
+          await transactionClient.query(evaluationReceiptSelectSql(), [expectedWorkspaceId, actorId])
+        ).rows,
+        expectedWorkspaceId,
+        actorId
+      );
+      if (existing.status === "ambiguous") {
+        return rollbackTransaction(evaluationReceiptSaveResult("ambiguous"));
+      }
+      if (existing.status === "ready") {
+        if (existing.evaluationReceipt.sourceReportBackRevision > expectedReportBackRevision) {
+          return rollbackTransaction(evaluationReceiptSaveResult("ambiguous"));
+        }
+        if (existing.evaluationReceipt.sourceReportBackRevision === expectedReportBackRevision) {
+          return commitTransaction(
+            evaluationReceiptSaveResult("saved", existing.evaluationReceipt)
+          );
+        }
+      }
+
+      const savedRows = existing.status === "absent"
+        ? await transactionClient.query(evaluationReceiptInsertSql(), [
+            expectedWorkspaceId,
+            actorId,
+            expectedReportBackRevision
+          ])
+        : await transactionClient.query(evaluationReceiptUpdateSql(), [
+            expectedWorkspaceId,
+            actorId,
+            existing.evaluationReceipt.sourceReportBackRevision,
+            expectedReportBackRevision
+          ]);
+      const saved = mapSavedEvaluationReceiptRows(
+        savedRows.rows,
+        expectedWorkspaceId,
+        actorId,
+        expectedReportBackRevision
+      );
+      return saved === null
+        ? rollbackTransaction(evaluationReceiptSaveResult("stale"))
+        : commitTransaction(evaluationReceiptSaveResult("saved", saved));
+    }, evaluationReceiptSaveResult("unavailable"));
   }
 }
 
@@ -2052,16 +2286,18 @@ function syntheticLabRouteActorScopeSql(): string {
                    lab.id ASC NULLS LAST`;
 }
 
-function activeDemoWorkspaceCandidatesSql(): string {
+function activeDemoWorkspaceCandidatesSql(forUpdate = false): string {
   return `SELECT ${ACTIVE_DEMO_MEMBERSHIP_ACCOUNT_COLUMNS}
           FROM caseproof_account_memberships membership
-          LEFT JOIN caseproof_accounts account
+          ${forUpdate ? "JOIN" : "LEFT JOIN"} caseproof_accounts account
             ON membership.account_id = account.id
           WHERE membership.user_id = $1
             AND membership.account_kind = 'demo'
             AND membership.status = 'active'
             AND membership.deleted_at IS NULL
-          ORDER BY membership.account_id ASC, membership.id ASC`;
+          ORDER BY membership.account_id ASC, membership.id ASC${
+            forUpdate ? " FOR UPDATE OF membership, account" : ""
+          }`;
 }
 
 function syntheticLabRouteSelectSql(): string {
@@ -2423,6 +2659,10 @@ function reportBackTablePresenceSql(): string {
   return `SELECT to_regclass('public.${REPORT_BACK_TABLE}') IS NOT NULL AS table_exists`;
 }
 
+function evaluationReceiptTablePresenceSql(): string {
+  return `SELECT to_regclass('public.${EVALUATION_RECEIPT_TABLE}') IS NOT NULL AS table_exists`;
+}
+
 function ownerInvitationSelectSql(): string {
   return `SELECT ${INVITATION_COLUMNS}
           FROM caseproof_synthetic_trial_invitations
@@ -2643,6 +2883,28 @@ function reportBackSelectSql(): string {
           ORDER BY workspace_id ASC, user_id ASC`;
 }
 
+function participantReportBackSelectSql(includeEvaluationReceipt: boolean): string {
+  if (!includeEvaluationReceipt) {
+    return reportBackSelectSql();
+  }
+  const reportBackColumns = REPORT_BACK_COLUMN_NAMES
+    .map((column) => `report_back.${column}`)
+    .join(", ");
+  const receiptColumns = EVALUATION_RECEIPT_COLUMN_NAMES
+    .map((column) => `evaluation_receipt.${column} AS evaluation_receipt_${column}`)
+    .join(", ");
+  return `SELECT ${reportBackColumns}, ${receiptColumns}
+          FROM caseproof_synthetic_trial_report_back report_back
+          LEFT JOIN caseproof_synthetic_trial_evaluation_receipts evaluation_receipt
+            ON evaluation_receipt.workspace_id = report_back.workspace_id
+           AND evaluation_receipt.user_id = report_back.user_id
+          WHERE report_back.workspace_id = $1
+            AND report_back.user_id = $2
+            AND report_back.account_kind = 'demo'
+            AND report_back.synthetic = TRUE
+          ORDER BY report_back.workspace_id ASC, report_back.user_id ASC`;
+}
+
 function reportBackInsertSql(): string {
   return `INSERT INTO caseproof_synthetic_trial_report_back (
             workspace_id,
@@ -2680,6 +2942,48 @@ function reportBackUpdateSql(): string {
             AND synthetic = TRUE
             AND schema_version = 1
           RETURNING ${REPORT_BACK_COLUMNS}`;
+}
+
+function evaluationReceiptSelectSql(): string {
+  return `SELECT ${EVALUATION_RECEIPT_COLUMNS}
+          FROM caseproof_synthetic_trial_evaluation_receipts
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY workspace_id ASC, user_id ASC`;
+}
+
+function evaluationReceiptInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_evaluation_receipts (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            schema_version,
+            evaluation_version,
+            status,
+            source_report_back_revision,
+            recorded_at
+          ) VALUES (
+            $1, 'demo', TRUE, $2, 1, 1, 'recorded', $3, CURRENT_TIMESTAMP
+          )
+          RETURNING ${EVALUATION_RECEIPT_COLUMNS}`;
+}
+
+function evaluationReceiptUpdateSql(): string {
+  return `UPDATE caseproof_synthetic_trial_evaluation_receipts
+          SET source_report_back_revision = $4,
+              recorded_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND source_report_back_revision = $3
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+            AND schema_version = 1
+            AND evaluation_version = 1
+            AND status = 'recorded'
+          RETURNING ${EVALUATION_RECEIPT_COLUMNS}`;
 }
 
 function reviewProgressInsertSql(): string {
@@ -2999,6 +3303,10 @@ function mapHandoffRehearsalTablePresence(rows: readonly QueryRow[]): boolean | 
 }
 
 function mapReportBackTablePresence(rows: readonly QueryRow[]): boolean | null {
+  return mapReviewProgressTablePresence(rows);
+}
+
+function mapEvaluationReceiptTablePresence(rows: readonly QueryRow[]): boolean | null {
   return mapReviewProgressTablePresence(rows);
 }
 
@@ -3632,6 +3940,83 @@ function mapSavedReportBackRows(
   return mapped !== null && mapped.revision === expectedRevision ? mapped : null;
 }
 
+type EvaluationReceiptRowsResult =
+  | { status: "absent" }
+  | { status: "ready"; evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt }
+  | { status: "ambiguous" };
+
+function mapParticipantEvaluationReceiptRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string
+): EvaluationReceiptRowsResult {
+  if (rows.length === 0) {
+    return Object.freeze({ status: "absent" });
+  }
+  if (rows.length !== 1) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const projected = Object.fromEntries(
+    EVALUATION_RECEIPT_COLUMN_NAMES.map((column) => [
+      column,
+      rows[0][`evaluation_receipt_${column}`]
+    ])
+  );
+  if (Object.values(projected).every((value) => value === null || value === undefined)) {
+    return Object.freeze({ status: "absent" });
+  }
+  return mapEvaluationReceiptRows([projected], workspaceId, actorId);
+}
+
+function mapEvaluationReceiptRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string
+): EvaluationReceiptRowsResult {
+  if (rows.length === 0) {
+    return Object.freeze({ status: "absent" });
+  }
+  if (rows.length !== 1) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const row = rows[0];
+  const recordedAt = timestampString(row.recorded_at);
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.user_id !== actorId ||
+    row.schema_version !== 1 ||
+    row.evaluation_version !== 1 ||
+    row.status !== "recorded" ||
+    !isStoredRevision(row.source_report_back_revision) ||
+    recordedAt === null
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  return Object.freeze({
+    status: "ready",
+    evaluationReceipt: evaluationReceipt(
+      workspaceId,
+      row.source_report_back_revision,
+      recordedAt
+    )
+  });
+}
+
+function mapSavedEvaluationReceiptRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  expectedReportBackRevision: number
+): CaseProofSyntheticTrialEvaluationReceipt | null {
+  const mapped = mapEvaluationReceiptRows(rows, workspaceId, actorId);
+  return mapped.status === "ready" &&
+    mapped.evaluationReceipt.sourceReportBackRevision === expectedReportBackRevision
+    ? mapped.evaluationReceipt
+    : null;
+}
+
 function mapReportBackRow(
   row: QueryRow,
   workspaceId: string,
@@ -3697,6 +4082,19 @@ function canonicalReportBackChoices(
   });
 }
 
+function reportBackIsFullyAnswered(currentReportBack: CaseProofSyntheticTrialReportBack): boolean {
+  return (
+    currentReportBack.revision >= 1 &&
+    [
+      currentReportBack.workflowClarity,
+      currentReportBack.packetEvidenceClarity,
+      currentReportBack.missingInformationClarity,
+      currentReportBack.routeOwnerClarity,
+      currentReportBack.trialReadoutClarity
+    ].every((choice) => choice !== "unanswered")
+  );
+}
+
 function unansweredReportBackChoices() {
   return Object.freeze({
     workflowClarity: "unanswered" as const,
@@ -3721,10 +4119,33 @@ function reportBack(
   return Object.freeze({ workspaceId, ...choices, revision });
 }
 
+function evaluationReceipt(
+  workspaceId: string,
+  sourceReportBackRevision: number,
+  recordedAt: string
+): CaseProofSyntheticTrialEvaluationReceipt {
+  return Object.freeze({
+    workspaceId,
+    contractVersion: 1,
+    receiptType: "synthetic_trial_evaluation",
+    status: "recorded",
+    evaluationVersion: 1,
+    synthetic: true,
+    sourceReportBackRevision,
+    recordedAt,
+    approval: "not_granted",
+    humanVerification: "not_proven",
+    staging: "not_started",
+    production: "closed",
+    phi: "excluded"
+  });
+}
+
 function participantReportBack(
   workspaceId: string,
   participantStatus: CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
-  currentReportBack: CaseProofSyntheticTrialReportBack | null
+  currentReportBack: CaseProofSyntheticTrialReportBack | null,
+  currentEvaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null
 ): CaseProofSyntheticTrialParticipantReportBack {
   return Object.freeze({
     workspaceId,
@@ -3732,7 +4153,15 @@ function participantReportBack(
     reportBack:
       currentReportBack === null
         ? null
-        : reportBack(workspaceId, currentReportBack, currentReportBack.revision)
+        : reportBack(workspaceId, currentReportBack, currentReportBack.revision),
+    evaluationReceipt:
+      currentEvaluationReceipt === null
+        ? null
+        : evaluationReceipt(
+            workspaceId,
+            currentEvaluationReceipt.sourceReportBackRevision,
+            currentEvaluationReceipt.recordedAt
+          )
   });
 }
 
@@ -4478,7 +4907,8 @@ function workspaceSnapshot(
   currentReviewProgress: readonly CaseProofSyntheticTrialReviewProgress[],
   handoffRehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[],
   reportBackState: CaseProofSyntheticTrialWorkspaceSnapshot["reportBackState"],
-  currentReportBack: CaseProofSyntheticTrialReportBack | null
+  currentReportBack: CaseProofSyntheticTrialReportBack | null,
+  currentEvaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null
 ): CaseProofSyntheticTrialWorkspaceSnapshot {
   return Object.freeze({
     workspace: Object.freeze({ ...currentWorkspace }),
@@ -4525,6 +4955,14 @@ function workspaceSnapshot(
             currentReportBack.workspaceId,
             currentReportBack,
             currentReportBack.revision
+          ),
+    evaluationReceipt:
+      currentEvaluationReceipt === null
+        ? null
+        : evaluationReceipt(
+            currentEvaluationReceipt.workspaceId,
+            currentEvaluationReceipt.sourceReportBackRevision,
+            currentEvaluationReceipt.recordedAt
           )
   });
 }
@@ -4860,10 +5298,17 @@ function participantReportBackLookupResult(
   if (
     !currentParticipantReportBack ||
     (currentParticipantReportBack.participantStatus !== "joined" &&
-      currentParticipantReportBack.reportBack !== null) ||
+      (currentParticipantReportBack.reportBack !== null ||
+        currentParticipantReportBack.evaluationReceipt !== null)) ||
     (currentParticipantReportBack.reportBack !== null &&
       currentParticipantReportBack.reportBack.workspaceId !==
-        currentParticipantReportBack.workspaceId)
+        currentParticipantReportBack.workspaceId) ||
+    (currentParticipantReportBack.evaluationReceipt !== null &&
+      (currentParticipantReportBack.reportBack === null ||
+        currentParticipantReportBack.evaluationReceipt.workspaceId !==
+          currentParticipantReportBack.workspaceId ||
+        currentParticipantReportBack.evaluationReceipt.sourceReportBackRevision !==
+          currentParticipantReportBack.reportBack.revision))
   ) {
     return Object.freeze({ status: "ambiguous" });
   }
@@ -4872,7 +5317,8 @@ function participantReportBackLookupResult(
     participantReportBack: participantReportBack(
       currentParticipantReportBack.workspaceId,
       currentParticipantReportBack.participantStatus,
-      currentParticipantReportBack.reportBack
+      currentParticipantReportBack.reportBack,
+      currentParticipantReportBack.evaluationReceipt
     )
   });
 }
@@ -4888,6 +5334,22 @@ function reportBackSaveResult(
           currentReportBack.workspaceId,
           currentReportBack,
           currentReportBack.revision
+        )
+      })
+    : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
+}
+
+function evaluationReceiptSaveResult(
+  status: CaseProofSyntheticTrialEvaluationReceiptSaveResult["status"],
+  currentEvaluationReceipt?: CaseProofSyntheticTrialEvaluationReceipt
+): CaseProofSyntheticTrialEvaluationReceiptSaveResult {
+  return status === "saved" && currentEvaluationReceipt !== undefined
+    ? Object.freeze({
+        status,
+        evaluationReceipt: evaluationReceipt(
+          currentEvaluationReceipt.workspaceId,
+          currentEvaluationReceipt.sourceReportBackRevision,
+          currentEvaluationReceipt.recordedAt
         )
       })
     : Object.freeze({ status: status === "saved" ? "ambiguous" : status });

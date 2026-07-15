@@ -17,7 +17,9 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-staging.yml");
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
-const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([18, 19, 20, 22, 23, 24, 25, 26, 27]);
+const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([
+  18, 19, 20, 22, 23, 24, 25, 26, 27, 29
+]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
   "caseproof-synthetic-staging-postgres",
@@ -28,11 +30,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "66d8dfbe901ff59c0c3cf6f13a78563ee316d1f83433fbc52aa5517f4034daea",
-  constraints: "89ed54742fa1aa5df72abdd3ce56690409fbf681fea917aa471ccbcd2c40c578",
-  indexes: "00afd69aa59b47d88afce7803e9c01d9d89d7bceea98fd3440658718df4b351d",
+  columns: "303c0f187d2f4498394bf6c7f9295a701102ddae7fdc747789ff0c6c960c9e24",
+  constraints: "7bc3b00846e58d57ff72a63b4860ccd207655848a216dbdf2fbe3a9aae95d109",
+  indexes: "aa1a249ab42a11ac1aa1a6b054888473482a62f2756f52f3b69bdca8630e004b",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "e4ceb37204c50ca42b1e456f0f2587716246f7b171e36f7b26f1d88434f482d0"
+  owners: "7c83736988ba01c2ec1d24b77dabacbf40d22d009bf7a722cd57cc517c5eef40"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),
@@ -40,6 +42,7 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["external", "exchange", "drafts"]),
   Object.freeze(["lab", "directory", "entries"]),
   Object.freeze(["synthetic", "trial", "case", "summaries"]),
+  Object.freeze(["synthetic", "trial", "evaluation", "receipts"]),
   Object.freeze(["synthetic", "trial", "invitations"]),
   Object.freeze(["synthetic", "trial", "handoff", "rehearsals"]),
   Object.freeze(["synthetic", "trial", "handoff", "rehearsal", "events"]),
@@ -82,6 +85,7 @@ const SAFE_FAILURE_CODES = new Set([
   "caseproof_upgrade_altered_column_mismatch",
   "caseproof_upgrade_catalog_fingerprint_mismatch",
   "caseproof_invitation_race_mismatch",
+  "caseproof_evaluation_receipt_schema_contract_changed",
   "caseproof_handoff_rehearsal_schema_contract_changed",
   "failed_migration_left_partial_schema"
 ]);
@@ -307,6 +311,7 @@ export function caseProofSchemaContractFromMigrationSql(sqlSources) {
   const constraintNames = new Set();
   const indexNames = new Set();
   const alteredColumnKeys = new Set();
+  const checkConstraintColumnKeys = new Set();
   const tablePattern = /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(caseproof_[a-z0-9_]+)/giu;
   const constraintPattern = /\bCONSTRAINT\s+(?!IF\b)([a-z][a-z0-9_]+)/giu;
   const indexPattern = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]+)/giu;
@@ -334,7 +339,9 @@ export function caseProofSchemaContractFromMigrationSql(sqlSources) {
       if (!currentTable) continue;
       const columnMatch = /^\s{2}([a-z][a-z0-9_]*)\s+([a-z][a-z0-9_]*(?:\([^)]*\))?)/iu.exec(line);
       if (columnMatch && !nonColumnKeywords.has(columnMatch[1].toLowerCase())) {
-        columnKeys.add(`${currentTable}.${columnMatch[1].toLowerCase()}`);
+        const columnKey = `${currentTable}.${columnMatch[1].toLowerCase()}`;
+        columnKeys.add(columnKey);
+        if (/\bCHECK\s*\(/iu.test(line)) checkConstraintColumnKeys.add(columnKey);
       }
     }
   }
@@ -343,7 +350,8 @@ export function caseProofSchemaContractFromMigrationSql(sqlSources) {
     columnKeys: Object.freeze([...columnKeys].sort()),
     constraintNames: Object.freeze([...constraintNames].sort()),
     indexNames: Object.freeze([...indexNames].sort()),
-    alteredColumnKeys: Object.freeze([...alteredColumnKeys].sort())
+    alteredColumnKeys: Object.freeze([...alteredColumnKeys].sort()),
+    checkConstraintColumnKeys: Object.freeze([...checkConstraintColumnKeys].sort())
   });
 }
 
@@ -416,6 +424,58 @@ export function assertHandoffRehearsalSchemaContract(contract) {
   }
 }
 
+export function assertEvaluationReceiptSchemaContract(contract) {
+  const tableName = "caseproof_synthetic_trial_evaluation_receipts";
+  const expectedColumns = [
+    "workspace_id",
+    "account_kind",
+    "synthetic",
+    "user_id",
+    "schema_version",
+    "evaluation_version",
+    "status",
+    "source_report_back_revision",
+    "recorded_at"
+  ].map((column) => `${tableName}.${column}`).sort();
+  const expectedConstraintNames = [
+    "caseproof_synthetic_trial_evaluation_receipts_workspace_fk",
+    "caseproof_synthetic_trial_evaluation_receipts_report_back_fk"
+  ].sort();
+  const expectedIndexNames = [
+    "caseproof_synthetic_trial_evaluation_receipts_workspace_user_idx"
+  ];
+  const expectedCheckConstraintColumns = [
+    "account_kind",
+    "synthetic",
+    "user_id",
+    "schema_version",
+    "evaluation_version",
+    "status",
+    "source_report_back_revision"
+  ].map((column) => `${tableName}.${column}`).sort();
+  const actualColumns = contract.columnKeys
+    .filter((key) => key.startsWith(`${tableName}.`))
+    .sort();
+  const actualConstraintNames = contract.constraintNames
+    .filter((name) => name.startsWith(`${tableName}_`))
+    .sort();
+  const actualIndexNames = contract.indexNames
+    .filter((name) => name.startsWith(`${tableName}_`))
+    .sort();
+  const actualCheckConstraintColumns = (contract.checkConstraintColumnKeys ?? [])
+    .filter((key) => key.startsWith(`${tableName}.`))
+    .sort();
+  if (
+    !contract.tableNames.includes(tableName) ||
+    actualColumns.join("|") !== expectedColumns.join("|") ||
+    actualConstraintNames.join("|") !== expectedConstraintNames.join("|") ||
+    actualIndexNames.join("|") !== expectedIndexNames.join("|") ||
+    actualCheckConstraintColumns.join("|") !== expectedCheckConstraintColumns.join("|")
+  ) {
+    throw new Error("caseproof_evaluation_receipt_schema_contract_changed");
+  }
+}
+
 async function expectedCaseProofSchema(upgradeFiles) {
   const sources = await Promise.all(
     upgradeFiles.map((fileName) => readFile(resolve(MIGRATIONS_DIR, fileName), "utf8"))
@@ -433,6 +493,7 @@ async function expectedCaseProofSchema(upgradeFiles) {
     throw new Error("caseproof_upgrade_schema_contract_incomplete");
   }
   assertHandoffRehearsalSchemaContract(contract);
+  assertEvaluationReceiptSchemaContract(contract);
   return contract;
 }
 

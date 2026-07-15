@@ -20,6 +20,7 @@ const reviewProgressEndpoint = `${endpoint}/review-progress`;
 const handoffRehearsalsEndpoint = `${endpoint}/handoff-rehearsals`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const participantReportBackEndpoint = `${endpoint}/participant-report-back`;
+const evaluationReceiptEndpoint = `${endpoint}/evaluation-receipt`;
 const snapshotEndpoint = `${endpoint}/snapshot`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
@@ -139,10 +140,27 @@ const reportBackRecord = (extra: Record<string, unknown> = {}) => ({
   revision: 2,
   ...extra
 });
+const evaluationReceiptRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  contractVersion: 1 as const,
+  receiptType: "synthetic_trial_evaluation" as const,
+  status: "recorded" as const,
+  evaluationVersion: 1 as const,
+  synthetic: true as const,
+  sourceReportBackRevision: 2,
+  recordedAt: "2026-07-15T12:00:00.000Z",
+  approval: "not_granted" as const,
+  humanVerification: "not_proven" as const,
+  staging: "not_started" as const,
+  production: "closed" as const,
+  phi: "excluded" as const,
+  ...extra
+});
 const participantReportBackRecord = (extra: Record<string, unknown> = {}) => ({
   workspaceId,
   participantStatus: "joined" as const,
   reportBack: reportBackRecord(),
+  evaluationReceipt: null,
   ...extra
 });
 const snapshotRecord = (extra: Record<string, unknown> = {}) => ({
@@ -156,6 +174,7 @@ const snapshotRecord = (extra: Record<string, unknown> = {}) => ({
   handoffRehearsals: handoffRehearsalRecords(),
   reportBackState: "locked" as const,
   reportBack: null,
+  evaluationReceipt: null,
   ...extra
 });
 const readySnapshotRecord = (extra: Record<string, unknown> = {}) =>
@@ -288,6 +307,13 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   reportBackSaveResult: NonNullable<
     Awaited<ReturnType<NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveReportBackForActor"]>>>
   > = { status: "saved", reportBack: reportBackRecord({ revision: 3 }) as never };
+  evaluationReceiptSaveResult: NonNullable<
+    Awaited<
+      ReturnType<
+        NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveEvaluationReceiptForActor"]>
+      >
+    >
+  > = { status: "saved", evaluationReceipt: evaluationReceiptRecord() };
 
   async getSnapshotForActor(actorId: string) {
     this.calls.push({ method: "get-snapshot", actorId });
@@ -441,6 +467,20 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   ) {
     this.calls.push({ method: "save-report-back", actorId, choices, expectedWorkspaceId, expectedRevision });
     return this.reportBackSaveResult;
+  }
+
+  async saveEvaluationReceiptForActor(
+    actorId: string,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({
+      method: "save-evaluation-receipt",
+      actorId,
+      expectedWorkspaceId,
+      expectedRevision
+    });
+    return this.evaluationReceiptSaveResult;
   }
 }
 
@@ -794,6 +834,109 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(saved.json()).toEqual({ error: "conflict" });
   });
 
+  it("records one minimized synthetic evaluation receipt with no request payload", async () => {
+    const store = new FakeStore();
+    store.evaluationReceiptSaveResult = {
+      status: "saved",
+      evaluationReceipt: evaluationReceiptRecord({
+        actorId: "hidden",
+        note: "hidden",
+        approved: true
+      }) as never
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const response = await app.inject({
+      method: "PUT",
+      url: evaluationReceiptEndpoint,
+      headers: { ...authHeaders("admin"), "if-match": `"${workspaceId}:2"` }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ evaluationReceipt: evaluationReceiptRecord() });
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(JSON.stringify(response.json())).not.toMatch(/actorId|note|approved/iu);
+    expect(store.calls).toEqual([
+      {
+        method: "save-evaluation-receipt",
+        actorId,
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 2
+      }
+    ]);
+
+    const viewer = await app.inject({
+      method: "PUT",
+      url: evaluationReceiptEndpoint,
+      headers: { ...authHeaders("viewer"), "if-match": `"${workspaceId}:2"` }
+    });
+    expect(viewer.statusCode).toBe(403);
+
+    for (const request of [
+      { url: `${evaluationReceiptEndpoint}?workspaceId=${workspaceId}` },
+      {
+        url: evaluationReceiptEndpoint,
+        headers: { "content-type": "application/json" },
+        payload: { workspaceId }
+      }
+    ]) {
+      const invalid = await app.inject({
+        method: "PUT",
+        ...request,
+        headers: {
+          ...authHeaders("operator"),
+          "if-match": `"${workspaceId}:2"`,
+          ...(request.headers ?? {})
+        }
+      });
+      expect(invalid.statusCode).toBe(400);
+    }
+
+    const disabledStore = new FakeStore();
+    const disabledApp = buildRouteApp(disabledStore, {
+      caseProofSyntheticTrialHandoffRehearsalEnabled: false
+    });
+    apps.push(disabledApp);
+    const disabled = await disabledApp.inject({
+      method: "PUT",
+      url: evaluationReceiptEndpoint,
+      headers: { ...authHeaders("operator"), "if-match": `"${workspaceId}:2"` }
+    });
+    expect(disabled.statusCode).toBe(404);
+    expect(disabledStore.calls).toEqual([]);
+  });
+
+  it("maps evaluation receipt failures without widening the response", async () => {
+    for (const [result, statusCode, body] of [
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [
+        { status: "prerequisite_required" },
+        409,
+        { error: "evaluation_receipt_prerequisite_required" }
+      ],
+      [{ status: "stale" }, 412, { error: "precondition_failed" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [
+        { status: "unavailable" },
+        503,
+        { error: "synthetic_trial_evaluation_receipt_store_unavailable" }
+      ]
+    ] as const) {
+      const store = new FakeStore();
+      store.evaluationReceiptSaveResult = result;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: evaluationReceiptEndpoint,
+        headers: { ...authHeaders("operator"), "if-match": `"${workspaceId}:2"` }
+      });
+      expect(response.statusCode).toBe(statusCode);
+      expect(response.json()).toEqual(body);
+      expect(response.headers["cache-control"]).toBe("no-store, private");
+    }
+  });
+
   it("returns only the owner-visible participant status and bounded report-back", async () => {
     const store = new FakeStore();
     store.participantReportBackLookupResult = {
@@ -820,6 +963,40 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(store.calls).toEqual([{ method: "get-participant-report-back", actorId }]);
   });
 
+  it("returns an identity-free participant evaluation receipt only for matching answered feedback", async () => {
+    const answeredReportBack = reportBackRecord({
+      workflowClarity: "clear",
+      packetEvidenceClarity: "needs_follow_up",
+      missingInformationClarity: "clear",
+      routeOwnerClarity: "clear",
+      trialReadoutClarity: "clear"
+    });
+    const store = new FakeStore();
+    store.participantReportBackLookupResult = {
+      status: "ready",
+      participantReportBack: participantReportBackRecord({
+        reportBack: answeredReportBack,
+        evaluationReceipt: evaluationReceiptRecord({ participantId: "hidden" })
+      }) as never
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const response = await app.inject({
+      method: "GET",
+      url: participantReportBackEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      participantReportBackRecord({
+        reportBack: answeredReportBack,
+        evaluationReceipt: evaluationReceiptRecord()
+      })
+    );
+    expect(JSON.stringify(response.json())).not.toContain("participantId");
+  });
+
   it("keeps participant report-back read-only and fails closed for gated or ambiguous state", async () => {
     const pendingStore = new FakeStore();
     pendingStore.participantReportBackLookupResult = {
@@ -837,7 +1014,12 @@ describe("CaseProof synthetic trial workspace routes", () => {
       headers: authHeaders("viewer")
     });
     expect(pending.statusCode).toBe(200);
-    expect(pending.json()).toEqual({ workspaceId, participantStatus: "claim_pending", reportBack: null });
+    expect(pending.json()).toEqual({
+      workspaceId,
+      participantStatus: "claim_pending",
+      reportBack: null,
+      evaluationReceipt: null
+    });
 
     const joinedPendingStore = new FakeStore();
     joinedPendingStore.participantReportBackLookupResult = {
@@ -852,7 +1034,12 @@ describe("CaseProof synthetic trial workspace routes", () => {
       headers: authHeaders("viewer")
     });
     expect(joinedPending.statusCode).toBe(200);
-    expect(joinedPending.json()).toEqual({ workspaceId, participantStatus: "joined", reportBack: null });
+    expect(joinedPending.json()).toEqual({
+      workspaceId,
+      participantStatus: "joined",
+      reportBack: null,
+      evaluationReceipt: null
+    });
 
     for (const [result, expectedCode] of [
       [{ status: "not_found" }, 404],

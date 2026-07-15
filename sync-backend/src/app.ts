@@ -191,7 +191,12 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
       caseSummariesEnabled,
       reviewProgressEnabled,
       syntheticLabRouteEnabled,
-      handoffRehearsalEnabled
+      handoffRehearsalEnabled,
+      evaluationReceiptEnabled:
+        caseSummariesEnabled &&
+        reviewProgressEnabled &&
+        syntheticLabRouteEnabled &&
+        handoffRehearsalEnabled
     }
   ) as ClosableCaseProofSyntheticTrialWorkspaceStore;
   workspaceStore.close = () => pool.end();

@@ -14,6 +14,7 @@ import type {
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialCaseSummary,
+  CaseProofSyntheticTrialEvaluationReceipt,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
@@ -127,6 +128,9 @@ export interface ApiClient {
     choices: CaseProofSyntheticTrialReportBackChoices,
     expectedReportBack: CaseProofSyntheticTrialReportBack
   ): Promise<CaseProofSyntheticTrialReportBack>;
+  saveCaseProofSyntheticTrialEvaluationReceipt?(
+    expectedReportBack: CaseProofSyntheticTrialReportBack
+  ): Promise<CaseProofSyntheticTrialEvaluationReceipt>;
   getCaseProofSyntheticTrialReviewProgress?(): Promise<{
     available: boolean;
     workspaceId: string | null;
@@ -706,6 +710,67 @@ function parseCaseProofSyntheticTrialReportBack(value: unknown): CaseProofSynthe
   };
 }
 
+function parseCaseProofSyntheticTrialEvaluationReceipt(
+  value: unknown
+): CaseProofSyntheticTrialEvaluationReceipt {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial evaluation receipt response");
+  }
+  const source = value as Record<string, unknown>;
+  const expectedKeys = [
+    "workspaceId",
+    "contractVersion",
+    "receiptType",
+    "status",
+    "evaluationVersion",
+    "synthetic",
+    "sourceReportBackRevision",
+    "recordedAt",
+    "approval",
+    "humanVerification",
+    "staging",
+    "production",
+    "phi"
+  ] as const;
+  if (
+    !hasExactKeys(source, expectedKeys) ||
+    !isUuid(source.workspaceId) ||
+    source.contractVersion !== 1 ||
+    source.receiptType !== "synthetic_trial_evaluation" ||
+    source.status !== "recorded" ||
+    source.evaluationVersion !== 1 ||
+    source.synthetic !== true ||
+    typeof source.sourceReportBackRevision !== "number" ||
+    !Number.isSafeInteger(source.sourceReportBackRevision) ||
+    source.sourceReportBackRevision < 1 ||
+    typeof source.recordedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T/iu.test(source.recordedAt) ||
+    Number.isNaN(Date.parse(source.recordedAt)) ||
+    source.approval !== "not_granted" ||
+    source.humanVerification !== "not_proven" ||
+    source.staging !== "not_started" ||
+    source.production !== "closed" ||
+    source.phi !== "excluded"
+  ) {
+    throw new Error("Malformed synthetic trial evaluation receipt response");
+  }
+  return Object.freeze({
+    workspaceId: source.workspaceId,
+    contractVersion: 1,
+    receiptType: "synthetic_trial_evaluation",
+    status: "recorded",
+    evaluationVersion: 1,
+    synthetic: true,
+    sourceReportBackRevision: source.sourceReportBackRevision,
+    recordedAt: source.recordedAt,
+    approval: "not_granted",
+    humanVerification: "not_proven",
+    staging: "not_started",
+    production: "closed",
+    phi: "excluded"
+  });
+}
+
 function parseCaseProofSyntheticTrialParticipantReportBack(
   value: unknown
 ): CaseProofSyntheticTrialParticipantReportBack {
@@ -713,7 +778,7 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
     throw new Error("Malformed synthetic trial participant report-back response");
   }
   const source = value as Record<string, unknown>;
-  const expectedKeys = ["workspaceId", "participantStatus", "reportBack"];
+  const expectedKeys = ["workspaceId", "participantStatus", "reportBack", "evaluationReceipt"];
   if (
     Object.keys(source).length !== expectedKeys.length ||
     !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
@@ -728,9 +793,25 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
     source.reportBack === null
       ? null
       : parseCaseProofSyntheticTrialReportBack(source.reportBack);
+  const evaluationReceipt =
+    source.evaluationReceipt === null
+      ? null
+      : parseCaseProofSyntheticTrialEvaluationReceipt(source.evaluationReceipt);
   if (
     (source.participantStatus !== "joined" && reportBack !== null) ||
-    (reportBack !== null && reportBack.workspaceId !== source.workspaceId)
+    (source.participantStatus !== "joined" && evaluationReceipt !== null) ||
+    (reportBack !== null && reportBack.workspaceId !== source.workspaceId) ||
+    (evaluationReceipt !== null &&
+      (reportBack === null ||
+        evaluationReceipt.workspaceId !== source.workspaceId ||
+        evaluationReceipt.sourceReportBackRevision !== reportBack.revision ||
+        ![
+          reportBack.workflowClarity,
+          reportBack.packetEvidenceClarity,
+          reportBack.missingInformationClarity,
+          reportBack.routeOwnerClarity,
+          reportBack.trialReadoutClarity
+        ].every((choice) => choice !== "unanswered")))
   ) {
     throw new Error("Malformed synthetic trial participant report-back response");
   }
@@ -738,7 +819,8 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
     workspaceId: source.workspaceId,
     participantStatus:
       source.participantStatus as CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
-    reportBack
+    reportBack,
+    evaluationReceipt
   };
 }
 
@@ -858,7 +940,8 @@ function parseCaseProofSyntheticTrialWorkspaceSnapshot(
     "reviewProgress",
     "handoffRehearsals",
     "reportBackState",
-    "reportBack"
+    "reportBack",
+    "evaluationReceipt"
   ] as const;
   if (
     !hasExactKeys(source, expectedKeys) ||
@@ -962,6 +1045,10 @@ function parseCaseProofSyntheticTrialWorkspaceSnapshot(
             }
             return parseCaseProofSyntheticTrialReportBack(source.reportBack);
           })();
+    const evaluationReceipt =
+      source.evaluationReceipt === null
+        ? null
+        : parseCaseProofSyntheticTrialEvaluationReceipt(source.evaluationReceipt);
 
     const workspaceId = workspace.workspaceId;
     const labDirectoryEntryId = route.labRoute.labDirectoryEntryId;
@@ -1022,7 +1109,18 @@ function parseCaseProofSyntheticTrialWorkspaceSnapshot(
       reportBackReady !== (onboardingComplete && reviewComplete && rehearsalsComplete) ||
       reportBackReady !== (reportBack !== null) ||
       (reportBack !== null && reportBack.workspaceId !== workspaceId) ||
-      reportBackIsInitial
+      reportBackIsInitial ||
+      (evaluationReceipt !== null &&
+        (reportBack === null ||
+          evaluationReceipt.workspaceId !== workspaceId ||
+          evaluationReceipt.sourceReportBackRevision !== reportBack.revision ||
+          ![
+            reportBack.workflowClarity,
+            reportBack.packetEvidenceClarity,
+            reportBack.missingInformationClarity,
+            reportBack.routeOwnerClarity,
+            reportBack.trialReadoutClarity
+          ].every((choice) => choice !== "unanswered")))
     ) {
       throw malformed();
     }
@@ -1049,7 +1147,9 @@ function parseCaseProofSyntheticTrialWorkspaceSnapshot(
       handoffRehearsals: Object.freeze(handoffRehearsals),
       reportBackState:
         source.reportBackState as CaseProofSyntheticTrialWorkspaceSnapshot["reportBackState"],
-      reportBack: reportBack === null ? null : Object.freeze(reportBack)
+      reportBack: reportBack === null ? null : Object.freeze(reportBack),
+      evaluationReceipt:
+        evaluationReceipt === null ? null : Object.freeze(evaluationReceipt)
     });
   } catch (error) {
     if (error instanceof ApiError) {
@@ -1645,6 +1745,36 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       const saved = parseCaseProofSyntheticTrialReportBack(response.reportBack);
       if (saved.workspaceId !== expected.workspaceId || saved.revision <= expected.revision) {
         throw new Error("Malformed synthetic trial report-back response");
+      }
+      return saved;
+    },
+    saveCaseProofSyntheticTrialEvaluationReceipt: async (expectedReportBack) => {
+      const expected = parseCaseProofSyntheticTrialReportBack(expectedReportBack);
+      if (
+        expected.revision < 1 ||
+        [
+          expected.workflowClarity,
+          expected.packetEvidenceClarity,
+          expected.missingInformationClarity,
+          expected.routeOwnerClarity,
+          expected.trialReadoutClarity
+        ].some((choice) => choice === "unanswered")
+      ) {
+        throw new Error("Invalid synthetic trial evaluation receipt request");
+      }
+      const response = await request<{ evaluationReceipt: unknown }>(
+        "/v1/caseproof/synthetic-trial-workspace/evaluation-receipt",
+        {
+          method: "PUT",
+          headers: { "If-Match": `\"${expected.workspaceId}:${expected.revision}\"` }
+        }
+      );
+      const saved = parseCaseProofSyntheticTrialEvaluationReceipt(response.evaluationReceipt);
+      if (
+        saved.workspaceId !== expected.workspaceId ||
+        saved.sourceReportBackRevision !== expected.revision
+      ) {
+        throw new Error("Malformed synthetic trial evaluation receipt response");
       }
       return saved;
     },

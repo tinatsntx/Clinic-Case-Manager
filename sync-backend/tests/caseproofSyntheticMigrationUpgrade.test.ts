@@ -20,9 +20,14 @@ function upgradeSqlSources(): string[] {
 }
 
 describe("CaseProof synthetic migration upgrade contract", () => {
-  it("requires migrations through the synthetic handoff rehearsal tables", async () => {
+  it("requires migrations through the durable synthetic evaluation receipt", async () => {
     const { buildSyntheticMigrationUpgradePlan } = await loadMigration();
     const plan = buildSyntheticMigrationUpgradePlan(migrationFiles());
+    const withoutEvaluationReceipt = buildSyntheticMigrationUpgradePlan(
+      migrationFiles().filter(
+        (fileName) => fileName !== "029_caseproof_synthetic_trial_evaluation_receipts.sql"
+      )
+    );
 
     expect(plan.ok).toBe(true);
     expect(plan.migrations.missing).toEqual([]);
@@ -38,6 +43,11 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(plan.migrations.upgrade).toContain(
       "027_caseproof_synthetic_trial_handoff_rehearsals.sql"
     );
+    expect(plan.migrations.upgrade).toContain(
+      "029_caseproof_synthetic_trial_evaluation_receipts.sql"
+    );
+    expect(withoutEvaluationReceipt.ok).toBe(false);
+    expect(withoutEvaluationReceipt.migrations.missing).toContain(29);
   });
 
   it("derives the review-progress columns, constraints, index, and summary foreign key", async () => {
@@ -157,5 +167,74 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         "caseproof_handoff_event_actor_packet_revision_unique"
       ])
     );
+  });
+
+  it("fails closed on evaluation receipt columns, foreign keys, index, and checks", async () => {
+    const {
+      assertEvaluationReceiptSchemaContract,
+      caseProofSchemaContractFromMigrationSql
+    } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    const tableName = "caseproof_synthetic_trial_evaluation_receipts";
+
+    expect(contract.tableNames).toContain(tableName);
+    expect(contract.columnKeys.filter((key) => key.startsWith(`${tableName}.`))).toEqual(
+      [
+        "workspace_id",
+        "account_kind",
+        "synthetic",
+        "user_id",
+        "schema_version",
+        "evaluation_version",
+        "status",
+        "source_report_back_revision",
+        "recorded_at"
+      ].map((column) => `${tableName}.${column}`).sort()
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_evaluation_receipts_workspace_fk",
+        "caseproof_synthetic_trial_evaluation_receipts_report_back_fk"
+      ])
+    );
+    expect(contract.indexNames).toContain(
+      "caseproof_synthetic_trial_evaluation_receipts_workspace_user_idx"
+    );
+    expect(
+      contract.checkConstraintColumnKeys.filter((key) => key.startsWith(`${tableName}.`))
+    ).toEqual(
+      [
+        "account_kind",
+        "synthetic",
+        "user_id",
+        "schema_version",
+        "evaluation_version",
+        "status",
+        "source_report_back_revision"
+      ].map((column) => `${tableName}.${column}`).sort()
+    );
+    expect(() => assertEvaluationReceiptSchemaContract(contract)).not.toThrow();
+    expect(() => assertEvaluationReceiptSchemaContract({
+      ...contract,
+      columnKeys: contract.columnKeys.filter((key) => key !== `${tableName}.status`)
+    })).toThrow("caseproof_evaluation_receipt_schema_contract_changed");
+    expect(() => assertEvaluationReceiptSchemaContract({
+      ...contract,
+      constraintNames: contract.constraintNames.filter(
+        (name) => name !== "caseproof_synthetic_trial_evaluation_receipts_report_back_fk"
+      )
+    })).toThrow("caseproof_evaluation_receipt_schema_contract_changed");
+    expect(() => assertEvaluationReceiptSchemaContract({
+      ...contract,
+      indexNames: contract.indexNames.filter(
+        (name) => name !== "caseproof_synthetic_trial_evaluation_receipts_workspace_user_idx"
+      )
+    })).toThrow("caseproof_evaluation_receipt_schema_contract_changed");
+    expect(() => assertEvaluationReceiptSchemaContract({
+      ...contract,
+      checkConstraintColumnKeys: contract.checkConstraintColumnKeys.filter(
+        (key) => key !== `${tableName}.status`
+      )
+    })).toThrow("caseproof_evaluation_receipt_schema_contract_changed");
   });
 });

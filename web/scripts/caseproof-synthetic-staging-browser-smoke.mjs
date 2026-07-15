@@ -46,6 +46,12 @@ const TRIAL_HOME_STAGE_LABELS = Object.freeze([
   "Report-Back",
   "Readout"
 ]);
+const SYNTHETIC_TRIAL_EVALUATION_RECEIPT_PATH =
+  "/v1/caseproof/synthetic-trial-workspace/evaluation-receipt";
+const SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION =
+  `PUT ${SYNTHETIC_TRIAL_EVALUATION_RECEIPT_PATH}`;
+const SYNTHETIC_TRIAL_WORKSPACE_SNAPSHOT_PATH =
+  "/v1/caseproof/synthetic-trial-workspace/snapshot";
 export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
   contractVersion: 1,
   evidenceMode: "scripted_browser_proxy",
@@ -71,7 +77,8 @@ export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
     "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
     "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
     "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
-    "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1
+    "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1,
+    [SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION]: 1
   }),
   mutationSequence: Object.freeze([
     "POST /synthetic-oidc/token",
@@ -79,7 +86,8 @@ export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
     ...Array(4).fill("PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress"),
     ...Array(15).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
     ...Array(6).fill("PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"),
-    "PUT /v1/caseproof/synthetic-trial-workspace/report-back"
+    "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
+    SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION
   ])
 });
 const SYNTHETIC_TRIAL_EVALUATION_STORAGE_KEY_PREFIX =
@@ -170,6 +178,7 @@ const ALLOWED_BROWSER_MUTATIONS = new Set([
   "DELETE /v1/caseproof/synthetic-trial-workspace",
   "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress",
   "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
+  SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION,
   "POST /v1/caseproof/synthetic-trial-workspace/invitation",
   "PUT /v1/caseproof/synthetic-trial-workspace/invitation",
   "DELETE /v1/caseproof/synthetic-trial-workspace/invitation",
@@ -230,6 +239,65 @@ function hasExactCounts(value, expected) {
   const expectedKeys = Object.keys(expected).sort();
   return hasExactKeys(value, expectedKeys) &&
     expectedKeys.every((key) => value[key] === expected[key]);
+}
+
+const SYNTHETIC_TRIAL_EVALUATION_RECEIPT_KEYS = Object.freeze([
+  "approval",
+  "contractVersion",
+  "evaluationVersion",
+  "humanVerification",
+  "phi",
+  "production",
+  "receiptType",
+  "recordedAt",
+  "sourceReportBackRevision",
+  "staging",
+  "status",
+  "synthetic",
+  "workspaceId"
+]);
+
+function assertMinimizedSyntheticTrialEvaluationReceipt(
+  receipt,
+  { assertionLabel, expectedWorkspaceId = null, expectedSourceReportBackRevision = null }
+) {
+  assert.ok(receipt && typeof receipt === "object" && !Array.isArray(receipt), `${assertionLabel} was absent.`);
+  assert.deepEqual(
+    Object.keys(receipt).sort(),
+    SYNTHETIC_TRIAL_EVALUATION_RECEIPT_KEYS,
+    `${assertionLabel} was not minimized.`
+  );
+  assert.match(receipt.workspaceId, SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN, `${assertionLabel} had an invalid workspace.`);
+  assert.equal(receipt.contractVersion, 1, `${assertionLabel} had an unknown contract.`);
+  assert.equal(receipt.receiptType, "synthetic_trial_evaluation", `${assertionLabel} had the wrong type.`);
+  assert.equal(receipt.status, "recorded", `${assertionLabel} was not recorded.`);
+  assert.equal(receipt.evaluationVersion, 1, `${assertionLabel} had an unknown evaluation version.`);
+  assert.equal(receipt.synthetic, true, `${assertionLabel} was not synthetic-only.`);
+  assert.ok(
+    Number.isSafeInteger(receipt.sourceReportBackRevision) && receipt.sourceReportBackRevision >= 1,
+    `${assertionLabel} did not bind to saved report-back.`
+  );
+  assert.equal(new Date(receipt.recordedAt).toISOString(), receipt.recordedAt, `${assertionLabel} had an invalid timestamp.`);
+  assert.equal(receipt.approval, "not_granted", `${assertionLabel} changed approval posture.`);
+  assert.equal(receipt.humanVerification, "not_proven", `${assertionLabel} claimed human verification.`);
+  assert.equal(receipt.staging, "not_started", `${assertionLabel} changed staging posture.`);
+  assert.equal(receipt.production, "closed", `${assertionLabel} changed production posture.`);
+  assert.equal(receipt.phi, "excluded", `${assertionLabel} changed the PHI boundary.`);
+  if (expectedWorkspaceId !== null) {
+    assert.equal(receipt.workspaceId, expectedWorkspaceId, `${assertionLabel} changed workspace scope.`);
+  }
+  if (expectedSourceReportBackRevision !== null) {
+    assert.equal(
+      receipt.sourceReportBackRevision,
+      expectedSourceReportBackRevision,
+      `${assertionLabel} changed report-back revision.`
+    );
+  }
+  assert.doesNotMatch(
+    JSON.stringify(receipt),
+    /patient|participant|actor|user|member|identity|email|contact|claim|recipient|subject|(?:^|["_])name/iu,
+    `${assertionLabel} exposed an identity or participant detail.`
+  );
 }
 
 export function validateUnfamiliarEvaluatorEvidence(evidence) {
@@ -364,9 +432,9 @@ export function buildCaseProofBrowserSmokePlan(
       "owner-reviewed internal manual-code lifecycle with reload replacement",
       "scripted unfamiliar-evaluator proxy completes the visible invite-to-readout journey at 320px",
       "participant owner-control boundary at 320px",
-      "same-actor viewer follow-up-preserving evaluation at 320px",
+      "same-actor viewer follow-up-preserving recorded readout at 320px",
       "same-actor viewer read-only handoff rehearsal state",
-      "evaluation checkpoint isolation, reload resume, progress semantics, and no-network-side-effect proof",
+      "evaluation checkpoint isolation, reload resume, server-authoritative receipt, and viewer navigation-only proof",
       "review staging and status navigation",
       "owner reset removes the participant workspace",
       "mobile operator actor-scoped workbench",
@@ -735,7 +803,7 @@ async function runSelfGuidedEvaluation(
   const recordMutation = (request) => {
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
       const url = new URL(request.url());
-      mutationRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
+      mutationRequests.push(`${request.method()} ${url.pathname}`);
     }
   };
   const locationBeforeRun = page.url();
@@ -745,6 +813,7 @@ async function runSelfGuidedEvaluation(
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   let checkpointStorageKey = null;
+  let savedEvaluationReceipt = null;
   const assertCheckpoint = async (expectedActiveStepId, expectedStatus = "in_progress") => {
     const candidates = await page.evaluate(
       ({ prefix, previous, knownKey }) =>
@@ -851,10 +920,49 @@ async function runSelfGuidedEvaluation(
       assert.equal(await progress.getAttribute("max"), "6");
       await assertNoHorizontalOverflow(page, stepContinuation);
       stage.value = `self-guided evaluation step ${step} advance action ${viewportLabel}`;
+      const evaluationReceiptResponsePromise = step === SELF_GUIDED_EVALUATION_STEPS.length
+        ? page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+              response.request().method() === "PUT" &&
+              url.pathname === SYNTHETIC_TRIAL_EVALUATION_RECEIPT_PATH
+            );
+          })
+        : null;
+      if (evaluationReceiptResponsePromise) {
+        await waitForVisible(
+          stepContinuation.getByText(
+            "The final continuation records only a synthetic evaluation receipt. It is not approval, human verification, staging admission, production access, or PHI authority.",
+            { exact: true }
+          )
+        );
+      }
       await stepContinuation.getByRole("button", { name: actionLabel, exact: true }).click();
+      if (evaluationReceiptResponsePromise) {
+        const response = await evaluationReceiptResponsePromise;
+        assert.equal(response.status(), 200, `Evaluation receipt save failed ${viewportLabel}.`);
+        const payload = await response.json();
+        assert.deepEqual(
+          Object.keys(payload ?? {}).sort(),
+          ["evaluationReceipt"],
+          `Evaluation receipt response expanded ${viewportLabel}.`
+        );
+        savedEvaluationReceipt = payload.evaluationReceipt;
+        assertMinimizedSyntheticTrialEvaluationReceipt(savedEvaluationReceipt, {
+          assertionLabel: `Saved evaluation receipt ${viewportLabel}`
+        });
+      }
       stage.value = `self-guided evaluation step ${step} next surface ${viewportLabel}`;
       const target = page.getByRole("region", { name: nextTargetLabel, exact: true });
       await waitForVisible(target);
+      if (evaluationReceiptResponsePromise) {
+        await waitForVisible(
+          target.getByText(
+            "Synthetic evaluation receipt recorded for this workspace. It grants no approval, human verification, staging admission, production access, or PHI authority.",
+            { exact: true }
+          )
+        );
+      }
       await waitForFocused(target);
       await assertNoHorizontalOverflow(page, target);
       const nextStepId = SELF_GUIDED_EVALUATION_NEXT_STEP_IDS[step - 1];
@@ -880,12 +988,19 @@ async function runSelfGuidedEvaluation(
       }
     }
 
+    assert.ok(savedEvaluationReceipt, `Operator evaluation did not save a receipt ${viewportLabel}.`);
     const completedReadout = page.getByRole("region", {
       name: "CaseProof trial readout section",
       exact: true
     });
-    await waitForVisible(completedReadout.getByText("Self-guided evaluation complete", { exact: true }));
+    await waitForVisible(completedReadout.getByText("Evaluation recorded", { exact: true }));
     await waitForVisible(completedReadout.getByRole("heading", { name: "Trial Readout", exact: true }));
+    await waitForVisible(
+      completedReadout.getByText(
+        "Trial Readout reached and the synthetic evaluation receipt is recorded for the current saved feedback.",
+        { exact: true }
+      )
+    );
     const completedProgress = completedReadout.getByRole("progressbar", {
       name: "Self-guided evaluation progress",
       exact: true
@@ -902,9 +1017,29 @@ async function runSelfGuidedEvaluation(
     await navigator.getByRole("button", { name: "Trial Readiness Questions", exact: true }).click();
     await waitForFocused(readinessQuestions);
     stage.value = `completed self-guided evaluation reload ${viewportLabel}`;
+    const reloadedSnapshotResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === "GET" &&
+        url.pathname === SYNTHETIC_TRIAL_WORKSPACE_SNAPSHOT_PATH
+      );
+    });
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
     await openCaseProof(page, stage);
+    const reloadedSnapshotResponse = await reloadedSnapshotResponsePromise;
+    assert.equal(reloadedSnapshotResponse.status(), 200, `Reloaded workspace snapshot failed ${viewportLabel}.`);
+    const reloadedSnapshot = await reloadedSnapshotResponse.json();
+    assertMinimizedSyntheticTrialEvaluationReceipt(reloadedSnapshot?.evaluationReceipt, {
+      assertionLabel: `Reloaded server-authoritative evaluation receipt ${viewportLabel}`,
+      expectedWorkspaceId: savedEvaluationReceipt.workspaceId,
+      expectedSourceReportBackRevision: savedEvaluationReceipt.sourceReportBackRevision
+    });
+    assert.deepEqual(
+      reloadedSnapshot.evaluationReceipt,
+      savedEvaluationReceipt,
+      `Reloaded server-authoritative evaluation receipt changed ${viewportLabel}.`
+    );
     const reloadedTrialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
     await waitForVisible(
       reloadedTrialEntry.getByRole("heading", { name: "Open your Trial Readout", exact: true })
@@ -922,10 +1057,11 @@ async function runSelfGuidedEvaluation(
     );
     await waitForVisible(
       reloadedReadout.getByText(
-        "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser.",
+        "Trial Readout reached and the synthetic evaluation receipt is recorded for the current saved feedback.",
         { exact: true }
       )
     );
+    await waitForVisible(reloadedReadout.getByText("Evaluation recorded", { exact: true }));
   } finally {
     page.off("request", recordMutation);
   }
@@ -934,7 +1070,11 @@ async function runSelfGuidedEvaluation(
     localStorage: Object.fromEntries(Object.entries(localStorage)),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
-  assert.deepEqual(mutationRequests, [], "Self-guided evaluation attempted a mutation request.");
+  assert.deepEqual(
+    mutationRequests,
+    [SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION],
+    `Operator self-guided evaluation did not issue exactly one durable receipt mutation ${viewportLabel}.`
+  );
   assert.equal(page.url(), locationBeforeRun, "Self-guided evaluation changed the browser URL.");
   assert.deepEqual(
     await page.evaluate(() => window.history.state),
@@ -3144,7 +3284,13 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   await waitForVisible(terminalReadout.getByRole("heading", { name: "Trial Readout", exact: true }));
   await waitForVisible(
     terminalReadout.getByText(
-      "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser.",
+      "Trial Readout reached and the synthetic evaluation receipt is recorded for the current saved feedback.",
+      { exact: true }
+    )
+  );
+  await waitForVisible(
+    terminalReadout.getByText(
+      "Synthetic evaluation receipt recorded for this workspace. It grants no approval, human verification, staging admission, production access, or PHI authority.",
       { exact: true }
     )
   );
@@ -3208,7 +3354,7 @@ async function runOwnerResetJourney(page, stage) {
   stage.value = "owner accepted-handoff Trial Home";
   const ownerTrialHome = await assertCaseProofTrialHome(page, {
     accessLabel: "Workspace owner",
-    currentStage: "Readout"
+    currentStage: null
   });
   const ownerHandoffStatus = ownerTrialHome.getByText("Handoff", { exact: true }).locator("..");
   await waitForVisible(ownerHandoffStatus.getByText("Participant joined", { exact: true }));
@@ -3253,7 +3399,14 @@ async function runOwnerResetJourney(page, stage) {
     exact: true
   });
   await (await waitForEnabled(refreshParticipantStatus)).click();
-  await waitForVisible(participantReportBack.getByText("All 5 clear", { exact: true }));
+  await waitForVisible(participantReportBack.getByText("Participant evaluation", { exact: true }));
+  await waitForVisible(participantReportBack.getByText("Evaluation recorded", { exact: true }));
+  await waitForVisible(
+    participantReportBack.getByText(
+      "The participant recorded the terminal synthetic evaluation for the current fixed feedback. This is not approval, human verification, staging admission, production access, or PHI authority.",
+      { exact: true }
+    )
+  );
   const participantTotals = participantReportBack.getByLabel("Participant report-back totals", {
     exact: true
   });
@@ -3276,6 +3429,11 @@ async function runOwnerResetJourney(page, stage) {
     await participantReportBack.getByText("Participant identity", { exact: true }).count(),
     0,
     "Owner participant report-back exposed participant identity."
+  );
+  assert.doesNotMatch(
+    (await participantReportBack.textContent()) ?? "",
+    /CPTRIAL-|[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|synthetic-(?:operator|viewer)-staff|\S+@\S+/iu,
+    "Owner participant evaluation signal exposed a participant identifier."
   );
   assert.equal(
     await participantReportBack.getByRole("textbox").count(),
@@ -3326,7 +3484,7 @@ async function runViewerJourney(page, stage) {
   const caseProofView = page.getByRole("group", { name: "CaseProof view" });
   await assertCaseProofTrialHome(page, {
     accessLabel: "Read-only viewer",
-    currentStage: "Readout"
+    currentStage: null
   });
   assert.equal(
     await page.getByRole("region", { name: "CaseProof module sections", exact: true }).count(),
@@ -3419,11 +3577,27 @@ async function runViewerJourney(page, stage) {
   await waitForVisible(viewerFollowUpWorklist.getByText("1 open item", { exact: true }));
   await waitForVisible(viewerFollowUpWorklist.getByText("Trial readout", { exact: true }));
   assert.equal(
-    await viewerFollowUpWorklist.getByRole("button", { name: "Start self-guided evaluation", exact: true }).count(),
+    await viewerFollowUpWorklist.getByRole("button", { name: "Open Trial Readout", exact: true }).count(),
     1,
-    "The same-actor viewer could not evaluate while preserving the saved follow-up."
+    "The same-actor viewer could not open the recorded evaluation while preserving the saved follow-up."
   );
-  await runSelfGuidedEvaluation(page, stage, "as a same-actor viewer at 320px");
+  const viewerTrialReadout = page.getByRole("region", {
+    name: "CaseProof trial readout section",
+    exact: true
+  });
+  await runNavigationOnlyAction(
+    page,
+    viewerFollowUpWorklist.getByRole("button", { name: "Open Trial Readout", exact: true }),
+    viewerTrialReadout,
+    "Viewer recorded evaluation readout navigation"
+  );
+  await waitForVisible(viewerTrialReadout.getByText("Evaluation recorded", { exact: true }));
+  await waitForVisible(
+    viewerTrialReadout.getByText(
+      "Trial Readout reached and the synthetic evaluation receipt is recorded for the current saved feedback.",
+      { exact: true }
+    )
+  );
 
   stage.value = "mobile viewer completed primary trial entry";
   const trialEntry = await assertCaseProofTrialHome(page, {
@@ -3585,6 +3759,10 @@ export async function runCaseProofBrowserSmoke(
     );
     return browserResult(true, plan.checks);
   } catch (error) {
+    if (inputEnv.CASEPROOF_BROWSER_SMOKE_DEBUG === "1") {
+      const detail = error instanceof Error ? error.stack ?? error.message : String(error);
+      process.stderr.write(`[caseproof-browser-smoke] ${stage.value}\n${detail}\n`);
+    }
     return browserResult(false, [], [
       `browser rehearsal did not complete at ${stage.value}`,
       classifyBrowserFailure(error)

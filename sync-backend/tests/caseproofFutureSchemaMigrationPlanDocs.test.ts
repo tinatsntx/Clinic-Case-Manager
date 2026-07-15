@@ -146,7 +146,8 @@ describe("CaseProof future schema migration planning docs", () => {
       "024_caseproof_synthetic_trial_review_progress.sql",
       "025_caseproof_synthetic_trial_report_back.sql",
       "026_caseproof_synthetic_trial_invitations.sql",
-      "027_caseproof_synthetic_trial_handoff_rehearsals.sql"
+      "027_caseproof_synthetic_trial_handoff_rehearsals.sql",
+      "029_caseproof_synthetic_trial_evaluation_receipts.sql"
     ]);
   });
 });

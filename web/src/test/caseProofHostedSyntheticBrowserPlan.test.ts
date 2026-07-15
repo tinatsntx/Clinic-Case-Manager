@@ -101,7 +101,8 @@ describe("CaseProof hosted synthetic browser plan", () => {
         "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
         "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
         "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
-        "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1
+        "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1,
+        "PUT /v1/caseproof/synthetic-trial-workspace/evaluation-receipt": 1
       },
       mutationSequence: [
         "POST /synthetic-oidc/token",
@@ -109,7 +110,8 @@ describe("CaseProof hosted synthetic browser plan", () => {
         ...Array(4).fill("PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress"),
         ...Array(15).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
         ...Array(6).fill("PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"),
-        "PUT /v1/caseproof/synthetic-trial-workspace/report-back"
+        "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
+        "PUT /v1/caseproof/synthetic-trial-workspace/evaluation-receipt"
       ]
     });
     expect(buildUnfamiliarEvaluatorEvidence({

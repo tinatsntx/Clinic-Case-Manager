@@ -34,6 +34,8 @@ const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
 const HANDOFF_REHEARSALS_PATH = `${WORKSPACE_PATH}/handoff-rehearsals`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
 const PARTICIPANT_REPORT_BACK_PATH = `${WORKSPACE_PATH}/participant-report-back`;
+const EVALUATION_RECEIPT_PATH = `${WORKSPACE_PATH}/evaluation-receipt`;
+const SNAPSHOT_PATH = `${WORKSPACE_PATH}/snapshot`;
 const LAB_DIRECTORY_PATH = "/v1/caseproof/lab-directory";
 export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   "POST /synthetic-oidc/token",
@@ -46,6 +48,7 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `PUT ${REVIEW_PROGRESS_PATH}/:uuid`,
   `PUT ${HANDOFF_REHEARSALS_PATH}/:uuid`,
   `PUT ${REPORT_BACK_PATH}`,
+  `PUT ${EVALUATION_RECEIPT_PATH}`,
   `POST ${INVITE_PREVIEW_PATH}`,
   `PUT ${INVITE_PREVIEW_PATH}`,
   `PATCH ${INVITE_PREVIEW_PATH}`,
@@ -80,6 +83,21 @@ const PARTICIPANT_REPORT_BACK_CHOICES = {
   routeOwnerClarity: "clear",
   trialReadoutClarity: "clear"
 };
+const EVALUATION_RECEIPT_KEYS = [
+  "approval",
+  "contractVersion",
+  "evaluationVersion",
+  "humanVerification",
+  "phi",
+  "production",
+  "receiptType",
+  "recordedAt",
+  "sourceReportBackRevision",
+  "staging",
+  "status",
+  "synthetic",
+  "workspaceId"
+];
 const INVITATION_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const SYNTHETIC_STAGING_PROFILES = new Set(["exact_local", "hosted_synthetic"]);
@@ -219,12 +237,15 @@ export function buildSyntheticStagingSmokePlan(
       "same-actor viewer handoff read and PUT denial",
       "operator report-back default/PUT/stale-ETag",
       "same-actor viewer report-back exact GET and PUT denial",
+      "owner evaluation receipt exact PUT/readback",
+      "same-actor viewer evaluation receipt readback and PUT denial",
       "closed invite-preview write methods",
       "internal synthetic invitation claim",
       "participant persisted trial lifecycle",
-      "owner-visible participant report-back",
+      "participant evaluation receipt exact PUT/readback",
+      "owner-visible participant report-back and evaluation receipt",
       "exact API handoff transition event budget",
-      "cross-actor packet/report-back isolation and reset"
+      "cross-actor packet/report-back/evaluation isolation and reset"
     ]
   };
 }
@@ -548,6 +569,56 @@ function assertHandoffRehearsalItem(
   return item;
 }
 
+function assertEvaluationReceipt(
+  receipt,
+  label,
+  { expectedWorkspaceId, expectedSourceReportBackRevision }
+) {
+  const recordedAt = receipt?.recordedAt;
+  requireCondition(
+    Object.keys(receipt ?? {}).sort().join(",") === EVALUATION_RECEIPT_KEYS.join(",") &&
+      receipt.workspaceId === expectedWorkspaceId &&
+      receipt.contractVersion === 1 &&
+      receipt.receiptType === "synthetic_trial_evaluation" &&
+      receipt.status === "recorded" &&
+      receipt.evaluationVersion === 1 &&
+      receipt.synthetic === true &&
+      receipt.sourceReportBackRevision === expectedSourceReportBackRevision &&
+      typeof recordedAt === "string" &&
+      !Number.isNaN(Date.parse(recordedAt)) &&
+      new Date(recordedAt).toISOString() === recordedAt &&
+      receipt.approval === "not_granted" &&
+      receipt.humanVerification === "not_proven" &&
+      receipt.staging === "not_started" &&
+      receipt.production === "closed" &&
+      receipt.phi === "excluded",
+    `${label} did not return the exact minimized synthetic-only evaluation receipt.`
+  );
+  return receipt;
+}
+
+function assertEvaluationReceiptResponse(
+  result,
+  label,
+  { expectedWorkspaceId, expectedSourceReportBackRevision }
+) {
+  expectStatus(result, 200, label);
+  requireCondition(
+    Object.keys(result.json ?? {}).join(",") === "evaluationReceipt",
+    `${label} returned an expanded response.`
+  );
+  const receipt = assertEvaluationReceipt(result.json.evaluationReceipt, label, {
+    expectedWorkspaceId,
+    expectedSourceReportBackRevision
+  });
+  requireCondition(
+    result.response.headers.get("cache-control") === "no-store, private" &&
+      String(result.response.headers.get("vary") ?? "").includes("Authorization"),
+    `${label} did not preserve private no-store response protection.`
+  );
+  return receipt;
+}
+
 export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetch) {
   if (!plan.ok) return { ok: false, checks: [], failures: plan.failures.map((failure) => failure.name) };
   const checks = [];
@@ -562,6 +633,8 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   let operatorSummaryIds = [];
   let operatorReviewProgress;
   let operatorHandoffRehearsals = [];
+  let operatorEvaluationReceipt;
+  let participantEvaluationReceipt;
   let successfulHandoffTransitions = 0;
   let smokeCaseId;
   let smokePatientIdentifier;
@@ -1205,6 +1278,30 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
   });
 
+  await check("owner evaluation receipt exact PUT/readback", async () => {
+    requireCondition(Boolean(operatorToken && workspaceId), "Owner report-back was unavailable for evaluation receipt proof.");
+    const saved = await authenticatedRequest(fetchImpl, plan, operatorToken, EVALUATION_RECEIPT_PATH, {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:1"` }
+    });
+    operatorEvaluationReceipt = assertEvaluationReceiptResponse(saved, "Owner evaluation receipt save", {
+      expectedWorkspaceId: workspaceId,
+      expectedSourceReportBackRevision: 1
+    });
+
+    const readback = await authenticatedRequest(fetchImpl, plan, operatorToken, SNAPSHOT_PATH);
+    expectStatus(readback, 200, "Owner evaluation receipt snapshot readback");
+    const readbackReceipt = assertEvaluationReceipt(
+      readback.json?.evaluationReceipt,
+      "Owner evaluation receipt snapshot readback",
+      { expectedWorkspaceId: workspaceId, expectedSourceReportBackRevision: 1 }
+    );
+    requireCondition(
+      JSON.stringify(readbackReceipt) === JSON.stringify(operatorEvaluationReceipt),
+      "Owner evaluation receipt changed during server-authoritative readback."
+    );
+  });
+
   await check("same-actor viewer report-back exact GET and PUT denial", async () => {
     requireCondition(
       Boolean(workspaceId && operatorReviewProgress && sameActorViewerToken),
@@ -1236,6 +1333,40 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
     expectStatus(denied, 403, "Same-actor viewer report-back write denial");
     requireCondition(denied.json?.error === "insufficient_role", "Same-actor viewer write did not fail on role enforcement.");
+  });
+
+  await check("same-actor viewer evaluation receipt readback and PUT denial", async () => {
+    requireCondition(
+      Boolean(workspaceId && sameActorViewerToken && operatorEvaluationReceipt),
+      "Owner evaluation receipt or same-actor viewer token was unavailable for read-only proof."
+    );
+    const readback = await authenticatedRequest(fetchImpl, plan, sameActorViewerToken, SNAPSHOT_PATH);
+    expectStatus(readback, 200, "Same-actor viewer evaluation receipt readback");
+    const readbackReceipt = assertEvaluationReceipt(
+      readback.json?.evaluationReceipt,
+      "Same-actor viewer evaluation receipt readback",
+      { expectedWorkspaceId: workspaceId, expectedSourceReportBackRevision: 1 }
+    );
+    requireCondition(
+      JSON.stringify(readbackReceipt) === JSON.stringify(operatorEvaluationReceipt),
+      "Same-actor viewer did not receive the exact owner evaluation receipt readback."
+    );
+
+    const denied = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      sameActorViewerToken,
+      EVALUATION_RECEIPT_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` }
+      }
+    );
+    expectStatus(denied, 403, "Same-actor viewer evaluation receipt write denial");
+    requireCondition(
+      denied.json?.error === "insufficient_role",
+      "Same-actor viewer evaluation receipt write did not fail on role enforcement."
+    );
   });
 
   await check("closed invite-preview write methods", async () => {
@@ -1605,10 +1736,44 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
   });
 
-  await check("owner-visible participant report-back", async () => {
+  await check("participant evaluation receipt exact PUT/readback", async () => {
     requireCondition(
-      Boolean(operatorToken && participantOperatorToken && workspaceId),
-      "Owner or participant workspace context was unavailable for report-back projection."
+      Boolean(participantOperatorToken && workspaceId),
+      "Participant report-back was unavailable for evaluation receipt proof."
+    );
+    const saved = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      EVALUATION_RECEIPT_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` }
+      }
+    );
+    participantEvaluationReceipt = assertEvaluationReceiptResponse(
+      saved,
+      "Participant evaluation receipt save",
+      { expectedWorkspaceId: workspaceId, expectedSourceReportBackRevision: 1 }
+    );
+
+    const readback = await authenticatedRequest(fetchImpl, plan, participantOperatorToken, SNAPSHOT_PATH);
+    expectStatus(readback, 200, "Participant evaluation receipt snapshot readback");
+    const readbackReceipt = assertEvaluationReceipt(
+      readback.json?.evaluationReceipt,
+      "Participant evaluation receipt snapshot readback",
+      { expectedWorkspaceId: workspaceId, expectedSourceReportBackRevision: 1 }
+    );
+    requireCondition(
+      JSON.stringify(readbackReceipt) === JSON.stringify(participantEvaluationReceipt),
+      "Participant evaluation receipt changed during server-authoritative readback."
+    );
+  });
+
+  await check("owner-visible participant report-back and evaluation receipt", async () => {
+    requireCondition(
+      Boolean(operatorToken && participantOperatorToken && workspaceId && participantEvaluationReceipt),
+      "Owner or participant workspace context was unavailable for evaluation projection."
     );
     const ownerProjection = await authenticatedRequest(
       fetchImpl,
@@ -1617,18 +1782,24 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       PARTICIPANT_REPORT_BACK_PATH
     );
     expectStatus(ownerProjection, 200, "Owner-visible participant report-back");
+    const projectedEvaluationReceipt = assertEvaluationReceipt(
+      ownerProjection.json?.evaluationReceipt,
+      "Owner-visible participant evaluation receipt",
+      { expectedWorkspaceId: workspaceId, expectedSourceReportBackRevision: 1 }
+    );
     requireCondition(
       Object.keys(ownerProjection.json ?? {}).sort().join(",") ===
-        ["participantStatus", "reportBack", "workspaceId"].sort().join(",") &&
+        ["evaluationReceipt", "participantStatus", "reportBack", "workspaceId"].sort().join(",") &&
         ownerProjection.json?.workspaceId === workspaceId &&
         ownerProjection.json?.participantStatus === "joined" &&
         JSON.stringify(ownerProjection.json?.reportBack) ===
           JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }) &&
+        JSON.stringify(projectedEvaluationReceipt) === JSON.stringify(participantEvaluationReceipt) &&
         !hasForbiddenAuditKey(
           ownerProjection.json,
           new Set(["actorid", "userid", "participantid", "invitationid", "claimcode", "note", "freetext"])
         ),
-      "Owner-visible participant report-back was expanded, mismatched, or identity-bearing."
+      "Owner-visible participant report-back or evaluation receipt was expanded, mismatched, or identity-bearing."
     );
 
     const participantDenied = await authenticatedRequest(
@@ -1647,7 +1818,7 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
   });
 
-  await check("cross-actor packet/report-back isolation and reset", async () => {
+  await check("cross-actor packet/report-back/evaluation isolation and reset", async () => {
     requireCondition(typeof workspaceId === "string", "Operator workspace was unavailable for isolation checks.");
     const viewer = await authenticatedRequest(fetchImpl, plan, tokens.viewer, WORKSPACE_PATH);
     expectStatus(viewer, 200, "Participant viewer workspace read");
@@ -1659,6 +1830,19 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     const admin = await authenticatedRequest(fetchImpl, plan, tokens.admin, WORKSPACE_PATH);
     expectStatus(admin, 200, "Admin workspace isolation");
     requireCondition(admin.json?.workspace === null, "Admin could read another actor workspace.");
+    const viewerSnapshot = await authenticatedRequest(fetchImpl, plan, tokens.viewer, SNAPSHOT_PATH);
+    expectStatus(viewerSnapshot, 200, "Participant viewer evaluation receipt isolation read");
+    const viewerEvaluationReceipt = assertEvaluationReceipt(
+      viewerSnapshot.json?.evaluationReceipt,
+      "Participant viewer evaluation receipt isolation read",
+      { expectedWorkspaceId: workspaceId, expectedSourceReportBackRevision: 1 }
+    );
+    requireCondition(
+      JSON.stringify(viewerEvaluationReceipt) === JSON.stringify(participantEvaluationReceipt),
+      "Participant viewer evaluation receipt crossed actor scope."
+    );
+    const adminSnapshotBeforeWorkspace = await authenticatedRequest(fetchImpl, plan, tokens.admin, SNAPSHOT_PATH);
+    expectStatus(adminSnapshotBeforeWorkspace, 404, "Admin cross-actor evaluation receipt read isolation");
     const viewerSummaries = await authenticatedRequest(fetchImpl, plan, tokens.viewer, CASE_SUMMARIES_PATH);
     expectStatus(viewerSummaries, 200, "Participant viewer case summary read");
     requireCondition(
@@ -1803,6 +1987,21 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       adminReportBackBeforePrerequisite.json?.error === "report_back_prerequisite_required",
       "Admin report-back read did not remain scoped to its incomplete workspace."
     );
+    const adminCrossActorEvaluationWrite = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      EVALUATION_RECEIPT_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` }
+      }
+    );
+    expectStatus(adminCrossActorEvaluationWrite, 412, "Admin cross-actor evaluation receipt write isolation");
+    requireCondition(
+      adminCrossActorEvaluationWrite.json?.error === "precondition_failed",
+      "Admin cross-actor evaluation receipt write did not fail on workspace-scoped preconditions."
+    );
     const adminCrossActorWrite = await authenticatedRequest(
       fetchImpl,
       plan,
@@ -1873,6 +2072,16 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     expectStatus(adminHandoffsAfterReset, 404, "Admin handoff rehearsals after own reset");
     const adminReportBackAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, REPORT_BACK_PATH);
     expectStatus(adminReportBackAfterReset, 404, "Admin report-back after own reset");
+    const adminSnapshotAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, SNAPSHOT_PATH);
+    expectStatus(adminSnapshotAfterReset, 404, "Admin evaluation receipt snapshot after own reset");
+    const adminEvaluationAfterReset = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      EVALUATION_RECEIPT_PATH,
+      { method: "PUT", headers: { "If-Match": `"${adminWorkspaceId}:1"` } }
+    );
+    expectStatus(adminEvaluationAfterReset, 404, "Admin evaluation receipt write after own reset");
     const adminLabRouteAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, LAB_ROUTE_PATH);
     expectStatus(adminLabRouteAfterReset, 404, "Admin packet lab route after own reset");
     const adminLabsAfterReset = await authenticatedRequest(fetchImpl, plan, tokens.admin, LAB_DIRECTORY_PATH);
@@ -1911,6 +2120,16 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
       expectStatus(handoffsAfterReset, 404, "Operator handoff rehearsals after reset");
       const reportBackAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
       expectStatus(reportBackAfterReset, 404, "Operator report-back after reset");
+      const snapshotAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, SNAPSHOT_PATH);
+      expectStatus(snapshotAfterReset, 404, "Operator evaluation receipt snapshot after reset");
+      const evaluationAfterReset = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        operatorToken,
+        EVALUATION_RECEIPT_PATH,
+        { method: "PUT", headers: { "If-Match": `"${workspaceId}:1"` } }
+      );
+      expectStatus(evaluationAfterReset, 404, "Operator evaluation receipt write after reset");
       const labRouteAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, LAB_ROUTE_PATH);
       expectStatus(labRouteAfterReset, 404, "Operator packet lab route after reset");
       const labsAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, LAB_DIRECTORY_PATH);
@@ -1970,6 +2189,21 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
           REPORT_BACK_PATH
         );
         expectStatus(participantReportBackAfterReset, 404, "Participant report-back after owner reset");
+        const participantSnapshotAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          SNAPSHOT_PATH
+        );
+        expectStatus(participantSnapshotAfterReset, 404, "Participant evaluation receipt snapshot after owner reset");
+        const participantEvaluationAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          EVALUATION_RECEIPT_PATH,
+          { method: "PUT", headers: { "If-Match": `"${workspaceId}:1"` } }
+        );
+        expectStatus(participantEvaluationAfterReset, 404, "Participant evaluation receipt write after owner reset");
         const participantLabRouteAfterReset = await authenticatedRequest(
           fetchImpl,
           plan,

@@ -29,6 +29,7 @@ const caseProofTables = [
   "caseproof_external_exchange_drafts",
   "caseproof_lab_directory_entries",
   "caseproof_synthetic_trial_case_summaries",
+  "caseproof_synthetic_trial_evaluation_receipts",
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_handoff_rehearsals",
   "caseproof_synthetic_trial_invitations",
@@ -313,7 +314,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(plan.ok).toBe(true);
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 10)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 12)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -323,7 +324,9 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "024_caseproof_synthetic_trial_review_progress.sql",
       "025_caseproof_synthetic_trial_report_back.sql",
       "026_caseproof_synthetic_trial_invitations.sql",
-      "027_caseproof_synthetic_trial_handoff_rehearsals.sql"
+      "027_caseproof_synthetic_trial_handoff_rehearsals.sql",
+      "028_iphone_dashboard_snapshot_v2.sql",
+      "029_caseproof_synthetic_trial_evaluation_receipts.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",

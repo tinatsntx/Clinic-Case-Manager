@@ -116,6 +116,22 @@ const smokeReportBackKeys = [
   "trialReadoutClarity"
 ] as const;
 const smokeReportBackChoices = new Set<SmokeReportBackChoice>(["unanswered", "clear", "needs_follow_up"]);
+type SmokeEvaluationReceipt = {
+  workspaceId: string;
+  contractVersion: 1;
+  receiptType: "synthetic_trial_evaluation";
+  status: "recorded";
+  evaluationVersion: 1;
+  synthetic: true;
+  sourceReportBackRevision: number;
+  recordedAt: string;
+  approval: "not_granted";
+  humanVerification: "not_proven";
+  staging: "not_started";
+  production: "closed";
+  phi: "excluded";
+};
+const smokeEvaluationReceipts = new Map<string, SmokeEvaluationReceipt>();
 
 function smokeSummaryIds(role: SmokeRole) {
   const summaryPrefix = role === "admin" ? "0000000010" : "0000000000";
@@ -191,6 +207,30 @@ function createSmokeReportBack(role: SmokeRole) {
   };
   smokeReportBack.set(role, reportBack);
   return reportBack;
+}
+
+function createSmokeEvaluationReceipt(role: SmokeRole, sourceReportBackRevision: number) {
+  const evaluationReceipt: SmokeEvaluationReceipt = {
+    workspaceId: smokeWorkspaceIds[role],
+    contractVersion: 1,
+    receiptType: "synthetic_trial_evaluation",
+    status: "recorded",
+    evaluationVersion: 1,
+    synthetic: true,
+    sourceReportBackRevision,
+    recordedAt: role === "viewer" ? "2026-07-15T12:01:00.000Z" : "2026-07-15T12:00:00.000Z",
+    approval: "not_granted",
+    humanVerification: "not_proven",
+    staging: "not_started",
+    production: "closed",
+    phi: "excluded"
+  };
+  smokeEvaluationReceipts.set(role, evaluationReceipt);
+  return evaluationReceipt;
+}
+
+function hasFullyAnsweredSmokeReportBack(reportBack: SmokeReportBack) {
+  return reportBack.revision >= 1 && smokeReportBackKeys.every((key) => reportBack[key] !== "unanswered");
 }
 
 function hasExactSmokeReviewPrerequisite(role: SmokeRole) {
@@ -311,6 +351,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         createSmokeReviewProgress(identityRole);
         createSmokeHandoffRehearsals(identityRole);
         createSmokeReportBack(identityRole);
+        smokeEvaluationReceipts.delete(identityRole);
       }
       return Promise.resolve(role === "viewer"
         ? json({ error: "insufficient_role" }, { status: 403 })
@@ -341,6 +382,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       smokeReviewProgress.delete(identityRole);
       smokeHandoffRehearsals.delete(identityRole);
       smokeReportBack.delete(identityRole);
+      smokeEvaluationReceipts.delete(identityRole);
       if (identityRole === "operator") {
         smokeWorkspaceRoles.delete("viewer");
         smokeWorkspaceMembershipRoles.delete("viewer");
@@ -348,6 +390,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         smokeReviewProgress.delete("viewer");
         smokeHandoffRehearsals.delete("viewer");
         smokeReportBack.delete("viewer");
+        smokeEvaluationReceipts.delete("viewer");
         if (smokeInvitation.status === "pending" || smokeInvitation.status === "accepted") {
           smokeInvitation.status = "revoked";
           smokeInvitation.acceptedAt = null;
@@ -414,6 +457,53 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       }))
     }));
   }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/snapshot") {
+    if (init.method && init.method !== "GET") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    return Promise.resolve(json({
+      evaluationReceipt: smokeEvaluationReceipts.get(identityRole) ?? null
+    }, {
+      headers: {
+        "cache-control": "no-store, private",
+        vary: "Authorization, X-Dev-User, X-Dev-Role"
+      }
+    }));
+  }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/evaluation-receipt") {
+    if (init.method !== "PUT") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (url.searchParams.size > 0 || init.body !== undefined) {
+      return Promise.resolve(json({ error: "invalid_request" }, { status: 400 }));
+    }
+    const reportBack = smokeReportBack.get(identityRole) ?? createSmokeReportBack(identityRole);
+    const requested = new Headers(init.headers).get("if-match");
+    if (requested !== `"${reportBack.workspaceId}:${reportBack.revision}"`) {
+      return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+    }
+    if (!hasFullyAnsweredSmokeReportBack(reportBack)) {
+      return Promise.resolve(json({ error: "evaluation_receipt_prerequisite_required" }, { status: 409 }));
+    }
+    const evaluationReceipt =
+      smokeEvaluationReceipts.get(identityRole) ??
+      createSmokeEvaluationReceipt(identityRole, reportBack.revision);
+    return Promise.resolve(json({ evaluationReceipt }, {
+      headers: {
+        "cache-control": "no-store, private",
+        vary: "Authorization, X-Dev-User, X-Dev-Role"
+      }
+    }));
+  }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/participant-report-back") {
     if (
       identityRole !== "operator" ||
@@ -431,7 +521,9 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     return Promise.resolve(json({
       workspaceId: smokeWorkspaceIds.operator,
       participantStatus,
-      reportBack: participantStatus === "joined" ? (smokeReportBack.get("viewer") ?? null) : null
+      reportBack: participantStatus === "joined" ? (smokeReportBack.get("viewer") ?? null) : null,
+      evaluationReceipt:
+        participantStatus === "joined" ? (smokeEvaluationReceipts.get("viewer") ?? null) : null
     }));
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/report-back") {
@@ -604,6 +696,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     createSmokeReviewProgress(identityRole);
     createSmokeHandoffRehearsals(identityRole);
     createSmokeReportBack(identityRole);
+    smokeEvaluationReceipts.delete(identityRole);
     smokeInvitation.status = "accepted";
     smokeInvitation.acceptedAt = "2026-07-12T12:05:00.000Z";
     return Promise.resolve(json({
@@ -703,7 +796,8 @@ describe("CaseProof synthetic staging runners", () => {
       buildSyntheticStagingSmokePlan,
       formatSyntheticStagingSmokeResult,
       runSyntheticStagingSmoke,
-      SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT
+      SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT,
+      SYNTHETIC_STAGING_HOSTED_MUTATIONS
     } = await loadSmoke();
     const result = await runSyntheticStagingSmoke(buildSyntheticStagingSmokePlan(safeEnv()), smokeFetch);
     const report = formatSyntheticStagingSmokeResult(result);
@@ -724,16 +818,22 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("same-actor viewer handoff read and PUT denial");
     expect(report).toContain("operator report-back default/PUT/stale-ETag");
     expect(report).toContain("same-actor viewer report-back exact GET and PUT denial");
+    expect(report).toContain("owner evaluation receipt exact PUT/readback");
+    expect(report).toContain("same-actor viewer evaluation receipt readback and PUT denial");
     expect(report).toContain("internal synthetic invitation claim");
     expect(report).toContain("participant persisted trial lifecycle");
-    expect(report).toContain("owner-visible participant report-back");
+    expect(report).toContain("participant evaluation receipt exact PUT/readback");
+    expect(report).toContain("owner-visible participant report-back and evaluation receipt");
     expect(report).toContain("exact API handoff transition event budget");
-    expect(report).toContain("cross-actor packet/report-back isolation and reset");
+    expect(report).toContain("cross-actor packet/report-back/evaluation isolation and reset");
     expect(report).toContain("workspace reset");
     expect(report).not.toContain("token-viewer");
     expect(report).not.toContain("11111111-1111-4111-8111-111111111111");
     expect(SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT).toBe(
       EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT
+    );
+    expect(SYNTHETIC_STAGING_HOSTED_MUTATIONS).toContain(
+      "PUT /v1/caseproof/synthetic-trial-workspace/evaluation-receipt"
     );
   });
 
@@ -906,8 +1006,14 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("changed URL, history, or browser storage");
     expect(runner).toContain("The Reference catalogue was rendered in the viewer's default Trial view.");
     expect(runner).toContain("Self-guided evaluation | Step ${step} of 6");
-    expect(runner).toContain("Self-guided evaluation complete");
-    expect(runner).toContain("Self-guided evaluation attempted a mutation request.");
+    expect(runner).toContain("Evaluation recorded");
+    expect(runner).toContain("/v1/caseproof/synthetic-trial-workspace/evaluation-receipt");
+    expect(runner).toContain("SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION");
+    expect(runner).toContain(
+      "Operator self-guided evaluation did not issue exactly one durable receipt mutation"
+    );
+    expect(runner).toContain("Reloaded server-authoritative evaluation receipt");
+    expect(runner).toContain("Viewer recorded evaluation readout navigation");
     expect(runner).toContain("Self-guided evaluation changed browser history.");
     expect(runner).toContain("Resume self-guided evaluation");
     expect(runner).toContain("Continue Trial Evaluation Scorecard");
@@ -921,6 +1027,10 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Owner participant report-back");
     expect(runner).toContain("Refresh participant status");
     expect(runner).toContain("Owner participant report-back did not render exactly five bounded categories.");
+    expect(runner).toContain("Owner participant evaluation signal exposed a participant identifier.");
+    expect(runner).toContain(
+      "It grants no approval, human verification, staging admission, production access, or PHI authority."
+    );
     expect(runner).toContain("Browser attempted a request outside the approved synthetic target.");
     expect(runner).toContain("Browser received an unexpected client error response.");
     expect(runner).toContain("Browser console emitted an error.");

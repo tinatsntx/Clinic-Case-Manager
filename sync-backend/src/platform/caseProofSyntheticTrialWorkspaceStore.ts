@@ -275,6 +275,30 @@ export type CaseProofSyntheticTrialReportBackSaveResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export interface CaseProofSyntheticTrialEvaluationReceipt {
+  workspaceId: string;
+  contractVersion: 1;
+  receiptType: "synthetic_trial_evaluation";
+  status: "recorded";
+  evaluationVersion: 1;
+  synthetic: true;
+  sourceReportBackRevision: number;
+  recordedAt: string;
+  approval: "not_granted";
+  humanVerification: "not_proven";
+  staging: "not_started";
+  production: "closed";
+  phi: "excluded";
+}
+
+export type CaseProofSyntheticTrialEvaluationReceiptSaveResult =
+  | { status: "saved"; evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export const CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STATUSES = [
   "not_invited",
   "claim_pending",
@@ -288,6 +312,7 @@ export interface CaseProofSyntheticTrialParticipantReportBack {
   workspaceId: string;
   participantStatus: CaseProofSyntheticTrialParticipantStatus;
   reportBack: CaseProofSyntheticTrialReportBack | null;
+  evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
 }
 
 export type CaseProofSyntheticTrialParticipantReportBackLookupResult =
@@ -309,6 +334,7 @@ export interface CaseProofSyntheticTrialWorkspaceSnapshot {
   handoffRehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[];
   reportBackState: CaseProofSyntheticTrialSnapshotReportBackState;
   reportBack: CaseProofSyntheticTrialReportBack | null;
+  evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
 }
 
 export type CaseProofSyntheticTrialWorkspaceSnapshotLookupResult =
@@ -400,6 +426,11 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedRevision: number
   ): Promise<CaseProofSyntheticTrialReportBackSaveResult>;
+  saveEvaluationReceiptForActor?(
+    actorId: string,
+    expectedWorkspaceId: string,
+    expectedReportBackRevision: number
+  ): Promise<CaseProofSyntheticTrialEvaluationReceiptSaveResult>;
 }
 
 export type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {

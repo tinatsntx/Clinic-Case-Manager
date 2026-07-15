@@ -2,7 +2,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
 import { CASEPROOF_SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY } from "../domain/caseProofSyntheticTrialFollowUpRecoveryStore";
-import { CASEPROOF_SYNTHETIC_TRIAL_EVALUATION_RUN_STORAGE_KEY_PREFIX } from "../domain/caseProofSyntheticTrialEvaluationRunStore";
+import {
+  CASEPROOF_SYNTHETIC_TRIAL_EVALUATION_RUN_STORAGE_KEY_PREFIX,
+  saveCaseProofSyntheticTrialEvaluationRun
+} from "../domain/caseProofSyntheticTrialEvaluationRunStore";
 import { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
 import { CaseProofPage } from "../pages/CaseProofPage";
 import type {
@@ -41,6 +44,7 @@ type TrialWorkspaceClient = Pick<
       | "saveCaseProofSyntheticTrialOnboardingProgress"
       | "getCaseProofSyntheticTrialParticipantReportBack"
       | "getCaseProofSyntheticTrialReportBack"
+      | "saveCaseProofSyntheticTrialEvaluationReceipt"
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
@@ -223,13 +227,15 @@ function trialWorkspaceSnapshot({
   onboarding = onboardingProgress(),
   review = reviewProgressRecords(),
   rehearsals = handoffRehearsalRecords(),
-  savedReportBack = null
+  savedReportBack = null,
+  evaluationReceipt = null
 }: {
   participantStatus?: CaseProofSyntheticTrialWorkspaceSnapshot["participantStatus"];
   onboarding?: CaseProofSyntheticTrialOnboardingProgress;
   review?: readonly CaseProofSyntheticTrialReviewProgress[];
   rehearsals?: readonly CaseProofSyntheticTrialHandoffRehearsal[];
   savedReportBack?: CaseProofSyntheticTrialReportBack | null;
+  evaluationReceipt?: CaseProofSyntheticTrialWorkspaceSnapshot["evaluationReceipt"];
 } = {}): CaseProofSyntheticTrialWorkspaceSnapshot {
   return {
     workspace: activeWorkspace,
@@ -241,7 +247,8 @@ function trialWorkspaceSnapshot({
     reviewProgress: review,
     handoffRehearsals: rehearsals,
     reportBackState: savedReportBack ? "ready" : "locked",
-    reportBack: savedReportBack
+    reportBack: savedReportBack,
+    evaluationReceipt
   };
 }
 
@@ -1709,7 +1716,8 @@ describe("CaseProof synthetic trial workbench page", () => {
         participantReportBack: {
           workspaceId: activeWorkspace.workspaceId,
           participantStatus: "not_invited",
-          reportBack: null
+          reportBack: null,
+          evaluationReceipt: null
         }
       });
     });
@@ -2108,7 +2116,22 @@ describe("CaseProof synthetic trial workbench page", () => {
         participantReportBack: {
           workspaceId: activeWorkspace.workspaceId,
           participantStatus: "joined",
-          reportBack: participantReport
+          reportBack: participantReport,
+          evaluationReceipt: {
+            workspaceId: activeWorkspace.workspaceId,
+            contractVersion: 1,
+            receiptType: "synthetic_trial_evaluation",
+            status: "recorded",
+            evaluationVersion: 1,
+            synthetic: true,
+            sourceReportBackRevision: 1,
+            recordedAt: "2026-07-15T05:00:00.000Z",
+            approval: "not_granted",
+            humanVerification: "not_proven",
+            staging: "not_started",
+            production: "closed",
+            phi: "excluded"
+          }
         }
       });
     const trialWorkspaceClient: TrialWorkspaceClient = {
@@ -2146,6 +2169,13 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(ownerReadout).getByText("Packet evidence")).toBeInTheDocument();
     expect(within(ownerReadout).getAllByText("Needs follow-up").length).toBeGreaterThan(0);
     expect(within(ownerReadout).getAllByText("Unanswered").length).toBeGreaterThan(0);
+    expect(within(ownerReadout).getByText("Participant evaluation")).toBeInTheDocument();
+    expect(within(ownerReadout).getByText("Evaluation recorded")).toBeInTheDocument();
+    expect(
+      within(ownerReadout).getByText(
+        "The participant recorded the terminal synthetic evaluation for the current fixed feedback. This is not approval, human verification, staging admission, production access, or PHI authority."
+      )
+    ).toBeInTheDocument();
     expect(getParticipantReportBack).toHaveBeenCalledTimes(2);
     expect(within(ownerReadout).queryByText("synthetic_actor_02")).not.toBeInTheDocument();
     expect(within(ownerReadout).queryByRole("textbox")).not.toBeInTheDocument();
@@ -2234,7 +2264,8 @@ describe("CaseProof synthetic trial workbench page", () => {
         participantReportBack: {
           workspaceId: nextWorkspace.workspaceId,
           participantStatus: "claim_pending",
-          reportBack: null
+          reportBack: null,
+          evaluationReceipt: null
         }
       });
     });
@@ -5926,6 +5957,210 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(screen.queryByText("Self-guided evaluation complete")).not.toBeInTheDocument();
   });
 
+  it("restores a server-recorded synthetic evaluation receipt after reload", async () => {
+    const savedReportBack = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "clear",
+        missingInformationClarity: "needs_follow_up",
+        routeOwnerClarity: "clear",
+        trialReadoutClarity: "clear"
+      },
+      2
+    );
+    const onboarding = onboardingProgress(
+      activeWorkspace.workspaceId,
+      [
+        "review-demo-workflow",
+        "inspect-packet-readiness",
+        "review-closed-actions",
+        "identify-next-safe-action"
+      ],
+      4
+    );
+    const review = fullyRecordedReviewProgress();
+    const rehearsals = handoffRehearsalRecords([
+      "rehearsal_recorded",
+      "rehearsal_recorded",
+      "rehearsal_recorded"
+    ]);
+    const snapshot = trialWorkspaceSnapshot({
+      onboarding,
+      review,
+      rehearsals,
+      savedReportBack,
+      evaluationReceipt: {
+        workspaceId: activeWorkspace.workspaceId,
+        contractVersion: 1,
+        receiptType: "synthetic_trial_evaluation",
+        status: "recorded",
+        evaluationVersion: 1,
+        synthetic: true,
+        sourceReportBackRevision: 2,
+        recordedAt: "2026-07-15T05:00:00.000Z",
+        approval: "not_granted",
+        humanVerification: "not_proven",
+        staging: "not_started",
+        production: "closed",
+        phi: "excluded"
+      }
+    });
+    const client = snapshotTrialWorkspaceClient({
+      snapshotRead: vi.fn().mockResolvedValue({ available: true, snapshot }),
+      onboarding,
+      review,
+      rehearsals
+    });
+    client.getCaseProofSyntheticTrialReportBack = vi.fn().mockResolvedValue({
+      available: true,
+      reportBack: savedReportBack
+    });
+
+    renderCaseProofPage({
+      trialWorkspaceClient: client,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    fireEvent.click(await within(trialHome).findByRole("button", { name: "Open Trial Readout" }));
+
+    const readout = screen.getByRole("region", { name: "CaseProof trial readout section" });
+    expect(within(readout).getByText("Evaluation recorded")).toBeInTheDocument();
+    expect(
+      within(readout).getByText(
+        "Trial Readout reached and the synthetic evaluation receipt is recorded for the current saved feedback."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(readout).getByText(
+        "Synthetic evaluation receipt recorded for this workspace. It grants no approval, human verification, staging admission, production access, or PHI authority."
+      )
+    ).toBeInTheDocument();
+    expect(within(readout).getAllByText("Needs follow-up").length).toBeGreaterThan(0);
+  });
+
+  it("refreshes server truth after a stale receipt write and blocks reset while it is pending", async () => {
+    const actorKey = "synthetic-operator";
+    const scope = { actorKey, workspaceId: activeWorkspace.workspaceId };
+    expect(
+      saveCaseProofSyntheticTrialEvaluationRun(
+        {
+          scope,
+          status: "in_progress",
+          activeStepId: "review_to_readout_handoff"
+        },
+        scope,
+        {
+          enabled: true,
+          storage: window.localStorage,
+          now: () => new Date("2026-07-15T05:00:00.000Z")
+        }
+      ).status
+    ).toBe("saved");
+
+    const onboarding = onboardingProgress(
+      activeWorkspace.workspaceId,
+      [
+        "review-demo-workflow",
+        "inspect-packet-readiness",
+        "review-closed-actions",
+        "identify-next-safe-action"
+      ],
+      4
+    );
+    const review = fullyRecordedReviewProgress();
+    const rehearsals = handoffRehearsalRecords([
+      "rehearsal_recorded",
+      "rehearsal_recorded",
+      "rehearsal_recorded"
+    ]);
+    const initialReportBack = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "clear",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "clear",
+        trialReadoutClarity: "clear"
+      },
+      1
+    );
+    const refreshedReportBack = { ...initialReportBack, revision: 2 };
+    const snapshot = trialWorkspaceSnapshot({
+      onboarding,
+      review,
+      rehearsals,
+      savedReportBack: initialReportBack
+    });
+    const refreshedSnapshot = trialWorkspaceSnapshot({
+      onboarding,
+      review,
+      rehearsals,
+      savedReportBack: refreshedReportBack
+    });
+    const getSnapshot = vi.fn().mockResolvedValue({ available: true, snapshot });
+    const getReportBack = vi.fn().mockResolvedValue({
+      available: true,
+      reportBack: initialReportBack
+    });
+    let rejectReceipt: ((reason?: unknown) => void) | null = null;
+    const saveReceipt = vi.fn(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectReceipt = reject;
+        })
+    );
+    const client = snapshotTrialWorkspaceClient({
+      snapshotRead: getSnapshot,
+      onboarding,
+      review,
+      rehearsals
+    });
+    client.getCaseProofSyntheticTrialReportBack = getReportBack;
+    client.saveCaseProofSyntheticTrialEvaluationReceipt = saveReceipt;
+
+    renderCaseProofPage({
+      trialWorkspaceClient: client,
+      trialWorkspaceActorKey: actorKey,
+      canManageTrialWorkspace: true,
+      persistenceEnabled: true,
+      runtimePosture: handoffEnabledRuntimePosture,
+      referenceView: false
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    fireEvent.click(
+      await within(trialHome).findByRole("button", {
+        name: "Continue Review-To-Readout Handoff"
+      })
+    );
+    const finalHandoff = screen.getByRole("region", {
+      name: "Review-To-Readout Handoff to Trial Readout"
+    });
+    const reset = screen.getByRole("button", { name: "Reset workspace" });
+    getReportBack.mockResolvedValue({ available: true, reportBack: refreshedReportBack });
+    getSnapshot.mockResolvedValue({ available: true, snapshot: refreshedSnapshot });
+    fireEvent.click(
+      within(finalHandoff).getByRole("button", { name: "Continue to Trial Readout" })
+    );
+    await waitFor(() => expect(saveReceipt).toHaveBeenCalledWith(initialReportBack));
+    expect(reset).toBeDisabled();
+
+    await act(async () => {
+      rejectReceipt?.(new Error("stale receipt"));
+      await Promise.resolve();
+    });
+
+    expect(
+      await within(finalHandoff).findByText(
+        "The synthetic evaluation receipt was not recorded. Backend truth was refreshed; resume from the current fixed feedback before retrying. No approval or runtime state changed."
+      )
+    ).toBeInTheDocument();
+    expect(getReportBack.mock.calls.length).toBeGreaterThanOrEqual(2);
+    await waitFor(() => expect(reset).not.toBeDisabled());
+    expect(screen.queryByText(/retry this final step/u)).not.toBeInTheDocument();
+  });
+
   it("resumes the scoped self-guided evaluation after reload and clears it with workspace reset", async () => {
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
@@ -5972,6 +6207,21 @@ describe("CaseProof synthetic trial workbench page", () => {
           },
           1
         )
+      }),
+      saveCaseProofSyntheticTrialEvaluationReceipt: vi.fn().mockResolvedValue({
+        workspaceId: activeWorkspace.workspaceId,
+        contractVersion: 1,
+        receiptType: "synthetic_trial_evaluation",
+        status: "recorded",
+        evaluationVersion: 1,
+        synthetic: true,
+        sourceReportBackRevision: 1,
+        recordedAt: "2026-07-15T05:00:00.000Z",
+        approval: "not_granted",
+        humanVerification: "not_proven",
+        staging: "not_started",
+        production: "closed",
+        phi: "excluded"
       }),
       createCaseProofSyntheticTrialWorkspace: vi.fn(),
       resetCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue(undefined)
@@ -6091,9 +6341,24 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     const completedEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
     expect(
-      await within(completedEntry).findByRole("heading", { name: "Open your Trial Readout" })
+      await within(completedEntry).findByRole("heading", { name: "Resume self-guided evaluation" })
     ).toBeInTheDocument();
-    fireEvent.click(within(completedEntry).getByRole("button", { name: "Open Trial Readout" }));
+    fireEvent.click(
+      within(completedEntry).getByRole("button", { name: "Resume Review-To-Readout Handoff" })
+    );
+    const finalHandoff = screen.getByRole("region", {
+      name: "Review-To-Readout Handoff to Trial Readout"
+    });
+    fireEvent.click(
+      within(finalHandoff).getByRole("button", { name: "Continue to Trial Readout" })
+    );
+    await waitFor(() =>
+      expect(
+        trialWorkspaceClient.saveCaseProofSyntheticTrialEvaluationReceipt
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: activeWorkspace.workspaceId, revision: 1 })
+      )
+    );
     const readout = screen.getByRole("region", { name: "CaseProof trial readout section" });
     await waitFor(() => expect(readout).toHaveFocus());
     expect(

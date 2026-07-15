@@ -172,6 +172,7 @@ type CaseProofTrialWorkspaceClient = Pick<
       | "replaceCaseProofSyntheticTrialInvitation"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialReportBack"
+      | "saveCaseProofSyntheticTrialEvaluationReceipt"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
       | "getCaseProofSyntheticTrialHandoffRehearsals"
@@ -443,6 +444,9 @@ const caseProofModulePhases = [
 
 type CaseProofModulePhaseId = (typeof caseProofModulePhases)[number]["id"];
 type CaseProofModuleView = "guided" | "reference";
+
+const SYNTHETIC_TRIAL_EVALUATION_RECEIPT_BOUNDARY =
+  "Synthetic evaluation receipt recorded for this workspace. It grants no approval, human verification, staging admission, production access, or PHI authority.";
 
 const caseProofModuleSections: ReadonlyArray<{
   label: string;
@@ -1030,6 +1034,10 @@ export function CaseProofPage({
     useState<CaseProofSyntheticTrialEvaluationRunState | null>(null);
   const [syntheticTrialEvaluationRunPersistence, setSyntheticTrialEvaluationRunPersistence] =
     useState<CaseProofSyntheticTrialEvaluationRunPersistenceState>({ status: "disabled" });
+  const [syntheticTrialEvaluationReceiptBusy, setSyntheticTrialEvaluationReceiptBusy] = useState(false);
+  const [syntheticTrialEvaluationReceiptFeedback, setSyntheticTrialEvaluationReceiptFeedback] =
+    useState<string | null>(null);
+  const syntheticTrialEvaluationReceiptGenerationRef = useRef(0);
   const trialWorkspaceDraftRef = useRef<HTMLElement>(null);
   const prepareTrialWorkspaceButtonRef = useRef<HTMLButtonElement>(null);
   const invitePreviewHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -1045,7 +1053,10 @@ export function CaseProofPage({
   const [activeTrialSectionTarget, setActiveTrialSectionTarget] = useState<string | null>(null);
   const [pendingModuleSectionTarget, setPendingModuleSectionTarget] = useState<string | null>(null);
   useEffect(() => {
+    syntheticTrialEvaluationReceiptGenerationRef.current += 1;
     setActiveTrialSectionTarget(null);
+    setSyntheticTrialEvaluationReceiptBusy(false);
+    setSyntheticTrialEvaluationReceiptFeedback(null);
   }, [trialWorkspaceActorKey, trialWorkspaceClient]);
   useLayoutEffect(() => {
     const library = referenceLibraryRef.current;
@@ -1644,7 +1655,11 @@ export function CaseProofPage({
           reviewProgress: actorScopedTrialReviewProgressRuntime.progress,
           handoffRehearsals: actorScopedTrialHandoffRehearsalRuntime.rehearsals,
           reportBackState: expectedSnapshotReportBack.state,
-          reportBack: expectedSnapshotReportBack.reportBack
+          reportBack: expectedSnapshotReportBack.reportBack,
+          evaluationReceipt:
+            currentTrialWorkspaceSnapshotRuntime.status === "ready"
+              ? currentTrialWorkspaceSnapshotRuntime.snapshot.evaluationReceipt
+              : null
         }
       : null;
   const trialSnapshotReadFingerprint = JSON.stringify({
@@ -1949,6 +1964,10 @@ export function CaseProofPage({
           currentTrialWorkspaceRuntime.workspace.workspaceId
         )
       : null;
+  const participantEvaluationReceipt =
+    currentParticipantReportBackRuntime.status === "ready"
+      ? currentParticipantReportBackRuntime.participantReportBack.evaluationReceipt
+      : null;
   const participantReportBackSummary: CaseProofSignal =
     currentParticipantReportBackRuntime.status === "ready"
       ? currentParticipantReportBackRuntime.participantReportBack.participantStatus === "not_invited"
@@ -1965,19 +1984,27 @@ export function CaseProofPage({
               tone: "warn",
               detail: "A manual claim code is pending. No participant has joined or submitted feedback."
             }
-          : participantReportBackReadout
+          : participantEvaluationReceipt
             ? {
-                label: "Participant report-back",
-                status: participantReportBackReadout.statusLabel,
-                tone: participantReportBackReadout.statusTone,
-                detail: participantReportBackReadout.statusDetail
+                label: "Participant evaluation",
+                status: "Evaluation recorded",
+                tone: "good",
+                detail:
+                  "The participant recorded the terminal synthetic evaluation for the current fixed feedback. This is not approval, human verification, staging admission, production access, or PHI authority."
               }
-            : {
-                label: "Participant report-back",
-                status: "Response pending",
-                tone: "warn",
-                detail: "A participant joined, but no bounded report-back has been saved yet."
-              }
+            : participantReportBackReadout
+              ? {
+                  label: "Participant report-back",
+                  status: participantReportBackReadout.statusLabel,
+                  tone: participantReportBackReadout.statusTone,
+                  detail: participantReportBackReadout.statusDetail
+                }
+              : {
+                  label: "Participant report-back",
+                  status: "Response pending",
+                  tone: "warn",
+                  detail: "A participant joined, but no bounded report-back has been saved yet."
+                }
       : currentParticipantReportBackRuntime.status === "loading"
         ? {
             label: "Participant report-back",
@@ -2134,12 +2161,25 @@ export function CaseProofPage({
           syntheticTrialEvaluationRunScope
         )
       : null;
-  const syntheticTrialEvaluationRunComplete = currentSyntheticTrialEvaluationRun?.status === "complete";
+  const currentSyntheticTrialEvaluationReceipt =
+    currentTrialWorkspaceSnapshotRuntime.status === "ready" &&
+    currentReportBackRuntime.status === "ready" &&
+    currentTrialWorkspaceSnapshotRuntime.snapshot.evaluationReceipt?.sourceReportBackRevision ===
+      currentReportBackRuntime.reportBack.revision
+      ? currentTrialWorkspaceSnapshotRuntime.snapshot.evaluationReceipt
+      : null;
+  const syntheticTrialEvaluationRecorded = currentSyntheticTrialEvaluationReceipt !== null;
+  const syntheticTrialEvaluationRunComplete =
+    syntheticTrialEvaluationRecorded || currentSyntheticTrialEvaluationRun?.status === "complete";
   const syntheticTrialEvaluationActionLabel =
-    currentSyntheticTrialEvaluationRun?.status === "in_progress"
+    syntheticTrialEvaluationRecorded
+      ? "Open Trial Readout"
+      : currentSyntheticTrialEvaluationRun?.status === "in_progress"
       ? `Resume ${currentSyntheticTrialEvaluationRun.activeStep.label}`
       : currentSyntheticTrialEvaluationRun?.status === "complete"
-        ? "Open Trial Readout"
+        ? canManageTrialWorkspace
+          ? "Resume Review-To-Readout Handoff"
+          : "Open Trial Readout"
         : "Start self-guided evaluation";
   const syntheticTrialEvaluationPersistenceDetail =
     syntheticTrialEvaluationRunPersistence.status === "saved"
@@ -2203,10 +2243,11 @@ export function CaseProofPage({
     !canManageTrialWorkspace ||
     !reportBackPrerequisitesMet ||
     currentReportBackRuntime.status !== "ready" ||
-    onboardingProgressBusy ||
-    trialReviewProgressBusy ||
-    trialHandoffRehearsalBusy ||
-    reportBackBusy;
+      onboardingProgressBusy ||
+      trialReviewProgressBusy ||
+      trialHandoffRehearsalBusy ||
+      reportBackBusy ||
+      syntheticTrialEvaluationReceiptBusy;
   const reportBackStatus: { label: string; tone: CaseProofTone; detail: string } = !reportBackPrerequisitesMet
       ? {
           label:
@@ -3102,7 +3143,8 @@ export function CaseProofPage({
       onboardingProgressBusy ||
       trialReviewProgressBusy ||
       trialHandoffRehearsalBusy ||
-      reportBackBusy;
+      reportBackBusy ||
+      syntheticTrialEvaluationReceiptBusy;
     if (trialWorkspaceSnapshotBlock) {
       return { kind: "blocked", label: trialWorkspaceSnapshotBlock.label, disabled: true };
     }
@@ -3217,8 +3259,18 @@ export function CaseProofPage({
           targetId: currentSyntheticTrialEvaluationRun.activeStep.targetId
         };
       }
-      if (currentSyntheticTrialEvaluationRun?.status === "complete") {
+      if (syntheticTrialEvaluationRecorded) {
         return { kind: "open_readout", label: "Open Trial Readout", disabled: continuationBusy };
+      }
+      if (currentSyntheticTrialEvaluationRun?.status === "complete") {
+        return canManageTrialWorkspace
+          ? {
+              kind: "resume_evaluation",
+              label: "Resume Review-To-Readout Handoff",
+              disabled: continuationBusy,
+              targetId: "caseproof-review-handoff"
+            }
+          : { kind: "open_readout", label: "Open Trial Readout", disabled: continuationBusy };
       }
     }
     if (activeTrialFollowUpRecoveryItem) {
@@ -6115,12 +6167,29 @@ export function CaseProofPage({
     }
   };
   const openOrStartSyntheticTrialEvaluationRun = () => {
+    if (syntheticTrialEvaluationRecorded) {
+      setActiveModulePhase("review");
+      openTrialModuleSection("caseproof-trial-readout");
+      return;
+    }
     if (currentSyntheticTrialEvaluationRun?.status === "in_progress") {
       setActiveModulePhase("review");
       openTrialModuleSection(currentSyntheticTrialEvaluationRun.activeStep.targetId);
       return;
     }
     if (currentSyntheticTrialEvaluationRun?.status === "complete") {
+      if (canManageTrialWorkspace && syntheticTrialEvaluationRunScope) {
+        const finalStepRun: CaseProofSyntheticTrialEvaluationRunState = {
+          scope: syntheticTrialEvaluationRunScope,
+          status: "in_progress",
+          activeStepId: "review_to_readout_handoff"
+        };
+        setSyntheticTrialEvaluationRun(finalStepRun);
+        persistSyntheticTrialEvaluationRun(finalStepRun, syntheticTrialEvaluationRunScope);
+        setActiveModulePhase("review");
+        openTrialModuleSection("caseproof-review-handoff");
+        return;
+      }
       setActiveModulePhase("review");
       openTrialModuleSection("caseproof-trial-readout");
       return;
@@ -6152,7 +6221,151 @@ export function CaseProofPage({
     setActiveModulePhase("review");
     openTrialModuleSection("caseproof-review-handoff");
   };
-  const openTrialReadoutFromReviewHandoff = () => {
+  const openTrialReadoutFromReviewHandoff = async () => {
+    const saveEvaluationReceipt =
+      trialWorkspaceClient?.saveCaseProofSyntheticTrialEvaluationReceipt;
+    const loadReportBack = trialWorkspaceClient?.getCaseProofSyntheticTrialReportBack;
+    const evaluationRunAtFinalStep =
+      currentSyntheticTrialEvaluationRun?.status === "in_progress" &&
+      currentSyntheticTrialEvaluationRun.activeStep.id === "review_to_readout_handoff";
+    if (!evaluationRunAtFinalStep) {
+      setActiveModulePhase("review");
+      openTrialModuleSection("caseproof-trial-readout");
+      return;
+    }
+    if (
+      syntheticTrialEvaluationReceiptBusy ||
+      trialWorkspaceRuntimeBusy ||
+      currentReportBackRuntime.status !== "ready" ||
+      !syntheticTrialEvaluationRunScope
+    ) {
+      return;
+    }
+
+    if (canManageTrialWorkspace && !syntheticTrialEvaluationRecorded) {
+      if (!saveEvaluationReceipt || !loadReportBack) {
+        setSyntheticTrialEvaluationReceiptFeedback(
+          "The synthetic evaluation receipt service is unavailable. The evaluation remains at this final step, and no approval or runtime state changed."
+        );
+        return;
+      }
+      const operationClient = trialWorkspaceClient;
+      const operationActorKey = trialWorkspaceActorKey;
+      const expectedReportBack = currentReportBackRuntime.reportBack;
+      const expectedWorkspaceId = expectedReportBack.workspaceId;
+      const operationGeneration = ++syntheticTrialEvaluationReceiptGenerationRef.current;
+      const operationIsCurrent = () =>
+        syntheticTrialEvaluationReceiptGenerationRef.current === operationGeneration &&
+        isCurrentReportBackOperation(
+          operationClient,
+          operationActorKey,
+          expectedWorkspaceId
+        );
+      setSyntheticTrialEvaluationReceiptBusy(true);
+      setSyntheticTrialEvaluationReceiptFeedback(null);
+      try {
+        const receipt = await saveEvaluationReceipt(expectedReportBack);
+        if (
+          !operationIsCurrent() ||
+          receipt.workspaceId !== expectedWorkspaceId ||
+          receipt.sourceReportBackRevision !== expectedReportBack.revision
+        ) {
+          return;
+        }
+        setTrialWorkspaceSnapshotRuntime((current) =>
+          current.status === "ready" &&
+          current.snapshot.workspace.workspaceId === receipt.workspaceId
+            ? {
+                status: "ready",
+                snapshot: { ...current.snapshot, evaluationReceipt: receipt }
+              }
+            : current
+        );
+        setSyntheticTrialEvaluationReceiptFeedback(SYNTHETIC_TRIAL_EVALUATION_RECEIPT_BOUNDARY);
+      } catch {
+        if (!operationIsCurrent()) {
+          return;
+        }
+        try {
+          const refreshed = await loadReportBack();
+          if (
+            !operationIsCurrent() ||
+            !refreshed.available ||
+            !refreshed.reportBack ||
+            refreshed.reportBack.workspaceId !== expectedWorkspaceId ||
+            !deriveCaseProofSyntheticTrialReportBackReadout(
+              refreshed.reportBack,
+              expectedWorkspaceId
+            )
+          ) {
+            throw new Error("Report-back refresh failed");
+          }
+          const refreshedReportBack = refreshed.reportBack;
+          setReportBackRuntime({ status: "ready", reportBack: refreshedReportBack });
+          setReportBackDraft({
+            client: operationClient,
+            actorKey: operationActorKey,
+            workspaceId: expectedWorkspaceId,
+            choices: {
+              workflowClarity: refreshedReportBack.workflowClarity,
+              packetEvidenceClarity: refreshedReportBack.packetEvidenceClarity,
+              missingInformationClarity: refreshedReportBack.missingInformationClarity,
+              routeOwnerClarity: refreshedReportBack.routeOwnerClarity,
+              trialReadoutClarity: refreshedReportBack.trialReadoutClarity
+            }
+          });
+
+          const loadSnapshot = operationClient.getCaseProofSyntheticTrialWorkspaceSnapshot;
+          if (loadSnapshot) {
+            const snapshotResult = await loadSnapshot();
+            if (!operationIsCurrent()) {
+              return;
+            }
+            if (
+              snapshotResult.available &&
+              snapshotResult.snapshot?.workspace.workspaceId === expectedWorkspaceId
+            ) {
+              setTrialWorkspaceSnapshotRuntime({
+                status: "ready",
+                snapshot: snapshotResult.snapshot
+              });
+              const recoveredReceipt = snapshotResult.snapshot.evaluationReceipt;
+              if (
+                recoveredReceipt?.workspaceId === expectedWorkspaceId &&
+                recoveredReceipt.sourceReportBackRevision === refreshedReportBack.revision
+              ) {
+                setSyntheticTrialEvaluationReceiptFeedback(
+                  SYNTHETIC_TRIAL_EVALUATION_RECEIPT_BOUNDARY
+                );
+                advanceSyntheticTrialEvaluationRun("review_to_readout_handoff");
+                setActiveModulePhase("review");
+                openTrialModuleSection("caseproof-trial-readout");
+                return;
+              }
+            }
+          }
+          setSyntheticTrialEvaluationReceiptFeedback(
+            "The synthetic evaluation receipt was not recorded. Backend truth was refreshed; resume from the current fixed feedback before retrying. No approval or runtime state changed."
+          );
+        } catch {
+          if (operationIsCurrent()) {
+            setSyntheticTrialEvaluationReceiptFeedback(
+              "The synthetic evaluation receipt could not be recorded and backend truth could not be refreshed. No approval or runtime state changed; reload before retrying."
+            );
+          }
+        }
+        return;
+      } finally {
+        if (operationIsCurrent()) {
+          setSyntheticTrialEvaluationReceiptBusy(false);
+        }
+      }
+    } else if (!canManageTrialWorkspace) {
+      setSyntheticTrialEvaluationReceiptFeedback(
+        "View-only evaluation reached the readout in this browser. No durable evaluation receipt was recorded."
+      );
+    }
+
     advanceSyntheticTrialEvaluationRun("review_to_readout_handoff");
     setActiveModulePhase("review");
     openTrialModuleSection("caseproof-trial-readout");
@@ -6523,7 +6736,8 @@ export function CaseProofPage({
         participantReportBack: {
           workspaceId: expectedWorkspaceId,
           participantStatus: "claim_pending",
-          reportBack: null
+          reportBack: null,
+          evaluationReceipt: null
         },
         scopeKey: ownerInvitationScopeKey
       });
@@ -6588,7 +6802,8 @@ export function CaseProofPage({
         participantReportBack: {
           workspaceId: expectedWorkspaceId,
           participantStatus: "not_invited",
-          reportBack: null
+          reportBack: null,
+          evaluationReceipt: null
         },
         scopeKey: ownerInvitationScopeKey
       });
@@ -6658,7 +6873,8 @@ export function CaseProofPage({
         participantReportBack: {
           workspaceId: expectedWorkspaceId,
           participantStatus: "claim_pending",
-          reportBack: null
+          reportBack: null,
+          evaluationReceipt: null
         },
         scopeKey: ownerInvitationScopeKey
       });
@@ -6848,6 +7064,20 @@ export function CaseProofPage({
         startSyntheticTrialEvaluationRun();
         return;
       case "resume_evaluation":
+        if (
+          currentSyntheticTrialEvaluationRun?.status === "complete" &&
+          !syntheticTrialEvaluationRecorded &&
+          canManageTrialWorkspace &&
+          syntheticTrialEvaluationRunScope
+        ) {
+          const finalStepRun: CaseProofSyntheticTrialEvaluationRunState = {
+            scope: syntheticTrialEvaluationRunScope,
+            status: "in_progress",
+            activeStepId: "review_to_readout_handoff"
+          };
+          setSyntheticTrialEvaluationRun(finalStepRun);
+          persistSyntheticTrialEvaluationRun(finalStepRun, syntheticTrialEvaluationRunScope);
+        }
         setActiveModulePhase("review");
         openTrialModuleSection(workspaceContinuation.targetId);
         return;
@@ -6865,7 +7095,8 @@ export function CaseProofPage({
       !canManageOwnerTrialWorkspace ||
       !activeTrialWorkspaceStateVerified ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
-      trialWorkspaceRuntimeBusy
+      trialWorkspaceRuntimeBusy ||
+      syntheticTrialEvaluationReceiptBusy
     ) {
       return;
     }
@@ -6881,6 +7112,7 @@ export function CaseProofPage({
       syntheticTrialEvaluationCheckpointScope?.workspaceId === expectedWorkspaceId
         ? syntheticTrialEvaluationCheckpointScope
         : null;
+    syntheticTrialEvaluationReceiptGenerationRef.current += 1;
     setTrialWorkspaceRuntimeBusy(true);
     setTrialWorkspaceRuntimeFeedback(null);
     try {
@@ -8730,7 +8962,11 @@ export function CaseProofPage({
                   type="button"
                   className="caseproof-workspace-remove-button"
                   onClick={() => void resetSyntheticTrialWorkspace()}
-                  disabled={trialWorkspaceRuntimeBusy || !activeTrialWorkspaceStateVerified}
+                  disabled={
+                    trialWorkspaceRuntimeBusy ||
+                    syntheticTrialEvaluationReceiptBusy ||
+                    !activeTrialWorkspaceStateVerified
+                  }
                 >
                   <RotateCcw size={17} />
                   {trialWorkspaceRuntimeBusy ? "Resetting workspace" : "Reset workspace"}
@@ -10387,7 +10623,7 @@ export function CaseProofPage({
                 >
                   <div className="caseproof-report-back-readout-heading">
                     <div>
-                      <span>Owner-visible bounded feedback</span>
+                      <span>{participantReportBackSummary.label}</span>
                       <h3>Participant Report-Back</h3>
                       <p>Participation state and five fixed choices, loaded from the active workspace.</p>
                     </div>
@@ -10939,12 +11175,20 @@ export function CaseProofPage({
             <h3>Open the trial readout</h3>
             <p>Carry the visible synthetic proof, blocker translation, and owner follow-up into the existing readout.</p>
           </div>
-          <button type="button" className="primary-button" onClick={openTrialReadoutFromReviewHandoff}>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => void openTrialReadoutFromReviewHandoff()}
+            disabled={syntheticTrialEvaluationReceiptBusy || trialWorkspaceRuntimeBusy}
+          >
             <ClipboardCheck size={17} />
-            Continue to Trial Readout
+            {syntheticTrialEvaluationReceiptBusy ? "Recording evaluation" : "Continue to Trial Readout"}
           </button>
           <small>
-            Viewing aid only. No readout, answer, note, decision, signoff, completion, or runtime transition is saved.
+            {syntheticTrialEvaluationReceiptFeedback ??
+              (canManageTrialWorkspace
+                ? "The final continuation records only a synthetic evaluation receipt. It is not approval, human verification, staging admission, production access, or PHI authority."
+                : "View-only evaluation can reach the readout in this browser, but it cannot record a durable receipt.")}
           </small>
         </div>
       </section>
@@ -10960,14 +11204,19 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Trial Readout</h2>
-            <span>
-              {syntheticTrialEvaluationRunComplete
-                ? syntheticTrialEvaluationRunPersistence.status === "saved"
-                  ? "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser."
-                  : "Trial Readout reached for this evaluation session."
-                : "Progress snapshot for the synthetic demo before any staging decision."}
-            </span>
-            {syntheticTrialEvaluationRunComplete && currentSyntheticTrialEvaluationRun ? (
+              <span>
+                {syntheticTrialEvaluationRunComplete
+                ? syntheticTrialEvaluationRecorded
+                  ? "Trial Readout reached and the synthetic evaluation receipt is recorded for the current saved feedback."
+                  : syntheticTrialEvaluationRunPersistence.status === "saved"
+                    ? "Trial Readout reached and the completed synthetic evaluation checkpoint is saved in this browser."
+                    : "Trial Readout reached for this evaluation session."
+                    : "Progress snapshot for the synthetic demo before any staging decision."}
+              </span>
+              {syntheticTrialEvaluationRecorded ? (
+                <small>{SYNTHETIC_TRIAL_EVALUATION_RECEIPT_BOUNDARY}</small>
+              ) : null}
+              {syntheticTrialEvaluationRunComplete && currentSyntheticTrialEvaluationRun ? (
               <progress
                 className="caseproof-evaluation-run-progress"
                 aria-label="Self-guided evaluation progress"
@@ -10977,7 +11226,11 @@ export function CaseProofPage({
             ) : null}
           </div>
           <StatusPill tone={syntheticTrialEvaluationRunComplete ? "good" : "warn"}>
-            {syntheticTrialEvaluationRunComplete ? "Self-guided evaluation complete" : "Progress snapshot"}
+            {syntheticTrialEvaluationRecorded
+              ? "Evaluation recorded"
+              : syntheticTrialEvaluationRunComplete
+                ? "Self-guided evaluation complete"
+                : "Progress snapshot"}
           </StatusPill>
         </div>
         {renderActiveTrialFollowUpRecovery("caseproof-trial-readout")}

@@ -1487,14 +1487,14 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
   it("pins the Review-To-Readout handoff action to CaseProof and keeps it off operational surfaces", () => {
     const caseProofPage = readRepoFile("web/src/pages/CaseProofPage.tsx");
 
-    expect(caseProofPage).toContain("const openTrialReadoutFromReviewHandoff = () => {");
+    expect(caseProofPage).toContain("const openTrialReadoutFromReviewHandoff = async () => {");
     expect(caseProofPage).toContain(
       'openTrialModuleSection("caseproof-trial-readout");'
     );
     expect(caseProofPage).toContain(
       'aria-label="Review-To-Readout Handoff to Trial Readout"'
     );
-    expect(caseProofPage).toContain('onClick={openTrialReadoutFromReviewHandoff}');
+    expect(caseProofPage).toContain('onClick={() => void openTrialReadoutFromReviewHandoff()}');
     expect(caseProofPage).toContain("Continue to Trial Readout");
 
     for (const surface of [

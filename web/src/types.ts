@@ -151,10 +151,27 @@ export interface CaseProofSyntheticTrialReportBack {
   revision: number;
 }
 
+export interface CaseProofSyntheticTrialEvaluationReceipt {
+  workspaceId: string;
+  contractVersion: 1;
+  receiptType: "synthetic_trial_evaluation";
+  status: "recorded";
+  evaluationVersion: 1;
+  synthetic: true;
+  sourceReportBackRevision: number;
+  recordedAt: string;
+  approval: "not_granted";
+  humanVerification: "not_proven";
+  staging: "not_started";
+  production: "closed";
+  phi: "excluded";
+}
+
 export interface CaseProofSyntheticTrialParticipantReportBack {
   workspaceId: string;
   participantStatus: "not_invited" | "claim_pending" | "joined";
   reportBack: CaseProofSyntheticTrialReportBack | null;
+  evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
 }
 
 export type CaseProofSyntheticTrialReportBackChoices = Omit<
@@ -211,6 +228,7 @@ export interface CaseProofSyntheticTrialWorkspaceSnapshot {
   handoffRehearsals: readonly CaseProofSyntheticTrialHandoffRehearsal[];
   reportBackState: "locked" | "ready";
   reportBack: CaseProofSyntheticTrialReportBack | null;
+  evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
 }
 
 export interface CaseProofLabDirectoryEntry {

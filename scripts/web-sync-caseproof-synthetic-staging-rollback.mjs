@@ -41,6 +41,7 @@ const REQUIRED_BACKUP_TABLES = [
   "caseproof_synthetic_trial_handoff_rehearsals",
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
+  "caseproof_synthetic_trial_evaluation_receipts",
   "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
 ];
@@ -69,6 +70,7 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofHandoffRehearsalEventRows",
   "caseProofValidHandoffRehearsalEventRows",
   "caseProofReportBackRows",
+  "caseProofEvaluationReceiptRows",
   "caseProofInvitationRows",
   "caseProofPendingInvitationRows",
   "caseProofAcceptedInvitationRows",
@@ -95,6 +97,7 @@ const REQUIRED_POST_REHEARSAL_RESET_COUNTS = Object.freeze({
   caseProofReviewProgressRows: 0,
   caseProofHandoffRehearsalRows: 0,
   caseProofReportBackRows: 0,
+  caseProofEvaluationReceiptRows: 0,
   caseProofPendingInvitationRows: 0,
   caseProofAcceptedInvitationRows: 0
 });
@@ -108,6 +111,7 @@ const SNAPSHOT_FINGERPRINT_KEYS = [
   "handoffRehearsalFingerprint",
   "handoffRehearsalEventFingerprint",
   "reportBackFingerprint",
+  "evaluationReceiptFingerprint",
   "invitationFingerprint",
   "caseSummaryFingerprint",
   "auditFingerprint"
@@ -234,7 +238,7 @@ SELECT '${RESTORED_HANDOFF_GUARD_MARKER}';
 ROLLBACK;`;
 
 const SNAPSHOT_SQL = `SELECT json_build_object(
-  'contractVersion', 4,
+  'contractVersion', 5,
   'cdlCases', (SELECT count(*) FROM cdl_cases),
   'auditEvents', (SELECT count(*) FROM audit_events),
   'caseProofAccounts', (SELECT count(*) FROM caseproof_accounts),
@@ -290,6 +294,7 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
       )
   ),
   'caseProofReportBackRows', (SELECT count(*) FROM caseproof_synthetic_trial_report_back),
+  'caseProofEvaluationReceiptRows', (SELECT count(*) FROM caseproof_synthetic_trial_evaluation_receipts),
   'caseProofInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations),
   'caseProofPendingInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'pending'),
   'caseProofAcceptedInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'accepted'),
@@ -333,6 +338,10 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'reportBackFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || user_id || ':' || revision::text || ':' || workflow_clarity || ':' || packet_evidence_clarity || ':' || missing_information_clarity || ':' || route_owner_clarity || ':' || trial_readout_clarity, ',' ORDER BY workspace_id::text, user_id), ''))
     FROM caseproof_synthetic_trial_report_back
+  ),
+  'evaluationReceiptFingerprint', (
+    SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || schema_version::text || ':' || evaluation_version::text || ':' || status || ':' || source_report_back_revision::text || ':' || recorded_at::text, ',' ORDER BY workspace_id::text, user_id), ''))
+    FROM caseproof_synthetic_trial_evaluation_receipts
   ),
   'invitationFingerprint', (
     SELECT md5(COALESCE(string_agg(id::text || ':' || workspace_id::text || ':' || claim_code_sha256 || ':' || invitation_status || ':' || participant_role || ':' || delivery || ':' || public_link || ':' || created_by_user_id || ':' || COALESCE(accepted_by_user_id, '') || ':' || created_at::text || ':' || updated_at::text || ':' || COALESCE(accepted_at::text, ''), ',' ORDER BY workspace_id::text, id::text), ''))
@@ -431,7 +440,7 @@ function parseSnapshot(stdout) {
   if (JSON.stringify(Object.keys(snapshot).sort()) !== JSON.stringify(SNAPSHOT_KEYS)) {
     throw new Error("Database snapshot contained unexpected evidence fields.");
   }
-  if (snapshot.contractVersion !== 4) {
+  if (snapshot.contractVersion !== 5) {
     throw new Error("Database snapshot contract version was invalid.");
   }
   for (const key of SNAPSHOT_COUNT_KEYS) {

@@ -12,6 +12,7 @@ const reviewProgressPath = `${path}/review-progress`;
 const handoffRehearsalsPath = `${path}/handoff-rehearsals`;
 const reportBackPath = `${path}/report-back`;
 const participantReportBackPath = `${path}/participant-report-back`;
+const evaluationReceiptPath = `${path}/evaluation-receipt`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -140,7 +141,31 @@ const reportBack = {
 const participantReportBack = {
   workspaceId: workspace.workspaceId,
   participantStatus: "joined",
-  reportBack
+  reportBack,
+  evaluationReceipt: null
+} as const;
+const answeredReportBack = {
+  ...reportBack,
+  workflowClarity: "clear",
+  packetEvidenceClarity: "needs_follow_up",
+  missingInformationClarity: "clear",
+  routeOwnerClarity: "clear",
+  trialReadoutClarity: "clear"
+} as const;
+const evaluationReceipt = {
+  workspaceId: workspace.workspaceId,
+  contractVersion: 1,
+  receiptType: "synthetic_trial_evaluation",
+  status: "recorded",
+  evaluationVersion: 1,
+  synthetic: true,
+  sourceReportBackRevision: answeredReportBack.revision,
+  recordedAt: "2026-07-15T12:00:00.000Z",
+  approval: "not_granted",
+  humanVerification: "not_proven",
+  staging: "not_started",
+  production: "closed",
+  phi: "excluded"
 } as const;
 
 const completeOnboardingProgress = {
@@ -182,7 +207,8 @@ const readySnapshot = {
   reviewProgress: completeReviewProgress,
   handoffRehearsals: completeHandoffRehearsals,
   reportBackState: "ready",
-  reportBack
+  reportBack,
+  evaluationReceipt: null
 } as const;
 
 const lockedSnapshot = {
@@ -195,7 +221,8 @@ const lockedSnapshot = {
   reviewProgress,
   handoffRehearsals,
   reportBackState: "locked",
-  reportBack: null
+  reportBack: null,
+  evaluationReceipt: null
 } as const;
 
 function response(status: number, body: unknown) {
@@ -778,7 +805,8 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
         response(200, {
           workspaceId: workspace.workspaceId,
           participantStatus: "joined",
-          reportBack: null
+          reportBack: null,
+          evaluationReceipt: null
         })
       )
       .mockResolvedValueOnce(response(404, { error: "not_found" }));
@@ -798,7 +826,8 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       participantReportBack: {
         workspaceId: workspace.workspaceId,
         participantStatus: "joined",
-        reportBack: null
+        reportBack: null,
+        evaluationReceipt: null
       }
     });
 
@@ -872,6 +901,39 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       )
     ).rejects.toThrow("Invalid synthetic trial report-back request");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("records and strictly parses a bounded synthetic evaluation receipt", async () => {
+    fetchMock.mockResolvedValueOnce(response(200, { evaluationReceipt }));
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialEvaluationReceipt!(answeredReportBack)
+    ).resolves.toEqual(evaluationReceipt);
+    expect(fetchMock).toHaveBeenCalledWith(
+      evaluationReceiptPath,
+      expect.objectContaining({ method: "PUT" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect((request.headers as Headers).get("If-Match")).toBe(
+      '"11111111-1111-4111-8111-111111111111:2"'
+    );
+
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, { evaluationReceipt: { ...evaluationReceipt, actorId: "hidden" } })
+      )
+      .mockResolvedValueOnce(
+        response(200, { evaluationReceipt: { ...evaluationReceipt, approval: "granted" } })
+      );
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialEvaluationReceipt!(answeredReportBack)
+    ).rejects.toThrow("Malformed synthetic trial evaluation receipt response");
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialEvaluationReceipt!(answeredReportBack)
+    ).rejects.toThrow("Malformed synthetic trial evaluation receipt response");
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialEvaluationReceipt!(reportBack)
+    ).rejects.toThrow("Invalid synthetic trial evaluation receipt request");
   });
 
   it("gets exact actor-scoped packet review progress and returns unavailable for 404", async () => {

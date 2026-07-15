@@ -1,6 +1,6 @@
 # CaseProof Synthetic Staging Runbook
 
-Updated: 2026-07-13
+Updated: 2026-07-14
 
 Status: repeatable local and GitHub Actions staging for synthetic data only. This is not hosted staging, PHI readiness, production approval, or real lab exchange.
 
@@ -60,6 +60,31 @@ node scripts/caseproof-hosted-admission-preflight.mjs --require-admitted
 ```
 
 Admitted posture always reads the committed Blueprint and evidence contract. It requires a matching complete-Blueprint fingerprint, a supported workspace tier, a real current review date, protected owner-held evidence agreement, hashed provider/resource identity agreement, exact database binding, exact origin agreement across target/CORS/OIDC/web/CSP, the same restricted CIDRs on database/backend/web, complete safe runtime flags, fixed operations-role labels, and disabled auto-deploy. Empty, wildcard, private, documentation-only, overly broad, non-canonical, IPv6, duplicate, unsorted, impossible-date, or fingerprint-mismatched evidence fails closed. A preflight pass is only repository and protected-input agreement; it does not inspect a provider, create a resource, validate DNS, authorize public access, or replace hosted browser/monitor proof.
+
+## Protected Hosted Acceptance
+
+After admitted posture is proven, `.github/workflows/caseproof-hosted-acceptance.yml` is the manual data-plane acceptance entrypoint. It runs only from `main` and uses the separately protected `caseproof-synthetic-staging-acceptance` environment. A fresh GitHub-hosted admission job checks out the dispatch SHA without persisted credentials, receives the raw owner-held admission evidence only for the preflight step, and emits only the admitted commit SHA. GitHub's `needs: admission` dependency is the admission boundary. The dependent data-plane job requires a short-lived GitHub Actions OIDC token whose verified signature and claims bind the exact repository, workflow file, main ref, workflow SHA, dispatch run, protected environment, and self-hosted runner; the emitted SHA remains an additional same-revision consistency check. The data-plane job never receives the raw provider or evidence secrets. It requires a disposable self-hosted Linux x64 runner with both `caseproof-synthetic-staging-operator` and `caseproof-synthetic-staging-ephemeral` labels. Register it for one job with the runner's ephemeral mode and destroy the VM after the job. The labels are scheduling selectors, not attestation; preserve owner-held registration and teardown evidence before dispatch. Its fixed public egress must be one of the exact reviewed restricted operator CIDRs, and its immutable base image must already contain the Linux libraries Playwright Chromium needs. The workflow pins the checkout and Node setup actions to reviewed commit SHAs, installs only lockfile-pinned npm packages with lifecycle scripts disabled, and installs the Chromium browser binary without a privileged OS-package installer. Do not reuse the runner, move the data-plane job to a generic hosted runner, or broaden ingress for a dynamic runner address.
+
+The protected environment must repeat the admitted repository/target bindings and raw owner-held identity evidence for the GitHub-hosted admission job, and set `CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED=true`. The self-hosted data-plane job receives the non-secret target bindings, the exact admitted SHA receipt, GitHub's short-lived OIDC request capability, and no raw admission evidence or monitor token. Only monitor and cleanup children receive that OIDC request capability; API and browser journey children do not. Each protected child verifies GitHub-signed repository/workflow/ref/SHA/run/environment/self-hosted claims before authentication or mutation. The workflow grants `id-token: write` only to `hosted-acceptance`; the local `GITHUB_JOB` comparison detects invocation mismatch but is not itself a signed claim. The child then obtains a fresh short-lived synthetic viewer token in memory for each monitor through the exact admitted synthetic issuer. Neither token is written to a file, argument, log, artifact, or later stage.
+
+The workflow invokes one command:
+
+```powershell
+node scripts/web-sync-caseproof-hosted-acceptance.mjs --run
+```
+
+Its fixed order is:
+
+1. admitted repository/protected-input preflight in the fresh GitHub-hosted job and exact-SHA receipt validation in the dependent data-plane job;
+2. fresh-token read-only runtime monitor;
+3. full approved-target API smoke;
+4. full approved-target production-browser smoke;
+5. bounded cleanup of the fixed operator/admin writer workspaces and any exact synthetic smoke-case marker; and
+6. a second fresh-token read-only runtime monitor.
+
+Admission or pre-monitor failure stops the in-process journey before mutation. Once API smoke starts, the first failed journey stops later journey work, but the orchestrator still attempts cleanup and the post-run monitor. Cleanup may only read and delete the exact fixed synthetic operator and admin writer workspaces after validating each response-derived UUID; any workspace-scope failure stops all later cleanup mutations. It also removes at most five cases that match all four fixed smoke-only markers (`SYNTHETIC, S9000`, `Synthetic Smoke Provider`, `Smoke Test`, and `synthetic-smoke-runner`) through response-derived UUIDs, then proves that no matching workspace or smoke case remains. Every child has a fixed deadline. A timeout sends `SIGTERM` to the Linux child process group, waits for exit, escalates the group to `SIGKILL`, and does not let the parent report completion while the timed-out browser or one of its descendants is still running; a normally exiting child with a surviving process group is killed and reported blocked. The workflow also has separate bounded `always()` cleanup and post-monitor steps, so a timed-out or cancelled orchestration step gets an independent recovery attempt. Those recovery steps require the separate acceptance approval and exact-SHA admission receipt; without both they block before authentication or mutation. Before any journey mutation, authorized recovery may clear only stale exact acceptance fixtures. Child output is suppressed; the orchestrator emits only fixed stage names, `PASS`/`FAIL`/`BLOCKED`, completed stages, and fixed failure kinds.
+
+The workflow contains no Render, deployment, DNS-change, ingress-change, migration, flag-change, production, PHI, sending, upload, public-link, real-exchange, or AI command. A `PASS` is automated hosted-synthetic data-plane evidence only. It is not independent human completion, hosted backup/restore proof, recurring monitoring, named support ownership, production approval, or PHI approval. The committed target registry is still empty and ingress remains deny-all, so this command currently fails closed before network access and has not been run against a hosted target.
 
 ## Start
 
@@ -242,7 +267,7 @@ Published browser proof: feature commit `91a1126f5519ee9198e2c8c13a7e4fa19564b62
 
 ## Still Open For M3
 
-- a separately authorized hosted synthetic staging deployment and hosted browser smoke (the local/ephemeral rehearsal does not replace it);
+- a separately authorized hosted synthetic staging deployment and an actual successful run of the protected hosted acceptance workflow (the dormant runner and local/ephemeral rehearsal do not replace it);
 - authorized execution and recurring scheduling of the read-only monitor against that hosted environment;
 - approved alert/log routing and named support/on-call, rollback, communications, evidence, and resume ownership;
 

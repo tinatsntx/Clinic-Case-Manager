@@ -17,7 +17,15 @@ on:
       - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
+      - ".codex/mastermind-packet.md"
+      - "CHATGPT_CODEX_HANDOFF.md"
+      - "MASTER_GOAL_PROMPT.md"
+      - "VISION.md"
+      - "docs/caseproof-platform-roadmap.md"
+      - "docs/vision-goal-loop-status.md"
+      - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
+      - ".github/workflows/caseproof-hosted-acceptance.yml"
       - ".github/workflows/web-sync-ci.yml"
   push:
     branches: [main]
@@ -35,7 +43,15 @@ on:
       - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
+      - ".codex/mastermind-packet.md"
+      - "CHATGPT_CODEX_HANDOFF.md"
+      - "MASTER_GOAL_PROMPT.md"
+      - "VISION.md"
+      - "docs/caseproof-platform-roadmap.md"
+      - "docs/vision-goal-loop-status.md"
+      - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
+      - ".github/workflows/caseproof-hosted-acceptance.yml"
       - ".github/workflows/web-sync-ci.yml"
 
 concurrency:
@@ -214,11 +230,19 @@ jobs:
               "sync-backend/**",
               "web/**",
               "docs/web-sync/**",
+              ".codex/mastermind-packet.md",
+              "CHATGPT_CODEX_HANDOFF.md",
+              "MASTER_GOAL_PROMPT.md",
+              "VISION.md",
+              "docs/caseproof-platform-roadmap.md",
+              "docs/vision-goal-loop-status.md",
+              "tmp/**",
               "deploy/**",
               "docker-compose.web-sync.yml",
               "docker-compose.web-sync.synthetic-staging.yml",
               "scripts/**",
               ".github/workflows/caseproof-hosted-admission.yml",
+              ".github/workflows/caseproof-hosted-acceptance.yml",
               ".github/workflows/web-sync-ci.yml",
           ]
           files = subprocess.check_output(["git", "ls-files", "--", *pathspecs], text=True).splitlines()
@@ -294,6 +318,7 @@ jobs:
               ".playwright-mcp/**",
               ":(glob)**/*.tsbuildinfo",
               ":(glob)**/*.dump",
+              "tmp/**",
           ]
           tracked = subprocess.check_output(["git", "ls-files", "--", *blocked_pathspecs], text=True).splitlines()
           if tracked:

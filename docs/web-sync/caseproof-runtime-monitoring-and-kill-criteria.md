@@ -1,6 +1,6 @@
 # CaseProof Runtime Monitoring And Kill Criteria
 
-Updated: 2026-07-12
+Updated: 2026-07-14
 
 Status: executable local/ephemeral synthetic monitor and future authorized hosted-synthetic monitor contract. Hosted execution, recurring scheduling, alert routing, vendor configuration, and named support ownership are not established by this document.
 
@@ -16,7 +16,7 @@ Published proof: commit `1ed34820d6903e93bde220e6f2bf9e36b92e4d25`; exact-SHA We
 - the exact synthetic-only CaseProof runtime posture;
 - rejection of an invalid bearer token.
 
-All application checks are `GET` with redirects disabled. Exact-local mode has one explicit authentication-bootstrap exception: it performs the isolated synthetic OIDC authorization-code exchange to obtain a viewer token. Discovery, authorization completion, and token exchange are pinned to the exact localhost issuer paths, use bounded responses and request timeouts, and cannot redirect off target. This bootstrap consumes only a synthetic one-time authorization code; it does not call an application write route. The command never creates, updates, archives, resets, sends, uploads, exchanges, or stores application data.
+All application checks are `GET` with redirects disabled. Exact-local mode has one explicit authentication-bootstrap exception: it performs the isolated synthetic OIDC authorization-code exchange to obtain a viewer token. The protected hosted-acceptance path may use the same exception against the exact admitted synthetic issuer so each pre-run and post-run monitor receives a fresh in-memory 15-minute viewer token. Discovery, authorization completion, and token exchange are pinned to the exact issuer paths, use bounded responses and request timeouts, and cannot redirect off target. This bootstrap consumes only a synthetic one-time authorization code; it does not call an application write route. The command never creates, updates, archives, resets, sends, uploads, exchanges, or stores application data.
 
 ## Exact Local Run
 
@@ -53,6 +53,8 @@ npm run caseproof:runtime-monitor -- --env-file ..\.env.caseproof-runtime-monito
 
 Hosted validation requires an exact match in the reviewed allowlist, explicit runtime approval, HTTPS, separate web/backend hosts, both `synthetic` and `staging` in each hostname and the environment label, no URL credentials/query/fragment/path, no loopback/private/local target, no production-looking name, and a short-lived viewer OIDC token. Production custom domains are rejected. Every DNS answer must resolve within a bounded setup window and be public; the accepted address is pinned into the HTTPS connection while TLS still verifies the original hostname, preventing DNS rebinding between validation and use. The token is accepted only from environment configuration and is never printed.
 
+The protected hosted-acceptance runner instead sets `CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP=true` and omits `CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN`. Bootstrap and a supplied token are mutually exclusive. Bootstrap additionally requires the separate protected acceptance approval, the exact admitted commit-SHA consistency receipt, and a freshly requested GitHub Actions OIDC token. The token's RSA signature and exact repository/workflow/ref/SHA/run/environment/self-hosted claims are verified against GitHub's fixed issuer and JWKS before synthetic authentication; standalone callers lack GitHub's short-lived OIDC request capability and fail closed. For that exact admitted hosted-synthetic target the monitor derives the fixed issuer/client/audience contract, pins DNS and TLS, permits only the three synthetic OIDC bootstrap paths plus the five monitor requests, keeps tokens in memory, and obtains a fresh token independently for the pre-run and post-run checks. The general hosted monitor retains the explicit short-lived-token path above for owner-managed recurring operations.
+
 ## Required Runtime Posture
 
 The monitor returns `CONTINUE` only when all of these are exact:
@@ -63,7 +65,7 @@ The monitor returns `CONTINUE` only when all of these are exact:
 - auth mode `oidc` with MFA `verified`;
 - accounts enabled;
 - synthetic trial workspace enabled and reset available;
-- lab directory disabled;
+- lab-directory runtime posture enabled; the monitor does not independently prove route scope;
 - external exchange disabled;
 - production disabled;
 - sending, uploads, and AI unavailable;

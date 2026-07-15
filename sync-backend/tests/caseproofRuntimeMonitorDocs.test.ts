@@ -15,11 +15,16 @@ describe("CaseProof runtime monitor docs and wiring", () => {
 
     expect(doc).toContain("All application checks are `GET` with redirects disabled");
     expect(doc).toContain("one explicit authentication-bootstrap exception");
+    expect(doc).toContain("CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP=true");
+    expect(doc).toContain("fresh token independently for the pre-run and post-run checks");
     expect(doc).toContain("CASEPROOF_MONITOR_HOSTED_APPROVED=true");
     expect(doc).toContain("deploy/caseproof-runtime-monitor-approved-targets.json");
     expect(doc).toContain("allowlist intentionally ships empty");
     expect(doc).toContain("Production custom domains are rejected");
     expect(doc).toContain("preventing DNS rebinding between validation and use");
+    expect(doc).toContain(
+      "lab-directory runtime posture enabled; the monitor does not independently prove route scope"
+    );
     expect(doc).toContain("`target_validation_failed`");
     expect(doc).toContain("`runtime_posture_drift`");
     expect(doc).toContain("The monitor does not flip a feature flag");

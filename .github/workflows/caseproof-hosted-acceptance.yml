@@ -1,0 +1,137 @@
+name: CaseProof Hosted Synthetic Acceptance
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: caseproof-hosted-synthetic-acceptance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    if: github.ref == 'refs/heads/main'
+    environment: caseproof-synthetic-staging-acceptance
+    runs-on: ubuntu-latest
+    outputs:
+      admitted-sha: ${{ steps.admission.outputs.sha }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        timeout-minutes: 5
+        with:
+          node-version: "20"
+
+      - name: Verify protected hosted admission
+        id: admission
+        timeout-minutes: 5
+        env:
+          CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
+          CASEPROOF_SYNTHETIC_STAGING_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
+          CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
+          CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
+          CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID }}
+          CASEPROOF_HOSTED_PROVIDER_PROJECT_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_PROJECT_ID }}
+          CASEPROOF_HOSTED_PROVIDER_ENVIRONMENT_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_ENVIRONMENT_ID }}
+          CASEPROOF_HOSTED_PROVIDER_DATABASE_RESOURCE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_DATABASE_RESOURCE_ID }}
+          CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID }}
+          CASEPROOF_HOSTED_PROVIDER_WEB_RESOURCE_ID: ${{ secrets.CASEPROOF_HOSTED_PROVIDER_WEB_RESOURCE_ID }}
+          CASEPROOF_HOSTED_BLUEPRINT_SHA256: ${{ secrets.CASEPROOF_HOSTED_BLUEPRINT_SHA256 }}
+          CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256: ${{ secrets.CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256 }}
+          CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL: ${{ secrets.CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL }}
+          CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256: ${{ secrets.CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256 }}
+        run: |
+          node scripts/caseproof-hosted-admission-preflight.mjs --require-admitted
+          echo "sha=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+
+  hosted-acceptance:
+    needs: admission
+    if: github.ref == 'refs/heads/main' && needs.admission.result == 'success'
+    permissions:
+      contents: read
+      id-token: write
+    environment: caseproof-synthetic-staging-acceptance
+    runs-on: [self-hosted, linux, x64, caseproof-synthetic-staging-operator, caseproof-synthetic-staging-ephemeral]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        timeout-minutes: 5
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install locked browser-rehearsal dependencies
+        timeout-minutes: 10
+        working-directory: web
+        run: npm ci --ignore-scripts
+
+      - name: Install Chromium runtime
+        timeout-minutes: 10
+        working-directory: web
+        run: npx playwright install chromium
+
+      - name: Run protected hosted synthetic acceptance
+        timeout-minutes: 55
+        env:
+          CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED: ${{ vars.CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED }}
+          CASEPROOF_SYNTHETIC_STAGING_PROFILE: hosted_synthetic
+          CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
+          CASEPROOF_SYNTHETIC_STAGING_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
+          CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
+          CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
+          CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted-sha }}
+          SMOKE_WEB_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
+          SMOKE_BACKEND_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
+          SMOKE_OIDC_ISSUER: ${{ format('{0}/synthetic-oidc', vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN) }}
+          SMOKE_OIDC_CLIENT_ID: ccm-caseproof-synthetic-staging-web
+          SMOKE_OIDC_AUDIENCE: ccm-caseproof-synthetic-staging-api
+          CASEPROOF_MONITOR_MODE: hosted_synthetic
+          CASEPROOF_MONITOR_ENVIRONMENT_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
+          CASEPROOF_MONITOR_WEB_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
+          CASEPROOF_MONITOR_BACKEND_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
+          CASEPROOF_MONITOR_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
+          CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true"
+        run: node scripts/web-sync-caseproof-hosted-acceptance.mjs --run
+
+      - name: Always clean hosted synthetic acceptance state
+        if: ${{ always() }}
+        timeout-minutes: 12
+        env:
+          CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED: ${{ vars.CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED }}
+          CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted-sha }}
+          CASEPROOF_SYNTHETIC_STAGING_PROFILE: hosted_synthetic
+          CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
+          CASEPROOF_SYNTHETIC_STAGING_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
+          SMOKE_WEB_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
+          SMOKE_BACKEND_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
+          SMOKE_OIDC_ISSUER: ${{ format('{0}/synthetic-oidc', vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN) }}
+          SMOKE_OIDC_CLIENT_ID: ccm-caseproof-synthetic-staging-web
+          SMOKE_OIDC_AUDIENCE: ccm-caseproof-synthetic-staging-api
+        run: node scripts/web-sync-caseproof-hosted-cleanup.mjs
+
+      - name: Always recheck hosted synthetic runtime
+        if: ${{ always() }}
+        timeout-minutes: 5
+        env:
+          CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED: ${{ vars.CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED }}
+          CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted-sha }}
+          CASEPROOF_MONITOR_MODE: hosted_synthetic
+          CASEPROOF_MONITOR_ENVIRONMENT_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
+          CASEPROOF_MONITOR_WEB_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
+          CASEPROOF_MONITOR_BACKEND_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
+          CASEPROOF_MONITOR_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
+          CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true"
+        run: node scripts/web-sync-caseproof-runtime-monitor.mjs

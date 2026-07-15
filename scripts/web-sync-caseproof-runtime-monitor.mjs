@@ -5,13 +5,20 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import {
+  caseProofHostedAdmissionReceiptFailures,
+  verifyCaseProofHostedWorkflowAttestation
+} from "./caseproof-hosted-admission-receipt.mjs";
+import {
+  createPinnedCaseProofFetch,
   loadApprovedCaseProofTargets,
   validateApprovedHostedSyntheticTarget
 } from "./caseproof-hosted-synthetic-target.mjs";
 import { loadEnvFile, mergeSmokeEnv } from "./web-sync-production-smoke.mjs";
 import {
   acquireSyntheticOidcToken,
+  SYNTHETIC_STAGING_AUDIENCE,
   SYNTHETIC_STAGING_BACKEND_URL,
+  SYNTHETIC_STAGING_CLIENT_ID,
   SYNTHETIC_STAGING_LABEL,
   SYNTHETIC_STAGING_WEB_URL,
   validateSyntheticStagingEnv
@@ -22,6 +29,7 @@ const MAX_JSON_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SETUP_TIMEOUT_MS = 10_000;
 const INVALID_MONITOR_TOKEN = ["invalid", "caseproof", "monitor", "token"].join("-");
+const HOSTED_OIDC_TOKEN_MUTATIONS = Object.freeze(["POST /synthetic-oidc/token"]);
 const CHECKS = [
   "web_root",
   "backend_health",
@@ -92,6 +100,8 @@ export function validateCaseProofMonitorEnv(
 
   const environmentLabel = trim(env.CASEPROOF_MONITOR_ENVIRONMENT_LABEL);
   const authToken = trim(env.CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN);
+  const syntheticOidcBootstrap =
+    trim(env.CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP).toLowerCase() === "true";
   const hostedApproved = trim(env.CASEPROOF_MONITOR_HOSTED_APPROVED).toLowerCase() === "true";
   const hosted = validateApprovedHostedSyntheticTarget(
     {
@@ -111,7 +121,46 @@ export function validateCaseProofMonitorEnv(
     }
   );
   failures.push(...hosted.failures);
-  pushFailure(failures, !authToken, "CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN");
+  pushFailure(
+    failures,
+    !syntheticOidcBootstrap && !authToken,
+    "CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN"
+  );
+  pushFailure(
+    failures,
+    syntheticOidcBootstrap && Boolean(authToken),
+    "CASEPROOF_MONITOR_AUTH_SOURCE"
+  );
+  if (syntheticOidcBootstrap) {
+    pushFailure(
+      failures,
+      trim(env.CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED).toLowerCase() !== "true",
+      "CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED"
+    );
+    failures.push(
+      ...caseProofHostedAdmissionReceiptFailures(env).map((name) => ({ name }))
+    );
+  }
+
+  let hostedOidcPlan;
+  if (syntheticOidcBootstrap) {
+    hostedOidcPlan = validateSyntheticStagingEnv(
+      {
+        CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
+        CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: hostedApproved ? "true" : "false",
+        CASEPROOF_SYNTHETIC_STAGING_LABEL: environmentLabel,
+        SMOKE_WEB_URL: hosted.webUrl?.origin,
+        SMOKE_BACKEND_URL: hosted.backendUrl?.origin,
+        SMOKE_OIDC_ISSUER: hosted.backendUrl
+          ? `${hosted.backendUrl.origin}/synthetic-oidc`
+          : "",
+        SMOKE_OIDC_CLIENT_ID: SYNTHETIC_STAGING_CLIENT_ID,
+        SMOKE_OIDC_AUDIENCE: SYNTHETIC_STAGING_AUDIENCE
+      },
+      approvedTargets
+    );
+    failures.push(...hostedOidcPlan.failures.map((failure) => ({ name: failure.name })));
+  }
 
   return {
     ok: failures.length === 0,
@@ -121,6 +170,8 @@ export function validateCaseProofMonitorEnv(
     webUrl: hosted.webUrl,
     backendUrl: hosted.backendUrl,
     localOidcPlan: undefined,
+    hostedOidcPlan,
+    syntheticOidcBootstrap,
     authToken
   };
 }
@@ -311,6 +362,39 @@ export function createExactLocalOidcFetch(plan, fetchImpl = globalThis.fetch) {
   };
 }
 
+export function createHostedSyntheticMonitorFetch(plan, pinnedFetch) {
+  if (!plan.ok || plan.mode !== "hosted_synthetic" || !plan.syntheticOidcBootstrap) {
+    throw new Error("unsafe_hosted_monitor_bootstrap");
+  }
+  const webOrigin = plan.webUrl.origin;
+  const backendOrigin = plan.backendUrl.origin;
+  const allowed = new Map([
+    [`GET ${webOrigin}/`, false],
+    [`GET ${backendOrigin}/health`, false],
+    [`GET ${backendOrigin}/v1/me`, false],
+    [`GET ${backendOrigin}/v1/internal/caseproof/runtime-posture`, false],
+    [`GET ${backendOrigin}/synthetic-oidc/.well-known/openid-configuration`, false],
+    [`GET ${backendOrigin}/synthetic-oidc/authorize/complete`, true],
+    [`POST ${backendOrigin}/synthetic-oidc/token`, false]
+  ]);
+
+  return async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = trim(init.method || "GET").toUpperCase();
+    const queryAllowed = allowed.get(`${method} ${url.origin}${url.pathname}`);
+    if (
+      queryAllowed === undefined ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      (url.search && !queryAllowed)
+    ) {
+      throw new Error("unsafe_hosted_monitor_request");
+    }
+    return pinnedFetch(url, { ...init, method });
+  };
+}
+
 function endpoint(baseUrl, path = "") {
   const url = new URL(baseUrl.toString());
   url.pathname = path || "/";
@@ -406,7 +490,10 @@ function assertRuntimePosture(posture) {
 }
 
 async function resolveViewerToken(plan, fetchImpl) {
-  if (plan.mode === "hosted_synthetic") return plan.authToken;
+  if (plan.mode === "hosted_synthetic") {
+    if (!plan.syntheticOidcBootstrap) return plan.authToken;
+    return acquireSyntheticOidcToken(plan.hostedOidcPlan, "viewer", fetchImpl);
+  }
   return acquireSyntheticOidcToken(
     plan.localOidcPlan,
     "viewer",
@@ -513,7 +600,9 @@ export function formatCaseProofMonitorPlan(plan) {
     "- application checks: GET only",
     ...(plan.mode === "exact_local"
       ? ["- authentication bootstrap: isolated synthetic OIDC PKCE exchange"]
-      : []),
+      : plan.syntheticOidcBootstrap
+        ? ["- authentication bootstrap: short-lived synthetic OIDC PKCE exchange"]
+        : []),
     ...plan.checks.map((check) => `- check: ${check}`)
   ];
   if (!plan.ok) {
@@ -560,7 +649,8 @@ export async function main(
   argv = process.argv.slice(2),
   baseEnv = process.env,
   fetchImpl = globalThis.fetch,
-  approvedTargetsOverride
+  approvedTargetsOverride,
+  options = {}
 ) {
   const args = parseArgs(argv);
   if (args.help) {
@@ -586,10 +676,29 @@ export async function main(
     process.stdout.write(formatCaseProofMonitorPlan(plan));
     return plan.ok ? 0 : 2;
   }
+  if (plan.mode === "hosted_synthetic" && plan.syntheticOidcBootstrap) {
+    const verifyWorkflowAttestation =
+      options.verifyWorkflowAttestation ?? verifyCaseProofHostedWorkflowAttestation;
+    if (!(await verifyWorkflowAttestation(env))?.ok) {
+      process.stdout.write(formatCaseProofMonitorPlan({
+        ...plan,
+        ok: false,
+        failures: [{ name: "CASEPROOF_HOSTED_WORKFLOW_ATTESTATION" }]
+      }));
+      return 2;
+    }
+  }
   let monitorFetch = fetchImpl;
   if (plan.mode === "hosted_synthetic" && fetchImpl === globalThis.fetch) {
     try {
-      monitorFetch = await createPinnedHostedFetch(plan);
+      if (plan.syntheticOidcBootstrap) {
+        const pinnedFetch = await createPinnedCaseProofFetch(plan.hostedOidcPlan, {
+          allowedMutations: HOSTED_OIDC_TOKEN_MUTATIONS
+        });
+        monitorFetch = createHostedSyntheticMonitorFetch(plan, pinnedFetch);
+      } else {
+        monitorFetch = await createPinnedHostedFetch(plan);
+      }
     } catch {
       process.stdout.write(
         formatCaseProofMonitorPlan({

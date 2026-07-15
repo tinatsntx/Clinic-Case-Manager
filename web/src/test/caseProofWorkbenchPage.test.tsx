@@ -4768,7 +4768,7 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     const trialEntry = screen.getByRole("region", { name: "CaseProof Trial Home" });
     expect(
-      within(trialEntry).getByRole("heading", { name: "Continue saved follow-up" })
+      await within(trialEntry).findByRole("heading", { name: "Continue saved follow-up" })
     ).toBeInTheDocument();
     fireEvent.click(
       await within(trialEntry).findByRole("button", {

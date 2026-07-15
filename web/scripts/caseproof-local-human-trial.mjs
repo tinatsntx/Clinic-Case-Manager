@@ -1,0 +1,695 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { buildCaseProofBrowserSmokePlan } from "./caseproof-synthetic-staging-browser-smoke.mjs";
+
+const currentFile = fileURLToPath(import.meta.url);
+const ACTION_TIMEOUT_MS = 20_000;
+const SESSION_TIMEOUT_MS = 45 * 60 * 1000;
+const READOUT_GRACE_MS = 15 * 60 * 1000;
+const MINIMUM_SESSION_REMAINING_MS = SESSION_TIMEOUT_MS + 5 * 60 * 1000;
+const EXACT_WEB_ORIGIN = "http://localhost:5174";
+const EXACT_BACKEND_ORIGIN = "http://localhost:8789";
+const CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
+const AUTH_SESSION_STORAGE_KEY = "clinic-case-manager-web-oidc-session";
+const LOCAL_HUMAN_TRIAL_LOCK_PATH = resolve(tmpdir(), "ccm-caseproof-local-human-trial.lock");
+const LOCAL_HUMAN_TRIAL_SESSION_NONCE_ENV = "CASEPROOF_LOCAL_TRIAL_SESSION_NONCE";
+const LOCAL_HUMAN_TRIAL_PARENT_PID_ENV = "CASEPROOF_LOCAL_TRIAL_PARENT_PID";
+const LOCAL_HUMAN_TRIAL_NONCE_PATTERN = /^[a-f0-9]{64}$/u;
+const EXACT_RUNTIME_POSTURE_DETAIL =
+  "Synthetic-only; OIDC/MFA verified. Sending closed; uploads closed; AI closed; production closed. Workspace reset available.";
+const PROHIBITED_DEBUG_ENV_KEYS = Object.freeze([
+  "DEBUG",
+  "DEBUG_COLORS",
+  "DEBUG_FD",
+  "DEBUG_FILE",
+  "NODE_DEBUG",
+  "NODE_OPTIONS",
+  "PWDEBUG"
+]);
+const BACKEND_READ_PATH_LIST = Object.freeze([
+  "/health",
+  "/synthetic-oidc/.well-known/openid-configuration",
+  "/synthetic-oidc/jwks",
+  "/synthetic-oidc/authorize",
+  "/synthetic-oidc/authorize/complete",
+  "/v1/me",
+  "/v1/cdl-cases",
+  "/v1/sync/iphone-dashboard",
+  "/v1/sync/doctor-contacts",
+  "/v1/caseproof/account-scopes",
+  "/v1/caseproof/lab-directory",
+  "/v1/internal/caseproof/runtime-posture",
+  "/v1/caseproof/synthetic-trial-workspace",
+  "/v1/caseproof/synthetic-trial-workspace/snapshot",
+  "/v1/caseproof/synthetic-trial-workspace/invite-preview",
+  "/v1/caseproof/synthetic-trial-workspace/invitation",
+  "/v1/caseproof/synthetic-trial-workspace/case-summaries",
+  "/v1/caseproof/synthetic-trial-workspace/lab-route",
+  "/v1/caseproof/synthetic-trial-workspace/onboarding-progress",
+  "/v1/caseproof/synthetic-trial-workspace/participant-report-back",
+  "/v1/caseproof/synthetic-trial-workspace/report-back",
+  "/v1/caseproof/synthetic-trial-workspace/evaluation-receipt",
+  "/v1/caseproof/synthetic-trial-workspace/review-progress",
+  "/v1/caseproof/synthetic-trial-workspace/handoff-rehearsals"
+]);
+const BACKEND_READ_PATHS = new Set(BACKEND_READ_PATH_LIST);
+const OWNER_MUTATIONS = new Set([
+  "POST /synthetic-oidc/token",
+  "POST /v1/caseproof/synthetic-trial-workspace",
+  "DELETE /v1/caseproof/synthetic-trial-workspace",
+  "POST /v1/caseproof/synthetic-trial-workspace/invitation"
+]);
+const PARTICIPANT_PREPARATION_MUTATION_LIST = Object.freeze([
+  "POST /synthetic-oidc/token",
+  "DELETE /v1/caseproof/synthetic-trial-workspace"
+]);
+const PARTICIPANT_JOURNEY_MUTATION_LIST = Object.freeze([
+  "POST /v1/caseproof/synthetic-trial-invitations/accept",
+  "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress",
+  "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
+  "PUT /v1/caseproof/synthetic-trial-workspace/evaluation-receipt"
+]);
+const PARTICIPANT_DYNAMIC_MUTATION_LIST = Object.freeze([
+  "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId",
+  "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"
+]);
+const PARTICIPANT_PREPARATION_MUTATIONS = new Set(PARTICIPANT_PREPARATION_MUTATION_LIST);
+const PARTICIPANT_JOURNEY_MUTATIONS = new Set(PARTICIPANT_JOURNEY_MUTATION_LIST);
+const PARTICIPANT_JOURNEY_MUTATION_PATTERNS = Object.freeze([
+  /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/review-progress\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
+  /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/handoff-rehearsals\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
+]);
+
+export const LOCAL_HUMAN_TRIAL_CONTRACT = Object.freeze({
+  contractVersion: 1,
+  sessionMode: "observer_assisted_local_trial",
+  dataBoundary: "synthetic_only",
+  participantStart: "manual_code_prefilled_not_submitted",
+  guidanceSource: "visible_in_app_only",
+  externalDelivery: "none",
+  independentHumanCompletion: false
+});
+
+export const LOCAL_HUMAN_TRIAL_PARTICIPANT_MUTATION_CONTRACT = Object.freeze({
+  preparation: PARTICIPANT_PREPARATION_MUTATION_LIST,
+  journey: PARTICIPANT_JOURNEY_MUTATION_LIST,
+  dynamicJourney: PARTICIPANT_DYNAMIC_MUTATION_LIST
+});
+
+export const LOCAL_HUMAN_TRIAL_BACKEND_READ_CONTRACT = BACKEND_READ_PATH_LIST;
+
+export function hasValidLocalHumanTrialParent(
+  inputEnv = process.env,
+  actualParentPid = process.ppid,
+  readLock = readFileSync
+) {
+  const nonce = String(inputEnv[LOCAL_HUMAN_TRIAL_SESSION_NONCE_ENV] ?? "").trim();
+  const parentPid = Number.parseInt(
+    String(inputEnv[LOCAL_HUMAN_TRIAL_PARENT_PID_ENV] ?? ""),
+    10
+  );
+  if (
+    !LOCAL_HUMAN_TRIAL_NONCE_PATTERN.test(nonce) ||
+    !Number.isSafeInteger(parentPid) ||
+    parentPid <= 0 ||
+    parentPid !== actualParentPid
+  ) {
+    return false;
+  }
+  try {
+    const record = JSON.parse(readLock(LOCAL_HUMAN_TRIAL_LOCK_PATH, "utf8"));
+    return (
+      record?.version === 1 &&
+      record?.pid === parentPid &&
+      record?.nonce === nonce &&
+      Object.keys(record).sort().join(",") === "nonce,pid,version"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function fixedFailure(name) {
+  return { name };
+}
+
+export function buildLocalHumanTrialBrowserPlan(
+  inputEnv = process.env,
+  argv = ["--run"],
+  verifyParent = hasValidLocalHumanTrialParent
+) {
+  const mode = argv.length === 0 ? "--run" : argv[0];
+  const smokePlan = buildCaseProofBrowserSmokePlan(inputEnv);
+  const failures = smokePlan.failures.map((failure) => fixedFailure(failure.name));
+  if (
+    argv.length > 1 ||
+    ![
+      "--run",
+      "--verify-preparation",
+      "--verify-abort-cleanup",
+      "--cleanup-owner-workspace"
+    ].includes(mode)
+  ) {
+    failures.push(fixedFailure("LOCAL_HUMAN_TRIAL_MODE"));
+  }
+  if (smokePlan.mode !== "exact_local") {
+    failures.push(fixedFailure("LOCAL_HUMAN_TRIAL_LOOPBACK_ONLY"));
+  }
+  if (
+    smokePlan.webUrl?.origin !== EXACT_WEB_ORIGIN ||
+    smokePlan.backendUrl?.origin !== EXACT_BACKEND_ORIGIN ||
+    smokePlan.allowedOrigins.length !== 2
+  ) {
+    failures.push(fixedFailure("LOCAL_HUMAN_TRIAL_EXACT_ORIGINS"));
+  }
+  if (PROHIBITED_DEBUG_ENV_KEYS.some((key) => String(inputEnv[key] ?? "").trim())) {
+    failures.push(fixedFailure("LOCAL_HUMAN_TRIAL_DEBUG_OUTPUT"));
+  }
+  if (!verifyParent(inputEnv)) {
+    failures.push(fixedFailure("LOCAL_HUMAN_TRIAL_PARENT_ATTESTATION"));
+  }
+  return {
+    ok: failures.length === 0,
+    failures,
+    mode,
+    headless: mode !== "--run",
+    webOrigin: smokePlan.webUrl?.origin,
+    backendOrigin: smokePlan.backendUrl?.origin,
+    allowedOrigins: smokePlan.allowedOrigins,
+    checks: [
+      "exact loopback-only synthetic staging identity",
+      "owner-bound parent session attestation",
+      "owner workspace reset and creation through the visible Trial UI",
+      "owner review gate completed through the visible UI before manual claim-code creation",
+      "fresh distinct synthetic participant OIDC/MFA session",
+      "synthetic session lifetime exceeds the complete evaluator window",
+      "manual claim code prefilled without submission, URL, storage, or log exposure",
+      "participant retains control of the real visible invite-to-readout journey",
+      "independent human completion remains not proven by automation"
+    ]
+  };
+}
+
+function isAllowedUrl(value, origins) {
+  const url = new URL(value);
+  return ["about:", "blob:", "data:"].includes(url.protocol) || origins.includes(url.origin);
+}
+
+function isNonNetworkUrl(value) {
+  return ["about:", "blob:", "data:"].includes(new URL(value).protocol);
+}
+
+function mutationSignature(request) {
+  const url = new URL(request.url());
+  return `${request.method()} ${url.pathname}`;
+}
+
+async function installRequestGuard(
+  context,
+  origins,
+  mutationOrigin,
+  allowedMutations,
+  allowedMutationPatterns = []
+) {
+  let currentAllowedMutations = allowedMutations;
+  let currentAllowedMutationPatterns = allowedMutationPatterns;
+  const state = {
+    blockedRequests: 0,
+    blockedMutations: 0,
+    replaceMutationPolicy(nextMutations, nextPatterns = []) {
+      currentAllowedMutations = nextMutations;
+      currentAllowedMutationPatterns = nextPatterns;
+    }
+  };
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    if (!isAllowedUrl(request.url(), origins)) {
+      state.blockedRequests += 1;
+      await route.abort("blockedbyclient");
+      return;
+    }
+    if (isNonNetworkUrl(request.url())) {
+      await route.continue();
+      return;
+    }
+
+    const requestUrl = new URL(request.url());
+    const method = request.method();
+    if (requestUrl.origin !== mutationOrigin) {
+      if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        state.blockedMutations += 1;
+        await route.abort("blockedbyclient");
+        return;
+      }
+      await route.continue();
+      return;
+    }
+
+    const allowedMutation = (signature) =>
+      currentAllowedMutations.has(signature) ||
+      currentAllowedMutationPatterns.some((pattern) => pattern.test(signature));
+    if (method === "GET" || method === "HEAD") {
+      if (!BACKEND_READ_PATHS.has(requestUrl.pathname)) {
+        state.blockedRequests += 1;
+        await route.abort("blockedbyclient");
+        return;
+      }
+    } else if (method === "OPTIONS") {
+      const requestedMethod = String(
+        request.headers()["access-control-request-method"] ?? ""
+      ).toUpperCase();
+      const readPreflight =
+        ["GET", "HEAD"].includes(requestedMethod) && BACKEND_READ_PATHS.has(requestUrl.pathname);
+      if (!readPreflight && !allowedMutation(`${requestedMethod} ${requestUrl.pathname}`)) {
+        state.blockedRequests += 1;
+        await route.abort("blockedbyclient");
+        return;
+      }
+    } else if (!allowedMutation(mutationSignature(request))) {
+      state.blockedMutations += 1;
+      await route.abort("blockedbyclient");
+      return;
+    }
+    await route.continue();
+  });
+  return state;
+}
+
+async function waitForVisible(locator) {
+  await locator.waitFor({ state: "visible", timeout: ACTION_TIMEOUT_MS });
+  return locator;
+}
+
+async function waitForEnabled(locator) {
+  await waitForVisible(locator);
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (await locator.isDisabled()) {
+    if (Date.now() >= deadline) throw new Error("control_not_enabled");
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  return locator;
+}
+
+async function signIn(page, webOrigin, backendOrigin, role, identityRole) {
+  await page.goto(webOrigin, { waitUntil: "domcontentloaded" });
+  await (await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }))).click();
+  const roleLink = await waitForVisible(
+    page.getByRole("link", { name: `Sign in as ${role}`, exact: true })
+  );
+  if (identityRole) {
+    const href = await roleLink.getAttribute("href");
+    assert.ok(href, "synthetic_role_link_missing");
+    const distinctActorUrl = new URL(href, backendOrigin);
+    distinctActorUrl.searchParams.set("identity_role", identityRole);
+    await page.goto(distinctActorUrl.toString(), { waitUntil: "domcontentloaded" });
+  } else {
+    await roleLink.click();
+  }
+  await page.waitForURL(
+    (url) => url.origin === webOrigin && url.pathname === "/",
+    { timeout: ACTION_TIMEOUT_MS }
+  );
+  await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+  await assertSyntheticSessionWindow(page);
+}
+
+async function assertSyntheticSessionWindow(page) {
+  const expiresAt = await page.evaluate((storageKey) => {
+    try {
+      const raw = window.sessionStorage.getItem(storageKey);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return typeof parsed?.expiresAt === "number" ? parsed.expiresAt : null;
+    } catch {
+      return null;
+    }
+  }, AUTH_SESSION_STORAGE_KEY);
+  assert.ok(
+    typeof expiresAt === "number" && expiresAt * 1000 - Date.now() >= MINIMUM_SESSION_REMAINING_MS,
+    "synthetic_session_window_too_short"
+  );
+}
+
+async function refreshOwnerSession(page, webOrigin, backendOrigin) {
+  await (await waitForVisible(
+    page.getByRole("button", { name: "Sign out", exact: true })
+  )).click();
+  await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }));
+  await signIn(page, webOrigin, backendOrigin, "operator");
+}
+
+async function openCaseProof(page, onStage = () => undefined) {
+  onStage("navigate");
+  await page.getByRole("button", { name: "CaseProof", exact: true }).click();
+  onStage("heading");
+  await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
+  const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
+  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+  const verifiedRuntimePosture = page
+    .getByText("Runtime posture", { exact: true })
+    .locator("..")
+    .filter({ hasText: "Synthetic staging" })
+    .filter({ hasText: EXACT_RUNTIME_POSTURE_DETAIL })
+    .first();
+  onStage("runtime_posture");
+  await waitForVisible(verifiedRuntimePosture);
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  return waitForVisible(page.getByRole("region", { name: "CaseProof Trial Home", exact: true }));
+}
+
+async function resetOwnedWorkspaceIfPresent(page) {
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  await waitForVisible(workspace);
+  const reset = workspace.getByRole("button", { name: "Reset workspace", exact: true });
+  if ((await reset.count()) === 0 || !(await reset.isVisible())) return false;
+  await (await waitForEnabled(reset)).click();
+  await waitForVisible(workspace.getByText(/^Ready to create(?: or join)?$/u));
+  return true;
+}
+
+async function createOwnerClaimCode(
+  page,
+  onWorkspaceCreated = () => undefined,
+  onStage = () => undefined
+) {
+  onStage("open_caseproof");
+  const trialHome = await openCaseProof(page, (stage) => onStage(`open_caseproof_${stage}`));
+  onStage("reset_existing_workspace");
+  await resetOwnedWorkspaceIfPresent(page);
+  onStage("create_workspace");
+  const create = await waitForEnabled(
+    trialHome.getByRole("button", { name: "Create synthetic workspace", exact: true })
+  );
+  onWorkspaceCreated();
+  await create.click();
+  await waitForVisible(
+    trialHome.getByRole("heading", { name: "Continue Getting Started", exact: true })
+  );
+
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  onStage("open_claim_handoff");
+  await (await waitForEnabled(
+    workspace.getByRole("button", { name: "Claim handoff", exact: true })
+  )).click();
+  const claimHandoff = await waitForVisible(
+    page.getByRole("region", { name: "Internal synthetic claim handoff", exact: true })
+  );
+  onStage("prepare_owner_review");
+  await (await waitForEnabled(
+    claimHandoff.getByRole("button", { name: "Prepare owner review", exact: true })
+  )).click();
+  await waitForVisible(claimHandoff.getByLabel("Internal invite preview facts"));
+  onStage("mark_preview_reviewed");
+  await (await waitForEnabled(
+    claimHandoff.getByRole("button", { name: "Mark preview reviewed", exact: true })
+  )).click();
+  onStage("create_claim_code");
+  await (await waitForEnabled(
+    claimHandoff.getByRole("button", { name: "Create claim code", exact: true })
+  )).click();
+
+  const codeValue = claimHandoff.locator(".caseproof-invite-code-value strong");
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const code = (await codeValue.textContent())?.trim();
+    if (typeof code === "string" && CLAIM_CODE_PATTERN.test(code)) return code;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  throw new Error("manual_claim_code_unavailable");
+}
+
+async function prepareParticipantHandoff(page, claimCode) {
+  const trialHome = await openCaseProof(page);
+  await resetOwnedWorkspaceIfPresent(page);
+  const path = await waitForVisible(
+    trialHome.getByRole("group", { name: "Trial workspace path", exact: true })
+  );
+  await path.getByRole("button", { name: "Join with code", exact: true }).click();
+  const joinGroup = await waitForVisible(
+    trialHome.getByRole("group", { name: "Join synthetic trial code", exact: true })
+  );
+  const input = joinGroup.getByRole("textbox", { name: "Synthetic trial code", exact: true });
+  await input.fill(claimCode);
+  assert.equal(await input.inputValue(), claimCode, "claim_code_not_prefilled");
+  await waitForEnabled(joinGroup.getByRole("button", { name: "Join workspace", exact: true }));
+  const browserState = await page.evaluate((code) => ({
+    urlContainsCode: window.location.href.includes(code),
+    localStorageContainsCode: Object.values(window.localStorage).some((value) => value.includes(code)),
+    sessionStorageContainsCode: Object.values(window.sessionStorage).some((value) => value.includes(code))
+  }), claimCode);
+  assert.equal(browserState.urlContainsCode, false, "claim_code_in_url");
+  assert.equal(browserState.localStorageContainsCode, false, "claim_code_in_local_storage");
+  assert.equal(browserState.sessionStorageContainsCode, false, "claim_code_in_session_storage");
+  await input.focus();
+}
+
+export async function finalizeLocalTrialOwnerWorkspace(
+  {
+    ownerPage,
+    workspacePrepared,
+    workspacePreserved,
+    cleanupVerified
+  },
+  cleanup = cleanupOwnerWorkspace
+) {
+  if (!workspacePrepared || workspacePreserved || cleanupVerified || !ownerPage) return true;
+  try {
+    await cleanup(ownerPage);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function cleanupOwnerWorkspace(page) {
+  await openCaseProof(page);
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  await waitForVisible(workspace);
+  const reset = workspace.getByRole("button", { name: "Reset workspace", exact: true });
+  if ((await reset.count()) > 0 && (await reset.isVisible())) {
+    await (await waitForEnabled(reset)).click();
+  }
+  await waitForVisible(workspace.getByText(/^Ready to create(?: or join)?$/u));
+}
+
+function pageCloseResult(page) {
+  return new Promise((resolveClose) => {
+    page.once("close", () => resolveClose("closed"));
+  });
+}
+
+async function waitForParticipantCompletion(page) {
+  const recorded = page
+    .getByRole("region", { name: "CaseProof trial readout section", exact: true })
+    .getByText("Evaluation recorded", { exact: true })
+    .waitFor({ state: "visible", timeout: SESSION_TIMEOUT_MS })
+    .then(() => "completed")
+    .catch(() => "timed_out");
+  return Promise.race([recorded, pageCloseResult(page)]);
+}
+
+function safeResult(ok, status, checks, failures = []) {
+  return { ok, status, checks: [...checks], failures: [...failures] };
+}
+
+export function requestGuardsClean(...guards) {
+  return guards.every((guard) =>
+    !guard || (guard.blockedRequests === 0 && guard.blockedMutations === 0)
+  );
+}
+
+export async function runLocalHumanTrialBrowser(
+  inputEnv = process.env,
+  argv = ["--run"],
+  browserType = chromium
+) {
+  const plan = buildLocalHumanTrialBrowserPlan(inputEnv, argv);
+  if (!plan.ok) {
+    return safeResult(false, "blocked", [], plan.failures.map((failure) => failure.name));
+  }
+
+  const stage = { value: "owner_browser_launch" };
+  let ownerBrowser;
+  let ownerPage;
+  let ownerGuard;
+  let participantBrowser;
+  let participantGuard;
+  let workspacePrepared = false;
+  let workspacePreserved = false;
+  let cleanupVerified = false;
+  let result = safeResult(false, "failed", [], ["local_trial_not_started"]);
+  try {
+    ownerBrowser = await browserType.launch({ headless: true });
+    const ownerContext = await ownerBrowser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: "light",
+      reducedMotion: "reduce",
+      serviceWorkers: "block"
+    });
+    ownerGuard = await installRequestGuard(
+      ownerContext,
+      plan.allowedOrigins,
+      plan.backendOrigin,
+      OWNER_MUTATIONS
+    );
+    ownerPage = await ownerContext.newPage();
+    ownerPage.setDefaultTimeout(ACTION_TIMEOUT_MS);
+    ownerPage.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
+
+    stage.value = "owner_sign_in";
+    await signIn(ownerPage, plan.webOrigin, plan.backendOrigin, "operator");
+    if (plan.mode === "--cleanup-owner-workspace") {
+      stage.value = "fallback_owner_cleanup";
+      await cleanupOwnerWorkspace(ownerPage);
+      assert.equal(requestGuardsClean(ownerGuard), true, "owner_cleanup_request_guard_blocked");
+      cleanupVerified = true;
+      result = safeResult(true, "cleanup_verified", plan.checks);
+    } else {
+      stage.value = "owner_workspace_and_claim_handoff";
+      const claimCode = await createOwnerClaimCode(
+        ownerPage,
+        () => {
+          workspacePrepared = true;
+        },
+        (ownerStage) => {
+          stage.value = `owner_${ownerStage}`;
+        }
+      );
+      assert.equal(ownerGuard.blockedRequests, 0, "owner_external_request_blocked");
+      assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
+
+      stage.value = "participant_browser_launch";
+      participantBrowser = await browserType.launch({ headless: plan.headless });
+      const participantContext = await participantBrowser.newContext({
+        viewport: { width: 1280, height: 800 },
+        colorScheme: "light",
+        reducedMotion: "reduce",
+        serviceWorkers: "block"
+      });
+      participantGuard = await installRequestGuard(
+        participantContext,
+        plan.allowedOrigins,
+        plan.backendOrigin,
+        PARTICIPANT_PREPARATION_MUTATIONS
+      );
+      const participantPage = await participantContext.newPage();
+      participantPage.setDefaultTimeout(ACTION_TIMEOUT_MS);
+      participantPage.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
+
+      stage.value = "participant_sign_in";
+      await signIn(
+        participantPage,
+        plan.webOrigin,
+        plan.backendOrigin,
+        "operator",
+        "viewer"
+      );
+      stage.value = "participant_handoff_preparation";
+      await prepareParticipantHandoff(participantPage, claimCode);
+      assert.equal(participantGuard.blockedRequests, 0, "participant_external_request_blocked");
+      assert.equal(participantGuard.blockedMutations, 0, "participant_unapproved_mutation_blocked");
+      stage.value = "owner_session_refresh";
+      await refreshOwnerSession(ownerPage, plan.webOrigin, plan.backendOrigin);
+      assert.equal(ownerGuard.blockedRequests, 0, "owner_external_request_blocked");
+      assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
+
+      if (plan.mode === "--verify-preparation") {
+        stage.value = "verification_cleanup";
+        result = safeResult(true, "prepared", plan.checks);
+      } else if (plan.mode === "--verify-abort-cleanup") {
+        stage.value = "verification_abort_cleanup";
+        await participantPage.close();
+        result = safeResult(true, "abort_cleaned", plan.checks);
+      } else {
+        participantGuard.replaceMutationPolicy(
+          PARTICIPANT_JOURNEY_MUTATIONS,
+          PARTICIPANT_JOURNEY_MUTATION_PATTERNS
+        );
+        await participantPage.bringToFront();
+        process.stdout.write(
+          "READY: CaseProof opened a fresh synthetic participant at the unsubmitted Join workspace step.\n"
+        );
+        process.stdout.write(
+          "- The evaluator controls the visible journey; this command does not prove who used it.\n"
+        );
+
+        stage.value = "participant_visible_journey";
+        const outcome = await waitForParticipantCompletion(participantPage);
+        if (participantGuard.blockedRequests !== 0 || participantGuard.blockedMutations !== 0) {
+          result = safeResult(false, "blocked", [], ["participant_request_guard_blocked"]);
+        } else if (outcome !== "completed") {
+          result = safeResult(false, outcome, [], ["participant_terminal_readout_not_observed"]);
+        } else {
+          workspacePreserved = true;
+          process.stdout.write(
+            "PASS: The participant browser reached a durable synthetic evaluation receipt.\n"
+          );
+          process.stdout.write(
+            "- Independent human completion remains not proven and must be observed separately.\n"
+          );
+          await Promise.race([
+            pageCloseResult(participantPage),
+            new Promise((resolveGrace) => setTimeout(resolveGrace, READOUT_GRACE_MS))
+          ]);
+          result = safeResult(true, "completed", plan.checks);
+        }
+      }
+    }
+  } catch {
+    result = safeResult(false, "failed", [], [`local_trial_failed_at_${stage.value}`]);
+  } finally {
+    const cleanupSucceeded = await finalizeLocalTrialOwnerWorkspace({
+      ownerPage,
+      workspacePrepared,
+      workspacePreserved,
+      cleanupVerified
+    });
+    const guardsClean = requestGuardsClean(ownerGuard, participantGuard);
+    if (!cleanupSucceeded || !guardsClean) {
+      result = safeResult(false, "failed", [], [
+        ...new Set([
+          ...result.failures,
+          ...(cleanupSucceeded ? [] : ["owner_workspace_cleanup_unverified"]),
+          ...(guardsClean ? [] : ["request_guard_cleanup_unverified"])
+        ])
+      ]);
+    } else {
+      cleanupVerified = true;
+    }
+    await ownerBrowser?.close().catch(() => undefined);
+    await participantBrowser?.close().catch(() => undefined);
+  }
+  return result;
+}
+
+export function formatLocalHumanTrialBrowserResult(result) {
+  const headline = result.ok
+    ? result.status === "prepared"
+      ? "PASS: CaseProof local participant handoff preparation passed."
+      : result.status === "abort_cleaned"
+        ? "PASS: CaseProof local participant abort cleanup passed."
+        : result.status === "cleanup_verified"
+          ? "PASS: CaseProof local owner cleanup verification passed."
+        : "PASS: CaseProof observer-assisted local trial completed."
+    : "FAIL: CaseProof observer-assisted local trial did not complete.";
+  return `${[
+    headline,
+    ...result.checks.map((check) => `- ${check}`),
+    ...result.failures.map((failure) => `- ${failure}`)
+  ].join("\n")}\n`;
+}
+
+export async function main(argv = process.argv.slice(2), inputEnv = process.env) {
+  const result = await runLocalHumanTrialBrowser(inputEnv, argv);
+  process.stdout.write(formatLocalHumanTrialBrowserResult(result));
+  return result.ok ? 0 : 1;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === currentFile) {
+  main().then((code) => {
+    process.exitCode = code;
+  });
+}

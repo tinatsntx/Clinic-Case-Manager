@@ -23,6 +23,20 @@ npm run smoke:caseproof-synthetic-staging
 
 The runner uses a fresh 320 x 740 browser context. All evaluator actions and user-facing outcomes are located through accessible roles, labels, text, and focus behavior. Test instrumentation also inspects bounded DOM geometry, browser storage, history, and network metadata to prove responsive layout, persistence limits, and the exact write boundary. Its guarded network layer rejects unapproved origins and mutation routes. Browser and context teardown run in `finally`; the surrounding synthetic-staging lifecycle owns database reset, privacy-log review, and volume teardown.
 
+## Observer-Assisted Local Handoff
+
+For an actual person using the local synthetic build, the separate launcher removes the owner setup work while preserving evaluator control:
+
+```powershell
+cd sync-backend
+$env:CASEPROOF_SYNTHETIC_STAGING_LABEL = "ccm-caseproof-synthetic-staging"
+npm run caseproof:local-trial
+```
+
+It holds one OS-released exclusive loopback mutex and a separate nonce/PID-bound child-attestation file, rejects noncanonical or remote Docker endpoints, pins Compose to the inspected local endpoint, and requires the browser child to prove it belongs to that live parent session. Process exit releases the mutex, so a replacement launcher can safely replace an orphaned attestation without PID-reuse or concurrent-recovery ambiguity. Through the visible Reference and Trial views it verifies the exact synthetic-only OIDC/MFA posture, reconciles the loopback stack, completes the fixed owner review gate through the automated UI, and creates a one-time code. This proves the UI gate, not a human owner's review. It then opens a fresh distinct synthetic participant browser, selects the visible join path, and fills the code. It never clicks `Join workspace`; the evaluator must perform that action and the rest of the visible journey. Browser guards allow only the exact local origins, an explicit CaseProof/backend read list, and the fixed synthetic journey writes. Participant workspace deletion is available only during pre-handoff cleanup and is removed before evaluator control; the separate hidden owner context retains only scoped cleanup ability. Child processes receive an allowlisted environment rather than inherited credentials, browser debug output is stripped, Docker output and browser stderr are suppressed, and the code is not emitted or placed in the URL, local storage, or session storage. The launcher creates no screenshots, traces, videos, payload logs, or identity evidence.
+
+The one-hour login is issued only to the exact-local CaseProof synthetic profile and must cover the complete 45-minute evaluator window plus a safety buffer; hosted synthetic remains 15 minutes and production rejects the synthetic IdP. The owner reauthenticates immediately before handoff. Until `Evaluation recorded` is observed, that owner browser remains available for verified cleanup so a close, blocked request, or browser failure resets the workspace and invalidates the pending code. A timeout or first interrupt stops and reaps the primary browser process tree before a separately attested bounded owner-cleanup browser starts; Windows verification snapshots the root and descendants before termination and confirms those exact process identities are absent afterward. Unverified process-tree shutdown instead stops the exact scoped stack. Host loss or a second forced termination requires the next launch to acquire the OS-released mutex and reset through the owner UI, or a scoped teardown before another trial. Reaching the terminal state proves only that the handed-off browser reached the durable synthetic receipt. The launcher fixes `independentHumanCompletion` to false and cannot establish evaluator identity, unfamiliarity, comprehension, or absence of Tina coaching. An observer must record those facts separately before this can count as human-trial evidence, and hosted admission remains a separate prerequisite for M3 graduation.
+
 ## Required Journey
 
 The evidence contract requires all five Trial stages in order:

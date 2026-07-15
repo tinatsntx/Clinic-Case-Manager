@@ -315,6 +315,21 @@ describe("app config", () => {
     );
   });
 
+  it("always rejects the synthetic OIDC identity provider in production", () => {
+    expect(() =>
+      loadConfig(
+        syntheticStagingEnv({
+          NODE_ENV: "production",
+          CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false",
+          CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "false",
+          CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "false",
+          CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false",
+          CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "false"
+        })
+      )
+    ).toThrow(/SYNTHETIC_OIDC_IDP_ENABLED must be false in production/i);
+  });
+
   it.each([
     ["a differently named database", "postgresql://caseproof_synthetic_staging@caseproof-synthetic-staging-postgres:5432/ccm_sync"],
     ["a shared database host", "postgresql://caseproof_synthetic_staging@shared-postgres:5432/caseproof_synthetic_staging"],

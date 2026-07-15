@@ -24,6 +24,7 @@
     "caseproof:synthetic-staging": "node ../scripts/web-sync-caseproof-synthetic-staging.mjs",
     "caseproof:synthetic-staging:smoke": "node ../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs",
     "caseproof:synthetic-staging:rollback": "node ../scripts/web-sync-caseproof-synthetic-staging-rollback.mjs",
+    "caseproof:local-trial": "node ../scripts/web-sync-caseproof-local-human-trial.mjs",
     "caseproof:controlled-pilot-rehearsal": "node ../scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs",
     "caseproof:runtime-monitor": "node ../scripts/web-sync-caseproof-runtime-monitor.mjs"
   },

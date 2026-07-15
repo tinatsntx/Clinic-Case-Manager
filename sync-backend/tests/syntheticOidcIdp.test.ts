@@ -3,6 +3,11 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig, type AppConfig } from "../src/config";
+import {
+  LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS,
+  SYNTHETIC_OIDC_TOKEN_TTL_SECONDS,
+  syntheticOidcTokenTtlSeconds
+} from "../src/routes/syntheticOidcIdp";
 
 const issuer = "https://clinic-case-manager-sync-backend.onrender.com/synthetic-oidc";
 const audience = "clinic-case-manager-sync-api";
@@ -84,6 +89,7 @@ async function exchangeAuthorizationCode(
   expect(token.statusCode).toBe(200);
   return token.json() as {
     access_token: string;
+    expires_in: number;
     id_token: string;
     token_type: string;
   };
@@ -147,7 +153,10 @@ describe("synthetic OIDC IdP", () => {
   });
 
   it("exchanges a real PKCE code and accepts the MFA-verified access token at /v1/me", async () => {
-    const config = appConfig();
+    const config = appConfig({
+      caseProofSyntheticStagingEnabled: true,
+      caseProofSyntheticStagingProfile: "exact_local"
+    });
     const app = buildApp({ config });
     const origin = (await app.listen({ host: "127.0.0.1", port: 0 })).replace(/\/$/, "");
     const liveIssuer = `${origin}/synthetic-oidc`;
@@ -156,6 +165,8 @@ describe("synthetic OIDC IdP", () => {
 
     const body = await exchangeAuthorizationCode(app, "operator");
     expect(body.token_type).toBe("Bearer");
+    expect(body.expires_in).toBe(LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS);
+    expect(body.expires_in).toBeGreaterThan(45 * 60);
     expect(body.access_token).toBeTruthy();
     expect(body.id_token).toBeTruthy();
 
@@ -189,6 +200,26 @@ describe("synthetic OIDC IdP", () => {
       authMode: "oidc"
     });
     await app.close();
+  });
+
+  it("limits the one-hour token to the exact local CaseProof synthetic trial", () => {
+    expect(syntheticOidcTokenTtlSeconds(appConfig())).toBe(SYNTHETIC_OIDC_TOKEN_TTL_SECONDS);
+    expect(
+      syntheticOidcTokenTtlSeconds(
+        appConfig({
+          caseProofSyntheticStagingEnabled: true,
+          caseProofSyntheticStagingProfile: "hosted_synthetic"
+        })
+      )
+    ).toBe(SYNTHETIC_OIDC_TOKEN_TTL_SECONDS);
+    expect(
+      syntheticOidcTokenTtlSeconds(
+        appConfig({
+          caseProofSyntheticStagingEnabled: true,
+          caseProofSyntheticStagingProfile: "exact_local"
+        })
+      )
+    ).toBe(LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS);
   });
 
   it("issues a viewer-role token for an allowlisted operator synthetic identity", async () => {

@@ -522,6 +522,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   if (syntheticOidcIdpEnabled) {
+    if (nodeEnv === "production") {
+      throw new Error("SYNTHETIC_OIDC_IDP_ENABLED must be false in production.");
+    }
     if (authMode !== "oidc") {
       throw new Error("SYNTHETIC_OIDC_IDP_ENABLED requires AUTH_MODE=oidc.");
     }
@@ -624,9 +627,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (authMode === "oidc") {
       requireProductionHttpsUrl("OIDC_ISSUER", oidcIssuer);
       requireProductionHttpsUrl("OIDC_JWKS_URL", oidcJwksUrl);
-    }
-    if (syntheticOidcIdpEnabled) {
-      requireProductionHttpsUrl("SYNTHETIC_OIDC_REDIRECT_URI", syntheticOidcRedirectUri);
     }
     if (!corsOrigin || corsOrigin === "*") {
       throw new Error("CORS_ORIGIN must be a specific production origin.");

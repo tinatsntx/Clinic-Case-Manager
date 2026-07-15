@@ -22,7 +22,8 @@ interface SyntheticOidcKeys {
 }
 
 const codeTtlMs = 2 * 60 * 1000;
-const tokenTtlSeconds = 15 * 60;
+export const SYNTHETIC_OIDC_TOKEN_TTL_SECONDS = 15 * 60;
+export const LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS = 60 * 60;
 const syntheticCodes = new Map<string, AuthCode>();
 let keysPromise: Promise<SyntheticOidcKeys> | null = null;
 
@@ -205,9 +206,17 @@ function authorizePage(config: AppConfig, params: Record<string, string>): strin
 </html>`;
 }
 
+export function syntheticOidcTokenTtlSeconds(config: AppConfig): number {
+  return config.caseProofSyntheticStagingEnabled &&
+    config.caseProofSyntheticStagingProfile === "exact_local"
+    ? LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS
+    : SYNTHETIC_OIDC_TOKEN_TTL_SECONDS;
+}
+
 async function issueTokens(config: AppConfig, item: AuthCode): Promise<{ accessToken: string; idToken: string; expiresIn: number }> {
   const keys = await syntheticKeys();
   const now = Math.floor(Date.now() / 1000);
+  const tokenTtlSeconds = syntheticOidcTokenTtlSeconds(config);
   const mfaClaims = configuredMfaClaims(config);
   const accessToken = await new SignJWT({
     sub: item.subject,

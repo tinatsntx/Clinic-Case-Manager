@@ -740,6 +740,7 @@ describe("CaseProof runtime gate planning docs", () => {
       "sync-backend/src/routes/caseProofLabDirectory.ts",
       "sync-backend/src/routes/caseProofRuntimePosture.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
+      "sync-backend/src/routes/syntheticOidcIdp.ts",
       "web/src/App.tsx",
       "web/src/api/client.ts",
       "web/src/routes/routes.ts"

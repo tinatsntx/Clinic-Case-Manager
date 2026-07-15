@@ -1,12 +1,12 @@
 # CaseProof Synthetic Staging Runbook
 
-Updated: 2026-07-14
+Updated: 2026-07-15
 
 Status: repeatable local and GitHub Actions staging for synthetic data only. This is not hosted staging, PHI readiness, production approval, or real lab exchange.
 
 ## Current Mission Evidence
 
-The published synthetic lab-review baseline is `c40ebb66642aa692cd96dc1c79d9f4e9facc575d`; exact-SHA Web Sync CI run `29282476124` passed all six jobs. The CURRENT locally verified candidate adds a fixed, metadata-only manual-handoff rehearsal for each of the three synthetic trial packets. Each packet must be reviewed, prepared, and then recorded against the actor's exact synthetic lab route before Report-Back can open. Local proof passed `229` backend files / `2,018` tests, `40` web files / `599` tests, both builds, the ten-check controlled-pilot rehearsal with external gates still `BLOCKED`, clean API/browser rehearsal with exactly `12 + 12` events, exact-24-event destructive rollback with live restored-guard probes, restored/reset smoke, three nonempty privacy-safe log captures, and scoped teardown. It records no recipient, address, message, payload, delivery, approval, acceptance, or send state. Treat the candidate as published only after the containing `main` commit's exact-SHA Web Sync CI is green. Neither baseline nor candidate is production/PHI approval or real lab exchange.
+The durable synthetic evaluation receipt is published at `446888eb6103db845d169552eba182ba53ec04a0`; exact-SHA Web Sync CI run `29395580619` passed all six jobs. The CURRENT locally verified candidate adds a one-command observer-assisted local-trial handoff. It reconciles the exact loopback stack, completes the fixed owner review gate through the automated visible UI, creates a one-time code, opens a fresh distinct participant browser, and prefills the code without submitting `Join workspace`. This proves the UI gate, not a human owner's review. Full local verification passes: `236` backend files / `2,125` tests, `45` web files / `678` tests, both builds, both Compose configs, controlled-pilot rehearsal, production-built preparation and abort-cleanup modes, exact API/browser staging, destructive rollback/restore, restored/reset smoke, privacy-safe log review, and scoped teardown. Exact-SHA CI remains the publication gate. The command does not prove independent human completion, admit hosted staging, or change production, PHI, send, upload, public-link, real-exchange, or AI posture.
 
 ## What This Runs
 
@@ -25,8 +25,19 @@ Lifecycle subprocesses are bounded to ten minutes, their combined forwarded outp
 
 ## Prerequisites
 
+- Node.js 20 or newer and npm.
 - Docker Desktop or another Docker engine with Compose v2.
+- A local Docker named-pipe or Unix-socket context. The local-trial launcher rejects TCP, SSH, and other remote daemon endpoints before Compose can transmit a build context.
 - Ports `5174` and `8789` available.
+- Locked web dependencies and the managed Playwright Chromium binary installed once:
+
+```powershell
+cd web
+npm ci
+npx playwright install chromium
+cd ..
+```
+
 - No real patient, clinic, doctor, lab, image, attachment, OCR, token, or credential data.
 
 ## Hosted Admission Preflight
@@ -65,7 +76,7 @@ Admitted posture always reads the committed Blueprint and evidence contract. It 
 
 After admitted posture is proven, `.github/workflows/caseproof-hosted-acceptance.yml` is the manual data-plane acceptance entrypoint. It runs only from `main` and uses the separately protected `caseproof-synthetic-staging-acceptance` environment. A fresh GitHub-hosted admission job checks out the dispatch SHA without persisted credentials, receives the raw owner-held admission evidence only for the preflight step, and emits only the admitted commit SHA. GitHub's `needs: admission` dependency is the admission boundary. The dependent data-plane job requires a short-lived GitHub Actions OIDC token whose verified signature and claims bind the exact repository, workflow file, main ref, workflow SHA, dispatch run, protected environment, and self-hosted runner; the emitted SHA remains an additional same-revision consistency check. The data-plane job never receives the raw provider or evidence secrets. It requires a disposable self-hosted Linux x64 runner with both `caseproof-synthetic-staging-operator` and `caseproof-synthetic-staging-ephemeral` labels. Register it for one job with the runner's ephemeral mode and destroy the VM after the job. The labels are scheduling selectors, not attestation; preserve owner-held registration and teardown evidence before dispatch. Its fixed public egress must be one of the exact reviewed restricted operator CIDRs, and its immutable base image must already contain the Linux libraries Playwright Chromium needs. The workflow pins the checkout and Node setup actions to reviewed commit SHAs, installs only lockfile-pinned npm packages with lifecycle scripts disabled, and installs the Chromium browser binary without a privileged OS-package installer. Do not reuse the runner, move the data-plane job to a generic hosted runner, or broaden ingress for a dynamic runner address.
 
-The protected environment must repeat the admitted repository/target bindings and raw owner-held identity evidence for the GitHub-hosted admission job, and set `CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED=true`. The self-hosted data-plane job receives the non-secret target bindings, the exact admitted SHA receipt, GitHub's short-lived OIDC request capability, and no raw admission evidence or monitor token. Only monitor and cleanup children receive that OIDC request capability; API and browser journey children do not. Each protected child verifies GitHub-signed repository/workflow/ref/SHA/run/environment/self-hosted claims before authentication or mutation. The workflow grants `id-token: write` only to `hosted-acceptance`; the local `GITHUB_JOB` comparison detects invocation mismatch but is not itself a signed claim. The child then obtains a fresh short-lived synthetic viewer token in memory for each monitor through the exact admitted synthetic issuer. Neither token is written to a file, argument, log, artifact, or later stage.
+The protected environment must repeat the admitted repository/target bindings and raw owner-held identity evidence for the GitHub-hosted admission job, and set `CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED=true`. The self-hosted data-plane job receives the non-secret target bindings, the exact admitted SHA receipt, GitHub's short-lived OIDC request capability, and no raw admission evidence or monitor token. Only monitor and cleanup children receive that OIDC request capability; API and browser journey children do not. Each protected child verifies GitHub-signed repository/workflow/ref/SHA/run/environment/self-hosted claims before authentication or mutation. The workflow grants `id-token: write` only to `hosted-acceptance`; the local `GITHUB_JOB` comparison detects invocation mismatch but is not itself a signed claim. The child then obtains a fresh bounded synthetic-only viewer token in memory for each monitor through the exact admitted synthetic issuer. Neither token is written to a file, argument, log, artifact, or later stage.
 
 The workflow invokes one command:
 
@@ -105,6 +116,38 @@ Inside CaseProof or Settings, the runtime posture must report:
 - `OIDC/MFA verified`;
 - trial workspace reset available;
 - sending, uploads, AI, and production closed.
+
+## Local Human Trial Handoff
+
+For a Tina-operated local synthetic trial, run one command from `sync-backend`:
+
+```powershell
+cd sync-backend
+$env:CASEPROOF_SYNTHETIC_STAGING_LABEL = "ccm-caseproof-synthetic-staging"
+npm run caseproof:local-trial
+```
+
+The launcher acquires one OS-released exclusive loopback mutex, then writes a separate nonce/PID-bound child-attestation file. Process exit releases the mutex, so one replacement launcher can safely replace an orphaned attestation without PID-reuse or concurrent-recovery ambiguity. It accepts only recognized canonical local Docker named-pipe or Unix-socket endpoints, pins every Compose child to the exact inspected endpoint, and starts or reconciles only the exact loopback Compose stack. The browser child must prove that the live attestation belongs to its actual parent process; direct child invocation fails before browser launch. Through the production-built visible UI, the automated owner session opens Reference, verifies the exact synthetic-only OIDC/MFA runtime posture, returns to Trial, resets any owned synthetic workspace, creates a fresh owner workspace, completes the fixed owner review gate, and creates a one-time manual code. This proves the UI gate, not a human owner's review. A distinct headed synthetic participant browser then selects `Join with code` and fills the code. It deliberately leaves `Join workspace` unsubmitted so the evaluator controls the real in-app journey from that point. A second launcher cannot invalidate an active handoff, and a former owner cannot remove a replacement attestation.
+
+The participant browser allows requests only to the exact local web and backend origins. Backend reads use an explicit fixed route list for health, OIDC, the synthetic app shell, and the CaseProof workspace journey; new or unrelated read routes fail closed. Before handoff, the write policy permits only synthetic authentication and owned-workspace reset. At handoff it removes both permissions and allows only invitation acceptance, fixed onboarding, packet review, manual-handoff rehearsal, Report-Back, and durable synthetic evaluation-receipt writes. No send, upload, public-link, external exchange, AI, production, or PHI route is allowed. Docker and browser children receive an explicit system-path/runtime allowlist rather than the caller's shell environment; API keys, bearer tokens, database URLs, debug settings, and unrelated credentials are not inherited. Docker child output and browser stderr are suppressed, while browser stdout is fixed. The command emits no code, token, identity, URL, request body, response body, screenshot, trace, or video.
+
+Only the exact-local synthetic-staging profile receives the one-hour OIDC login, and the launcher verifies at handoff that at least the full 45-minute evaluator window plus a five-minute buffer remains. Hosted synthetic sessions remain 15 minutes, and production config rejects the synthetic IdP. Immediately before evaluator control, the owner signs out and back in through the visible UI so the cleanup session has a fresh window. The participant browser loses workspace reset and deletion permission before handoff; the separate hidden owner context retains only its scoped cleanup ability. The launcher waits for the durable `Evaluation recorded` readout, but automation cannot prove who used the browser, whether the evaluator was unfamiliar, or whether Tina coached them. Record those observations separately using synthetic-only participant labels. Until a completed receipt is observed, the hidden owner session stays open so a participant close, blocked request, or browser failure can reset the workspace and invalidate the pending code. A timeout or first `Ctrl+C`/termination signal stops and reaps the primary browser process tree before separately attested, bounded, headless owner cleanup begins. Windows verification snapshots the root and descendants before `taskkill`, then confirms those exact process identities are absent; query failure or any survivor fails closed. If process-tree shutdown cannot be verified, the launcher skips browser cleanup and stops the exact scoped stack instead. Host loss or a second forced termination cannot promise workspace cleanup, but the OS releases the loopback mutex; rerun the launcher to replace the orphaned attestation and reset through the owner UI, or use the scoped `down` command before another trial. Failure to verify cleanup remains a hard failure. A completed workspace remains available for inspection until that scoped teardown.
+
+To verify preparation and cleanup without handing the browser to a person, run:
+
+```powershell
+npm run caseproof:local-trial -- --verify-preparation
+```
+
+That mode uses the same visible owner and participant preparation path headlessly, proves the unsubmitted handoff boundary, requires verified owner cleanup, removes the temporary workspace and pending code, and exits. It is preparation evidence only, not a human trial.
+
+To exercise the participant-close failure path and prove the still-open owner session invalidates the pending code, run:
+
+```powershell
+npm run caseproof:local-trial -- --verify-abort-cleanup
+```
+
+That mode closes the prepared participant page before Join, then passes only when owner cleanup is verified. It records no human-trial evidence.
 
 ## Runtime Monitor
 

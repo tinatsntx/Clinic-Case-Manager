@@ -56,6 +56,11 @@ type LifecycleModule = {
     child: { pid: number; kill?: (...args: any[]) => boolean },
     options?: Record<string, unknown>
   ) => Promise<boolean>;
+  runProcess: (
+    executable: string,
+    args: string[],
+    options?: Record<string, unknown>
+  ) => Promise<number>;
 };
 
 async function loadLauncher(): Promise<LauncherModule> {
@@ -367,6 +372,33 @@ describe("CaseProof local human-trial launcher", () => {
     ).resolves.toBe(false);
   });
 
+  it("reaps orphaned Windows descendants after the root has already exited", async () => {
+    const { terminateProcessTree } = await loadLifecycle();
+    const taskkill = new EventEmitter();
+    const spawnImpl = vi.fn(() => {
+      queueMicrotask(() => taskkill.emit("exit", 0));
+      return taskkill;
+    });
+    const readWindowsProcessTable = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { pid: 4243, parentPid: 4242, created: "child-created" }
+      ])
+      .mockResolvedValueOnce([]);
+
+    await expect(
+      terminateProcessTree(
+        { pid: 4242 },
+        { platform: "win32", spawnImpl, readWindowsProcessTable }
+      )
+    ).resolves.toBe(true);
+    expect(spawnImpl).toHaveBeenCalledWith(
+      "taskkill",
+      ["/PID", "4243", "/T", "/F"],
+      expect.objectContaining({ stdio: "ignore", windowsHide: true })
+    );
+  });
+
   it("escalates and reaps a surviving POSIX process group", async () => {
     const { terminateProcessTree } = await loadLifecycle();
     let groupAlive = true;
@@ -395,6 +427,64 @@ describe("CaseProof local human-trial launcher", () => {
     ).resolves.toBe(true);
     expect(killProcess).toHaveBeenCalledWith(-4343, "SIGTERM");
     expect(killProcess).toHaveBeenCalledWith(-4343, "SIGKILL");
+  });
+
+  it("verifies and reaps the process group after a guarded child exits", async () => {
+    const { runProcess } = await loadLifecycle();
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4344,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter()
+    });
+    let groupAlive = true;
+    const killProcess = vi.fn((pid: number, signal?: string | number) => {
+      expect(pid).toBe(-4344);
+      if (signal === 0) {
+        if (groupAlive) return true;
+        throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      }
+      if (signal === "SIGTERM") groupAlive = false;
+      return true;
+    });
+    const pending = runProcess("node", ["browser-runner"], {
+      platform: "linux",
+      spawnImpl: () => child,
+      killProcess,
+      waitImpl: async () => undefined,
+      verifyProcessTreeOnExit: true,
+      timeoutMs: 1_000
+    });
+    child.emit("exit", 0);
+
+    await expect(pending).resolves.toBe(0);
+    expect(killProcess).toHaveBeenCalledWith(-4344, "SIGTERM");
+  });
+
+  it("returns the hard-stop code when post-exit process-tree reaping is unverified", async () => {
+    const { runProcess } = await loadLifecycle();
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4345,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter()
+    });
+    const killProcess = vi.fn((_pid: number, signal?: string | number) => {
+      if (signal === 0) return true;
+      return true;
+    });
+    const pending = runProcess("node", ["browser-runner"], {
+      platform: "linux",
+      spawnImpl: () => child,
+      killProcess,
+      waitImpl: async () => undefined,
+      forceKillDelayMs: 1,
+      reapTimeoutMs: 1,
+      reapPollMs: 1,
+      verifyProcessTreeOnExit: true,
+      timeoutMs: 1_000
+    });
+    child.emit("exit", 1);
+
+    await expect(pending).resolves.toBe(125);
   });
 
   it("reconciles the exact compose stack with an attested allowlisted child environment", async () => {
@@ -428,7 +518,10 @@ describe("CaseProof local human-trial launcher", () => {
     expect(run.mock.calls[0]?.[2]).toMatchObject({ suppressStdout: true, suppressStderr: true });
     expect(run.mock.calls[1]?.[0]).toBe(process.execPath);
     expect(run.mock.calls[1]?.[1]).toEqual([LOCAL_HUMAN_TRIAL_BROWSER_RUNNER, "--verify-preparation"]);
-    expect(run.mock.calls[1]?.[2]).toMatchObject({ suppressStderr: true });
+    expect(run.mock.calls[1]?.[2]).toMatchObject({
+      suppressStderr: true,
+      verifyProcessTreeOnExit: true
+    });
     expect(run.mock.calls[1]?.[2]?.env).toMatchObject({
       CASEPROOF_SYNTHETIC_STAGING_LABEL: "ccm-caseproof-synthetic-staging",
       CASEPROOF_SYNTHETIC_STAGING_PROFILE: "exact_local",

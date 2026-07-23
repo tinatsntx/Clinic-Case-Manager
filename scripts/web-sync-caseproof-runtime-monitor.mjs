@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import {
   caseProofHostedAdmissionReceiptFailures,
+  caseProofHostedPreattestedMissionFailures,
   verifyCaseProofHostedWorkflowAttestation
 } from "./caseproof-hosted-admission-receipt.mjs";
 import {
@@ -677,9 +678,12 @@ export async function main(
     return plan.ok ? 0 : 2;
   }
   if (plan.mode === "hosted_synthetic" && plan.syntheticOidcBootstrap) {
-    const verifyWorkflowAttestation =
-      options.verifyWorkflowAttestation ?? verifyCaseProofHostedWorkflowAttestation;
-    if (!(await verifyWorkflowAttestation(env))?.ok) {
+    const attestation = options.verifyWorkflowAttestation
+      ? await options.verifyWorkflowAttestation(env)
+      : env.CASEPROOF_HOSTED_WORKFLOW_PREATTESTED
+        ? { ok: caseProofHostedPreattestedMissionFailures(env).length === 0 }
+        : await verifyCaseProofHostedWorkflowAttestation(env);
+    if (!attestation?.ok) {
       process.stdout.write(formatCaseProofMonitorPlan({
         ...plan,
         ok: false,

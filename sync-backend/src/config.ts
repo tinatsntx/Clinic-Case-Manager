@@ -61,6 +61,8 @@ export interface AppConfig {
   caseProofSyntheticTrialHandoffRehearsalEnabled: boolean;
   caseProofSyntheticStagingEnabled: boolean;
   caseProofSyntheticStagingProfile: CaseProofSyntheticStagingProfile;
+  caseProofHostedHumanTrialEnabled: boolean;
+  caseProofHostedHumanTrialWindowExpiresAt?: number;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -116,6 +118,16 @@ function intEnv(value: string | undefined, defaultValue: number): number {
   }
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : defaultValue;
+}
+
+function strictIsoTimestampEnv(name: string, value: string | undefined): number | undefined {
+  const candidate = value?.trim();
+  if (!candidate) return undefined;
+  const parsed = Date.parse(candidate);
+  if (!Number.isFinite(parsed) || new Date(parsed).toISOString() !== candidate) {
+    throw new Error(`${name} must be an exact ISO-8601 UTC timestamp.`);
+  }
+  return parsed;
 }
 
 function caseProofSyntheticStagingProfileEnv(
@@ -386,6 +398,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const caseProofSyntheticStagingProfile = caseProofSyntheticStagingProfileEnv(
     env.CASEPROOF_SYNTHETIC_STAGING_PROFILE
   );
+  const caseProofHostedHumanTrialEnabled = boolEnv(
+    env.CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED,
+    false
+  );
+  const caseProofHostedHumanTrialWindowExpiresAt = strictIsoTimestampEnv(
+    "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT",
+    env.CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT
+  );
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
@@ -400,6 +420,36 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   ) {
     throw new Error(
       "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires CASEPROOF_SYNTHETIC_STAGING_ENABLED=true."
+    );
+  }
+
+  if (
+    caseProofHostedHumanTrialEnabled &&
+    (!caseProofSyntheticStagingEnabled || caseProofSyntheticStagingProfile !== "hosted_synthetic")
+  ) {
+    throw new Error(
+      "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED requires the approved hosted synthetic-staging profile."
+    );
+  }
+  if (caseProofHostedHumanTrialEnabled && caseProofHostedHumanTrialWindowExpiresAt === undefined) {
+    throw new Error(
+      "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT is required when the hosted human-trial gate is enabled."
+    );
+  }
+  if (
+    caseProofHostedHumanTrialWindowExpiresAt !== undefined &&
+    !caseProofHostedHumanTrialEnabled
+  ) {
+    throw new Error(
+      "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT requires CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=true."
+    );
+  }
+  if (
+    caseProofHostedHumanTrialWindowExpiresAt !== undefined &&
+    caseProofHostedHumanTrialWindowExpiresAt > Date.now() + 2 * 60 * 60 * 1000
+  ) {
+    throw new Error(
+      "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT must be no more than two hours in the future."
     );
   }
 
@@ -691,6 +741,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticTrialHandoffRehearsalEnabled,
     caseProofSyntheticStagingEnabled,
     caseProofSyntheticStagingProfile,
+    caseProofHostedHumanTrialEnabled,
+    caseProofHostedHumanTrialWindowExpiresAt,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken
@@ -748,6 +800,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticTrialHandoffRehearsalEnabled: false,
     caseProofSyntheticStagingEnabled: false,
     caseProofSyntheticStagingProfile: "exact_local",
+    caseProofHostedHumanTrialEnabled: false,
+    caseProofHostedHumanTrialWindowExpiresAt: undefined,
     aiExtractEnabled: false,
     ...overrides
   };

@@ -599,7 +599,8 @@ export async function main(
       env: childEnv,
       signal: runController.signal,
       suppressStderr: true,
-      timeoutMs: LOCAL_HUMAN_TRIAL_TIMEOUT_MS
+      timeoutMs: LOCAL_HUMAN_TRIAL_TIMEOUT_MS,
+      verifyProcessTreeOnExit: true
     };
     let browserCode = 1;
     try {

@@ -2,6 +2,8 @@ import { createPublicKey, verify as verifySignature } from "node:crypto";
 
 export const CASEPROOF_HOSTED_ADMISSION_RECEIPT_ENV =
   "CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA";
+export const CASEPROOF_HOSTED_WORKFLOW_PREATTESTED_ENV =
+  "CASEPROOF_HOSTED_WORKFLOW_PREATTESTED";
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const EXPECTED_REPOSITORY = "tinatsntx/Clinic-Case-Manager";
@@ -15,6 +17,18 @@ const REQUEST_TIMEOUT_MS = 10_000;
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+export function caseProofHostedPreattestedMissionFailures(inputEnv = process.env) {
+  const failures = [];
+  if (trim(inputEnv[CASEPROOF_HOSTED_WORKFLOW_PREATTESTED_ENV]).toLowerCase() !== "true") {
+    failures.push("CASEPROOF_HOSTED_WORKFLOW_ATTESTATION");
+  }
+  if (trim(inputEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN) ||
+      trim(inputEnv.ACTIONS_ID_TOKEN_REQUEST_URL)) {
+    failures.push("CASEPROOF_HOSTED_WORKFLOW_SECRET_ISOLATION");
+  }
+  return failures;
 }
 
 export function caseProofHostedAdmissionReceiptFailures(inputEnv = process.env, options = {}) {

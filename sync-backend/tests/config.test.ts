@@ -75,6 +75,8 @@ describe("app config", () => {
     expect(testConfig().caseProofSyntheticStagingEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticStagingProfile).toBe("exact_local");
     expect(testConfig().caseProofSyntheticStagingProfile).toBe("exact_local");
+    expect(loadConfig({}).caseProofHostedHumanTrialEnabled).toBe(false);
+    expect(testConfig().caseProofHostedHumanTrialEnabled).toBe(false);
   });
 
   it("parses the CaseProof accounts runtime flag without enabling runtime behavior", () => {
@@ -264,6 +266,48 @@ describe("app config", () => {
 
     expect(config.caseProofSyntheticStagingProfile).toBe("hosted_synthetic");
     expect(config.databaseUrl).toContain("caseproof_synthetic_staging");
+  });
+
+  it("permits the hosted human-trial session window only in approved hosted synthetic staging", () => {
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    expect(
+      loadConfig(
+        hostedSyntheticStagingEnv({
+          CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "true",
+          CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: expiresAt
+        })
+      ).caseProofHostedHumanTrialEnabled
+    ).toBe(true);
+    expect(() =>
+      loadConfig(
+        hostedSyntheticStagingEnv({ CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "true" })
+      )
+    ).toThrow(/CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT/i);
+    expect(() =>
+      loadConfig(
+        hostedSyntheticStagingEnv({
+          CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: expiresAt
+        })
+      )
+    ).toThrow(/CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=true/i);
+    expect(() =>
+      loadConfig(
+        hostedSyntheticStagingEnv({
+          CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "true",
+          CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: new Date(
+            Date.now() + 3 * 60 * 60 * 1000
+          ).toISOString()
+        })
+      )
+    ).toThrow(/no more than two hours/i);
+    expect(() =>
+      loadConfig({ CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "true" })
+    ).toThrow(/CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED/i);
+    expect(() =>
+      loadConfig(
+        syntheticStagingEnv({ CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "true" })
+      )
+    ).toThrow(/CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED/i);
   });
 
   it.each([

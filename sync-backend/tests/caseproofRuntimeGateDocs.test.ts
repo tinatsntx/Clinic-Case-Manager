@@ -40,7 +40,8 @@ const implementedFlags = [
   "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED",
   "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED",
   "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED",
-  "CASEPROOF_SYNTHETIC_STAGING_ENABLED"
+  "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
+  "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED"
 ];
 
 const runtimeOnlyFlags = [
@@ -51,6 +52,10 @@ const hostedSyntheticStagingControls = [
   "CASEPROOF_SYNTHETIC_STAGING_PROFILE",
   "CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED",
   "CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED"
+];
+
+const hostedHumanTrialControls = [
+  "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT"
 ];
 
 const plannedFlags = [
@@ -132,7 +137,7 @@ describe("CaseProof runtime gate planning docs", () => {
   it("documents the implemented required-false flags and later CaseProof flags as placeholders only", () => {
     const source = readRepoFile("docs/caseproof-production-gates-plan.md");
 
-    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, and `CASEPROOF_SYNTHETIC_STAGING_ENABLED` are implemented/i);
+    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are implemented/i);
     expect(source).toMatch(/required-false/i);
     expect(source).toMatch(/feature flags/i);
     expect(source).toMatch(/production preflight/i);
@@ -670,17 +675,21 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(filesDefiningCaseProofFlags.sort()).toEqual([...implementedCaseProofRuntimeFlagFiles].sort());
 
     for (const relativePath of filesDefiningCaseProofFlags) {
-      const flags = Array.from(new Set(readRepoFile(relativePath).match(/\bCASEPROOF_[A-Z0-9_]+\b/gu) ?? []));
+      const source = readRepoFile(relativePath);
+      const flags = Array.from(new Set(source.match(/\bCASEPROOF_[A-Z0-9_]+\b/gu) ?? []));
       const hasHostedSyntheticControls = [
         "sync-backend/src/config.ts",
         "sync-backend/.env.example",
         "deploy/render/web-sync-caseproof-synthetic-staging.yaml"
       ].includes(relativePath);
-      const expected = relativePath === "docker-compose.web-sync.yml"
+      const expectedFlags = relativePath === "docker-compose.web-sync.yml"
         ? runtimeOnlyFlags
         : hasHostedSyntheticControls
         ? [...implementedFlags, ...runtimeOnlyFlags, ...hostedSyntheticStagingControls]
         : [...implementedFlags, ...runtimeOnlyFlags];
+      const expected = source.includes(hostedHumanTrialControls[0])
+        ? [...expectedFlags, ...hostedHumanTrialControls]
+        : expectedFlags;
       expect(flags.sort(), relativePath).toEqual([...expected].sort());
     }
 
@@ -692,6 +701,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Unset CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false");
@@ -700,6 +711,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Unset CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT");
     expect(readRepoFile("web/.env.example")).toContain(
       "VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED=true"
     );

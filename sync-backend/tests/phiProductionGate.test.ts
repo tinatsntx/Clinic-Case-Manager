@@ -40,6 +40,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "false",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false",
+    CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
@@ -328,6 +329,24 @@ describe("PHI production resource gate", () => {
     const missing = await run({ CASEPROOF_SYNTHETIC_STAGING_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("CASEPROOF_SYNTHETIC_STAGING_ENABLED");
+  });
+
+  it("requires the hosted human-trial flag to be explicitly disabled", async () => {
+    const enabled = await run({ CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED");
+
+    const missing = await run({ CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED");
+
+    const window = await run({
+      CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: "2026-07-15T15:00:00.000Z"
+    });
+    expect(window.ok).toBe(false);
+    expect(failureNames(window)).toContain(
+      "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT"
+    );
   });
 
   it("allows AI extract flag during the owner-approved AI extract window", async () => {

@@ -11,6 +11,18 @@ const environmentLabel = "caseproof-synthetic-staging-beta";
 const webOrigin = "https://caseproof-synthetic-staging-web.example.com";
 const backendOrigin = "https://caseproof-synthetic-staging-backend.example.com";
 const monitorToken = "synthetic-monitor-token-value";
+const droppedProcessStatus = [
+  "Uid:\t1000\t1000\t1000\t1000",
+  "Gid:\t1000\t1000\t1000\t1000",
+  "Groups:\t1000",
+  "NoNewPrivs:\t1",
+  "Seccomp:\t2",
+  "CapInh:\t0000000000000000",
+  "CapPrm:\t0000000000000000",
+  "CapEff:\t0000000000000000",
+  "CapBnd:\t0000000000000000",
+  "CapAmb:\t0000000000000000"
+].join("\n");
 
 function loadAcceptance(): Promise<AcceptanceModule> {
   return import("../../scripts/web-sync-caseproof-hosted-acceptance.mjs") as Promise<AcceptanceModule>;
@@ -19,7 +31,24 @@ function loadAcceptance(): Promise<AcceptanceModule> {
 function acceptedEnv(): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
-    HOME: process.env.HOME,
+    HOME: "/private/caseproof-state/home",
+    TEMP: "/private/caseproof-state/tmp",
+    TMP: "/private/caseproof-state/tmp",
+    TMPDIR: "/private/caseproof-state/tmp",
+    XDG_CACHE_HOME: "/private/caseproof-state/cache",
+    XDG_RUNTIME_DIR: "/private/caseproof-state/runtime",
+    CASEPROOF_HOSTED_PROCESS_CAGE_ACTIVE: "true",
+    CASEPROOF_HOSTED_PROCESS_CAGE_PID: "2468",
+    CASEPROOF_HOSTED_PROCESS_NAMESPACE_ACTIVE: "true",
+    CASEPROOF_HOSTED_AF_UNIX_BLOCKED: "true",
+    CASEPROOF_HOSTED_OUTPUT_MASK_PROBE: "/masked/github-command-directory",
+    CASEPROOF_HOSTED_RUNTIME_MASK_PROBES: "[\"/masked/host-runtime\"]",
+    CASEPROOF_HOSTED_READ_ONLY_RUNNER_ROOT: "/read-only/runner-work",
+    CASEPROOF_HOSTED_READ_ONLY_RUNNER_INSTALL_ROOT: "/read-only/runner-install",
+    CASEPROOF_HOSTED_READ_ONLY_HOME_ROOT: "/read-only/runner-home",
+    CASEPROOF_HOSTED_PRIVATE_STATE_ROOT: "/private/caseproof-state",
+    CASEPROOF_HOSTED_PRIMARY_GID: "1000",
+    CASEPROOF_HOSTED_WORKFLOW_PREATTESTED: "true",
     CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED: "true",
     CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
     CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "true",
@@ -57,9 +86,6 @@ function receiptedEnv(): NodeJS.ProcessEnv {
   const sha = "a".repeat(40);
   return {
     ...env,
-    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "short-lived-github-oidc-request-token",
-    ACTIONS_ID_TOKEN_REQUEST_URL:
-      "https://pipelines.actions.githubusercontent.com/example/idtoken?api-version=2.0",
     GITHUB_ACTIONS: "true",
     GITHUB_EVENT_NAME: "workflow_dispatch",
     GITHUB_REF: "refs/heads/main",
@@ -81,6 +107,17 @@ function approvedTargets() {
 
 const admittedOptions = {
   platform: "linux",
+  processPid: 1,
+  processParentPid: 0,
+  processUid: 1000,
+  processGid: 1000,
+  processStatus: droppedProcessStatus,
+  canReadCageEnvironment: () => false,
+  canReadOutputMask: () => false,
+  canReadRuntimeMask: () => false,
+  canWriteRunnerRoot: () => false,
+  canWriteRunnerInstallRoot: () => false,
+  canWriteHomeRoot: () => false,
   verifyWorkflowAttestation: vi.fn(async () => ({ ok: true, failures: [] })),
   loadApprovedTargets: vi.fn(async () => approvedTargets())
 };
@@ -111,13 +148,11 @@ describe("CaseProof hosted synthetic acceptance", () => {
       "ADMISSION_PREFLIGHT",
       "PRE_RUNTIME_MONITOR",
       "API_SMOKE",
-      "BROWSER_SMOKE",
-      "FINAL_CLEANUP",
-      "POST_RUNTIME_MONITOR"
+      "BROWSER_SMOKE"
     ]);
     expect(output).toContain("DECISION=READY");
     expect(output).toContain(
-      "STAGES=ADMISSION_PREFLIGHT,PRE_RUNTIME_MONITOR,API_SMOKE,BROWSER_SMOKE,FINAL_CLEANUP,POST_RUNTIME_MONITOR"
+      "STAGES=ADMISSION_PREFLIGHT,PRE_RUNTIME_MONITOR,API_SMOKE,BROWSER_SMOKE"
     );
     expect(output).not.toContain(webOrigin);
     expect(output).not.toContain(backendOrigin);
@@ -128,7 +163,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
     const { buildHostedAcceptancePlan } = await loadAcceptance();
 
     const plan = await buildHostedAcceptancePlan(receiptedEnv(), {
-      platform: "linux",
+      ...admittedOptions,
       verifyWorkflowAttestation: vi.fn(async () => ({ ok: true, failures: [] })),
       loadApprovedTargets: vi.fn(async () => approvedTargets())
     });
@@ -141,7 +176,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
     const loadApprovedTargets = vi.fn(async () => approvedTargets());
 
     const plan = await buildHostedAcceptancePlan(receiptedEnv(), {
-      platform: "linux",
+      ...admittedOptions,
       verifyWorkflowAttestation: vi.fn(async () => ({
         ok: false,
         failures: ["CASEPROOF_HOSTED_WORKFLOW_ATTESTATION"]
@@ -163,7 +198,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
     env.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID = "must-not-reach-data-plane-runner";
 
     const plan = await buildHostedAcceptancePlan(env, {
-      platform: "linux",
+      ...admittedOptions,
       verifyWorkflowAttestation: vi.fn(async () => ({ ok: true, failures: [] })),
       loadApprovedTargets: vi.fn(async () => approvedTargets())
     });
@@ -217,9 +252,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
 
     expect(calls).toEqual([
       "PRE_RUNTIME_MONITOR",
-      "API_SMOKE",
-      "FINAL_CLEANUP",
-      "POST_RUNTIME_MONITOR"
+      "API_SMOKE"
     ]);
     expect(events).toEqual([
       "ADMISSION_PREFLIGHT=START",
@@ -227,20 +260,14 @@ describe("CaseProof hosted synthetic acceptance", () => {
       "PRE_RUNTIME_MONITOR=START",
       "PRE_RUNTIME_MONITOR=PASS",
       "API_SMOKE=START",
-      "API_SMOKE=FAIL",
-      "FINAL_CLEANUP=START",
-      "FINAL_CLEANUP=PASS",
-      "POST_RUNTIME_MONITOR=START",
-      "POST_RUNTIME_MONITOR=PASS"
+      "API_SMOKE=FAIL"
     ]);
     expect(result).toMatchObject({
       ok: false,
       blocked: false,
       completed: [
         "ADMISSION_PREFLIGHT",
-        "PRE_RUNTIME_MONITOR",
-        "FINAL_CLEANUP",
-        "POST_RUNTIME_MONITOR"
+        "PRE_RUNTIME_MONITOR"
       ],
       failedStages: [{ id: "API_SMOKE", code: 1 }]
     });
@@ -269,32 +296,10 @@ describe("CaseProof hosted synthetic acceptance", () => {
     });
   });
 
-  it("runs the post-monitor even when final cleanup fails", async () => {
-    const { runHostedAcceptancePlan, CASEPROOF_HOSTED_ACCEPTANCE_STEPS } = await loadAcceptance();
-    const calls: string[] = [];
-    const result = await runHostedAcceptancePlan(
-      { ok: true, failures: [], steps: CASEPROOF_HOSTED_ACCEPTANCE_STEPS },
-      acceptedEnv(),
-      {
-        executeStep: async (step: { id: string }) => {
-          calls.push(step.id);
-          return step.id === "FINAL_CLEANUP" ? 1 : 0;
-        }
-      }
-    );
-
-    expect(calls.at(-1)).toBe("POST_RUNTIME_MONITOR");
-    expect(result).toMatchObject({
-      ok: false,
-      blocked: false,
-      failedStages: [{ id: "FINAL_CLEANUP", code: 1 }]
-    });
-  });
-
   it("isolates protected environment values to the stage that needs them", async () => {
     const { CASEPROOF_HOSTED_ACCEPTANCE_STEPS, buildHostedAcceptanceStepEnv } = await loadAcceptance();
     const env = receiptedEnv();
-    const [admission, preMonitor, api, browser, cleanup, postMonitor] =
+    const [admission, preMonitor, api, browser] =
       CASEPROOF_HOSTED_ACCEPTANCE_STEPS.map((step) =>
         buildHostedAcceptanceStepEnv(step, env)
       );
@@ -303,9 +308,8 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(admission).toEqual(expect.objectContaining({ PATH: process.env.PATH }));
     expect(admission.CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN).toBeUndefined();
     expect(preMonitor.CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP).toBe("true");
-    expect(preMonitor.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBe(
-      "short-lived-github-oidc-request-token"
-    );
+    expect(preMonitor.CASEPROOF_HOSTED_WORKFLOW_PREATTESTED).toBe("true");
+    expect(preMonitor.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
     expect(preMonitor.CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN).toBeUndefined();
     expect(preMonitor.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID).toBeUndefined();
     expect(api.SMOKE_WEB_URL).toBe(webOrigin);
@@ -313,14 +317,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(api.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
     expect(api.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID).toBeUndefined();
     expect(browser).toEqual(api);
-    expect(cleanup.SMOKE_WEB_URL).toBe(api.SMOKE_WEB_URL);
-    expect(cleanup.CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED).toBe("true");
-    expect(cleanup.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBe(
-      "short-lived-github-oidc-request-token"
-    );
-    expect(cleanup.CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA).toBe("a".repeat(40));
     expect(api.CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA).toBeUndefined();
-    expect(postMonitor).toEqual(preMonitor);
   });
 
   it("preserves blocked exit semantics from child stages", async () => {
@@ -460,13 +457,11 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(executed).toEqual([
       "PRE_RUNTIME_MONITOR",
       "API_SMOKE",
-      "BROWSER_SMOKE",
-      "FINAL_CLEANUP",
-      "POST_RUNTIME_MONITOR"
+      "BROWSER_SMOKE"
     ]);
     expect(rendered).toContain("DECISION=PASS");
     expect(rendered).toContain(
-      "COMPLETED=ADMISSION_PREFLIGHT,PRE_RUNTIME_MONITOR,API_SMOKE,BROWSER_SMOKE,FINAL_CLEANUP,POST_RUNTIME_MONITOR"
+      "COMPLETED=ADMISSION_PREFLIGHT,PRE_RUNTIME_MONITOR,API_SMOKE,BROWSER_SMOKE"
     );
     expect(rendered).not.toContain(webOrigin);
     expect(rendered).not.toContain(backendOrigin);
@@ -485,6 +480,8 @@ describe("CaseProof hosted synthetic acceptance", () => {
     );
 
     expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain("- automated_acceptance");
+    expect(workflow).toContain("- observer_assisted_human_trial");
     expect(workflow).not.toMatch(/\bpush:|\bpull_request:|\bschedule:/u);
     expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
     expect(workflow).toContain("needs: admission");
@@ -492,7 +489,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(workflow).toContain("id-token: write");
     expect(workflow).toContain("environment: caseproof-synthetic-staging-acceptance");
     expect(workflow).toContain(
-      "runs-on: [self-hosted, linux, x64, caseproof-synthetic-staging-operator, caseproof-synthetic-staging-ephemeral]"
+      "runs-on: [self-hosted, linux, x64, caseproof-synthetic-staging-operator, caseproof-synthetic-staging-ephemeral, caseproof-synthetic-staging-interactive]"
     );
     expect(workflow).toContain("runs-on: ubuntu-latest");
     expect(workflow).toContain(
@@ -507,14 +504,41 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(workflow).toContain("npx playwright install chromium");
     expect(workflow).not.toContain("--with-deps");
     expect(workflow).toContain(
-      "node scripts/web-sync-caseproof-hosted-acceptance.mjs --run"
+      '"${python_path}" scripts/caseproof-hosted-process-cage.py -- "${node_path}" scripts/web-sync-caseproof-hosted-acceptance.mjs --run'
     );
-    expect(workflow).toContain("node scripts/web-sync-caseproof-hosted-cleanup.mjs");
-    expect(workflow).toContain("node scripts/web-sync-caseproof-runtime-monitor.mjs");
-    expect(workflow.match(/if: \$\{\{ always\(\) \}\}/gu)).toHaveLength(2);
+    expect(workflow).toContain(
+      '"${python_path}" scripts/caseproof-hosted-process-cage.py -- "${node_path}" scripts/web-sync-caseproof-hosted-human-trial.mjs --run'
+    );
+    expect(workflow).toContain('"${node_path}" scripts/web-sync-caseproof-hosted-cleanup.mjs');
+    expect(workflow).toContain('"${node_path}" scripts/web-sync-caseproof-runtime-monitor.mjs');
+    expect(workflow).toContain('"${node_path}" scripts/caseproof-hosted-workflow-attestation.mjs');
+    expect(workflow).not.toContain("cleanup_safe=");
+    const mission =
+      workflow.split("      - name: Run protected hosted synthetic mission and trusted finalizers")[1] ?? "";
+    expect(mission).not.toContain("GITHUB_OUTPUT}");
+    expect(mission).toContain("caseproof-hosted-process-cage.py");
+    expect(mission).toContain("MISSION_EXIT_CODE=");
+    expect(mission).toContain("parse_cage_output()");
+    expect(mission).toContain(
+      '[ "${line1}" = "CASEPROOF_HOSTED_PROCESS_CAGE" ] || return 125'
+    );
+    expect(mission).toContain('[ "${line2}" = "DECISION=SAFE" ] || return 125');
+    expect(mission).toContain(
+      "0|[1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5]"
+    );
+    expect(mission).not.toContain("grep_path");
+    expect(mission).not.toContain("sed_path");
+    expect(mission).not.toContain("command -v grep");
+    expect(mission).not.toContain("command -v sed");
+    expect(mission.indexOf("caseproof-hosted-process-cage.py")).toBeLessThan(
+      mission.indexOf('"${node_path}" scripts/web-sync-caseproof-hosted-cleanup.mjs')
+    );
+    expect(mission.indexOf('"${node_path}" scripts/web-sync-caseproof-hosted-cleanup.mjs')).toBeLessThan(
+      mission.lastIndexOf('"${node_path}" scripts/web-sync-caseproof-runtime-monitor.mjs')
+    );
+    expect(workflow).not.toContain("always()");
     expect(workflow).not.toMatch(/^    timeout-minutes:/mu);
-    expect(workflow).toContain("timeout-minutes: 55");
-    expect(workflow).toContain("timeout-minutes: 12");
+    expect(workflow).toContain("timeout-minutes: 90");
     expect(workflow).toContain('CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true"');
     expect(workflow).toContain(
       "CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted-sha }}"
@@ -524,8 +548,8 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(dataPlaneJob).not.toContain("${{ secrets.");
     expect(
       dataPlaneJob.match(/CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED:/gu)
-    ).toHaveLength(3);
-    expect(dataPlaneJob.match(/CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA:/gu)).toHaveLength(3);
+    ).toHaveLength(1);
+    expect(dataPlaneJob.match(/CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA:/gu)).toHaveLength(1);
     expect(
       Array.from(
         workflow.matchAll(/\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}/gu),
@@ -554,6 +578,8 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(runner).toContain("shell: false");
     expect(runner).toContain('detached: platform === "linux"');
     expect(runner).toContain('killProcess(-child.pid, signal)');
+    expect(runner).not.toContain('id: "FINAL_CLEANUP"');
+    expect(runner).not.toContain('id: "POST_RUNTIME_MONITOR"');
     expect(runner).not.toContain('stdio: "inherit"');
     expect(runner).not.toMatch(/execSync|execFileSync|\bshell:\s*true/iu);
   });

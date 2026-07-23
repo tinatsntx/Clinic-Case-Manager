@@ -39,6 +39,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "false",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false",
+    CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
     VITE_AUTH_MODE: "oidc",
     VITE_DEV_AUTH_ENABLED: "false",
@@ -104,6 +105,7 @@ describe("web sync production preflight", () => {
       CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_STAGING_ENABLED: undefined,
+      CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: undefined,
       AI_EXTRACT_ENABLED: undefined,
       VITE_DEV_AUTH_ENABLED: undefined
     });
@@ -130,6 +132,7 @@ describe("web sync production preflight", () => {
       "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED",
       "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED",
       "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
+      "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED",
       "AI_EXTRACT_ENABLED",
       "VITE_DEV_AUTH_ENABLED"
     ]));
@@ -311,6 +314,24 @@ describe("web sync production preflight", () => {
     const missing = await run({ CASEPROOF_SYNTHETIC_STAGING_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("CASEPROOF_SYNTHETIC_STAGING_ENABLED");
+  });
+
+  it("requires the hosted human-trial flag to be explicitly disabled in production", async () => {
+    const enabled = await run({ CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED");
+
+    const missing = await run({ CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED");
+
+    const window = await run({
+      CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: "2026-07-15T15:00:00.000Z"
+    });
+    expect(window.ok).toBe(false);
+    expect(failureNames(window)).toContain(
+      "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT"
+    );
   });
 
   it("fails when the AI extract flag is missing (not explicitly false)", async () => {

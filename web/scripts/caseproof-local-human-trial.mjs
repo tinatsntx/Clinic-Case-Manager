@@ -79,6 +79,10 @@ const PARTICIPANT_DYNAMIC_MUTATION_LIST = Object.freeze([
 ]);
 const PARTICIPANT_PREPARATION_MUTATIONS = new Set(PARTICIPANT_PREPARATION_MUTATION_LIST);
 const PARTICIPANT_JOURNEY_MUTATIONS = new Set(PARTICIPANT_JOURNEY_MUTATION_LIST);
+const PARTICIPANT_HANDOFF_MUTATIONS = new Set([
+  ...PARTICIPANT_PREPARATION_MUTATION_LIST,
+  ...PARTICIPANT_JOURNEY_MUTATION_LIST
+]);
 const PARTICIPANT_JOURNEY_MUTATION_PATTERNS = Object.freeze([
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/review-progress\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/handoff-rehearsals\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
@@ -294,7 +298,14 @@ async function waitForEnabled(locator) {
   return locator;
 }
 
-async function signIn(page, webOrigin, backendOrigin, role, identityRole) {
+async function signIn(
+  page,
+  webOrigin,
+  backendOrigin,
+  role,
+  identityRole,
+  expectedHostedTrialWindowExpiresAt
+) {
   await page.goto(webOrigin, { waitUntil: "domcontentloaded" });
   await (await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }))).click();
   const roleLink = await waitForVisible(
@@ -314,31 +325,65 @@ async function signIn(page, webOrigin, backendOrigin, role, identityRole) {
     { timeout: ACTION_TIMEOUT_MS }
   );
   await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
-  await assertSyntheticSessionWindow(page);
+  await assertSyntheticSessionWindow(page, expectedHostedTrialWindowExpiresAt);
 }
 
-async function assertSyntheticSessionWindow(page) {
-  const expiresAt = await page.evaluate((storageKey) => {
+async function assertSyntheticSessionWindow(page, expectedHostedTrialWindowExpiresAt) {
+  const sessionWindow = await page.evaluate((storageKey) => {
     try {
       const raw = window.sessionStorage.getItem(storageKey);
       const parsed = raw ? JSON.parse(raw) : null;
-      return typeof parsed?.expiresAt === "number" ? parsed.expiresAt : null;
+      const tokenParts = typeof parsed?.accessToken === "string"
+        ? parsed.accessToken.split(".")
+        : [];
+      let hostedTrialWindowExpiresAt = null;
+      if (tokenParts.length === 3) {
+        const encoded = tokenParts[1].replace(/-/gu, "+").replace(/_/gu, "/");
+        const padded = encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=");
+        const claims = JSON.parse(window.atob(padded));
+        hostedTrialWindowExpiresAt =
+          typeof claims?.caseproof_hosted_human_trial_window_expires_at === "string"
+            ? claims.caseproof_hosted_human_trial_window_expires_at
+            : null;
+      }
+      return {
+        expiresAt: typeof parsed?.expiresAt === "number" ? parsed.expiresAt : null,
+        hostedTrialWindowExpiresAt
+      };
     } catch {
-      return null;
+      return { expiresAt: null, hostedTrialWindowExpiresAt: null };
     }
   }, AUTH_SESSION_STORAGE_KEY);
   assert.ok(
-    typeof expiresAt === "number" && expiresAt * 1000 - Date.now() >= MINIMUM_SESSION_REMAINING_MS,
+    typeof sessionWindow.expiresAt === "number" &&
+      sessionWindow.expiresAt * 1000 - Date.now() >= MINIMUM_SESSION_REMAINING_MS,
     "synthetic_session_window_too_short"
+  );
+  assert.equal(
+    sessionWindow.hostedTrialWindowExpiresAt,
+    expectedHostedTrialWindowExpiresAt ?? null,
+    "hosted_trial_window_binding_mismatch"
   );
 }
 
-async function refreshOwnerSession(page, webOrigin, backendOrigin) {
+async function refreshOwnerSession(
+  page,
+  webOrigin,
+  backendOrigin,
+  expectedHostedTrialWindowExpiresAt
+) {
   await (await waitForVisible(
     page.getByRole("button", { name: "Sign out", exact: true })
   )).click();
   await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }));
-  await signIn(page, webOrigin, backendOrigin, "operator");
+  await signIn(
+    page,
+    webOrigin,
+    backendOrigin,
+    "operator",
+    undefined,
+    expectedHostedTrialWindowExpiresAt
+  );
 }
 
 async function openCaseProof(page, onStage = () => undefined) {
@@ -501,15 +546,22 @@ export function requestGuardsClean(...guards) {
   );
 }
 
-export async function runLocalHumanTrialBrowser(
-  inputEnv = process.env,
-  argv = ["--run"],
-  browserType = chromium
+export async function runObserverAssistedHumanTrialBrowser(
+  plan,
+  browserType = chromium,
+  options = {}
 ) {
-  const plan = buildLocalHumanTrialBrowserPlan(inputEnv, argv);
   if (!plan.ok) {
     return safeResult(false, "blocked", [], plan.failures.map((failure) => failure.name));
   }
+
+  const failurePrefix = String(options.failurePrefix ?? "local").replace(/[^a-z0-9_]/giu, "");
+  const ownerLaunchOptions = options.ownerLaunchOptions ?? { headless: true };
+  const participantLaunchOptions = options.participantLaunchOptions ?? {
+    headless: plan.headless
+  };
+  const preserveCompletedWorkspace = options.preserveCompletedWorkspace ?? true;
+  const deferOwnerCleanup = options.deferOwnerCleanup ?? false;
 
   const stage = { value: "owner_browser_launch" };
   let ownerBrowser;
@@ -520,9 +572,9 @@ export async function runLocalHumanTrialBrowser(
   let workspacePrepared = false;
   let workspacePreserved = false;
   let cleanupVerified = false;
-  let result = safeResult(false, "failed", [], ["local_trial_not_started"]);
+  let result = safeResult(false, "failed", [], [`${failurePrefix}_trial_not_started`]);
   try {
-    ownerBrowser = await browserType.launch({ headless: true });
+    ownerBrowser = await browserType.launch(ownerLaunchOptions);
     const ownerContext = await ownerBrowser.newContext({
       viewport: { width: 1440, height: 900 },
       colorScheme: "light",
@@ -540,7 +592,14 @@ export async function runLocalHumanTrialBrowser(
     ownerPage.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
 
     stage.value = "owner_sign_in";
-    await signIn(ownerPage, plan.webOrigin, plan.backendOrigin, "operator");
+    await signIn(
+      ownerPage,
+      plan.webOrigin,
+      plan.backendOrigin,
+      "operator",
+      undefined,
+      plan.hostedTrialWindowExpiresAt
+    );
     if (plan.mode === "--cleanup-owner-workspace") {
       stage.value = "fallback_owner_cleanup";
       await cleanupOwnerWorkspace(ownerPage);
@@ -561,8 +620,18 @@ export async function runLocalHumanTrialBrowser(
       assert.equal(ownerGuard.blockedRequests, 0, "owner_external_request_blocked");
       assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
 
+      stage.value = "owner_session_refresh";
+      await refreshOwnerSession(
+        ownerPage,
+        plan.webOrigin,
+        plan.backendOrigin,
+        plan.hostedTrialWindowExpiresAt
+      );
+      assert.equal(ownerGuard.blockedRequests, 0, "owner_external_request_blocked");
+      assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
+
       stage.value = "participant_browser_launch";
-      participantBrowser = await browserType.launch({ headless: plan.headless });
+      participantBrowser = await browserType.launch(participantLaunchOptions);
       const participantContext = await participantBrowser.newContext({
         viewport: { width: 1280, height: 800 },
         colorScheme: "light",
@@ -585,16 +654,25 @@ export async function runLocalHumanTrialBrowser(
         plan.webOrigin,
         plan.backendOrigin,
         "operator",
-        "viewer"
+        "viewer",
+        plan.hostedTrialWindowExpiresAt
       );
       stage.value = "participant_handoff_preparation";
+      if (plan.mode === "--run") {
+        participantGuard.replaceMutationPolicy(
+          PARTICIPANT_HANDOFF_MUTATIONS,
+          PARTICIPANT_JOURNEY_MUTATION_PATTERNS
+        );
+      }
       await prepareParticipantHandoff(participantPage, claimCode);
+      if (plan.mode === "--run") {
+        participantGuard.replaceMutationPolicy(
+          PARTICIPANT_JOURNEY_MUTATIONS,
+          PARTICIPANT_JOURNEY_MUTATION_PATTERNS
+        );
+      }
       assert.equal(participantGuard.blockedRequests, 0, "participant_external_request_blocked");
       assert.equal(participantGuard.blockedMutations, 0, "participant_unapproved_mutation_blocked");
-      stage.value = "owner_session_refresh";
-      await refreshOwnerSession(ownerPage, plan.webOrigin, plan.backendOrigin);
-      assert.equal(ownerGuard.blockedRequests, 0, "owner_external_request_blocked");
-      assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
 
       if (plan.mode === "--verify-preparation") {
         stage.value = "verification_cleanup";
@@ -604,10 +682,6 @@ export async function runLocalHumanTrialBrowser(
         await participantPage.close();
         result = safeResult(true, "abort_cleaned", plan.checks);
       } else {
-        participantGuard.replaceMutationPolicy(
-          PARTICIPANT_JOURNEY_MUTATIONS,
-          PARTICIPANT_JOURNEY_MUTATION_PATTERNS
-        );
         await participantPage.bringToFront();
         process.stdout.write(
           "READY: CaseProof opened a fresh synthetic participant at the unsubmitted Join workspace step.\n"
@@ -623,7 +697,7 @@ export async function runLocalHumanTrialBrowser(
         } else if (outcome !== "completed") {
           result = safeResult(false, outcome, [], ["participant_terminal_readout_not_observed"]);
         } else {
-          workspacePreserved = true;
+          workspacePreserved = preserveCompletedWorkspace;
           process.stdout.write(
             "PASS: The participant browser reached a durable synthetic evaluation receipt.\n"
           );
@@ -639,30 +713,60 @@ export async function runLocalHumanTrialBrowser(
       }
     }
   } catch {
-    result = safeResult(false, "failed", [], [`local_trial_failed_at_${stage.value}`]);
+    result = safeResult(false, "failed", [], [`${failurePrefix}_trial_failed_at_${stage.value}`]);
   } finally {
-    const cleanupSucceeded = await finalizeLocalTrialOwnerWorkspace({
-      ownerPage,
-      workspacePrepared,
-      workspacePreserved,
-      cleanupVerified
-    });
+    let participantCloseVerified = true;
+    try {
+      await participantBrowser?.close();
+    } catch {
+      participantCloseVerified = false;
+    }
+    const cleanupSucceeded = participantCloseVerified
+      ? deferOwnerCleanup
+        ? true
+        : await finalizeLocalTrialOwnerWorkspace({
+            ownerPage,
+            workspacePrepared,
+            workspacePreserved,
+            cleanupVerified
+          })
+      : false;
+    let ownerCloseVerified = true;
+    try {
+      await ownerBrowser?.close();
+    } catch {
+      ownerCloseVerified = false;
+    }
     const guardsClean = requestGuardsClean(ownerGuard, participantGuard);
-    if (!cleanupSucceeded || !guardsClean) {
+    if (!participantCloseVerified || !cleanupSucceeded || !ownerCloseVerified || !guardsClean) {
       result = safeResult(false, "failed", [], [
         ...new Set([
           ...result.failures,
+          ...(participantCloseVerified ? [] : ["participant_browser_close_unverified"]),
           ...(cleanupSucceeded ? [] : ["owner_workspace_cleanup_unverified"]),
+          ...(ownerCloseVerified ? [] : ["owner_browser_close_unverified"]),
           ...(guardsClean ? [] : ["request_guard_cleanup_unverified"])
         ])
       ]);
     } else {
       cleanupVerified = true;
     }
-    await ownerBrowser?.close().catch(() => undefined);
-    await participantBrowser?.close().catch(() => undefined);
   }
   return result;
+}
+
+export async function runLocalHumanTrialBrowser(
+  inputEnv = process.env,
+  argv = ["--run"],
+  browserType = chromium
+) {
+  const plan = buildLocalHumanTrialBrowserPlan(inputEnv, argv);
+  return runObserverAssistedHumanTrialBrowser(plan, browserType, {
+    failurePrefix: "local",
+    ownerLaunchOptions: { headless: true },
+    participantLaunchOptions: { headless: plan.headless },
+    preserveCompletedWorkspace: true
+  });
 }
 
 export function formatLocalHumanTrialBrowserResult(result) {

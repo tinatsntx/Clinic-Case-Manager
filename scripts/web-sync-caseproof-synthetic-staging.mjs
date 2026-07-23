@@ -124,7 +124,6 @@ export function readWindowsProcessTable(execFileImpl = execFile, inputEnv = proc
 
 function windowsTreeIdentities(rows, rootPid) {
   const byPid = new Map(rows.map((row) => [row.pid, row]));
-  if (!byPid.has(rootPid)) return new Set();
   const children = new Map();
   for (const row of rows) {
     const list = children.get(row.parentPid) ?? [];
@@ -133,11 +132,13 @@ function windowsTreeIdentities(rows, rootPid) {
   }
   const identities = new Set();
   const pending = [rootPid];
+  const visited = new Set();
   while (pending.length > 0) {
     const currentPid = pending.pop();
+    if (visited.has(currentPid)) continue;
+    visited.add(currentPid);
     const row = byPid.get(currentPid);
-    if (!row) continue;
-    identities.add(`${row.pid}:${row.created}`);
+    if (row) identities.add(`${row.pid}:${row.created}`);
     pending.push(...(children.get(currentPid) ?? []));
   }
   return identities;
@@ -175,14 +176,21 @@ async function stopWindowsProcessTree(
   reapTimeoutMs,
   reapPollMs
 ) {
+  let initialRows;
   let targetIdentities;
   try {
-    targetIdentities = windowsTreeIdentities(await loadProcessTable(), pid);
+    initialRows = await loadProcessTable();
+    targetIdentities = windowsTreeIdentities(initialRows, pid);
   } catch {
     return false;
   }
-  if (targetIdentities.size === 0) return false;
-  if (!await invokeWindowsTreeKill(pid, spawnImpl)) return false;
+  if (targetIdentities.size === 0) return true;
+  const killPids = initialRows.some((row) => row.pid === pid)
+    ? [pid]
+    : [...targetIdentities].map((identity) => Number.parseInt(identity, 10));
+  for (const killPid of killPids) {
+    await invokeWindowsTreeKill(killPid, spawnImpl);
+  }
 
   const reapChecks = Math.max(1, Math.ceil(reapTimeoutMs / reapPollMs));
   for (let attempt = 0; attempt < reapChecks; attempt += 1) {
@@ -292,6 +300,7 @@ export function runProcess(executable, args, options = {}) {
       stdio: _ignoredStdio,
       suppressStdout = false,
       suppressStderr = false,
+      verifyProcessTreeOnExit = false,
       signal,
       platform = process.platform,
       spawnImpl = spawn,
@@ -379,7 +388,9 @@ export function runProcess(executable, args, options = {}) {
       if (terminationCode === undefined) finish(1, error);
     });
     child.on("exit", (code) => {
-      if (terminationCode === undefined) finish(code ?? 1);
+      if (terminationCode !== undefined) return;
+      if (verifyProcessTreeOnExit) requestTermination(code ?? 1);
+      else finish(code ?? 1);
     });
   });
 }

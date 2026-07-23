@@ -206,23 +206,43 @@ function authorizePage(config: AppConfig, params: Record<string, string>): strin
 </html>`;
 }
 
-export function syntheticOidcTokenTtlSeconds(config: AppConfig): number {
+export function syntheticOidcTokenTtlSeconds(
+  config: AppConfig,
+  nowMs = Date.now()
+): number {
   return config.caseProofSyntheticStagingEnabled &&
-    config.caseProofSyntheticStagingProfile === "exact_local"
+    (config.caseProofSyntheticStagingProfile === "exact_local" ||
+      (config.caseProofSyntheticStagingProfile === "hosted_synthetic" &&
+        config.caseProofHostedHumanTrialEnabled &&
+        config.caseProofHostedHumanTrialWindowExpiresAt !== undefined &&
+        config.caseProofHostedHumanTrialWindowExpiresAt > nowMs))
     ? LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS
     : SYNTHETIC_OIDC_TOKEN_TTL_SECONDS;
+}
+
+function hostedHumanTrialWindowClaim(config: AppConfig, nowMs: number): Record<string, string> {
+  const expiresAt = config.caseProofHostedHumanTrialWindowExpiresAt;
+  return config.caseProofSyntheticStagingProfile === "hosted_synthetic" &&
+    config.caseProofHostedHumanTrialEnabled &&
+    expiresAt !== undefined &&
+    expiresAt > nowMs
+    ? { caseproof_hosted_human_trial_window_expires_at: new Date(expiresAt).toISOString() }
+    : {};
 }
 
 async function issueTokens(config: AppConfig, item: AuthCode): Promise<{ accessToken: string; idToken: string; expiresIn: number }> {
   const keys = await syntheticKeys();
   const now = Math.floor(Date.now() / 1000);
-  const tokenTtlSeconds = syntheticOidcTokenTtlSeconds(config);
+  const nowMs = now * 1000;
+  const tokenTtlSeconds = syntheticOidcTokenTtlSeconds(config, nowMs);
   const mfaClaims = configuredMfaClaims(config);
+  const hostedTrialClaims = hostedHumanTrialWindowClaim(config, nowMs);
   const accessToken = await new SignJWT({
     sub: item.subject,
     email: item.email,
     ccm_role: item.role,
     scope: "openid profile email",
+    ...hostedTrialClaims,
     ...mfaClaims
   })
     .setProtectedHeader({ alg: "RS256", kid: keys.kid })
@@ -237,6 +257,7 @@ async function issueTokens(config: AppConfig, item: AuthCode): Promise<{ accessT
     email: item.email,
     ccm_role: item.role,
     ...(item.nonce ? { nonce: item.nonce } : {}),
+    ...hostedTrialClaims,
     ...mfaClaims
   })
     .setProtectedHeader({ alg: "RS256", kid: keys.kid })

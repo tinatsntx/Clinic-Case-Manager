@@ -25,5 +25,7 @@ web/.env
 .playwright-mcp/
 *.tsbuildinfo
 *.dump
+__pycache__/
+*.pyc
 web/vite.config.js
 web/vite.config.d.ts

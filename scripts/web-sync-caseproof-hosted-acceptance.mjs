@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 import {
   CASEPROOF_HOSTED_ADMISSION_RECEIPT_ENV,
   caseProofHostedAdmissionReceiptFailures,
-  verifyCaseProofHostedWorkflowAttestation
+  caseProofHostedPreattestedMissionFailures
 } from "./caseproof-hosted-admission-receipt.mjs";
+import { caseProofHostedProcessIsolationFailures } from "./caseproof-hosted-process-isolation.mjs";
 import { loadApprovedCaseProofTargets } from "./caseproof-hosted-synthetic-target.mjs";
 import { buildCaseProofMonitorPlan } from "./web-sync-caseproof-runtime-monitor.mjs";
 import { buildSyntheticStagingSmokePlan } from "./web-sync-caseproof-synthetic-staging-smoke.mjs";
@@ -50,8 +51,7 @@ const RAW_ADMISSION_SECRET_ENV_KEYS = Object.freeze([
   "CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256"
 ]);
 const ATTESTATION_ENV_KEYS = Object.freeze([
-  "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-  "ACTIONS_ID_TOKEN_REQUEST_URL",
+  "CASEPROOF_HOSTED_WORKFLOW_PREATTESTED",
   "GITHUB_REPOSITORY",
   "GITHUB_RUN_ATTEMPT",
   "GITHUB_RUN_ID"
@@ -80,13 +80,6 @@ const SMOKE_ENV_KEYS = Object.freeze([
   "SMOKE_OIDC_CLIENT_ID",
   "SMOKE_OIDC_AUDIENCE"
 ]);
-const CLEANUP_ENV_KEYS = Object.freeze([
-  ...SMOKE_ENV_KEYS,
-  ...ATTESTATION_ENV_KEYS,
-  ACCEPTANCE_APPROVAL_ENV,
-  CASEPROOF_HOSTED_ADMISSION_RECEIPT_ENV
-]);
-
 export const CASEPROOF_HOSTED_ACCEPTANCE_STEPS = Object.freeze([
   Object.freeze({
     id: "ADMISSION_PREFLIGHT",
@@ -119,22 +112,6 @@ export const CASEPROOF_HOSTED_ACCEPTANCE_STEPS = Object.freeze([
     envKeys: SMOKE_ENV_KEYS,
     phase: "journey",
     timeoutMs: 1_200_000
-  }),
-  Object.freeze({
-    id: "FINAL_CLEANUP",
-    script: "scripts/web-sync-caseproof-hosted-cleanup.mjs",
-    args: Object.freeze([]),
-    envKeys: CLEANUP_ENV_KEYS,
-    phase: "finalizer",
-    timeoutMs: 600_000
-  }),
-  Object.freeze({
-    id: "POST_RUNTIME_MONITOR",
-    script: "scripts/web-sync-caseproof-runtime-monitor.mjs",
-    args: Object.freeze([]),
-    envKeys: MONITOR_ENV_KEYS,
-    phase: "finalizer",
-    timeoutMs: 180_000
   })
 ]);
 
@@ -204,9 +181,17 @@ export async function buildHostedAcceptancePlan(inputEnv = process.env, options 
       steps: CASEPROOF_HOSTED_ACCEPTANCE_STEPS
     };
   }
-  const verifyWorkflowAttestation =
-    options.verifyWorkflowAttestation ?? verifyCaseProofHostedWorkflowAttestation;
-  const attestation = await verifyWorkflowAttestation(env);
+  const processIsolationFailures = caseProofHostedProcessIsolationFailures(env, options);
+  if (processIsolationFailures.length) {
+    return {
+      ok: false,
+      failures: processIsolationFailures,
+      steps: CASEPROOF_HOSTED_ACCEPTANCE_STEPS
+    };
+  }
+  const attestation = options.verifyWorkflowAttestation
+    ? await options.verifyWorkflowAttestation(env)
+    : { ok: caseProofHostedPreattestedMissionFailures(env).length === 0 };
   if (!attestation?.ok) {
     return {
       ok: false,
@@ -406,7 +391,6 @@ export async function runHostedAcceptancePlan(plan, inputEnv = process.env, opti
   const validatedGates = plan.steps.filter((step) => step.phase === "validated_gate");
   const gates = plan.steps.filter((step) => step.phase === "gate");
   const journeys = plan.steps.filter((step) => step.phase === "journey");
-  const finalizers = plan.steps.filter((step) => step.phase === "finalizer");
 
   const runStep = async (step) => {
     onStage(`${step.id}=START`);
@@ -441,9 +425,6 @@ export async function runHostedAcceptancePlan(plan, inputEnv = process.env, opti
 
   for (const step of journeys) {
     if (!(await runStep(step))) break;
-  }
-  for (const step of finalizers) {
-    await runStep(step);
   }
   return {
     ok: failedStages.length === 0,

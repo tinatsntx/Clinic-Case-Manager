@@ -112,6 +112,21 @@ describe("CaseProof hosted workflow attestation", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("accepts only a secret-free preattested mission marker inside the cage", async () => {
+    const { caseProofHostedPreattestedMissionFailures } = await loadReceipt();
+
+    expect(caseProofHostedPreattestedMissionFailures({
+      CASEPROOF_HOSTED_WORKFLOW_PREATTESTED: "true"
+    })).toEqual([]);
+    expect(caseProofHostedPreattestedMissionFailures({})).toEqual([
+      "CASEPROOF_HOSTED_WORKFLOW_ATTESTATION"
+    ]);
+    expect(caseProofHostedPreattestedMissionFailures({
+      CASEPROOF_HOSTED_WORKFLOW_PREATTESTED: "true",
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "must-not-reach-mission"
+    })).toEqual(["CASEPROOF_HOSTED_WORKFLOW_SECRET_ISOLATION"]);
+  });
+
   it("rejects invalid signatures, keys, exact claims, expiry, and issuer metadata", async () => {
     const { verifyCaseProofHostedWorkflowAttestation } = await loadReceipt();
     const valid = signedAttestation();

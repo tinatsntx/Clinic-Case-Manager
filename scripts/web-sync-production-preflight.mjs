@@ -238,6 +238,18 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED),
+    "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED",
+    "Set CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false; hosted synthetic human-trial sessions are never a production runtime."
+  );
+  pushIf(
+    failures,
+    trim(env.CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT) !== "",
+    "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT",
+    "Unset CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT; hosted synthetic token windows are never a production runtime."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.EXECUTIVE_REPORT_API_ENABLED),
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."

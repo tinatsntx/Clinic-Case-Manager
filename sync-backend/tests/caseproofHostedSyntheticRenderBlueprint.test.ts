@@ -107,6 +107,7 @@ describe("dormant hosted CaseProof synthetic Render Blueprint", () => {
     expectValue(backend, "OIDC_MFA_CLAIM", "amr");
     expectValue(backend, "OIDC_REQUIRED_MFA_VALUE", "mfa");
     expectValue(backend, "CASEPROOF_SYNTHETIC_STAGING_ENABLED", '"true"');
+    expectValue(backend, "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED", '"false"');
     expectValue(backend, "CASEPROOF_SYNTHETIC_STAGING_PROFILE", "hosted_synthetic");
     expectValue(backend, "CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED", '"true"');
     expectValue(backend, "CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED", '"true"');

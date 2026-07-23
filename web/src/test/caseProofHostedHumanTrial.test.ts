@@ -1,0 +1,220 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+
+type BrowserModule = {
+  HOSTED_HUMAN_TRIAL_CONTRACT: Record<string, unknown>;
+  buildHostedHumanTrialBrowserPlan: (
+    env?: Record<string, string | undefined>,
+    argv?: string[],
+    approvedTargets?: Record<string, unknown>,
+    verifyParent?: () => boolean
+  ) => any;
+  hasValidHostedHumanTrialParent: (
+    env?: Record<string, string | undefined>,
+    actualParentPid?: number,
+    readLock?: (path: string, encoding: string) => string
+  ) => boolean;
+  runHostedHumanTrialBrowser: (
+    env?: Record<string, string | undefined>,
+    argv?: string[],
+    browserType?: { launch: (...args: any[]) => Promise<any> },
+    options?: Record<string, unknown>
+  ) => Promise<any>;
+  formatHostedHumanTrialBrowserResult: (result: any) => string;
+};
+
+const environmentLabel = "caseproof-synthetic-staging-beta";
+const webOrigin = "https://caseproof-synthetic-staging-web.example.com";
+const backendOrigin = "https://caseproof-synthetic-staging-backend.example.com";
+const windowExpiresAt = "2026-07-15T15:00:00.000Z";
+
+async function loadBrowser(): Promise<BrowserModule> {
+  // @ts-expect-error importing the Node-only hosted browser runner for contract tests
+  return import("../../scripts/caseproof-hosted-human-trial.mjs") as Promise<BrowserModule>;
+}
+
+function safeEnv(overrides: Record<string, string | undefined> = {}) {
+  return {
+    NODE_ENV: "staging",
+    CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
+    CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "true",
+    CASEPROOF_SYNTHETIC_STAGING_LABEL: environmentLabel,
+    CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: windowExpiresAt,
+    SMOKE_WEB_URL: webOrigin,
+    SMOKE_BACKEND_URL: backendOrigin,
+    SMOKE_OIDC_ISSUER: `${backendOrigin}/synthetic-oidc`,
+    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
+    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    ...overrides
+  };
+}
+
+function approvedTargets() {
+  return {
+    contractVersion: 1,
+    targets: [{ environmentLabel, webOrigin, backendOrigin }]
+  };
+}
+
+describe("CaseProof hosted observer-assisted human-trial browser", () => {
+  it("publishes a synthetic-only human-controlled handoff contract", async () => {
+    const { HOSTED_HUMAN_TRIAL_CONTRACT } = await loadBrowser();
+
+    expect(HOSTED_HUMAN_TRIAL_CONTRACT).toEqual({
+      contractVersion: 1,
+      sessionMode: "observer_assisted_hosted_synthetic_trial",
+      dataBoundary: "synthetic_only",
+      participantStart: "manual_code_prefilled_not_submitted",
+      guidanceSource: "visible_in_app_only",
+      runnerPosture: "approved_fixed_egress_interactive_workstation",
+      externalDelivery: "none",
+      independentHumanCompletion: false
+    });
+  });
+
+  it("accepts only the exact hosted target, modes, parent, and quiet browser posture", async () => {
+    const { buildHostedHumanTrialBrowserPlan } = await loadBrowser();
+    const verifiedParent = () => true;
+    const run = buildHostedHumanTrialBrowserPlan(
+      safeEnv(),
+      ["--run"],
+      approvedTargets(),
+      verifiedParent
+    );
+
+    expect(run).toMatchObject({
+      ok: true,
+      mode: "--run",
+      headless: false,
+      webOrigin,
+      backendOrigin,
+      hostedTrialWindowExpiresAt: windowExpiresAt
+    });
+    expect(run.checks).toContain("approved hosted synthetic target and pinned public DNS");
+    expect(
+      buildHostedHumanTrialBrowserPlan(
+        safeEnv({ CASEPROOF_SYNTHETIC_STAGING_PROFILE: "exact_local" }),
+        ["--run"],
+        approvedTargets(),
+        verifiedParent
+      ).failures
+    ).toContainEqual({ name: "HOSTED_HUMAN_TRIAL_APPROVED_TARGET_ONLY" });
+    expect(
+      buildHostedHumanTrialBrowserPlan(
+        safeEnv({ PWDEBUG: "1" }),
+        ["--run"],
+        approvedTargets(),
+        verifiedParent
+      ).failures
+    ).toContainEqual({ name: "HOSTED_HUMAN_TRIAL_DEBUG_OUTPUT" });
+    expect(
+      buildHostedHumanTrialBrowserPlan(
+        safeEnv(),
+        ["--run"],
+        approvedTargets(),
+        () => false
+      ).failures
+    ).toContainEqual({ name: "HOSTED_HUMAN_TRIAL_PARENT_ATTESTATION" });
+    expect(
+      buildHostedHumanTrialBrowserPlan(
+        safeEnv({ CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: "not-a-date" }),
+        ["--run"],
+        approvedTargets(),
+        verifiedParent
+      ).failures
+    ).toContainEqual({ name: "HOSTED_HUMAN_TRIAL_WINDOW_BINDING" });
+  });
+
+  it("requires a live nonce and parent PID bound to the hosted session lock", async () => {
+    const { hasValidHostedHumanTrialParent } = await loadBrowser();
+    const nonce = "d".repeat(64);
+    const env = safeEnv({
+      CASEPROOF_HOSTED_TRIAL_SESSION_NONCE: nonce,
+      CASEPROOF_HOSTED_TRIAL_PARENT_PID: "2468"
+    });
+    const record = JSON.stringify({ version: 1, pid: 2468, nonce });
+
+    expect(hasValidHostedHumanTrialParent(env, 2468, () => record)).toBe(true);
+    expect(hasValidHostedHumanTrialParent(env, 8642, () => record)).toBe(false);
+    expect(
+      hasValidHostedHumanTrialParent(env, 2468, () =>
+        JSON.stringify({ version: 1, pid: 2468, nonce: "e".repeat(64) })
+      )
+    ).toBe(false);
+  });
+
+  it("does not launch a browser for rejected admission or DNS pinning", async () => {
+    const { runHostedHumanTrialBrowser } = await loadBrowser();
+    const launch = vi.fn();
+
+    const rejected = await runHostedHumanTrialBrowser(
+      safeEnv({ DEBUG: "pw:api" }),
+      ["--run"],
+      { launch } as any,
+      { approvedTargets: approvedTargets(), verifyParent: () => true }
+    );
+    expect(rejected).toMatchObject({ ok: false, status: "blocked" });
+    expect(launch).not.toHaveBeenCalled();
+
+    const unpinned = await runHostedHumanTrialBrowser(
+      safeEnv(),
+      ["--run"],
+      { launch } as any,
+      {
+        approvedTargets: approvedTargets(),
+        verifyParent: () => true,
+        resolver: {
+          lookupImpl: async () => [{ address: "127.0.0.1", family: 4 }]
+        }
+      }
+    );
+    expect(unpinned).toMatchObject({
+      ok: false,
+      status: "blocked",
+      failures: ["HOSTED_HUMAN_TRIAL_DNS_PINNING"]
+    });
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the headed handoff UI-driven, target-pinned, and artifact-free", () => {
+    const hostedSource = readFileSync(
+      resolve(process.cwd(), "scripts/caseproof-hosted-human-trial.mjs"),
+      "utf8"
+    );
+    const sharedSource = readFileSync(
+      resolve(process.cwd(), "scripts/caseproof-local-human-trial.mjs"),
+      "utf8"
+    );
+
+    expect(hostedSource).toContain("buildPinnedChromiumHostResolverRules");
+    expect(hostedSource).toContain('"--no-proxy-server"');
+    expect(hostedSource).toContain("deferOwnerCleanup: true");
+    expect(hostedSource).not.toContain("--cleanup-owner-workspace");
+    expect(hostedSource).not.toContain("finalizeLocalTrialOwnerWorkspace");
+    expect(hostedSource).not.toContain("cleanupOwnerWorkspace");
+    expect(sharedSource).toContain("hosted_trial_window_binding_mismatch");
+    expect(sharedSource).toContain("participant_browser_close_unverified");
+    expect(sharedSource).toContain("PARTICIPANT_HANDOFF_MUTATIONS");
+    expect(hostedSource).toContain("runObserverAssistedHumanTrialBrowser");
+    expect(hostedSource).toContain("headless: plan.headless");
+    expect(sharedSource).toContain("manual claim code prefilled without submission");
+    expect(sharedSource).toContain("participant_request_guard_blocked");
+    expect(`${hostedSource}\n${sharedSource}`).not.toMatch(
+      /\.screenshot\s*\(|\.tracing\b|recordVideo|page\.request|context\.request/iu
+    );
+  });
+
+  it("formats fixed output without targets, codes, tokens, or completion overclaim", async () => {
+    const { formatHostedHumanTrialBrowserResult } = await loadBrowser();
+    const output = formatHostedHumanTrialBrowserResult({
+      ok: true,
+      status: "completed",
+      checks: ["independent human completion remains not proven by automation"],
+      failures: []
+    });
+
+    expect(output).toContain("not proven by automation");
+    expect(output).not.toMatch(/https?:\/\/|CPTRIAL-|access[_ -]?token|identity[_ -]?token/iu);
+  });
+});

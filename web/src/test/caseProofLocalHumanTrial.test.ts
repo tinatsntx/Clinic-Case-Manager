@@ -282,6 +282,12 @@ describe("CaseProof local human-trial browser handoff", () => {
     expect(source).toContain("hasValidLocalHumanTrialParent");
     expect(source).toContain("EXACT_RUNTIME_POSTURE_DETAIL");
     expect(source).toContain("refreshOwnerSession");
+    expect(source.indexOf('stage.value = "owner_session_refresh"')).toBeLessThan(
+      source.indexOf('stage.value = "participant_browser_launch"')
+    );
+    expect(source.indexOf("participantGuard.replaceMutationPolicy(")).toBeLessThan(
+      source.indexOf("await prepareParticipantHandoff(participantPage, claimCode)")
+    );
     expect(source).toContain('"--cleanup-owner-workspace"');
     expect(source).toContain("owner_cleanup_request_guard_blocked");
     expect(source).toContain("request_guard_cleanup_unverified");

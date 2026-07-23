@@ -202,7 +202,8 @@ describe("synthetic OIDC IdP", () => {
     await app.close();
   });
 
-  it("limits the one-hour token to the exact local CaseProof synthetic trial", () => {
+  it("limits the one-hour token to exact local or separately gated hosted human trials", () => {
+    const nowMs = Date.parse("2026-07-15T14:00:00.000Z");
     expect(syntheticOidcTokenTtlSeconds(appConfig())).toBe(SYNTHETIC_OIDC_TOKEN_TTL_SECONDS);
     expect(
       syntheticOidcTokenTtlSeconds(
@@ -216,10 +217,56 @@ describe("synthetic OIDC IdP", () => {
       syntheticOidcTokenTtlSeconds(
         appConfig({
           caseProofSyntheticStagingEnabled: true,
+          caseProofSyntheticStagingProfile: "hosted_synthetic",
+          caseProofHostedHumanTrialEnabled: true,
+          caseProofHostedHumanTrialWindowExpiresAt: nowMs + 60 * 60 * 1000
+        }),
+        nowMs
+      )
+    ).toBe(LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS);
+    expect(
+      syntheticOidcTokenTtlSeconds(
+        appConfig({
+          caseProofSyntheticStagingEnabled: true,
+          caseProofSyntheticStagingProfile: "hosted_synthetic",
+          caseProofHostedHumanTrialEnabled: true,
+          caseProofHostedHumanTrialWindowExpiresAt: nowMs
+        }),
+        nowMs
+      )
+    ).toBe(SYNTHETIC_OIDC_TOKEN_TTL_SECONDS);
+    expect(
+      syntheticOidcTokenTtlSeconds(
+        appConfig({
+          caseProofSyntheticStagingEnabled: true,
           caseProofSyntheticStagingProfile: "exact_local"
         })
       )
     ).toBe(LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS);
+  });
+
+  it("binds a hosted long-session token to the backend issuance-window expiry", async () => {
+    const expiresAt = Date.now() + 60 * 60 * 1000;
+    const config = appConfig({
+      caseProofSyntheticStagingEnabled: true,
+      caseProofSyntheticStagingProfile: "hosted_synthetic",
+      caseProofHostedHumanTrialEnabled: true,
+      caseProofHostedHumanTrialWindowExpiresAt: expiresAt
+    });
+    const app = buildApp({ config });
+    const body = await exchangeAuthorizationCode(app, "operator");
+    const jwks = await app.inject({ method: "GET", url: "/synthetic-oidc/jwks" });
+    const localJwks = createLocalJWKSet(jwks.json());
+    const [{ payload: accessPayload }, { payload: idPayload }] = await Promise.all([
+      jwtVerify(body.access_token, localJwks, { issuer, audience }),
+      jwtVerify(body.id_token, localJwks, { issuer, audience: clientId })
+    ]);
+    const expected = new Date(expiresAt).toISOString();
+
+    expect(body.expires_in).toBe(LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS);
+    expect(accessPayload.caseproof_hosted_human_trial_window_expires_at).toBe(expected);
+    expect(idPayload.caseproof_hosted_human_trial_window_expires_at).toBe(expected);
+    await app.close();
   });
 
   it("issues a viewer-role token for an allowlisted operator synthetic identity", async () => {

@@ -25,7 +25,7 @@ jobs:
     environment: caseproof-synthetic-staging-acceptance
     runs-on: ubuntu-latest
     outputs:
-      admitted-sha: ${{ steps.admission.outputs.sha }}
+      admitted_sha: ${{ steps.admission.outputs.sha }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         timeout-minutes: 5
@@ -68,8 +68,6 @@ jobs:
       id-token: write
     environment: caseproof-synthetic-staging-acceptance
     runs-on: [self-hosted, linux, x64, caseproof-synthetic-staging-operator, caseproof-synthetic-staging-ephemeral, caseproof-synthetic-staging-interactive]
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/caseproof-playwright
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         timeout-minutes: 5
@@ -92,11 +90,14 @@ jobs:
       - name: Install Chromium runtime
         timeout-minutes: 10
         working-directory: web
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/caseproof-playwright
         run: npx playwright install chromium
 
       - name: Run protected hosted synthetic mission and trusted finalizers
         timeout-minutes: 90
         env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/caseproof-playwright
           CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED: ${{ vars.CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED }}
           CASEPROOF_HOSTED_SYNTHETIC_HUMAN_TRIAL_APPROVED: ${{ vars.CASEPROOF_HOSTED_SYNTHETIC_HUMAN_TRIAL_APPROVED }}
           CASEPROOF_HOSTED_HUMAN_TRIAL_DISPLAY_APPROVED: ${{ vars.CASEPROOF_HOSTED_HUMAN_TRIAL_DISPLAY_APPROVED }}
@@ -107,7 +108,7 @@ jobs:
           CASEPROOF_SYNTHETIC_STAGING_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
           CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
           CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
-          CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted-sha }}
+          CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted_sha }}
           SMOKE_WEB_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
           SMOKE_BACKEND_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
           SMOKE_OIDC_ISSUER: ${{ format('{0}/synthetic-oidc', vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN) }}

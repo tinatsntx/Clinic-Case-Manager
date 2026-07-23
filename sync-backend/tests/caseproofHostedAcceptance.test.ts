@@ -541,10 +541,18 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(workflow).toContain("timeout-minutes: 90");
     expect(workflow).toContain('CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true"');
     expect(workflow).toContain(
-      "CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted-sha }}"
+      "CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted_sha }}"
     );
+    expect(workflow).not.toContain("outputs.admitted-sha");
     expect(workflow).not.toContain("CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN");
     const dataPlaneJob = workflow.split("  hosted-acceptance:")[1] ?? "";
+    const dataPlaneJobHeader = dataPlaneJob.split("    steps:")[0] ?? "";
+    expect(dataPlaneJobHeader).not.toContain("runner.temp");
+    expect(
+      dataPlaneJob.match(
+        /PLAYWRIGHT_BROWSERS_PATH: \$\{\{ runner\.temp \}\}\/caseproof-playwright/gu
+      )
+    ).toHaveLength(2);
     expect(dataPlaneJob).not.toContain("${{ secrets.");
     expect(
       dataPlaneJob.match(/CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED:/gu)

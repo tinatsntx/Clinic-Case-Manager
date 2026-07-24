@@ -515,7 +515,10 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(workflow).not.toContain("cleanup_safe=");
     const mission =
       workflow.split("      - name: Run protected hosted synthetic mission and trusted finalizers")[1] ?? "";
-    expect(mission).not.toContain("GITHUB_OUTPUT}");
+    const cagedMission =
+      mission.split('parse_cage_output <<< "${cage_output}"')[0] ?? "";
+    expect(cagedMission).not.toContain("GITHUB_OUTPUT}");
+    expect(mission).toContain('>> "${GITHUB_OUTPUT}"');
     expect(mission).toContain("caseproof-hosted-process-cage.py");
     expect(mission).toContain("MISSION_EXIT_CODE=");
     expect(mission).toContain("parse_cage_output()");
@@ -545,7 +548,9 @@ describe("CaseProof hosted synthetic acceptance", () => {
     );
     expect(workflow).not.toContain("outputs.admitted-sha");
     expect(workflow).not.toContain("CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN");
-    const dataPlaneJob = workflow.split("  hosted-acceptance:")[1] ?? "";
+    const dataPlaneJob =
+      (workflow.split("  hosted-acceptance:")[1] ?? "")
+        .split("\n  observation-review:")[0] ?? "";
     const dataPlaneJobHeader = dataPlaneJob.split("    steps:")[0] ?? "";
     expect(dataPlaneJobHeader).not.toContain("runner.temp");
     expect(

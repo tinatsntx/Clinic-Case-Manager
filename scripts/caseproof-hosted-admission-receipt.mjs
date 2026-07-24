@@ -7,13 +7,26 @@ export const CASEPROOF_HOSTED_WORKFLOW_PREATTESTED_ENV =
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const EXPECTED_REPOSITORY = "tinatsntx/Clinic-Case-Manager";
-const EXPECTED_ENVIRONMENT = "caseproof-synthetic-staging-acceptance";
 const EXPECTED_WORKFLOW = "CaseProof Hosted Synthetic Acceptance";
 const EXPECTED_ISSUER = "https://token.actions.githubusercontent.com";
 const OPENID_CONFIGURATION_URL = `${EXPECTED_ISSUER}/.well-known/openid-configuration`;
 const EXPECTED_JWKS_URL = `${EXPECTED_ISSUER}/.well-known/jwks`;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
+const ATTESTATION_PROFILES = Object.freeze({
+  hosted_acceptance: Object.freeze({
+    audience: "caseproof-hosted-acceptance",
+    environment: "caseproof-synthetic-staging-acceptance",
+    job: "hosted-acceptance",
+    runnerEnvironment: "self-hosted"
+  }),
+  observation_review: Object.freeze({
+    audience: "caseproof-hosted-observation",
+    environment: "caseproof-synthetic-staging-observation",
+    job: "observation-review",
+    runnerEnvironment: "github-hosted"
+  })
+});
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -76,10 +89,10 @@ function parseJwt(token) {
   };
 }
 
-function claimsAreExact(claims, env, audience, nowSeconds) {
+function claimsAreExact(claims, env, audience, nowSeconds, profile) {
   const sha = trim(env.GITHUB_SHA).toLowerCase();
   const workflowRef = `${EXPECTED_REPOSITORY}/.github/workflows/caseproof-hosted-acceptance.yml@refs/heads/main`;
-  const subject = `repo:${EXPECTED_REPOSITORY}:environment:${EXPECTED_ENVIRONMENT}`;
+  const subject = `repo:${EXPECTED_REPOSITORY}:environment:${profile.environment}`;
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
   return claims.iss === EXPECTED_ISSUER &&
     audiences.length === 1 && audiences[0] === audience &&
@@ -91,8 +104,8 @@ function claimsAreExact(claims, env, audience, nowSeconds) {
     claims.ref === "refs/heads/main" &&
     claims.sha === sha &&
     claims.event_name === "workflow_dispatch" &&
-    claims.environment === EXPECTED_ENVIRONMENT &&
-    claims.runner_environment === "self-hosted" &&
+    claims.environment === profile.environment &&
+    claims.runner_environment === profile.runnerEnvironment &&
     String(claims.run_id) === trim(env.GITHUB_RUN_ID) &&
     String(claims.run_attempt) === trim(env.GITHUB_RUN_ATTEMPT) &&
     Number.isInteger(claims.iat) &&
@@ -110,7 +123,17 @@ export async function verifyCaseProofHostedWorkflowAttestation(
   options = {}
 ) {
   const env = { ...inputEnv };
-  const failures = caseProofHostedAdmissionReceiptFailures(env, options);
+  const profile = ATTESTATION_PROFILES[options.profile ?? "hosted_acceptance"];
+  if (
+    !profile ||
+    (options.expectedJob && options.expectedJob !== profile.job)
+  ) {
+    return { ok: false, failures: ["CASEPROOF_HOSTED_WORKFLOW_ATTESTATION"] };
+  }
+  const failures = caseProofHostedAdmissionReceiptFailures(env, {
+    ...options,
+    expectedJob: profile.job
+  });
   if (failures.length) return { ok: false, failures };
   try {
     if (trim(env.GITHUB_REPOSITORY) !== EXPECTED_REPOSITORY ||
@@ -127,7 +150,7 @@ export async function verifyCaseProofHostedWorkflowAttestation(
     const requestToken = trim(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
     if (!requestToken || requestToken.length > 4096) throw new Error("missing_request_token");
     const audience = [
-      "caseproof-hosted-acceptance",
+      profile.audience,
       EXPECTED_REPOSITORY,
       trim(env.GITHUB_RUN_ID),
       trim(env.GITHUB_SHA).toLowerCase()
@@ -172,7 +195,7 @@ export async function verifyCaseProofHostedWorkflowAttestation(
       jwt.signature
     );
     const nowSeconds = Math.floor((options.nowMs ?? Date.now()) / 1000);
-    if (!verified || !claimsAreExact(jwt.claims, env, audience, nowSeconds)) {
+    if (!verified || !claimsAreExact(jwt.claims, env, audience, nowSeconds, profile)) {
       throw new Error("attestation_mismatch");
     }
     return { ok: true, failures: [] };

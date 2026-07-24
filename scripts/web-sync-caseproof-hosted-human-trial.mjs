@@ -143,6 +143,9 @@ export async function buildHostedHumanTrialLauncherPlan(
   if (!trueValue(inputEnv[HOSTED_HUMAN_TRIAL_RUNTIME_ENV])) {
     failures.push(HOSTED_HUMAN_TRIAL_RUNTIME_ENV);
   }
+  if (trim(inputEnv.GITHUB_RUN_ATTEMPT) !== "1") {
+    failures.push("HOSTED_HUMAN_TRIAL_FRESH_RUN");
+  }
   const nowMs = options.nowMs ?? Date.now();
   const windowExpiresAtValue = trim(inputEnv[HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT_ENV]);
   const windowExpiresAt = Date.parse(windowExpiresAtValue);
@@ -222,6 +225,7 @@ export async function buildHostedHumanTrialLauncherPlan(
       "exact approved hosted synthetic target",
       "isolated X11-only fixed-egress runner display",
       "headed participant browser at unsubmitted manual-code join",
+      "fixed observer attestation required after durable evaluation receipt",
       "Linux subreaper cage owns every browser descendant before API cleanup",
       "no delivery, public link, PHI, production, exchange, upload, or AI behavior",
       "independent human completion remains separately observed evidence"
@@ -246,6 +250,7 @@ export function formatHostedHumanTrialLauncherPlan(plan) {
     `DECISION=${plan.ok ? "READY" : "BLOCKED"}`,
     "PROFILE=HOSTED_SYNTHETIC",
     "PARTICIPANT_START=MANUAL_CODE_PREFILLED_NOT_SUBMITTED",
+    "OBSERVER_ATTESTATION=FIXED_CHOICE_REQUIRED",
     "INDEPENDENT_HUMAN_COMPLETION=NOT_INFERRED"
   ];
   if (!plan.ok) lines.push(`REASONS=${plan.failures.join(",")}`);

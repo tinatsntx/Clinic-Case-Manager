@@ -183,6 +183,7 @@ describe("CaseProof hosted observer-assisted human-trial launcher", () => {
     });
     expect(output).toContain("DECISION=READY");
     expect(output).toContain("PARTICIPANT_START=MANUAL_CODE_PREFILLED_NOT_SUBMITTED");
+    expect(output).toContain("OBSERVER_ATTESTATION=FIXED_CHOICE_REQUIRED");
     expect(output).toContain("INDEPENDENT_HUMAN_COMPLETION=NOT_INFERRED");
     expect(output).not.toMatch(/https?:\/\/|CPTRIAL-|request-token/iu);
   });
@@ -312,6 +313,13 @@ describe("CaseProof hosted observer-assisted human-trial launcher", () => {
     expect(staleWindow.failures).toContain(
       "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT"
     );
+
+    const replayedRun = await buildHostedHumanTrialLauncherPlan(
+      ["--run"],
+      admittedEnv({ GITHUB_RUN_ATTEMPT: "2" }),
+      admittedOptions()
+    );
+    expect(replayedRun.failures).toContain("HOSTED_HUMAN_TRIAL_FRESH_RUN");
   });
 
   it("passes only display and smoke inputs to the attested browser child", async () => {
@@ -444,6 +452,28 @@ describe("CaseProof hosted observer-assisted human-trial launcher", () => {
     expect(source).toContain("CASEPROOF_HOSTED_HUMAN_TRIAL_DISPLAY_APPROVED");
     expect(source).toContain("CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED");
     expect(source).toContain("CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT");
+    expect(source).toContain("CASEPROOF_HOSTED_MISSION");
+    expect(source).toContain("caseproof-hosted-observed-trial-evidence.mjs");
+    expect(source).toContain("CASEPROOF_HOSTED_OBSERVER_ATTESTATION_CONFIRMED");
+    expect(source).toContain("CASEPROOF_HOSTED_OPERATIONS_WINDOW_EXPIRES_AT");
+    expect(source).toContain("caseproof-synthetic-staging-observation");
+    expect(source).toContain("caseproof-hosted-observation-review.mjs");
+    expect(source).toContain("observer_session_attestation");
+    expect(source).toContain("DECISION=READY_FOR_PROTECTED_OBSERVER_REVIEW");
+    expect(source).toContain("INDEPENDENT_HUMAN_IDENTITY=NOT_PROVEN");
+    const observationReview =
+      source.split("\n  observation-review:")[1] ?? "";
+    const dataPlane =
+      source.split("\n  observation-review:")[0] ?? "";
+    expect(observationReview).toContain("actions: read");
+    expect(observationReview).toContain(
+      "CASEPROOF_HOSTED_GITHUB_TOKEN: ${{ github.token }}"
+    );
+    expect(dataPlane).not.toContain("CASEPROOF_HOSTED_GITHUB_TOKEN");
+    expect(source).not.toContain("upload-artifact");
+    expect(source.indexOf("printf 'observed_run_sha=%s")).toBeGreaterThan(
+      source.indexOf("post_monitor_code=$?")
+    );
     expect(source).not.toContain("cleanup_safe=");
     expect(source).not.toContain('if [ "${code}" -eq 125 ]');
     expect(source).toContain('"${node_path}" scripts/caseproof-hosted-workflow-attestation.mjs');

@@ -10,12 +10,18 @@ const runAttempt = "1";
 const nowMs = 1_800_000_000_000;
 const nowSeconds = Math.floor(nowMs / 1000);
 const audience = `caseproof-hosted-acceptance:${repository}:${runId}:${sha}`;
+const acceptanceProfile = {
+  audience,
+  environment: "caseproof-synthetic-staging-acceptance",
+  job: "hosted-acceptance",
+  runnerEnvironment: "self-hosted"
+};
 
 function loadReceipt(): Promise<ReceiptModule> {
   return import("../../scripts/caseproof-hosted-admission-receipt.mjs") as Promise<ReceiptModule>;
 }
 
-function workflowEnv() {
+function workflowEnv(overrides: Record<string, string> = {}) {
   return {
     ACTIONS_ID_TOKEN_REQUEST_URL:
       "https://pipelines.actions.githubusercontent.com/example/_apis/distributedtask/hubs/build/plans/plan/jobs/job/idtoken?api-version=2.0",
@@ -28,11 +34,15 @@ function workflowEnv() {
     GITHUB_REPOSITORY: repository,
     GITHUB_RUN_ATTEMPT: runAttempt,
     GITHUB_RUN_ID: runId,
-    GITHUB_SHA: sha
+    GITHUB_SHA: sha,
+    ...overrides
   };
 }
 
-function signedAttestation(claimOverrides: Record<string, unknown> = {}) {
+function signedAttestation(
+  claimOverrides: Record<string, unknown> = {},
+  profile = acceptanceProfile
+) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const kid = "caseproof-test-key";
   const header = Buffer.from(JSON.stringify({ alg: "RS256", kid, typ: "JWT" })).toString(
@@ -40,8 +50,8 @@ function signedAttestation(claimOverrides: Record<string, unknown> = {}) {
   );
   const claims = Buffer.from(JSON.stringify({
     iss: "https://token.actions.githubusercontent.com",
-    aud: audience,
-    sub: `repo:${repository}:environment:caseproof-synthetic-staging-acceptance`,
+    aud: profile.audience,
+    sub: `repo:${repository}:environment:${profile.environment}`,
     repository,
     workflow: "CaseProof Hosted Synthetic Acceptance",
     workflow_ref:
@@ -50,8 +60,8 @@ function signedAttestation(claimOverrides: Record<string, unknown> = {}) {
     ref: "refs/heads/main",
     sha,
     event_name: "workflow_dispatch",
-    environment: "caseproof-synthetic-staging-acceptance",
-    runner_environment: "self-hosted",
+    environment: profile.environment,
+    runner_environment: profile.runnerEnvironment,
     run_id: runId,
     run_attempt: runAttempt,
     iat: nowSeconds - 10,
@@ -110,6 +120,46 @@ describe("CaseProof hosted workflow attestation", () => {
       failures: ["CASEPROOF_HOSTED_WORKFLOW_ATTESTATION"]
     });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("separately attests the post-run protected observation review", async () => {
+    const { verifyCaseProofHostedWorkflowAttestation } = await loadReceipt();
+    const observationProfile = {
+      audience: `caseproof-hosted-observation:${repository}:${runId}:${sha}`,
+      environment: "caseproof-synthetic-staging-observation",
+      job: "observation-review",
+      runnerEnvironment: "github-hosted"
+    };
+    const { token, jwk } = signedAttestation({}, observationProfile);
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input));
+      if (url.hostname === "pipelines.actions.githubusercontent.com") {
+        expect(url.searchParams.get("audience")).toBe(observationProfile.audience);
+        return Response.json({ value: token });
+      }
+      if (url.pathname.endsWith("openid-configuration")) {
+        return Response.json({
+          issuer: "https://token.actions.githubusercontent.com",
+          jwks_uri: "https://token.actions.githubusercontent.com/.well-known/jwks"
+        });
+      }
+      return Response.json({ keys: [jwk] });
+    });
+    const env = workflowEnv({ GITHUB_JOB: "observation-review" });
+
+    await expect(
+      verifyCaseProofHostedWorkflowAttestation(env, {
+        fetchImpl,
+        nowMs,
+        profile: "observation_review"
+      })
+    ).resolves.toEqual({ ok: true, failures: [] });
+    await expect(
+      verifyCaseProofHostedWorkflowAttestation(env, { fetchImpl, nowMs })
+    ).resolves.toEqual({
+      ok: false,
+      failures: ["CASEPROOF_HOSTED_ADMISSION_RECEIPT_CONTEXT"]
+    });
   });
 
   it("accepts only a secret-free preattested mission marker inside the cage", async () => {

@@ -21,6 +21,24 @@ const LOCAL_HUMAN_TRIAL_PARENT_PID_ENV = "CASEPROOF_LOCAL_TRIAL_PARENT_PID";
 const LOCAL_HUMAN_TRIAL_NONCE_PATTERN = /^[a-f0-9]{64}$/u;
 const EXACT_RUNTIME_POSTURE_DETAIL =
   "Synthetic-only; OIDC/MFA verified. Sending closed; uploads closed; AI closed; production closed. Workspace reset available.";
+export const OBSERVED_TRIAL_ATTESTATION_ITEMS = Object.freeze([
+  Object.freeze({
+    id: "external-unfamiliar-participant",
+    label: "The participant was external to the CaseProof build team and unfamiliar with this trial."
+  }),
+  Object.freeze({
+    id: "participant-controlled-browser",
+    label: "The participant controlled the visible browser from Join workspace through Evaluation recorded."
+  }),
+  Object.freeze({
+    id: "visible-guidance-only",
+    label: "The participant used the visible in-app guidance without private workflow coaching."
+  }),
+  Object.freeze({
+    id: "synthetic-no-phi",
+    label: "The session used synthetic data only and no PHI or real patient identifier was entered."
+  })
+]);
 const PROHIBITED_DEBUG_ENV_KEYS = Object.freeze([
   "DEBUG",
   "DEBUG_COLORS",
@@ -105,6 +123,65 @@ export const LOCAL_HUMAN_TRIAL_PARTICIPANT_MUTATION_CONTRACT = Object.freeze({
 });
 
 export const LOCAL_HUMAN_TRIAL_BACKEND_READ_CONTRACT = BACKEND_READ_PATH_LIST;
+
+export function buildObservedTrialAttestationHtml() {
+  const items = OBSERVED_TRIAL_ATTESTATION_ITEMS.map(
+    ({ id, label }) =>
+      `<label class="attestation-item"><input type="checkbox" name="${id}" required><span>${label}</span></label>`
+  ).join("");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CaseProof observer confirmation</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f2f5f7; color: #172026; font-family: Arial, sans-serif; }
+    main { width: min(680px, 100%); background: #ffffff; border: 1px solid #cbd5dc; border-top: 5px solid #087f5b; border-radius: 8px; padding: 28px; box-shadow: 0 12px 30px rgba(23, 32, 38, 0.12); }
+    .kicker { margin: 0 0 8px; color: #087f5b; font-size: 14px; font-weight: 700; text-transform: uppercase; }
+    h1 { margin: 0 0 10px; font-size: 28px; line-height: 1.2; }
+    .intro, .boundary { color: #46545d; line-height: 1.5; }
+    form { display: grid; gap: 12px; margin-top: 22px; }
+    .attestation-item { display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start; padding: 14px; border: 1px solid #d7e0e5; border-radius: 6px; background: #f8fafb; line-height: 1.4; }
+    input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: #087f5b; }
+    button { min-height: 44px; margin-top: 6px; border: 0; border-radius: 6px; background: #087f5b; color: #ffffff; font-size: 16px; font-weight: 700; cursor: pointer; }
+    button:disabled { background: #9aa7af; cursor: not-allowed; }
+    #status { min-height: 24px; margin: 0; color: #087f5b; font-weight: 700; }
+    .boundary { margin: 18px 0 0; padding-top: 16px; border-top: 1px solid #d7e0e5; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="kicker">Observed synthetic trial</p>
+    <h1>Observer confirmation</h1>
+    <p class="intro">The designated observer, not the trial participant, must complete this fixed checklist after the participant reaches Evaluation recorded.</p>
+    <form id="observer-attestation">
+      ${items}
+      <button type="submit" disabled>Confirm observed trial</button>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
+    <p class="boundary">Do not enter names, contact details, screenshots, case information, or free-text feedback. This confirms observation only; it does not prove identity or approve production.</p>
+  </main>
+  <script>
+    const form = document.getElementById("observer-attestation");
+    const boxes = Array.from(form.querySelectorAll('input[type="checkbox"]'));
+    const button = form.querySelector("button");
+    const status = document.getElementById("status");
+    const update = () => { button.disabled = !boxes.every((box) => box.checked); };
+    boxes.forEach((box) => box.addEventListener("change", update));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!boxes.every((box) => box.checked)) return;
+      boxes.forEach((box) => { box.disabled = true; });
+      button.disabled = true;
+      status.textContent = "Observation confirmed. The protected workflow will verify cleanup and monitoring.";
+      document.body.dataset.caseproofObserverAttestation = "confirmed";
+    });
+  </script>
+</body>
+</html>`;
+}
 
 export function hasValidLocalHumanTrialParent(
   inputEnv = process.env,
@@ -526,6 +603,32 @@ function pageCloseResult(page) {
   });
 }
 
+export async function collectObservedTrialAttestation(context, options = {}) {
+  let page;
+  try {
+    page = await context.newPage();
+    page.setDefaultTimeout(options.timeoutMs ?? SESSION_TIMEOUT_MS);
+    await page.setContent(buildObservedTrialAttestationHtml(), {
+      waitUntil: "domcontentloaded"
+    });
+    await page.bringToFront();
+    await page.waitForFunction(
+      () => document.body.dataset.caseproofObserverAttestation === "confirmed",
+      undefined,
+      { timeout: options.timeoutMs ?? SESSION_TIMEOUT_MS }
+    );
+    await page.close();
+    return true;
+  } catch {
+    try {
+      await page?.close();
+    } catch {
+      // The enclosing browser shutdown remains the final process-tree check.
+    }
+    return false;
+  }
+}
+
 async function waitForParticipantCompletion(page) {
   const recorded = page
     .getByRole("region", { name: "CaseProof trial readout section", exact: true })
@@ -560,8 +663,14 @@ export async function runObserverAssistedHumanTrialBrowser(
   const participantLaunchOptions = options.participantLaunchOptions ?? {
     headless: plan.headless
   };
+  const observerLaunchOptions =
+    options.observerLaunchOptions ?? participantLaunchOptions;
   const preserveCompletedWorkspace = options.preserveCompletedWorkspace ?? true;
   const deferOwnerCleanup = options.deferOwnerCleanup ?? false;
+  const requireObservedTrialAttestation =
+    options.requireObservedTrialAttestation ?? false;
+  const collectObserverAttestation =
+    options.collectObservedTrialAttestation ?? collectObservedTrialAttestation;
 
   const stage = { value: "owner_browser_launch" };
   let ownerBrowser;
@@ -569,6 +678,7 @@ export async function runObserverAssistedHumanTrialBrowser(
   let ownerGuard;
   let participantBrowser;
   let participantGuard;
+  let observerBrowser;
   let workspacePrepared = false;
   let workspacePreserved = false;
   let cleanupVerified = false;
@@ -697,18 +807,49 @@ export async function runObserverAssistedHumanTrialBrowser(
         } else if (outcome !== "completed") {
           result = safeResult(false, outcome, [], ["participant_terminal_readout_not_observed"]);
         } else {
-          workspacePreserved = preserveCompletedWorkspace;
-          process.stdout.write(
-            "PASS: The participant browser reached a durable synthetic evaluation receipt.\n"
-          );
-          process.stdout.write(
-            "- Independent human completion remains not proven and must be observed separately.\n"
-          );
-          await Promise.race([
-            pageCloseResult(participantPage),
-            new Promise((resolveGrace) => setTimeout(resolveGrace, READOUT_GRACE_MS))
-          ]);
-          result = safeResult(true, "completed", plan.checks);
+          stage.value = "observer_attestation";
+          let observationConfirmed = !requireObservedTrialAttestation;
+          if (requireObservedTrialAttestation) {
+            stage.value = "observer_browser_launch";
+            observerBrowser = await browserType.launch(observerLaunchOptions);
+            const observerContext = await observerBrowser.newContext({
+              viewport: { width: 720, height: 820 },
+              colorScheme: "light",
+              reducedMotion: "reduce",
+              serviceWorkers: "block"
+            });
+            await observerContext.route("**/*", (route) =>
+              route.abort("blockedbyclient")
+            );
+            stage.value = "observer_attestation";
+            observationConfirmed = await collectObserverAttestation(
+              observerContext
+            );
+          }
+          if (!observationConfirmed) {
+            result = safeResult(false, "blocked", [], [
+              "observer_attestation_not_confirmed"
+            ]);
+          } else {
+            workspacePreserved = preserveCompletedWorkspace;
+            process.stdout.write(
+              "PASS: The participant browser reached a durable synthetic evaluation receipt.\n"
+            );
+            process.stdout.write(
+              requireObservedTrialAttestation
+                ? "- Fixed observer conditions were confirmed; independent identity remains not proven.\n"
+                : "- Independent human completion remains not proven and must be observed separately.\n"
+            );
+            await Promise.race([
+              pageCloseResult(participantPage),
+              new Promise((resolveGrace) => setTimeout(resolveGrace, READOUT_GRACE_MS))
+            ]);
+            result = safeResult(
+              true,
+              requireObservedTrialAttestation ? "observed_completed" : "completed",
+              plan.checks
+            );
+          }
         }
       }
     }
@@ -720,6 +861,12 @@ export async function runObserverAssistedHumanTrialBrowser(
       await participantBrowser?.close();
     } catch {
       participantCloseVerified = false;
+    }
+    let observerCloseVerified = true;
+    try {
+      await observerBrowser?.close();
+    } catch {
+      observerCloseVerified = false;
     }
     const cleanupSucceeded = participantCloseVerified
       ? deferOwnerCleanup
@@ -738,11 +885,18 @@ export async function runObserverAssistedHumanTrialBrowser(
       ownerCloseVerified = false;
     }
     const guardsClean = requestGuardsClean(ownerGuard, participantGuard);
-    if (!participantCloseVerified || !cleanupSucceeded || !ownerCloseVerified || !guardsClean) {
+    if (
+      !participantCloseVerified ||
+      !observerCloseVerified ||
+      !cleanupSucceeded ||
+      !ownerCloseVerified ||
+      !guardsClean
+    ) {
       result = safeResult(false, "failed", [], [
         ...new Set([
-          ...result.failures,
-          ...(participantCloseVerified ? [] : ["participant_browser_close_unverified"]),
+            ...result.failures,
+            ...(participantCloseVerified ? [] : ["participant_browser_close_unverified"]),
+            ...(observerCloseVerified ? [] : ["observer_browser_close_unverified"]),
           ...(cleanupSucceeded ? [] : ["owner_workspace_cleanup_unverified"]),
           ...(ownerCloseVerified ? [] : ["owner_browser_close_unverified"]),
           ...(guardsClean ? [] : ["request_guard_cleanup_unverified"])

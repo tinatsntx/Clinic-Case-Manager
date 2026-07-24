@@ -63,6 +63,11 @@ jobs:
   hosted-acceptance:
     needs: admission
     if: github.ref == 'refs/heads/main' && needs.admission.result == 'success'
+    outputs:
+      observed_run_sha: ${{ steps.mission.outputs.observed_run_sha }}
+      observed_receipt_sha: ${{ steps.mission.outputs.observed_receipt_sha }}
+      observed_operations_sha: ${{ steps.mission.outputs.observed_operations_sha }}
+      observer_session_attestation: ${{ steps.mission.outputs.observer_session_attestation }}
     permissions:
       contents: read
       id-token: write
@@ -95,6 +100,7 @@ jobs:
         run: npx playwright install chromium
 
       - name: Run protected hosted synthetic mission and trusted finalizers
+        id: mission
         timeout-minutes: 90
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/caseproof-playwright
@@ -103,6 +109,8 @@ jobs:
           CASEPROOF_HOSTED_HUMAN_TRIAL_DISPLAY_APPROVED: ${{ vars.CASEPROOF_HOSTED_HUMAN_TRIAL_DISPLAY_APPROVED }}
           CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: ${{ vars.CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED }}
           CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: ${{ vars.CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT }}
+          CASEPROOF_HOSTED_OPERATIONS_WINDOW_EXPIRES_AT: ${{ vars.CASEPROOF_HOSTED_OPERATIONS_WINDOW_EXPIRES_AT }}
+          CASEPROOF_HOSTED_MISSION: ${{ inputs.mission }}
           CASEPROOF_SYNTHETIC_STAGING_PROFILE: hosted_synthetic
           CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
           CASEPROOF_SYNTHETIC_STAGING_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
@@ -147,6 +155,40 @@ jobs:
             esac
             PARSED_MISSION_CODE="${code}"
           }
+          parse_observed_evidence() {
+            local line1 line2 line3 line4 line5 extra run_sha receipt_sha operations_sha
+            IFS= read -r line1 || return 125
+            IFS= read -r line2 || return 125
+            IFS= read -r line3 || return 125
+            IFS= read -r line4 || return 125
+            IFS= read -r line5 || return 125
+            if IFS= read -r extra; then
+              return 125
+            fi
+            [ "${line1}" = "CASEPROOF_HOSTED_OBSERVED_TRIAL_EVIDENCE" ] || return 125
+            [ "${line2}" = "DECISION=READY" ] || return 125
+            case "${line3}" in
+              RUN_SHA256=*) run_sha="${line3#RUN_SHA256=}" ;;
+              *) return 125 ;;
+            esac
+            case "${line4}" in
+              RECEIPT_SHA256=*) receipt_sha="${line4#RECEIPT_SHA256=}" ;;
+              *) return 125 ;;
+            esac
+            case "${line5}" in
+              OPERATIONS_SHA256=*) operations_sha="${line5#OPERATIONS_SHA256=}" ;;
+              *) return 125 ;;
+            esac
+            case "${run_sha}${receipt_sha}${operations_sha}" in
+              *[!a-f0-9]*) return 125 ;;
+            esac
+            [ "${#run_sha}" -eq 64 ] || return 125
+            [ "${#receipt_sha}" -eq 64 ] || return 125
+            [ "${#operations_sha}" -eq 64 ] || return 125
+            PARSED_RUN_SHA="${run_sha}"
+            PARSED_RECEIPT_SHA="${receipt_sha}"
+            PARSED_OPERATIONS_SHA="${operations_sha}"
+          }
           "${node_path}" scripts/caseproof-hosted-workflow-attestation.mjs
           attestation_code=$?
           if [ "${attestation_code}" -ne 0 ]; then
@@ -171,6 +213,14 @@ jobs:
           parse_cage_output <<< "${cage_output}" || exit 125
           mission_code="${PARSED_MISSION_CODE}"
           unset CASEPROOF_HOSTED_WORKFLOW_PREATTESTED
+          observed_evidence_output=""
+          observed_evidence_code=0
+          if [ "${{ inputs.mission }}" = "observer_assisted_human_trial" ] && [ "${mission_code}" -eq 0 ]; then
+            export CASEPROOF_HOSTED_OBSERVER_ATTESTATION_CONFIRMED="true"
+            observed_evidence_output="$("${node_path}" scripts/caseproof-hosted-observed-trial-evidence.mjs)"
+            observed_evidence_code=$?
+            unset CASEPROOF_HOSTED_OBSERVER_ATTESTATION_CONFIRMED
+          fi
           "${node_path}" scripts/web-sync-caseproof-hosted-cleanup.mjs
           cleanup_code=$?
           "${node_path}" scripts/web-sync-caseproof-runtime-monitor.mjs
@@ -181,4 +231,59 @@ jobs:
           if [ "${post_monitor_code}" -ne 0 ]; then
             exit "${post_monitor_code}"
           fi
+          if [ "${mission_code}" -ne 0 ]; then
+            exit "${mission_code}"
+          fi
+          if [ "${{ inputs.mission }}" = "observer_assisted_human_trial" ]; then
+            if [ "${observed_evidence_code}" -ne 0 ]; then
+              exit "${observed_evidence_code}"
+            fi
+            parse_observed_evidence <<< "${observed_evidence_output}" || exit 125
+            {
+              printf 'observed_run_sha=%s\n' "${PARSED_RUN_SHA}"
+              printf 'observed_receipt_sha=%s\n' "${PARSED_RECEIPT_SHA}"
+              printf 'observed_operations_sha=%s\n' "${PARSED_OPERATIONS_SHA}"
+              printf 'observer_session_attestation=%s\n' "fixed_choice_confirmed"
+            } >> "${GITHUB_OUTPUT}"
+            printf '%s\n' \
+              "CASEPROOF_HOSTED_OBSERVED_TRIAL_EVIDENCE" \
+              "DECISION=READY_FOR_PROTECTED_OBSERVER_REVIEW" \
+              "CLEANUP=PASS" \
+              "POST_MONITOR=PASS" \
+              "INDEPENDENT_HUMAN_IDENTITY=NOT_PROVEN"
+          fi
           exit "${mission_code}"
+
+  observation-review:
+    name: Review external participant, browser control, visible guidance, and synthetic-only use
+    needs: [admission, hosted-acceptance]
+    if: inputs.mission == 'observer_assisted_human_trial' && needs.hosted-acceptance.result == 'success'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    environment: caseproof-synthetic-staging-observation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        timeout-minutes: 5
+        with:
+          node-version: "20"
+
+      - name: Attest the protected post-run observer review
+        timeout-minutes: 5
+        env:
+          CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted_sha }}
+          CASEPROOF_HOSTED_MISSION: ${{ inputs.mission }}
+          CASEPROOF_HOSTED_OBSERVER_SESSION_ATTESTATION: ${{ needs.hosted-acceptance.outputs.observer_session_attestation }}
+          CASEPROOF_HOSTED_OBSERVED_RUN_SHA256: ${{ needs.hosted-acceptance.outputs.observed_run_sha }}
+          CASEPROOF_HOSTED_OBSERVED_RECEIPT_SHA256: ${{ needs.hosted-acceptance.outputs.observed_receipt_sha }}
+          CASEPROOF_HOSTED_OBSERVED_OPERATIONS_SHA256: ${{ needs.hosted-acceptance.outputs.observed_operations_sha }}
+          CASEPROOF_HOSTED_GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/caseproof-hosted-observation-review.mjs

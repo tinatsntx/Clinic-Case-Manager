@@ -9,7 +9,16 @@ import {
   loadApprovedCaseProofTargets
 } from "../../scripts/caseproof-hosted-synthetic-target.mjs";
 import { buildCaseProofBrowserSmokePlan } from "./caseproof-synthetic-staging-browser-smoke.mjs";
-import { runObserverAssistedHumanTrialBrowser } from "./caseproof-local-human-trial.mjs";
+import {
+  buildObservedTrialAttestationHtml,
+  collectObservedTrialAttestation,
+  runObserverAssistedHumanTrialBrowser
+} from "./caseproof-local-human-trial.mjs";
+
+export {
+  buildObservedTrialAttestationHtml,
+  collectObservedTrialAttestation
+};
 
 const currentFile = fileURLToPath(import.meta.url);
 const HOSTED_HUMAN_TRIAL_LOCK_PATH = resolve(
@@ -32,13 +41,14 @@ const PROHIBITED_DEBUG_ENV_KEYS = Object.freeze([
 ]);
 
 export const HOSTED_HUMAN_TRIAL_CONTRACT = Object.freeze({
-  contractVersion: 1,
+  contractVersion: 2,
   sessionMode: "observer_assisted_hosted_synthetic_trial",
   dataBoundary: "synthetic_only",
   participantStart: "manual_code_prefilled_not_submitted",
   guidanceSource: "visible_in_app_only",
   runnerPosture: "approved_fixed_egress_interactive_workstation",
   externalDelivery: "none",
+  observerAttestation: "fixed_choice_required_after_evaluation_receipt",
   independentHumanCompletion: false
 });
 
@@ -131,6 +141,7 @@ export function buildHostedHumanTrialBrowserPlan(
       "synthetic session lifetime exceeds the evaluator window",
       "manual claim code prefilled without submission, delivery, URL, storage, or log exposure",
       "participant retains control of the visible invite-to-readout journey",
+      "fixed observer attestation follows the durable evaluation receipt",
       "bounded hosted cleanup remains separately required",
       "independent human completion remains not proven by automation"
     ]
@@ -175,12 +186,16 @@ export async function runHostedHumanTrialBrowser(
       "--ozone-platform=x11",
       `--host-resolver-rules=${resolverRules}`
     ];
-    return runObserverAssistedHumanTrialBrowser(plan, browserType, {
+    const runObserver =
+      options.runObserverAssistedHumanTrialBrowser ??
+      runObserverAssistedHumanTrialBrowser;
+    return runObserver(plan, browserType, {
       failurePrefix: "hosted",
       ownerLaunchOptions: { headless: true, args: browserArgs },
       participantLaunchOptions: { headless: plan.headless, args: browserArgs },
       preserveCompletedWorkspace: true,
-      deferOwnerCleanup: true
+      deferOwnerCleanup: true,
+      requireObservedTrialAttestation: true
     });
   } catch {
     return safeResult(false, "blocked", [], ["HOSTED_HUMAN_TRIAL_DNS_PINNING"]);

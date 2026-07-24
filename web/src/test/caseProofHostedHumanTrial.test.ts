@@ -22,6 +22,11 @@ type BrowserModule = {
     options?: Record<string, unknown>
   ) => Promise<any>;
   formatHostedHumanTrialBrowserResult: (result: any) => string;
+  buildObservedTrialAttestationHtml: () => string;
+  collectObservedTrialAttestation: (
+    context: { newPage: () => Promise<any> },
+    options?: Record<string, unknown>
+  ) => Promise<boolean>;
 };
 
 const environmentLabel = "caseproof-synthetic-staging-beta";
@@ -62,15 +67,61 @@ describe("CaseProof hosted observer-assisted human-trial browser", () => {
     const { HOSTED_HUMAN_TRIAL_CONTRACT } = await loadBrowser();
 
     expect(HOSTED_HUMAN_TRIAL_CONTRACT).toEqual({
-      contractVersion: 1,
+      contractVersion: 2,
       sessionMode: "observer_assisted_hosted_synthetic_trial",
       dataBoundary: "synthetic_only",
       participantStart: "manual_code_prefilled_not_submitted",
       guidanceSource: "visible_in_app_only",
       runnerPosture: "approved_fixed_egress_interactive_workstation",
       externalDelivery: "none",
+      observerAttestation: "fixed_choice_required_after_evaluation_receipt",
       independentHumanCompletion: false
     });
+  });
+
+  it("renders and requires a fixed, free-text-free observer confirmation", async () => {
+    const {
+      buildObservedTrialAttestationHtml,
+      collectObservedTrialAttestation
+    } = await loadBrowser();
+    const html = buildObservedTrialAttestationHtml();
+    expect(html.match(/<input type="checkbox"/gu)).toHaveLength(4);
+    expect(html).toContain("Confirm observed trial");
+    expect(html).toContain("no PHI or real patient identifier");
+    expect(html).not.toMatch(/<textarea|type="text"|https?:\/\//iu);
+
+    const confirmedPage = {
+      setDefaultTimeout: vi.fn(),
+      setContent: vi.fn(async () => undefined),
+      bringToFront: vi.fn(async () => undefined),
+      waitForFunction: vi.fn(async () => undefined),
+      close: vi.fn(async () => undefined)
+    };
+    await expect(
+      collectObservedTrialAttestation(
+        { newPage: vi.fn(async () => confirmedPage) },
+        { timeoutMs: 100 }
+      )
+    ).resolves.toBe(true);
+    expect(confirmedPage.setContent).toHaveBeenCalledWith(
+      expect.stringContaining("caseproofObserverAttestation"),
+      { waitUntil: "domcontentloaded" }
+    );
+
+    const rejectedPage = {
+      ...confirmedPage,
+      waitForFunction: vi.fn(async () => {
+        throw new Error("closed");
+      }),
+      close: vi.fn(async () => undefined)
+    };
+    await expect(
+      collectObservedTrialAttestation(
+        { newPage: vi.fn(async () => rejectedPage) },
+        { timeoutMs: 100 }
+      )
+    ).resolves.toBe(false);
+    expect(rejectedPage.close).toHaveBeenCalled();
   });
 
   it("accepts only the exact hosted target, modes, parent, and quiet browser posture", async () => {
@@ -177,6 +228,43 @@ describe("CaseProof hosted observer-assisted human-trial browser", () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
+  it("wires the admitted hosted journey to the required observer attestation", async () => {
+    const { runHostedHumanTrialBrowser } = await loadBrowser();
+    const runObserver = vi.fn(
+      async (_plan: unknown, _browserType: unknown, _options: unknown) => ({
+        ok: true,
+        status: "observed_completed",
+        checks: [],
+        failures: []
+      })
+    );
+
+    await expect(
+      runHostedHumanTrialBrowser(
+        safeEnv(),
+        ["--run"],
+        { launch: vi.fn() } as any,
+        {
+          approvedTargets: approvedTargets(),
+          verifyParent: () => true,
+          resolver: {
+            lookupImpl: async () => [{ address: "1.1.1.1", family: 4 }]
+          },
+          runObserverAssistedHumanTrialBrowser: runObserver
+        }
+      )
+    ).resolves.toMatchObject({
+      ok: true,
+      status: "observed_completed"
+    });
+    expect(runObserver).toHaveBeenCalledOnce();
+    expect(runObserver.mock.calls[0]?.[2]).toMatchObject({
+      preserveCompletedWorkspace: true,
+      deferOwnerCleanup: true,
+      requireObservedTrialAttestation: true
+    });
+  });
+
   it("keeps the headed handoff UI-driven, target-pinned, and artifact-free", () => {
     const hostedSource = readFileSync(
       resolve(process.cwd(), "scripts/caseproof-hosted-human-trial.mjs"),
@@ -190,6 +278,7 @@ describe("CaseProof hosted observer-assisted human-trial browser", () => {
     expect(hostedSource).toContain("buildPinnedChromiumHostResolverRules");
     expect(hostedSource).toContain('"--no-proxy-server"');
     expect(hostedSource).toContain("deferOwnerCleanup: true");
+    expect(hostedSource).toContain("requireObservedTrialAttestation: true");
     expect(hostedSource).not.toContain("--cleanup-owner-workspace");
     expect(hostedSource).not.toContain("finalizeLocalTrialOwnerWorkspace");
     expect(hostedSource).not.toContain("cleanupOwnerWorkspace");
@@ -200,6 +289,13 @@ describe("CaseProof hosted observer-assisted human-trial browser", () => {
     expect(hostedSource).toContain("headless: plan.headless");
     expect(sharedSource).toContain("manual claim code prefilled without submission");
     expect(sharedSource).toContain("participant_request_guard_blocked");
+    expect(sharedSource).toContain("observer_attestation_not_confirmed");
+    expect(sharedSource).toContain(
+      "observerBrowser = await browserType.launch(observerLaunchOptions)"
+    );
+    expect(sharedSource).not.toContain(
+      "collectObserverAttestation(participantContext)"
+    );
     expect(`${hostedSource}\n${sharedSource}`).not.toMatch(
       /\.screenshot\s*\(|\.tracing\b|recordVideo|page\.request|context\.request/iu
     );

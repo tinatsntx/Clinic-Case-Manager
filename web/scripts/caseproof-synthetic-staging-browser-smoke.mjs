@@ -525,14 +525,14 @@ async function runNavigationOnlyAction(
       new URL(expectedPathname, before.url).href,
       `${assertionLabel} did not navigate to the expected route.`
     );
-    assert.deepEqual(after.localStorage, before.localStorage, `${assertionLabel} changed local storage.`);
-    assert.deepEqual(after.sessionStorage, before.sessionStorage, `${assertionLabel} changed session storage.`);
-  } else if (allowedSessionStorageKey === null) {
-    assert.deepEqual(after, before, `${assertionLabel} changed URL, history, or browser storage.`);
   } else {
     assert.equal(after.url, before.url, `${assertionLabel} changed URL.`);
     assert.deepEqual(after.historyState, before.historyState, `${assertionLabel} changed browser history.`);
-    assert.deepEqual(after.localStorage, before.localStorage, `${assertionLabel} changed local storage.`);
+  }
+  assert.deepEqual(after.localStorage, before.localStorage, `${assertionLabel} changed local storage.`);
+  if (allowedSessionStorageKey === null) {
+    assert.deepEqual(after.sessionStorage, before.sessionStorage, `${assertionLabel} changed session storage.`);
+  } else {
     assert.deepEqual(
       Object.fromEntries(
         Object.entries(after.sessionStorage).filter(([key]) => key !== allowedSessionStorageKey)
@@ -679,7 +679,8 @@ async function recordAllSyntheticManualHandoffRehearsals(
         page,
         trialEntry.getByRole("button", { name: `Prepare ${packetLabel} rehearsal`, exact: true }),
         terminalReadout,
-        `${packetLabel} handoff rehearsal continuation`
+        `${packetLabel} handoff rehearsal continuation`,
+        { expectedPathname: "/caseproof/trial" }
       );
       await waitForVisible(rehearsal);
       await waitForVisible(
@@ -881,7 +882,10 @@ async function runSelfGuidedEvaluation(
         primaryContinuation,
         page.getByRole("region", { name: "CaseProof trial readout section", exact: true }),
         `Primary saved-recovery continuation ${viewportLabel}`,
-        { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+        {
+          allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
+          expectedPathname: "/caseproof/reference"
+        }
       );
     }
     const continuation = launchFromWorklist
@@ -912,7 +916,8 @@ async function runSelfGuidedEvaluation(
         page,
         trialEntry.getByRole("button", { name: `Continue ${activeStepLabel}`, exact: true }),
         activeTarget,
-        `Resume ${activeStepLabel} ${viewportLabel}`
+        `Resume ${activeStepLabel} ${viewportLabel}`,
+        { expectedPathname: "/caseproof/trial" }
       );
       stage.value = `self-guided evaluation step ${step} continuation surface ${viewportLabel}`;
       const stepContinuation = page.getByRole("region", { name: continuationLabel, exact: true });
@@ -1061,7 +1066,8 @@ async function runSelfGuidedEvaluation(
       page,
       reloadedTrialEntry.getByRole("button", { name: "Open Trial Readout", exact: true }),
       reloadedReadout,
-      `Open completed Trial Readout ${viewportLabel}`
+      `Open completed Trial Readout ${viewportLabel}`,
+      { expectedPathname: "/caseproof/trial" }
     );
     await waitForVisible(
       reloadedReadout.getByText(
@@ -1083,12 +1089,18 @@ async function runSelfGuidedEvaluation(
     [SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION],
     `Operator self-guided evaluation did not issue exactly one durable receipt mutation ${viewportLabel}.`
   );
-  assert.equal(page.url(), locationBeforeRun, "Self-guided evaluation changed the browser URL.");
-  assert.deepEqual(
-    await page.evaluate(() => window.history.state),
-    historyStateBeforeRun,
-    "Self-guided evaluation changed browser history."
+  assert.equal(
+    page.url(),
+    new URL("/caseproof/trial", locationBeforeRun).href,
+    "Self-guided evaluation did not finish on the trial route."
   );
+  if (locationBeforeRun.endsWith("/caseproof/trial")) {
+    assert.deepEqual(
+      await page.evaluate(() => window.history.state),
+      historyStateBeforeRun,
+      "Self-guided evaluation changed browser history without changing routes."
+    );
+  }
   const evaluationSessionStorage = (storage) =>
     Object.fromEntries(
       Object.entries(storage).filter(
@@ -1575,7 +1587,8 @@ async function runOperatorJourney(page, stage) {
       page,
       continueOnboarding,
       gettingStarted,
-      "Continue onboarding"
+      "Continue onboarding",
+      { expectedPathname: "/caseproof/trial" }
     );
     await waitForVisible(gettingStarted.getByRole("heading", { name: "Getting Started", exact: true }));
     await waitForVisible(
@@ -1965,7 +1978,8 @@ async function runOperatorJourney(page, stage) {
       page,
       reportBackContinuation,
       reportBack,
-      "Report-back continuation"
+      "Report-back continuation",
+      { expectedPathname: "/caseproof/trial" }
     );
     stage.value = "runtime continuation content at fixed-choice trial report-back";
     try {
@@ -2096,7 +2110,10 @@ async function runOperatorJourney(page, stage) {
       }),
       workflowTarget,
       "Review saved workflow follow-up",
-      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+      {
+        allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
+        expectedPathname: "/caseproof/reference"
+      }
     );
     const workflowRecovery = page.getByRole("region", {
       name: "Resolve saved trial follow-up",
@@ -2151,7 +2168,10 @@ async function runOperatorJourney(page, stage) {
       followUpWorklist.getByRole("button", { name: "Review packet evidence", exact: true }),
       packetEvidenceTarget,
       "Review packet evidence follow-up at 390px",
-      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+      {
+        allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
+        expectedPathname: "/caseproof/reference"
+      }
     );
     await waitForVisible(
       page.getByRole("region", { name: "Resolve saved trial follow-up", exact: true })
@@ -2178,7 +2198,10 @@ async function runOperatorJourney(page, stage) {
       followUpWorklist.getByRole("button", { name: "Review route and owner posture", exact: true }),
       restoredRouteTarget,
       "Review non-first route follow-up before reload",
-      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+      {
+        allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
+        expectedPathname: "/caseproof/reference"
+      }
     );
     await waitForVisible(
       page
@@ -2232,7 +2255,10 @@ async function runOperatorJourney(page, stage) {
       restoredRouteContinuation,
       restoredRouteTarget,
       "Continue restored non-first route follow-up after reload",
-      { allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY }
+      {
+        allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
+        expectedPathname: "/caseproof/reference"
+      }
     );
     const recoveryMarkerAfterReload = await page.evaluate((storageKey) => {
       const serialized = window.sessionStorage.getItem(storageKey);
@@ -3150,7 +3176,8 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     page,
     trialEntry.getByRole("button", { name: "Continue packet review", exact: true }),
     firstCheckpointHeading,
-    "Participant continue packet review"
+    "Participant continue packet review",
+    { expectedPathname: "/caseproof/trial" }
   );
 
   const participantReviewMutationPathByPacket = {};
@@ -3226,7 +3253,8 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     page,
     trialEntry.getByRole("button", { name: /^(?:Continue report-back|Review report-back status)$/u }),
     reportBack,
-    "Participant report-back continuation"
+    "Participant report-back continuation",
+    { expectedPathname: "/caseproof/trial" }
   );
   stage.value = "participant sees empty report-back at 320px";
   await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
@@ -3598,7 +3626,8 @@ async function runViewerJourney(page, stage) {
     page,
     viewerFollowUpWorklist.getByRole("button", { name: "Open Trial Readout", exact: true }),
     viewerTrialReadout,
-    "Viewer recorded evaluation readout navigation"
+    "Viewer recorded evaluation readout navigation",
+    { expectedPathname: "/caseproof/trial" }
   );
   await waitForVisible(viewerTrialReadout.getByText("Evaluation recorded", { exact: true }));
   await waitForVisible(

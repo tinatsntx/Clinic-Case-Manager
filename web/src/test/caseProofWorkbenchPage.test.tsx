@@ -538,7 +538,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       )
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "Prepared synthetic workspace entry preview" })
+      await screen.findByRole("region", { name: "Prepared synthetic workspace entry preview" })
     ).toBeInTheDocument();
     expect(
       within(trialEntry).getByRole("heading", { name: "Continue Getting Started" })

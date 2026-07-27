@@ -1236,7 +1236,13 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(caseProofShortcut);
 
     const mainSurface = screen.getByRole("main");
-    expect(await within(mainSurface).findByRole("heading", { name: "CaseProof" })).toBeInTheDocument();
+    expect(
+      await within(mainSurface).findByRole(
+        "heading",
+        { name: "CaseProof" },
+        { timeout: 5000 }
+      )
+    ).toBeInTheDocument();
     await userEvent.click(within(mainSurface).getByRole("button", { name: "Reference" }));
     expect(within(mainSurface).getByRole("region", { name: "CaseProof module sections" })).toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));

@@ -1590,7 +1590,7 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(caseSummaries.getByText("3 isolated summaries", { exact: true }));
     stage.value = "operator actor-scoped packet inbox";
     const scopedInbox = page.getByLabel("Synthetic demo packet inbox", { exact: true });
-    await waitForVisible(scopedInbox.getByText("Actor-scoped workspace", { exact: true }));
+    await waitForVisible(scopedInbox.getByText("Current workspace", { exact: true }));
     await waitForVisible(scopedInbox.getByText("Demo crown readiness review", { exact: true }));
     await waitForVisible(scopedInbox.getByText("Demo bridge route review", { exact: true }));
     await waitForVisible(scopedInbox.getByText("Completed demo reference", { exact: true }));
@@ -1674,7 +1674,7 @@ async function runOperatorJourney(page, stage) {
       { exact: true }
     ));
     const reloadedScopedInbox = page.getByLabel("Synthetic demo packet inbox", { exact: true });
-    await waitForVisible(reloadedScopedInbox.getByText("Actor-scoped workspace", { exact: true }));
+    await waitForVisible(reloadedScopedInbox.getByText("Current workspace", { exact: true }));
     await waitForVisible(reloadedScopedInbox.getByText("Demo crown readiness review", { exact: true }));
     await waitForVisible(reloadedScopedInbox.getByText("Demo bridge route review", { exact: true }));
     await waitForVisible(reloadedScopedInbox.getByText("Completed demo reference", { exact: true }));
@@ -2616,7 +2616,7 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     const caseSummaries = page.getByRole("region", { name: "Workspace case summaries", exact: true });
     await waitForVisible(caseSummaries.getByText("3 isolated summaries", { exact: true }));
     const inbox = page.getByLabel("Synthetic demo packet inbox", { exact: true });
-    await waitForVisible(inbox.getByText("Actor-scoped workspace", { exact: true }));
+    await waitForVisible(inbox.getByText("Current workspace", { exact: true }));
     await waitForVisible(inbox.getByText("Demo crown readiness review", { exact: true }));
     await waitForVisible(inbox.getByText("Demo bridge route review", { exact: true }));
     await waitForVisible(inbox.getByText("Completed demo reference", { exact: true }));
@@ -2700,7 +2700,7 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await openCaseProof(page, stage);
     await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
     const reloadedInbox = page.getByLabel("Synthetic demo packet inbox", { exact: true });
-    await waitForVisible(reloadedInbox.getByText("Actor-scoped workspace", { exact: true }));
+    await waitForVisible(reloadedInbox.getByText("Current workspace", { exact: true }));
     await reloadedInbox.getByRole("button", { name: "Open SYN-TRIAL-002", exact: true }).click();
     const reloadedDetail = page.getByRole("region", { name: "Selected synthetic packet detail", exact: true });
     await waitForVisible(reloadedDetail.getByRole("heading", { name: "Demo bridge route review", exact: true }));

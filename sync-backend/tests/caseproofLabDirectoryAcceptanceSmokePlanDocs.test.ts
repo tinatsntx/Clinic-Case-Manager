@@ -245,8 +245,9 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       "web/src/api/client.ts",
       "web/src/domain/caseProofSyntheticTrialHandoffRehearsal.ts",
       "web/src/domain/caseProofSyntheticTrialLabRoute.ts",
-      "web/src/pages/CaseProofPage.tsx",
-      "web/src/pages/SettingsPage.tsx"
+      "web/src/pages/SettingsPage.tsx",
+      "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx",
+      "web/src/pages/caseproof/CaseProofTypes.ts"
     ]);
   });
 

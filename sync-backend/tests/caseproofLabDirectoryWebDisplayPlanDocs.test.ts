@@ -239,8 +239,9 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(webDisplayMatches).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
-      "web/src/pages/CaseProofPage.tsx",
-      "web/src/pages/SettingsPage.tsx"
+      "web/src/pages/SettingsPage.tsx",
+      "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx",
+      "web/src/pages/caseproof/CaseProofTypes.ts"
     ]);
     expect(webClientMatches).toEqual([
       "web/src/App.tsx",

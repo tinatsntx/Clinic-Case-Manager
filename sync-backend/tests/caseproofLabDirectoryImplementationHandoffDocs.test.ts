@@ -281,7 +281,8 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       { relativePath: "web/src/App.tsx", token: "lab-directory-web-runtime" },
       { relativePath: "web/src/domain/caseProofSyntheticTrialHandoffRehearsal.ts", token: "lab-directory-web-runtime" },
       { relativePath: "web/src/domain/caseProofSyntheticTrialLabRoute.ts", token: "lab-directory-web-runtime" },
-      { relativePath: "web/src/pages/CaseProofPage.tsx", token: "lab-directory-web-runtime" },
+      { relativePath: "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx", token: "lab-directory-web-runtime" },
+      { relativePath: "web/src/pages/caseproof/CaseProofTypes.ts", token: "lab-directory-web-runtime" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "lab-directory-web-runtime" },
       { relativePath: "web/src/types.ts", token: "lab-directory-web-runtime" }
     ]);

@@ -19,8 +19,6 @@ const LOCAL_HUMAN_TRIAL_LOCK_PATH = resolve(tmpdir(), "ccm-caseproof-local-human
 const LOCAL_HUMAN_TRIAL_SESSION_NONCE_ENV = "CASEPROOF_LOCAL_TRIAL_SESSION_NONCE";
 const LOCAL_HUMAN_TRIAL_PARENT_PID_ENV = "CASEPROOF_LOCAL_TRIAL_PARENT_PID";
 const LOCAL_HUMAN_TRIAL_NONCE_PATTERN = /^[a-f0-9]{64}$/u;
-const EXACT_RUNTIME_POSTURE_DETAIL =
-  "Synthetic-only; OIDC/MFA verified. Sending closed; uploads closed; AI closed; production closed. Workspace reset available.";
 export const OBSERVED_TRIAL_ATTESTATION_ITEMS = Object.freeze([
   Object.freeze({
     id: "external-unfamiliar-participant",
@@ -470,14 +468,23 @@ async function openCaseProof(page, onStage = () => undefined) {
   await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
   const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
   await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-  const verifiedRuntimePosture = page
-    .getByText("Runtime posture", { exact: true })
-    .locator("..")
-    .filter({ hasText: "Synthetic staging" })
-    .filter({ hasText: EXACT_RUNTIME_POSTURE_DETAIL })
-    .first();
-  onStage("runtime_posture");
-  await waitForVisible(verifiedRuntimePosture);
+  const reference = page.getByRole("region", { name: "CaseProof reference", exact: true });
+  onStage("compact_reference");
+  await waitForVisible(reference);
+  const cards = reference.getByRole("article");
+  if ((await cards.count()) !== 6) {
+    throw new Error("CaseProof Reference must expose exactly six clinic-facing cards.");
+  }
+  for (const title of [
+    "What CaseProof does",
+    "What makes a packet complete",
+    "Route types",
+    "Is CaseProof on here?",
+    "FAQ",
+    "Support"
+  ]) {
+    await waitForVisible(reference.getByRole("heading", { name: title, exact: true }));
+  }
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
   return waitForVisible(page.getByRole("region", { name: "CaseProof Trial Home", exact: true }));
 }

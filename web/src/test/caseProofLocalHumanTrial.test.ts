@@ -280,7 +280,8 @@ describe("CaseProof local human-trial browser handoff", () => {
     );
     expect(source).toContain("MINIMUM_SESSION_REMAINING_MS");
     expect(source).toContain("hasValidLocalHumanTrialParent");
-    expect(source).toContain("EXACT_RUNTIME_POSTURE_DETAIL");
+    expect(source).toContain("CaseProof Reference must expose exactly six clinic-facing cards.");
+    expect(source).toContain('"What makes a packet complete"');
     expect(source).toContain("refreshOwnerSession");
     expect(source.indexOf('stage.value = "owner_session_refresh"')).toBeLessThan(
       source.indexOf('stage.value = "participant_browser_launch"')

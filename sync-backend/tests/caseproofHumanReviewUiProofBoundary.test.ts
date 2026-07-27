@@ -52,8 +52,8 @@ describe("CaseProof human-review UI proof boundary", () => {
 
     expect(matchingFiles(webRuntimeFiles, /CaseProof human review|caseProofHumanReview|settings-human-review/u)).toEqual([
       "web/src/domain/caseProofHumanReviewPreview.ts",
-      "web/src/pages/CaseProofPage.tsx",
       "web/src/pages/SettingsPage.tsx",
+      "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx",
       "web/src/styles/app.css"
     ]);
     expect(matchingFiles(backendRuntimeFiles, /CaseProof human review|caseProofHumanReview|settings-human-review/u)).toEqual([]);

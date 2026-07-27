@@ -35,7 +35,6 @@ import { SyncReviewPage } from "./pages/SyncReviewPage";
 import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
 import { PatientsPage, type PatientListLoadStatus } from "./pages/PatientsPage";
 import { TasksPage } from "./pages/TasksPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import { applyPwaUpdate } from "./pwa";
 import { pathForRoute, routeFromLocation, type AppRoute, type CaseRouteFilter } from "./routes/routes";
 import type {
@@ -64,6 +63,11 @@ import "./styles/caseproof-viability.css";
 const CaseProofModulePage = lazy(async () => {
   const module = await import("./pages/caseproof/CaseProofModulePage");
   return { default: module.CaseProofModulePage };
+});
+
+const SettingsPage = lazy(async () => {
+  const module = await import("./pages/SettingsPage");
+  return { default: module.SettingsPage };
 });
 
 const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
@@ -1339,23 +1343,25 @@ function AppContent({
     );
   } else if (route.name === "settings") {
     page = (
-      <SettingsPage
-        turnaroundSettings={turnaroundSettings}
-        onOpenReports={() => setRoute({ name: "reports" })}
-        backendConnected={health?.ok === true}
-        backendService={health?.service ?? null}
-        doctorContactsAvailable={doctorContacts !== null}
-        pendingReviewsAvailable={pendingReviews !== null}
-        patientsAvailable={Boolean(effectiveSyncPatients && effectiveSyncPatients.length > 0)}
-        taskItemsAvailable={syncTaskItems !== null}
-        operationalAssetsAvailable={syncOperationalAssets !== null}
-        caseProofAccountScopes={caseProofAccountScopes}
-        caseProofLabDirectoryEntries={caseProofLabDirectoryEntries}
-        caseProofLabDirectoryError={caseProofLabDirectoryError}
-        caseProofRuntimePosture={caseProofRuntimePosture}
-        lastRefreshedAt={lastRefreshedAt}
-        webBuildLabel={webBuildLabel}
-      />
+      <Suspense fallback={<div className="empty-state">Loading Settings...</div>}>
+        <SettingsPage
+          turnaroundSettings={turnaroundSettings}
+          onOpenReports={() => setRoute({ name: "reports" })}
+          backendConnected={health?.ok === true}
+          backendService={health?.service ?? null}
+          doctorContactsAvailable={doctorContacts !== null}
+          pendingReviewsAvailable={pendingReviews !== null}
+          patientsAvailable={Boolean(effectiveSyncPatients && effectiveSyncPatients.length > 0)}
+          taskItemsAvailable={syncTaskItems !== null}
+          operationalAssetsAvailable={syncOperationalAssets !== null}
+          caseProofAccountScopes={caseProofAccountScopes}
+          caseProofLabDirectoryEntries={caseProofLabDirectoryEntries}
+          caseProofLabDirectoryError={caseProofLabDirectoryError}
+          caseProofRuntimePosture={caseProofRuntimePosture}
+          lastRefreshedAt={lastRefreshedAt}
+          webBuildLabel={webBuildLabel}
+        />
+      </Suspense>
     );
   } else {
     page = selectedCase ? (

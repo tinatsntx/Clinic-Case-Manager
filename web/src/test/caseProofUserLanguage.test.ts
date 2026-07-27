@@ -3,8 +3,13 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const userSurfaceFiles = [
-  "src/pages/CaseProofPage.tsx",
   "src/pages/caseproof/CaseProofModulePage.tsx",
+  "src/pages/caseproof/CaseProofHomePage.tsx",
+  "src/pages/caseproof/CaseProofModuleNavigation.tsx",
+  "src/pages/caseproof/CaseProofReferencePage.tsx",
+  "src/pages/caseproof/CaseProofStateCard.tsx",
+  "src/pages/caseproof/CaseProofTrialHome.tsx",
+  "src/pages/caseproof/CaseProofTrialWorkbench.tsx",
   "src/pages/DashboardPage.tsx",
   "src/components/Shell.tsx",
   "src/pages/LoginPage.tsx"
@@ -25,6 +30,8 @@ describe("CaseProof user language", () => {
       .map((path) => visibleStringCandidates(readFileSync(resolve(process.cwd(), path), "utf8")))
       .join("\n");
 
-    expect(candidates).not.toMatch(/\bfail closed\b|\bruntime posture\b|\bactor-scoped\b|\blifecycle\b/iu);
+    expect(candidates).not.toMatch(
+      /\bfail closed\b|\bruntime posture\b|\bactor-scoped\b|\blifecycle\b|\bdefault-closed\b|\bsynthetic case-summary route\b/iu
+    );
   });
 });

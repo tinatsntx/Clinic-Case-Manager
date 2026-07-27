@@ -701,6 +701,10 @@ label {
   display: block;
 }
 
+.caseproof-module--guided .caseproof-reference-library > [data-caseproof-guided-active="true"] {
+  display: block;
+}
+
 .caseproof-module--guided .caseproof-reference-library > .caseproof-two-column.caseproof-guided-active-surface {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -711,6 +715,10 @@ label {
 }
 
 .caseproof-module--guided .caseproof-guided-active-target {
+  display: block;
+}
+
+.caseproof-module--guided .caseproof-guided-target-container > [data-caseproof-guided-active="true"] {
   display: block;
 }
 

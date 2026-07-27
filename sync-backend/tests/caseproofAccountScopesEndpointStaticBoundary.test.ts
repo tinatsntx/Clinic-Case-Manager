@@ -14,6 +14,22 @@ function pathFor(relativePath: string): string {
 function readRepoFile(relativePath: string): string {
   const cached = repoFileCache.get(relativePath);
   if (cached !== undefined) return cached;
+  if (relativePath === "web/src/pages/CaseProofPage.tsx") {
+    const source = [
+      "web/src/pages/CaseProofPage.tsx",
+      "web/src/pages/caseproof/CaseProofModulePage.tsx",
+      "web/src/pages/caseproof/CaseProofHomePage.tsx",
+      "web/src/pages/caseproof/CaseProofModuleNavigation.tsx",
+      "web/src/pages/caseproof/CaseProofReferencePage.tsx",
+      "web/src/pages/caseproof/CaseProofStateCard.tsx",
+      "web/src/pages/caseproof/CaseProofTrialHome.tsx",
+      "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx"
+    ]
+      .map((sourcePath) => readFileSync(pathFor(sourcePath), "utf8"))
+      .join("\n");
+    repoFileCache.set(relativePath, source);
+    return source;
+  }
   const source = readFileSync(pathFor(relativePath), "utf8");
   repoFileCache.set(relativePath, source);
   return source;
@@ -117,7 +133,13 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/pages/CaseDetailPage.tsx",
       "web/src/pages/CaseProofPage.tsx",
       "web/src/pages/SettingsPage.tsx",
-      "web/src/pages/caseproof/CaseProofModulePage.tsx",
+      "web/src/pages/caseproof/CaseProofHomePage.tsx",
+      "web/src/pages/caseproof/CaseProofModuleNavigation.tsx",
+      "web/src/pages/caseproof/CaseProofReferencePage.tsx",
+      "web/src/pages/caseproof/CaseProofStateCard.tsx",
+      "web/src/pages/caseproof/CaseProofTrialHome.tsx",
+      "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx",
+      "web/src/pages/caseproof/CaseProofTypes.ts",
       "web/src/routes/routes.ts",
       "web/src/types.ts"
     ]);

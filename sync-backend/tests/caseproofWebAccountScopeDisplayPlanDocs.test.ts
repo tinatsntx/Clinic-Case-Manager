@@ -223,7 +223,15 @@ describe("CaseProof web account-scope display boundary", () => {
       "web/src/pages/LoginPage.tsx",
       "web/src/pages/PublicPolicyPage.tsx",
       "web/src/pages/SettingsPage.tsx",
+      "web/src/pages/caseproof/CaseProofHomePage.tsx",
+      "web/src/pages/caseproof/CaseProofModuleNavigation.tsx",
       "web/src/pages/caseproof/CaseProofModulePage.tsx",
+      "web/src/pages/caseproof/CaseProofReferencePage.tsx",
+      "web/src/pages/caseproof/CaseProofStateCard.tsx",
+      "web/src/pages/caseproof/CaseProofTrialHome.tsx",
+      "web/src/pages/caseproof/CaseProofTrialPage.tsx",
+      "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx",
+      "web/src/pages/caseproof/CaseProofTypes.ts",
       "web/src/routes/routes.ts"
     ]);
     expect(readRepoFile("web/src/routes/routes.ts")).toContain(
@@ -236,9 +244,9 @@ describe("CaseProof web account-scope display boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toMatch(/\b(?:accountScopes?|CaseProofAccountScope|activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(/\bCaseProof\b|caseproof|case-proof/u);
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain('aria-label="CaseProof readiness status"');
+    expect(readRepoFile("web/src/pages/caseproof/CaseProofTrialWorkbench.tsx")).toContain('aria-label="CaseProof readiness status"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toMatch(/\b(?:activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
-    expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).not.toMatch(/\b(?:activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
+    expect(readRepoFile("web/src/pages/caseproof/CaseProofTrialWorkbench.tsx")).not.toMatch(/\b(?:activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
   });
 
   it("keeps web source free of local or session account-scope persistence", () => {

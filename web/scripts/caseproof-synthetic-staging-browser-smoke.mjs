@@ -435,7 +435,7 @@ export function buildCaseProofBrowserSmokePlan(
       "same-actor viewer follow-up-preserving recorded readout at 320px",
       "same-actor viewer read-only handoff rehearsal state",
       "evaluation checkpoint isolation, reload resume, server-authoritative receipt, and viewer navigation-only proof",
-      "review staging and status navigation",
+      "compact six-card Reference and Trial lifecycle navigation",
       "owner reset removes the participant workspace",
       "mobile operator actor-scoped workbench",
       "mobile operator persisted reload and fail-closed summary and lab-route responses",
@@ -884,7 +884,7 @@ async function runSelfGuidedEvaluation(
         `Primary saved-recovery continuation ${viewportLabel}`,
         {
           allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
-          expectedPathname: "/caseproof/reference"
+          expectedPathname: "/caseproof/trial"
         }
       );
     }
@@ -1021,14 +1021,16 @@ async function runSelfGuidedEvaluation(
     assert.equal(await completedProgress.getAttribute("value"), "6");
     assert.equal(await completedProgress.getAttribute("max"), "6");
     await assertNoHorizontalOverflow(page, completedReadout);
-    stage.value = `completed self-guided evaluation Reference navigation ${viewportLabel}`;
+    stage.value = `completed self-guided evaluation compact Reference ${viewportLabel}`;
     await page
       .getByRole("group", { name: "CaseProof view", exact: true })
       .getByRole("button", { name: "Reference", exact: true })
       .click();
-    const navigator = page.getByRole("region", { name: "CaseProof module sections", exact: true });
-    await navigator.getByRole("button", { name: "Trial Readiness Questions", exact: true }).click();
-    await waitForFocused(readinessQuestions);
+    await assertCaseProofReferenceReadiness(page, stage);
+    await page
+      .getByRole("group", { name: "CaseProof view", exact: true })
+      .getByRole("button", { name: "Trial", exact: true })
+      .click();
     stage.value = `completed self-guided evaluation reload ${viewportLabel}`;
     const reloadedSnapshotResponsePromise = page.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -1140,14 +1142,21 @@ async function openCaseProof(page, stage) {
 }
 
 async function assertCaseProofReferenceReadiness(page, stage) {
-  const readiness = page.getByRole("region", { name: "CaseProof readiness status" });
-  const runtimePosture = readiness.getByText("Runtime posture", { exact: true }).locator("..");
-  if (stage) stage.value = "CaseProof synthetic staging posture";
-  await waitForVisible(runtimePosture.getByText("Synthetic staging", { exact: true }));
-  if (stage) stage.value = "CaseProof identity posture";
-  await waitForVisible(runtimePosture.getByText(/Synthetic-only; OIDC\/MFA verified\./u));
-  if (stage) stage.value = "CaseProof closed-boundary posture";
-  await waitForVisible(runtimePosture.getByText(/Sending closed; uploads closed; AI closed; production closed\./u));
+  const reference = page.getByRole("region", { name: "CaseProof reference", exact: true });
+  if (stage) stage.value = "CaseProof compact Reference";
+  await waitForVisible(reference);
+  const cards = reference.getByRole("article");
+  assert.equal(await cards.count(), 6, "CaseProof Reference did not render exactly six clinic-facing cards.");
+  for (const title of [
+    "What CaseProof does",
+    "What makes a packet complete",
+    "Route types",
+    "Is CaseProof on here?",
+    "FAQ",
+    "Support"
+  ]) {
+    await waitForVisible(reference.getByRole("heading", { name: title, exact: true }));
+  }
 }
 
 async function assertSyntheticLabDirectoryProof(page, stage) {
@@ -1173,42 +1182,7 @@ async function assertSyntheticLabDirectoryProof(page, stage) {
   await page.getByRole("button", { name: "CaseProof", exact: true }).click();
   await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
   const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
-  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-  const labs = page.getByRole("region", { name: "CaseProof labs section", exact: true });
-  await waitForVisible(labs.getByText("Synthetic Review Lab", { exact: true }));
-  await waitForVisible(labs.getByText("Human review only", { exact: true }));
-  await labs.getByRole("button", { name: "Start selected packet review", exact: true }).click();
-  const workbench = page.getByRole("region", {
-    name: "CaseProof synthetic trial workbench",
-    exact: true
-  });
-  await waitForVisible(workbench);
-  const guidedReview = workbench.getByRole("region", {
-    name: "Guided synthetic packet review",
-    exact: true
-  });
-  await waitForVisible(guidedReview);
-  const intakeHeading = guidedReview.getByRole("heading", {
-    name: "Confirm the synthetic clinic, lab, case type, and intake stage.",
-    exact: true
-  });
-  assert.equal(
-    await intakeHeading.evaluate((element) => element === document.activeElement),
-    true,
-    "The lab review session did not focus the selected packet's first unfinished checkpoint."
-  );
-  assert.equal(
-    await guidedReview
-      .getByRole("button", { name: "Open guided step 1: Intake", exact: true })
-      .getAttribute("aria-pressed"),
-    "true",
-    "The lab review session did not open the selected packet at intake."
-  );
-  assert.equal(
-    await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
-    "true",
-    "The lab review session did not return to the Trial view."
-  );
+  await waitForVisible(caseProofView.getByRole("button", { name: "Trial", exact: true }));
   const selectedPacket = page.getByRole("region", {
     name: "Selected synthetic packet detail",
     exact: true
@@ -1398,11 +1372,23 @@ async function assertTrialHomeStageState(trialEntry, stageLabel, expectedState) 
 }
 
 async function openTrialReportBack(page) {
-  const caseProofView = page.getByRole("group", { name: "CaseProof view" });
-  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-  const navigator = page.getByRole("region", { name: "CaseProof module sections" });
-  await navigator.getByRole("button", { name: "Review", exact: true }).click();
-  await navigator.getByRole("button", { name: "Trial Report-Back Checklist", exact: true }).click();
+  const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  const reportBackAction = trialEntry.getByRole("button", {
+    name: /^(?:Open|Review) Report-Back Checklist$/u
+  });
+  const openReadout = trialEntry.getByRole("button", {
+    name: /^(?:Open|Review) Trial Readout$/u
+  });
+  await waitForVisible(reportBackAction.or(openReadout).first());
+  if ((await reportBackAction.count()) > 0 && (await reportBackAction.first().isVisible())) {
+    await reportBackAction.first().click();
+  } else {
+    await openReadout.first().click();
+    const readout = page.getByRole("region", { name: "CaseProof trial readout section", exact: true });
+    await (await waitForVisible(
+      readout.getByRole("button", { name: "Open Report-Back Checklist", exact: true })
+    )).click();
+  }
   const reportBack = page.getByRole("region", {
     name: "CaseProof trial report-back checklist",
     exact: true
@@ -1512,7 +1498,7 @@ async function runOperatorJourney(page, stage) {
       "CaseProof did not open in the focused Trial view."
     );
     await assertCaseProofTrialHome(page, {
-      accessLabel: "Workspace manager",
+      accessLabel: /^(?:Workspace manager|Workspace owner)$/u,
       currentStage: "Invite / Join"
     });
     stage.value = "hidden Reference catalogue";
@@ -1605,6 +1591,22 @@ async function runOperatorJourney(page, stage) {
     });
     await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
     await assertCaseProofReferenceReadiness(page, stage);
+    await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+    const resumedTrialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+    await waitForVisible(
+      resumedTrialEntry.getByRole("heading", { name: "Continue Getting Started", exact: true })
+    );
+    const resumedGettingStarted = page.getByRole("region", {
+      name: "CaseProof getting started checklist",
+      exact: true
+    });
+    await runNavigationOnlyAction(
+      page,
+      resumedTrialEntry.getByRole("button", { name: "Continue onboarding", exact: true }),
+      resumedGettingStarted,
+      "Continue onboarding after Reference",
+      { expectedPathname: "/caseproof/trial" }
+    );
     await waitForVisible(page.getByLabel("Synthetic workspace onboarding progress").getByText("0 of 4 complete", { exact: true }));
     stage.value = "operator account-scoped case summaries";
     const caseSummaries = page.getByRole("region", { name: "Workspace case summaries", exact: true });
@@ -1635,18 +1637,16 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(casePackets.getByText("Routine", { exact: true }));
     await waitForVisible(casePackets.getByText("Synthetic Review Lab", { exact: true }));
     await waitForVisible(casePackets.getByText("Human review only", { exact: true }));
-    const missingInfo = page.getByRole("region", { name: "CaseProof missing info section", exact: true });
-    await waitForVisible(missingInfo.getByText("No missing items", { exact: true }).first());
-    const exchangeDrafts = page.getByRole("region", {
-      name: "CaseProof external exchange drafts section",
-      exact: true
-    });
-    await waitForVisible(exchangeDrafts.getByText("Draft preview only", { exact: true }).first());
-    await waitForVisible(exchangeDrafts.getByText("Synthetic Review Lab", { exact: true }));
-    await waitForVisible(exchangeDrafts.getByText("Human review only", { exact: true }));
-    const selectedTrialReadout = page.getByRole("region", { name: "CaseProof trial readout section", exact: true });
-    await waitForVisible(selectedTrialReadout.getByText("SYN-TRIAL-002", { exact: true }).first());
-    await waitForVisible(selectedTrialReadout.getByText("Review the synthetic summary evidence", { exact: true }));
+    assert.equal(
+      await page.locator('[aria-label="CaseProof missing info section"]').isVisible(),
+      false,
+      "Packet evidence drill-in also exposed the legacy missing-info catalogue."
+    );
+    assert.equal(
+      await page.locator('[aria-label="CaseProof external exchange drafts section"]').isVisible(),
+      false,
+      "Packet evidence drill-in also exposed the legacy exchange-draft catalogue."
+    );
     await assertNoHorizontalOverflow(page);
 
     stage.value = "persisted packet review launch";
@@ -1672,7 +1672,13 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(initialGuidedReview.getByText(/Step 2 of 5 \| 1 of 5 recorded/u));
 
     stage.value = "first onboarding control";
-    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    await runNavigationOnlyAction(
+      page,
+      trialEntry.getByRole("button", { name: "Continue onboarding", exact: true }),
+      gettingStarted,
+      "Continue onboarding during packet review",
+      { expectedPathname: "/caseproof/trial" }
+    );
     const onboarding = page.getByLabel("Synthetic workspace onboarding progress");
     const firstOnboardingStep = onboarding.getByRole("checkbox", { name: ONBOARDING_LABELS[0], exact: true });
     await waitForVisible(firstOnboardingStep);
@@ -1690,6 +1696,19 @@ async function runOperatorJourney(page, stage) {
       .getByRole("button", { name: "Reference", exact: true })
       .click();
     await assertCaseProofReferenceReadiness(page, stage);
+    await page
+      .getByRole("group", { name: "CaseProof view" })
+      .getByRole("button", { name: "Trial", exact: true })
+      .click();
+    await runNavigationOnlyAction(
+      page,
+      page
+        .getByRole("region", { name: "CaseProof Trial Home", exact: true })
+        .getByRole("button", { name: "Continue onboarding", exact: true }),
+      page.getByRole("region", { name: "CaseProof getting started checklist", exact: true }),
+      "Restore onboarding after reload",
+      { expectedPathname: "/caseproof/trial" }
+    );
     await waitForVisible(page.getByRole("region", { name: "Workspace case summaries", exact: true }).getByText(
       "3 isolated summaries",
       { exact: true }
@@ -1886,6 +1905,15 @@ async function runOperatorJourney(page, stage) {
       throw error;
     }
 
+    await runNavigationOnlyAction(
+      page,
+      page
+        .getByRole("region", { name: "CaseProof Trial Home", exact: true })
+        .getByRole("button", { name: "Continue onboarding", exact: true }),
+      page.getByRole("region", { name: "CaseProof getting started checklist", exact: true }),
+      "Continue remaining onboarding",
+      { expectedPathname: "/caseproof/trial" }
+    );
     for (const [index, label] of ONBOARDING_LABELS.slice(1).entries()) {
       const checkbox = reloadedOnboarding.getByRole("checkbox", { name: label, exact: true });
       stage.value = `remaining onboarding checkpoint ${index + 2} visible`;
@@ -1940,11 +1968,15 @@ async function runOperatorJourney(page, stage) {
     await waitForVisible(reviewQueue.getByText("15 of 15 recorded", { exact: true }));
     await waitForVisible(reviewQueue.getByText("3 of 3 fully reviewed", { exact: true }));
     stage.value = "report-back remains locked after review and before handoff rehearsal";
-    await assertTrialReportBackWriteLocked(page, {
-      statusLabel: "0 of 3 rehearsals recorded",
-      detailText:
-        "Report-Back remains locked until all three synthetic manual-handoff rehearsals are recorded. 0 of 3 are recorded."
+    const trialHomeBeforeHandoff = page.getByRole("region", {
+      name: "CaseProof Trial Home",
+      exact: true
     });
+    assert.equal(
+      await trialHomeBeforeHandoff.getByRole("button", { name: /Report-Back/u }).count(),
+      0,
+      "Report-Back became reachable before all three handoff rehearsals were recorded."
+    );
     await page
       .getByRole("group", { name: "CaseProof view", exact: true })
       .getByRole("button", { name: "Trial", exact: true })
@@ -2041,6 +2073,10 @@ async function runOperatorJourney(page, stage) {
       reloadedReportBack.getByText("What needs follow-up about the synthetic workflow entry?", { exact: true })
     );
     stage.value = "persisted trial report-back synthesis";
+    await page
+      .getByRole("region", { name: "CaseProof Trial Home", exact: true })
+      .getByRole("button", { name: "Review Trial Readout", exact: true })
+      .click();
     const reportBackSynthesis = page.getByRole("region", {
       name: "Saved trial report-back synthesis",
       exact: true
@@ -2091,7 +2127,6 @@ async function runOperatorJourney(page, stage) {
     );
     const desktopViewport = page.viewportSize();
     assert.ok(desktopViewport, "Browser viewport was unavailable before narrow synthesis proof.");
-    const reviewNavigator = page.getByRole("region", { name: "CaseProof module sections" });
     const trialReadoutSection = page.getByRole("region", {
       name: "CaseProof trial readout section",
       exact: true
@@ -2112,7 +2147,7 @@ async function runOperatorJourney(page, stage) {
       "Review saved workflow follow-up",
       {
         allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
-        expectedPathname: "/caseproof/reference"
+        expectedPathname: "/caseproof/trial"
       }
     );
     const workflowRecovery = page.getByRole("region", {
@@ -2170,15 +2205,16 @@ async function runOperatorJourney(page, stage) {
       "Review packet evidence follow-up at 390px",
       {
         allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
-        expectedPathname: "/caseproof/reference"
+        expectedPathname: "/caseproof/trial"
       }
     );
     await waitForVisible(
       page.getByRole("region", { name: "Resolve saved trial follow-up", exact: true })
     );
     await assertNoHorizontalOverflow(page, packetEvidenceTarget);
-    await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
-    await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u })
+    )).click();
     await waitForVisible(followUpWorklist);
     await waitForFocused(trialReadoutSection);
 
@@ -2200,7 +2236,7 @@ async function runOperatorJourney(page, stage) {
       "Review non-first route follow-up before reload",
       {
         allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
-        expectedPathname: "/caseproof/reference"
+        expectedPathname: "/caseproof/trial"
       }
     );
     await waitForVisible(
@@ -2257,7 +2293,7 @@ async function runOperatorJourney(page, stage) {
       "Continue restored non-first route follow-up after reload",
       {
         allowedSessionStorageKey: SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY,
-        expectedPathname: "/caseproof/reference"
+        expectedPathname: "/caseproof/trial"
       }
     );
     const recoveryMarkerAfterReload = await page.evaluate((storageKey) => {
@@ -2287,8 +2323,9 @@ async function runOperatorJourney(page, stage) {
       "true"
     );
     await assertNoHorizontalOverflow(page, restoredRouteTarget);
-    await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
-    await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u })
+    )).click();
     await waitForVisible(followUpWorklist);
     await waitForFocused(trialReadoutSection);
 
@@ -2317,12 +2354,9 @@ async function runOperatorJourney(page, stage) {
       stage.value = `${actionLabel} overflow proof at 320px`;
       await assertNoHorizontalOverflow(page, target);
       stage.value = `${actionLabel} return to follow-up worklist at 320px`;
-      await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
-      const trialReadoutButton = reviewNavigator.getByRole("button", {
-        name: "Trial Readout",
-        exact: true
-      });
-      await (await waitForVisible(trialReadoutButton)).click();
+      await (await waitForVisible(
+        trialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u })
+      )).click();
       await waitForVisible(followUpWorklist);
       await waitForFocused(trialReadoutSection);
     }
@@ -2372,12 +2406,10 @@ async function runOperatorJourney(page, stage) {
     stage.value = "save follow-up-preserving report-back at 320px";
     await (await waitForEnabled(saveFollowUpPreservingReportBack)).click();
     await waitForFocused(saveFollowUpPreservingReportBack);
-    stage.value = "switch to Reference after follow-up-preserving save at 320px";
-    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-    stage.value = "open Review after follow-up-preserving save at 320px";
-    await reviewNavigator.getByRole("button", { name: "Review", exact: true }).click();
     stage.value = "open follow-up-preserving Trial Readout at 320px";
-    await reviewNavigator.getByRole("button", { name: "Trial Readout", exact: true }).click();
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u })
+    )).click();
     await page.waitForTimeout(1_000);
     const settledTrialReadoutFocus = await page.evaluate(() => ({
       tag: document.activeElement?.tagName.toLowerCase() ?? "none",
@@ -2423,7 +2455,9 @@ async function runOperatorJourney(page, stage) {
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
     await openCaseProof(page, stage);
-    await openTrialReportBack(page);
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u })
+    )).click();
     await waitForVisible(reportBackSynthesis.getByText("1 needs follow-up", { exact: true }));
     const reloadedPreservedSynthesisTotals = reportBackSynthesis.getByLabel("Saved report-back totals", { exact: true });
     for (const [label, value] of [
@@ -2471,17 +2505,10 @@ async function runOperatorJourney(page, stage) {
       "Completed evaluation did not return to its focused Trial readout."
     );
 
-    stage.value = "staging and status navigation";
+    stage.value = "compact Reference after completed evaluation";
     await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-    const navigator = page.getByRole("region", { name: "CaseProof module sections" });
-    await navigator.getByRole("button", { name: "Staging", exact: true }).click();
-    await navigator.getByRole("button", { name: "Staging And Pilot Review", exact: true }).click();
-    await waitForVisible(page.getByRole("region", { name: "CaseProof staging and pilot review surface" }));
-    await navigator.getByRole("button", { name: "Status", exact: true }).click();
-    await navigator.getByRole("button", { name: "Gates/Setup", exact: true }).click();
-    await waitForVisible(page.getByRole("heading", { name: "Gates/Setup", exact: true }));
-    await navigator.getByRole("button", { name: "Next Safe Action", exact: true }).click();
-    await waitForVisible(page.getByRole("heading", { name: "Next Safe Action", exact: true }));
+    await assertCaseProofReferenceReadiness(page, stage);
+    await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
 
     stage.value = "owner claim handoff";
     await workspace.getByRole("button", { name: "Claim handoff", exact: true }).click();
@@ -2515,7 +2542,10 @@ async function runOperatorJourney(page, stage) {
       .getByLabel("Synthetic demo packet inbox", { exact: true })
       .getByRole("button", { name: "Open SYN-TRIAL-001", exact: true })
       .click();
-    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: "Claim handoff", exact: true })
+    )).click();
     await waitForVisible(claimHandoff);
     requireMatchingSyntheticTrialClaimCode(
       await readSyntheticTrialClaimCode(claimHandoff),
@@ -2540,10 +2570,9 @@ async function runOperatorJourney(page, stage) {
       1,
       "Owner Trial Home did not expose exactly one authoritative hidden-code recovery action."
     );
-    await page
-      .getByRole("group", { name: "CaseProof view", exact: true })
-      .getByRole("button", { name: "Reference", exact: true })
-      .click();
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: "Claim handoff", exact: true })
+    )).click();
     await waitForVisible(claimHandoff.getByText("Hidden after reload", { exact: true }));
     assert.equal(
       await claimHandoff.getByText(originalClaimCode, { exact: true }).count(),
@@ -2580,7 +2609,9 @@ async function runOperatorJourney(page, stage) {
       "Claim-code replacement did not remain bound to the originally created synthetic workspace."
     );
     stage.value = "owner replacement code visibility";
-    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: "Claim handoff", exact: true })
+    )).click();
     const claimCode = await readSyntheticTrialClaimCode(claimHandoff);
     assert.notEqual(claimCode, originalClaimCode, "Claim-code replacement returned the revoked code.");
     await waitForVisible(
@@ -2640,12 +2671,21 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     });
 
     stage.value = "mobile operator locked trial report-back";
-    await assertTrialReportBackWriteLocked(page, {
-      statusLabel: "0 of 5 answered",
-      detailText: "Save remains locked until exact onboarding 4 of 4 and review 15 of 15 are recorded."
-    });
+    await waitForVisible(
+      trialEntry.getByRole("button", { name: "Continue onboarding", exact: true })
+    );
+    assert.equal(
+      await page
+        .getByRole("region", { name: "CaseProof trial report-back checklist", exact: true })
+        .isVisible(),
+      false,
+      "Report-Back became visible before onboarding and packet review were complete."
+    );
     const caseProofView = page.getByRole("group", { name: "CaseProof view" });
     await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+    await (await waitForVisible(
+      trialEntry.getByRole("button", { name: "Workspace details", exact: true })
+    )).click();
 
     stage.value = "mobile operator actor-scoped workbench";
     const caseSummaries = page.getByRole("region", { name: "Workspace case summaries", exact: true });
@@ -2672,29 +2712,6 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(mobileCasePackets.getByText("Bridge", { exact: true }));
     await waitForVisible(mobileCasePackets.getByText("Synthetic Review Lab", { exact: true }));
     await waitForVisible(mobileCasePackets.getByText("Human review only", { exact: true }));
-    await waitForVisible(
-      page
-        .getByRole("region", { name: "CaseProof missing info section", exact: true })
-        .getByText("No missing items", { exact: true })
-        .first()
-    );
-    await waitForVisible(
-      page
-        .getByRole("region", { name: "CaseProof external exchange drafts section", exact: true })
-        .getByText("Draft preview only", { exact: true })
-        .first()
-    );
-    await waitForVisible(
-      page
-        .getByRole("region", { name: "CaseProof trial readout section", exact: true })
-        .getByText("SYN-TRIAL-002", { exact: true })
-        .first()
-    );
-    await waitForVisible(
-      page
-        .getByRole("region", { name: "CaseProof trial readout section", exact: true })
-        .getByText("Review the synthetic summary evidence", { exact: true })
-    );
     await assertNoHorizontalOverflow(page);
 
     stage.value = "mobile operator persisted-summary readout";
@@ -2776,43 +2793,16 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     assert.equal(await disabledDemo.isDisabled(), true, "Malformed summaries did not disable the demo entry.");
     assert.equal(await workspace.getByRole("button", { name: "Claim handoff", exact: true }).count(), 0);
 
-    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-    const invite = page.getByRole("region", { name: "Internal synthetic claim handoff", exact: true });
-    await waitForVisible(invite.getByText("Summaries unavailable", { exact: true }).first());
-    assert.equal(
-      await invite.getByRole("button", { name: "Prepare owner review", exact: true }).count(),
-      0,
-      "Malformed summaries left invite preparation available."
-    );
-    const staging = page.getByRole("region", {
-      name: "CaseProof controlled staging demo readiness surface",
-      exact: true
-    });
-    await waitForVisible(staging.getByText("Summaries unavailable", { exact: true }));
     assert.equal(await workspace.getByRole("button", { name: "Start staging rehearsal", exact: true }).count(), 0);
-    const unavailableWorkspaceReadout = page.getByRole("region", {
-      name: "Synthetic workspace Trial Readout",
-      exact: true
-    });
-    await waitForVisible(
-      unavailableWorkspaceReadout.getByText("Workspace readout unavailable", { exact: true })
-    );
-    assert.equal(
-      await unavailableWorkspaceReadout.getByRole("list").count(),
-      0,
-      "Malformed summaries exposed workspace Trial Readout packet rows."
-    );
-    assert.equal(
-      await unavailableWorkspaceReadout.getByRole("button").count(),
-      0,
-      "Malformed summaries exposed a workspace Trial Readout action."
-    );
     await assertNoHorizontalOverflow(page);
 
     await page.unroute(summaryRoute);
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
     await openCaseProof(page, stage);
+    await (await waitForVisible(
+      demoEntry.getByRole("button", { name: "Workspace details", exact: true })
+    )).click();
     await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
     await waitForVisible(page.getByLabel("Synthetic demo packet inbox", { exact: true }));
 
@@ -2840,22 +2830,16 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
     await openCaseProof(page, stage);
     await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
-    const routeDeniedDetail = page.getByRole("region", {
-      name: "Selected synthetic packet detail",
-      exact: true
-    });
-    await waitForVisible(routeDeniedDetail.getByText("Manual-review route unavailable", { exact: true }).first());
+    const routeDeniedEntryAction = demoEntry.locator("button:disabled").first();
+    await waitForVisible(routeDeniedEntryAction);
     assert.equal(
       await page.getByText(/Synthetic Lab (Alpha|Beta|Gamma)/u).count(),
       0,
       "Malformed lab-route data exposed a historical fixture route."
     );
 
-    await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-    const deniedLabs = page.getByRole("region", { name: "CaseProof labs section", exact: true });
-    await waitForVisible(deniedLabs.getByText("Manual-review route unavailable", { exact: true }));
     assert.equal(
-      await deniedLabs
+      await page
         .getByRole("button", {
           name: /^(?:(?:Start|Continue|View) selected packet review|Review selected packet record)$/u
         })
@@ -2863,23 +2847,20 @@ async function runMobileOperatorWorkspaceJourney(page, stage) {
       0,
       "Malformed lab-route data left the packet handoff available."
     );
-    const deniedCasePackets = page.getByRole("region", {
-      name: "CaseProof case packets section",
-      exact: true
-    });
-    await waitForVisible(deniedCasePackets.getByText("Manual-review route unavailable", { exact: true }));
-    const deniedExchangeDrafts = page.getByRole("region", {
-      name: "CaseProof external exchange drafts section",
-      exact: true
-    });
-    await waitForVisible(deniedExchangeDrafts.getByText("Manual-review route unavailable", { exact: true }));
     await assertNoHorizontalOverflow(page);
 
     await page.unroute(labRoutePath);
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
     await openCaseProof(page, stage);
+    await (await waitForVisible(
+      demoEntry.getByRole("button", { name: "Workspace details", exact: true })
+    )).click();
     await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
+    await page
+      .getByLabel("Synthetic demo packet inbox", { exact: true })
+      .getByRole("button", { name: "Open SYN-TRIAL-002", exact: true })
+      .click();
     await waitForVisible(
       page
         .getByRole("region", { name: "Selected synthetic packet detail", exact: true })
@@ -3121,18 +3102,7 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   );
   assert.equal(await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(), 0);
   assert.equal(await workspace.getByRole("button", { name: "Claim handoff", exact: true }).count(), 0);
-  stage.value = "participant Reference owner-control boundary";
-  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
-  const claimHandoff = page.getByRole("region", { name: "Internal synthetic claim handoff", exact: true });
-  await waitForVisible(
-    claimHandoff.locator(".caseproof-invite-simulation-empty strong").getByText("Participant access active", {
-      exact: true
-    })
-  );
-  assert.equal(await claimHandoff.getByLabel("Internal claim code management", { exact: true }).count(), 0);
-  assert.equal(await claimHandoff.getByRole("button", { name: "Prepare owner review", exact: true }).count(), 0);
-  assert.equal(await claimHandoff.getByRole("button", { name: "Create claim code", exact: true }).count(), 0);
-  assert.equal(await claimHandoff.getByText("Participant identity", { exact: true }).count(), 0);
+  stage.value = "participant owner-control boundary";
   assert.equal(await page.getByText(/^CPTRIAL-/u).count(), 0);
   assert.equal(await page.getByText("synthetic-viewer-staff", { exact: true }).count(), 0);
 
@@ -3143,13 +3113,13 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   if (!(await firstOnboardingStep.isChecked())) await firstOnboardingStep.click();
   await waitForVisible(onboarding.getByText("1 of 4 complete", { exact: true }));
   await waitForEnabled(firstOnboardingStep);
-  const participantReferenceUrlBeforeReload = page.url();
+  const participantTrialUrlBeforeReload = page.url();
   await page.reload({ waitUntil: "domcontentloaded" });
   await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
   await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
   assert.equal(
     page.url(),
-    participantReferenceUrlBeforeReload,
+    participantTrialUrlBeforeReload,
     "Reloading participant onboarding did not preserve its CaseProof deep link."
   );
   stage.value = "participant reloaded Trial Home";
@@ -3157,8 +3127,9 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     accessLabel: "Trial participant",
     currentStage: "Setup"
   });
-  stage.value = "participant reloaded Reference view";
-  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
+  await (await waitForVisible(
+    trialEntry.getByRole("button", { name: "Continue onboarding", exact: true })
+  )).click();
   stage.value = "participant reloaded workspace status";
   await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
   const reloadedOnboarding = page.getByLabel("Synthetic workspace onboarding progress");
@@ -3181,6 +3152,7 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     if (!(await checkbox.isChecked())) await checkbox.click();
     await waitForVisible(reloadedOnboarding.getByText(`${index + 1} of 4 complete`, { exact: true }));
   }
+  await assertNoHorizontalOverflow(page, reloadedOnboarding);
   await assertTrialHomeStageState(trialEntry, "Setup", "complete");
   await assertCaseProofTrialHome(page, {
     accessLabel: "Trial participant",
@@ -3193,8 +3165,6 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     name: "Synthetic workspace packet review progress",
     exact: true
   });
-  await waitForVisible(reviewQueue.getByText("0 of 15 recorded", { exact: true }));
-  await waitForVisible(reviewQueue.getByText("0 of 3 fully reviewed", { exact: true }));
   const guidedReview = page.getByRole("region", {
     name: "Guided synthetic packet review",
     exact: true
@@ -3210,6 +3180,8 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     "Participant continue packet review",
     { expectedPathname: "/caseproof/trial" }
   );
+  await waitForVisible(reviewQueue.getByText("0 of 15 recorded", { exact: true }));
+  await waitForVisible(reviewQueue.getByText("0 of 3 fully reviewed", { exact: true }));
 
   const participantReviewMutationPathByPacket = {};
   for (const [index, packetLabel] of ["SYN-TRIAL-001", "SYN-TRIAL-002", "SYN-TRIAL-003"].entries()) {
@@ -3249,11 +3221,16 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   recordGuidanceCheckpoint("packet_review_completed");
 
   stage.value = "participant report-back locked before handoff rehearsal at 320px";
-  await assertTrialReportBackWriteLocked(page, {
-    statusLabel: "0 of 3 rehearsals recorded",
-    detailText:
-      "Report-Back remains locked until all three synthetic manual-handoff rehearsals are recorded. 0 of 3 are recorded."
-  });
+  await waitForVisible(
+    trialEntry.getByRole("button", { name: "Prepare SYN-TRIAL-001 rehearsal", exact: true })
+  );
+  assert.equal(
+    await page
+      .getByRole("region", { name: "CaseProof trial report-back checklist", exact: true })
+      .isVisible(),
+    false,
+    "Report-Back became visible before the three synthetic handoff rehearsals were recorded."
+  );
   await page
     .getByRole("group", { name: "CaseProof view", exact: true })
     .getByRole("button", { name: "Trial", exact: true })
@@ -3308,6 +3285,9 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   });
   recordEvaluatorStage("Report-Back");
   recordGuidanceCheckpoint("report_back_completed");
+  await (await waitForVisible(
+    trialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u })
+  )).click();
   const reportBackSynthesis = page.getByRole("region", {
     name: "Saved trial report-back synthesis",
     exact: true
@@ -3316,7 +3296,6 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     name: "Saved trial follow-up worklist",
     exact: true
   });
-  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
   stage.value = "participant sees all-clear report-back synthesis at 320px";
   await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
   await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
@@ -3342,6 +3321,13 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
       `${prompt} participant report-back choice was not restored after reload.`
     );
   }
+  await page
+    .getByRole("group", { name: "CaseProof view", exact: true })
+    .getByRole("button", { name: "Trial", exact: true })
+    .click();
+  await (await waitForVisible(
+    trialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u })
+  )).click();
   await waitForVisible(reportBackSynthesis.getByText("All 5 clear", { exact: true }));
   await waitForVisible(followUpWorklist.getByText("All clear", { exact: true }));
   await runSelfGuidedEvaluation(page, stage, "as a distinct participant at 320px");
@@ -3378,11 +3364,8 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   assert.equal(await page.getByText(/^CPTRIAL-/u).count(), 0);
 
   stage.value = "participant owner-control boundary at 320px";
-  await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
   await assertNoHorizontalOverflow(page);
   await assertNoHorizontalOverflow(page, trialEntry);
-  await assertNoHorizontalOverflow(page, gettingStarted);
-  await assertNoHorizontalOverflow(page, claimHandoff);
   page.off("request", recordParticipantMutation);
   const participantMutationSequence = participantMutationRequests.map((signature) =>
     ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)
@@ -3421,8 +3404,7 @@ async function runOwnerResetJourney(page, stage) {
   await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
   stage.value = "owner accepted-handoff Trial Home";
   const ownerTrialHome = await assertCaseProofTrialHome(page, {
-    accessLabel: "Workspace owner",
-    currentStage: null
+    accessLabel: "Workspace owner"
   });
   const ownerHandoffStatus = ownerTrialHome.getByText("Handoff", { exact: true }).locator("..");
   await waitForVisible(ownerHandoffStatus.getByText("Participant joined", { exact: true }));
@@ -3431,12 +3413,8 @@ async function runOwnerResetJourney(page, stage) {
     0,
     "Accepted owner Trial Home exposed claim-code replacement."
   );
-  stage.value = "owner reloaded Reference view";
-  await page
-    .getByRole("group", { name: "CaseProof view", exact: true })
-    .getByRole("button", { name: "Reference", exact: true })
-    .click();
   stage.value = "owner reloaded accepted claim handoff";
+  await page.getByLabel("Synthetic workspace runtime").getByRole("button", { name: "Claim handoff", exact: true }).click();
   const claimHandoff = page.getByRole("region", { name: "Internal synthetic claim handoff", exact: true });
   const claimManagement = claimHandoff.getByLabel("Internal claim code management", { exact: true });
   await waitForVisible(claimManagement.getByText("Participant joined", { exact: true }));
@@ -3561,6 +3539,11 @@ async function runViewerJourney(page, stage) {
   );
   await caseProofView.getByRole("button", { name: "Reference", exact: true }).click();
   await assertCaseProofReferenceReadiness(page, stage);
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  const viewerTrialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  await (await waitForVisible(
+    viewerTrialEntry.getByRole("button", { name: "Open Trial Readout", exact: true })
+  )).click();
   await assertNoHorizontalOverflow(page);
   const viewerWorkspaceReadout = page.getByRole("region", {
     name: "Synthetic workspace Trial Readout",
@@ -3568,6 +3551,10 @@ async function runViewerJourney(page, stage) {
   });
   await waitForVisible(viewerWorkspaceReadout.getByText("15 of 15 recorded", { exact: true }));
   await assertNoHorizontalOverflow(page);
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await (await waitForVisible(
+    viewerTrialEntry.getByRole("button", { name: "Workspace details", exact: true })
+  )).click();
   const workspace = page.getByLabel("Synthetic workspace runtime");
   await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
   await waitForVisible(
@@ -3578,12 +3565,6 @@ async function runViewerJourney(page, stage) {
   assert.equal(await workspace.getByRole("button", { name: "Create synthetic workspace", exact: true }).count(), 0);
   assert.equal(await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(), 0);
   assert.equal(await workspace.getByRole("button", { name: "Claim handoff", exact: true }).count(), 0);
-  const viewerClaimHandoff = page.getByRole("region", { name: "Internal synthetic claim handoff", exact: true });
-  await waitForVisible(viewerClaimHandoff);
-  assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Prepare owner review", exact: true }).count(), 0);
-  assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Create claim code", exact: true }).count(), 0);
-  assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Revoke pending code", exact: true }).count(), 0);
-  assert.equal(await viewerClaimHandoff.getByRole("button", { name: "Replace hidden code", exact: true }).count(), 0);
   assert.equal(
     await page
       .getByLabel("Synthetic workspace onboarding progress")
@@ -3595,6 +3576,9 @@ async function runViewerJourney(page, stage) {
 
   stage.value = "mobile viewer read-only handoff rehearsal follow-up marker";
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await (await waitForVisible(
+    viewerTrialEntry.getByRole("button", { name: "Workspace details", exact: true })
+  )).click();
   await page
     .getByLabel("Synthetic demo packet inbox", { exact: true })
     .getByRole("button", { name: "Open SYN-TRIAL-002", exact: true })
@@ -3633,6 +3617,10 @@ async function runViewerJourney(page, stage) {
     statusLabel: "View only",
     detailText: "View only. Operators or admins can save fixed synthetic evaluator feedback."
   });
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await (await waitForVisible(
+    viewerTrialEntry.getByRole("button", { name: /^(?:Open|Review) Trial Readout$/u }).first()
+  )).click();
   const viewerSynthesis = page.getByRole("region", {
     name: "Saved trial report-back synthesis",
     exact: true

@@ -1,26 +1,30 @@
 import { FolderOpen, Play } from "lucide-react";
-import type { CaseProofModuleRouteView } from "./CaseProofTypes";
+import type { CaseProofModuleNavigate } from "./CaseProofTypes";
 
 interface CaseProofModuleNavigationProps {
   activeView: "trial" | "reference" | null;
-  onNavigate: (view: CaseProofModuleRouteView) => void;
+  onNavigate: CaseProofModuleNavigate;
+  showTrial: boolean;
 }
 
 export function CaseProofModuleNavigation({
   activeView,
-  onNavigate
+  onNavigate,
+  showTrial
 }: CaseProofModuleNavigationProps) {
   return (
     <div className="caseproof-view-switcher" role="group" aria-label="CaseProof view">
-      <button
-        type="button"
-        className={activeView === "trial" ? "is-active" : ""}
-        aria-pressed={activeView === "trial"}
-        onClick={() => onNavigate("trial")}
-      >
-        <Play size={17} />
-        Trial
-      </button>
+      {showTrial ? (
+        <button
+          type="button"
+          className={activeView === "trial" ? "is-active" : ""}
+          aria-pressed={activeView === "trial"}
+          onClick={() => onNavigate("trial")}
+        >
+          <Play size={17} />
+          Trial
+        </button>
+      ) : null}
       <button
         type="button"
         className={activeView === "reference" ? "is-active" : ""}

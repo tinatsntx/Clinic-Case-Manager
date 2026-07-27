@@ -1,17 +1,17 @@
 import { ArrowRight, BookOpen, CheckCircle2 } from "lucide-react";
 import { StatusPill } from "../../components/StatusPill";
 import { CaseProofModuleNavigation } from "./CaseProofModuleNavigation";
-import type { CaseProofModuleRouteView } from "./CaseProofTypes";
+import type { CaseProofModuleNavigate } from "./CaseProofTypes";
 
 interface CaseProofHomePageProps {
-  onNavigate: (view: CaseProofModuleRouteView) => void;
-  trialAvailable: boolean;
+  onNavigate: CaseProofModuleNavigate;
+  showTrial: boolean;
   readinessAvailable: boolean;
 }
 
 export function CaseProofHomePage({
   onNavigate,
-  trialAvailable,
+  showTrial,
   readinessAvailable
 }: CaseProofHomePageProps) {
   return (
@@ -25,7 +25,7 @@ export function CaseProofHomePage({
         <StatusPill tone="good">Available</StatusPill>
       </header>
 
-      <CaseProofModuleNavigation activeView={null} onNavigate={onNavigate} />
+      <CaseProofModuleNavigation activeView={null} onNavigate={onNavigate} showTrial={showTrial} />
 
       <section className="content-band caseproof-value-card" aria-labelledby="caseproof-value-heading">
         <div>
@@ -37,7 +37,7 @@ export function CaseProofHomePage({
           </p>
         </div>
         <div className="caseproof-value-actions">
-          {trialAvailable ? (
+          {showTrial ? (
             <button type="button" className="primary-button" onClick={() => onNavigate("trial")}>
               See a sample case <ArrowRight size={17} />
             </button>

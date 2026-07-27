@@ -21,6 +21,7 @@ import { resolveCurrentOverdueCases } from "./domain/cdlOverdueSource";
 import { doctorIdentityKey } from "./domain/doctorIdentity";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
+import type { CaseProofTrialWorkspaceAccess } from "./pages/caseproof/CaseProofTypes";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CaseListPage } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
@@ -238,12 +239,16 @@ function AppContent({
   const [route, setRouteState] = useState<AppRoute>(() =>
     routeFromLocation(window.location.pathname, window.location.search)
   );
-  const setRoute = useCallback((nextRoute: AppRoute) => {
+  const setRoute = useCallback((nextRoute: AppRoute, options?: { replace?: boolean }) => {
     const nextPath = pathForRoute(nextRoute);
     const currentPath = `${window.location.pathname}${window.location.search}`;
     setRouteState(nextRoute);
     if (currentPath !== nextPath) {
-      window.history.pushState({}, "", nextPath);
+      if (options?.replace) {
+        window.history.replaceState({}, "", nextPath);
+      } else {
+        window.history.pushState({}, "", nextPath);
+      }
     }
   }, []);
   const [cases, setCases] = useState<CDLCaseSyncEnvelope[]>([]);
@@ -258,7 +263,22 @@ function AppContent({
   const patientLoadGenerationRef = useRef(0);
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
   const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
-  const [caseProofAccountScopes, setCaseProofAccountScopes] = useState<CaseProofAccountScope[] | null>(null);
+  const [caseProofAccountScopeState, setCaseProofAccountScopeState] = useState<{
+    actorKey: string | null;
+    scopes: CaseProofAccountScope[] | null;
+    loaded: boolean;
+  }>(() => ({
+    actorKey: session?.userId ?? null,
+    scopes: null,
+    loaded: false
+  }));
+  const caseProofAccountScopes =
+    caseProofAccountScopeState.actorKey === (session?.userId ?? null)
+      ? caseProofAccountScopeState.scopes
+      : null;
+  const caseProofAccountScopesLoaded =
+    caseProofAccountScopeState.actorKey === (session?.userId ?? null) &&
+    caseProofAccountScopeState.loaded;
   const [caseProofLabDirectoryEntries, setCaseProofLabDirectoryEntries] = useState<
     CaseProofLabDirectoryEntry[] | null | undefined
   >(undefined);
@@ -271,6 +291,11 @@ function AppContent({
     route: CaseProofSyntheticTrialLabRoute | null | undefined;
     error: boolean;
   }>(() => ({ actorKey: session?.userId ?? null, route: undefined, error: false }));
+  const [caseProofTrialWorkspaceAccess, setCaseProofTrialWorkspaceAccess] =
+    useState<CaseProofTrialWorkspaceAccess>(() => ({
+      actorKey: session?.userId ?? null,
+      status: "loading"
+    }));
   const caseProofReadinessGenerationRef = useRef(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
@@ -836,20 +861,22 @@ function AppContent({
     };
   }, [apiClient, loadPatientsForSyncView, route.name]);
 
-  const refreshCaseProofReadiness = useCallback(async () => {
+  const refreshCaseProofReadiness = useCallback(async (
+    options?: { preserveAuthorization?: boolean }
+  ) => {
     const generation = caseProofReadinessGenerationRef.current + 1;
     caseProofReadinessGenerationRef.current = generation;
     const actorKey = session?.userId ?? null;
     const isCurrentRequest = () => caseProofReadinessGenerationRef.current === generation;
     setCaseProofSyntheticTrialLabRoute({ actorKey, route: undefined, error: false });
+    if (!options?.preserveAuthorization) {
+      setCaseProofAccountScopeState({ actorKey, scopes: null, loaded: false });
+      setCaseProofTrialWorkspaceAccess({ actorKey, status: "loading" });
+    }
 
     const accountScopesRequest = apiClient.listCaseProofAccountScopes().then(
-      (value) => {
-        if (isCurrentRequest()) setCaseProofAccountScopes(value);
-      },
-      () => {
-        if (isCurrentRequest()) setCaseProofAccountScopes(null);
-      }
+      (scopes) => ({ actorKey, scopes, loaded: true }),
+      () => ({ actorKey, scopes: null, loaded: true })
     );
     const labDirectoryRequest = apiClient.listCaseProofLabDirectoryEntries().then(
       (value) => {
@@ -891,9 +918,31 @@ function AppContent({
             setCaseProofSyntheticTrialLabRoute({ actorKey, route: null, error: false });
           }
         });
+    const trialWorkspaceAccessRequest = apiClient.getCaseProofSyntheticTrialWorkspace().then(
+      ({ available, workspace }): CaseProofTrialWorkspaceAccess => {
+        if (!available) {
+          return { actorKey, status: "unavailable" };
+        }
+        if (!workspace) return { actorKey, status: "none" };
+        return {
+          actorKey,
+          status: "active",
+          membershipRole: workspace.membershipRole
+        };
+      },
+      (): CaseProofTrialWorkspaceAccess => ({ actorKey, status: "unavailable" })
+    );
+    const authorizationRequest = Promise.all([
+      accountScopesRequest,
+      trialWorkspaceAccessRequest
+    ]).then(([accountScopeState, workspaceAccess]) => {
+      if (!isCurrentRequest()) return;
+      setCaseProofAccountScopeState(accountScopeState);
+      setCaseProofTrialWorkspaceAccess(workspaceAccess);
+    });
 
     await Promise.all([
-      accountScopesRequest,
+      authorizationRequest,
       labDirectoryRequest,
       runtimePostureRequest,
       syntheticTrialLabRouteRequest
@@ -925,7 +974,11 @@ function AppContent({
       return;
     }
     caseProofReadinessGenerationRef.current += 1;
-    setCaseProofAccountScopes(null);
+    setCaseProofAccountScopeState({
+      actorKey: session?.userId ?? null,
+      scopes: null,
+      loaded: false
+    });
     setCaseProofLabDirectoryEntries(undefined);
     setCaseProofLabDirectoryError(false);
     setCaseProofRuntimePosture(undefined);
@@ -933,6 +986,10 @@ function AppContent({
       actorKey: session?.userId ?? null,
       route: undefined,
       error: false
+    });
+    setCaseProofTrialWorkspaceAccess({
+      actorKey: session?.userId ?? null,
+      status: "loading"
     });
     void refreshCaseProofReadiness();
     return () => {
@@ -1314,8 +1371,12 @@ function AppContent({
     page = (
       <Suspense fallback={<div className="empty-state">Loading CaseProof…</div>}>
         <CaseProofModulePage
+          accountScopesActorKey={caseProofAccountScopeState.actorKey}
+          accountScopesLoaded={caseProofAccountScopesLoaded}
+          actorRole={session?.role ?? "viewer"}
+          trialWorkspaceAccess={caseProofTrialWorkspaceAccess}
           view={route.view ?? "home"}
-          onNavigate={(view) => setRoute({ name: "caseproof", view })}
+          onNavigate={(view, options) => setRoute({ name: "caseproof", view }, options)}
           backendConnected={health?.ok === true}
           backendService={health?.service ?? null}
           accountScopes={caseProofAccountScopes}

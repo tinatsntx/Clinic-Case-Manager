@@ -1180,9 +1180,13 @@ async function assertSyntheticLabDirectoryProof(page, stage) {
   await waitForVisible(humanReview.getByText("No exchange action", { exact: true }));
 
   await page.getByRole("button", { name: "CaseProof", exact: true }).click();
-  await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
   const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
-  await waitForVisible(caseProofView.getByRole("button", { name: "Trial", exact: true }));
+  const trial = await waitForVisible(
+    caseProofView.getByRole("button", { name: "Trial", exact: true })
+  );
+  if ((await trial.getAttribute("aria-pressed")) !== "true") {
+    await trial.click();
+  }
   const selectedPacket = page.getByRole("region", {
     name: "Selected synthetic packet detail",
     exact: true

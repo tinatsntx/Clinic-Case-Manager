@@ -31,7 +31,7 @@ describe("CaseProof user language", () => {
       .join("\n");
 
     expect(candidates).not.toMatch(
-      /\bfail closed\b|\bruntime posture\b|\bactor-scoped\b|\blifecycle\b|\bdefault-closed\b|\bsynthetic case-summary route\b/iu
+      /\bfail closed\b|\bruntime posture\b|\bactor-scoped\b|\bworkspace lifecycle\b|\blifecycle\b|\bdefault-closed\b|\bsynthetic case-summary route\b/iu
     );
   });
 });

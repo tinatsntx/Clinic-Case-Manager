@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { CaseProofModulePage } from "../pages/caseproof/CaseProofModulePage";
@@ -32,6 +32,10 @@ function renderModule(
   overrides: Partial<React.ComponentProps<typeof CaseProofModulePage>> = {}
 ) {
   const props: React.ComponentProps<typeof CaseProofModulePage> = {
+    accountScopesActorKey: null,
+    accountScopesLoaded: true,
+    actorRole: "admin",
+    trialWorkspaceAccess: { actorKey: null, status: "unavailable" },
     view: "home",
     onNavigate: vi.fn(),
     backendConnected: true,
@@ -49,7 +53,49 @@ function renderModule(
   return { ...render(<CaseProofModulePage {...props} />), props };
 }
 
+function postureWithGates(
+  gates: Partial<CaseProofRuntimePosture["gates"]>
+): CaseProofRuntimePosture {
+  return {
+    ...disabledPosture,
+    environment: "local_development",
+    dataBoundary: "local_configuration",
+    gates: { ...disabledPosture.gates, ...gates }
+  };
+}
+
+function trialClient(
+  workspace: {
+    workspaceId: string;
+    accountKind: "demo";
+    environment: "demo";
+    synthetic: true;
+    membershipRole: "owner" | "operator";
+  } | null,
+  reject = false
+) {
+  const getCaseProofSyntheticTrialWorkspace = reject
+    ? vi.fn().mockRejectedValue(new Error("unavailable"))
+    : vi.fn().mockResolvedValue({ available: true, workspace });
+  return {
+    getCaseProofSyntheticTrialWorkspace,
+    acceptCaseProofSyntheticTrialInvitation: vi.fn(),
+    createCaseProofSyntheticTrialWorkspace: vi.fn(),
+    resetCaseProofSyntheticTrialWorkspace: vi.fn()
+  } as React.ComponentProps<typeof CaseProofModulePage>["trialWorkspaceClient"];
+}
+
 describe("CaseProof module states", () => {
+  it("does not redirect a trial deep link before runtime availability is known", () => {
+    const onNavigate = vi.fn();
+    renderModule({ runtimePosture: undefined, view: "trial", onNavigate });
+
+    expect(
+      screen.getByRole("heading", { name: "Checking CaseProof availability" })
+    ).toBeInTheDocument();
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
   it("shows one disabled state with one next action and no technical jargon", () => {
     renderModule();
     const status = screen.getByRole("region", { name: "CaseProof status" });
@@ -67,12 +113,7 @@ describe("CaseProof module states", () => {
 
   it("renders a benefit-first home when packet readiness is enabled", () => {
     renderModule({
-      runtimePosture: {
-        ...disabledPosture,
-        environment: "local_development",
-        dataBoundary: "local_configuration",
-        gates: { ...disabledPosture.gates, packetReadinessEnabled: true }
-      }
+      runtimePosture: postureWithGates({ packetReadinessEnabled: true })
     });
     expect(screen.getByRole("heading", { name: "Catch missing lab-case information before handoff" })).toBeInTheDocument();
     expect(screen.getByText("The readiness checklist appears on each supported case.")).toBeInTheDocument();
@@ -81,13 +122,290 @@ describe("CaseProof module states", () => {
   it("keeps the reference library to six clinic-facing cards", () => {
     renderModule({
       view: "reference",
-      runtimePosture: {
-        ...disabledPosture,
-        environment: "local_development",
-        dataBoundary: "local_configuration",
-        gates: { ...disabledPosture.gates, packetReadinessEnabled: true }
-      }
+      runtimePosture: postureWithGates({ packetReadinessEnabled: true })
     });
     expect(within(screen.getByRole("region", { name: "CaseProof reference" })).getAllByRole("article")).toHaveLength(6);
+  });
+
+  it.each(["viewer", "operator"] as const)(
+    "keeps a clinic %s on reference when Trial is off",
+    async (actorRole) => {
+      const onNavigate = vi.fn();
+      renderModule({ actorRole, onNavigate });
+
+      expect(screen.getByRole("heading", { name: "CaseProof reference" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Trial" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/workspace/iu)).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(onNavigate).toHaveBeenCalledWith("reference", { replace: true })
+      );
+    }
+  );
+
+  it.each(["viewer", "operator"] as const)(
+    "keeps a clinic %s out of a trial deep link without active membership",
+    async (actorRole) => {
+      const onNavigate = vi.fn();
+      const client = trialClient(null);
+      renderModule({
+        actorRole,
+        view: "trial",
+        onNavigate,
+        runtimePosture: postureWithGates({
+          packetReadinessEnabled: true,
+          syntheticTrialWorkspaceEnabled: true
+        }),
+        trialWorkspaceActorKey: `${actorRole}-user`,
+        trialWorkspaceAccess: { actorKey: `${actorRole}-user`, status: "none" },
+        trialWorkspaceClient: client
+      });
+
+      expect(screen.getByRole("heading", { name: "CaseProof" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Trial" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/workspace/iu)).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(onNavigate).toHaveBeenCalledWith("home", { replace: true })
+      );
+    }
+  );
+
+  it("keeps Trial available to an admin without loading membership", () => {
+    const client = trialClient(null);
+    renderModule({
+      actorRole: "admin",
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "admin-user",
+      trialWorkspaceAccess: { actorKey: "admin-user", status: "none" },
+      trialWorkspaceClient: client
+    });
+
+    expect(screen.getByRole("button", { name: "Trial" })).toBeInTheDocument();
+    expect(client?.getCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("keeps Trial available to an account owner", () => {
+    renderModule({
+      accountScopesActorKey: "owner-user",
+      actorRole: "operator",
+      accountScopes: [
+        {
+          accountId: "account-1",
+          accountKind: "doctor_office",
+          userId: "owner-user",
+          membershipRole: "owner"
+        }
+      ],
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "owner-user",
+      trialWorkspaceAccess: { actorKey: "owner-user", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(screen.getByRole("button", { name: "Trial" })).toBeInTheDocument();
+  });
+
+  it("keeps the non-production pre-join Trial entry available to an unscoped operator", () => {
+    renderModule({
+      accountScopesActorKey: "trial-operator",
+      actorRole: "operator",
+      accountScopes: [],
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "trial-operator",
+      trialWorkspaceAccess: { actorKey: "trial-operator", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(screen.getByRole("button", { name: "Trial" })).toBeInTheDocument();
+  });
+
+  it("does not treat a non-clinic account scope as unscoped Trial entry", async () => {
+    const onNavigate = vi.fn();
+    renderModule({
+      accountScopesActorKey: "lab-operator",
+      actorRole: "operator",
+      accountScopes: [
+        {
+          accountId: "lab-account",
+          accountKind: "dental_lab",
+          userId: "lab-operator",
+          membershipRole: "member"
+        }
+      ],
+      view: "trial",
+      onNavigate,
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "lab-operator",
+      trialWorkspaceAccess: { actorKey: "lab-operator", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(screen.queryByRole("button", { name: "Trial" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(onNavigate).toHaveBeenCalledWith("home", { replace: true })
+    );
+  });
+
+  it("does not redirect while owner scope authorization is still loading", () => {
+    const onNavigate = vi.fn();
+    const { rerender, props } = renderModule({
+      accountScopesLoaded: false,
+      actorRole: "operator",
+      view: "trial",
+      onNavigate,
+      accountScopes: null,
+      runtimePosture: postureWithGates({
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "owner-user",
+      trialWorkspaceAccess: { actorKey: "owner-user", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(onNavigate).not.toHaveBeenCalled();
+    rerender(
+      <CaseProofModulePage
+        {...props}
+        accountScopesActorKey="owner-user"
+        accountScopesLoaded
+        accountScopes={[
+          {
+            accountId: "account-1",
+            accountKind: "doctor_office",
+            userId: "owner-user",
+            membershipRole: "owner"
+          }
+        ]}
+      />
+    );
+    expect(onNavigate).not.toHaveBeenCalledWith("reference", { replace: true });
+  });
+
+  it("does not redirect an owner deep link while gate-off scope authorization loads", () => {
+    const onNavigate = vi.fn();
+    const { rerender, props } = renderModule({
+      accountScopesActorKey: "owner-user",
+      accountScopesLoaded: false,
+      actorRole: "operator",
+      view: "trial",
+      onNavigate,
+      accountScopes: null,
+      runtimePosture: disabledPosture,
+      trialWorkspaceActorKey: "owner-user",
+      trialWorkspaceAccess: { actorKey: "owner-user", status: "loading" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(onNavigate).not.toHaveBeenCalled();
+    rerender(
+      <CaseProofModulePage
+        {...props}
+        accountScopesLoaded
+        accountScopes={[
+          {
+            accountId: "account-1",
+            accountKind: "doctor_office",
+            userId: "owner-user",
+            membershipRole: "owner"
+          }
+        ]}
+        trialWorkspaceAccess={{ actorKey: "owner-user", status: "unavailable" }}
+      />
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "CaseProof is not turned on in this workspace yet" })
+    ).toBeInTheDocument();
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps Trial available to a participant with an active workspace", async () => {
+    renderModule({
+      actorRole: "viewer",
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "participant-user",
+      trialWorkspaceAccess: {
+        actorKey: "participant-user",
+        status: "active",
+        membershipRole: "operator"
+      },
+      trialWorkspaceClient: trialClient({
+        workspaceId: "workspace-1",
+        accountKind: "demo",
+        environment: "demo",
+        synthetic: true,
+        membershipRole: "operator"
+      })
+    });
+
+    expect(await screen.findByRole("button", { name: "Trial" })).toBeInTheDocument();
+  });
+
+  it("does not reuse another actor's loaded scopes during an identity switch", () => {
+    const onNavigate = vi.fn();
+    const { rerender, props } = renderModule({
+      accountScopesActorKey: "operator-a",
+      accountScopesLoaded: true,
+      actorRole: "operator",
+      view: "home",
+      onNavigate,
+      accountScopes: [],
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "operator-a",
+      trialWorkspaceAccess: { actorKey: "operator-a", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(screen.getByRole("button", { name: "Trial" })).toBeInTheDocument();
+    rerender(
+      <CaseProofModulePage
+        {...props}
+        accountScopesActorKey="operator-a"
+        accountScopesLoaded={false}
+        accountScopes={null}
+        view="trial"
+        trialWorkspaceActorKey="operator-b"
+        trialWorkspaceAccess={{ actorKey: "operator-b", status: "loading" }}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: "Trial" })).not.toBeInTheDocument();
+    expect(onNavigate).not.toHaveBeenCalledWith("home", { replace: true });
+  });
+
+  it("fails closed to clinic content when membership cannot be checked", async () => {
+    renderModule({
+      actorRole: "operator",
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "operator-user",
+      trialWorkspaceAccess: { actorKey: "operator-user", status: "unavailable" },
+      trialWorkspaceClient: trialClient(null, true)
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Trial" })).not.toBeInTheDocument()
+    );
+    expect(screen.getByRole("heading", { name: "CaseProof" })).toBeInTheDocument();
+    expect(screen.queryByText(/workspace/iu)).not.toBeInTheDocument();
   });
 });

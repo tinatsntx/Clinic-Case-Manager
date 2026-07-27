@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import type { CaseProofModuleRouteView, CaseProofPageProps } from "./CaseProofTypes";
+import type { CaseProofModuleNavigate, CaseProofPageProps } from "./CaseProofTypes";
 
 const CaseProofTrialWorkbench = lazy(async () => {
   const module = await import("./CaseProofTrialWorkbench");
@@ -7,7 +7,7 @@ const CaseProofTrialWorkbench = lazy(async () => {
 });
 
 interface CaseProofTrialPageProps extends CaseProofPageProps {
-  onNavigate: (view: CaseProofModuleRouteView) => void;
+  onNavigate: CaseProofModuleNavigate;
 }
 
 export function CaseProofTrialPage({ onNavigate, ...props }: CaseProofTrialPageProps) {

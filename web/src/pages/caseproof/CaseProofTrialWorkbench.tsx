@@ -1772,7 +1772,7 @@ export function CaseProofPage({
     }
     lastTrialSnapshotMismatchRef.current = "attempted";
     setTrialStateRefreshCount((count) => count + 1);
-    void onRefreshReadiness?.().catch(() => undefined);
+    void onRefreshReadiness?.({ preserveAuthorization: true }).catch(() => undefined);
   }, [
     currentTrialWorkspaceSnapshotRuntime,
     onRefreshReadiness,
@@ -6965,7 +6965,7 @@ export function CaseProofPage({
       setActiveModulePhase("start");
       openTrialModuleSection("caseproof-getting-started");
       try {
-        await onRefreshReadiness?.();
+        await onRefreshReadiness?.({ preserveAuthorization: true });
       } catch {
         // The claim is already committed; readiness refresh is best-effort only.
       }
@@ -7011,7 +7011,7 @@ export function CaseProofPage({
         actorKey: operationActorKey,
         workspaceId: result.workspace.workspaceId
       });
-      await onRefreshReadiness?.();
+      await onRefreshReadiness?.({ preserveAuthorization: true });
     } catch {
       if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         setPendingRuntimeCreateDraft(null);
@@ -7153,7 +7153,7 @@ export function CaseProofPage({
           ? "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; browser storage was unavailable, so one or more local checkpoints could not be removed. Server workspace state remains authoritative."
           : "Backend synthetic workspace reset. Its demo account, memberships, and manual-review lab preview are inactive; the scoped evaluation checkpoint was cleared and any browser-local demo draft was left unchanged."
       );
-      await onRefreshReadiness?.();
+      await onRefreshReadiness?.({ preserveAuthorization: true });
     } catch {
       if (!isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         return;

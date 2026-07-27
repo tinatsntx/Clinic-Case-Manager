@@ -8,6 +8,10 @@ import type { CaseProofModulePageProps } from "./CaseProofTypes";
 export type { CaseProofModuleRouteView } from "./CaseProofTypes";
 
 export function CaseProofModulePage({
+  accountScopesActorKey,
+  accountScopesLoaded,
+  actorRole,
+  trialWorkspaceAccess,
   view,
   onNavigate,
   backendConnected,
@@ -18,17 +22,75 @@ export function CaseProofModulePage({
 }: CaseProofModulePageProps) {
   const readinessAvailable = runtimePosture?.gates.packetReadinessEnabled ?? false;
   const trialAvailable = runtimePosture?.gates.syntheticTrialWorkspaceEnabled ?? false;
+  const trialWorkspaceActorKey = trialProps.trialWorkspaceActorKey ?? null;
+  const accountScopesCurrent = accountScopesActorKey === trialWorkspaceActorKey;
+  const managesCaseProofAccount = Boolean(
+    accountScopesCurrent &&
+    trialWorkspaceActorKey &&
+      trialProps.accountScopes?.some(
+        (scope) =>
+          scope.userId === trialWorkspaceActorKey &&
+          (scope.membershipRole === "owner" || scope.membershipRole === "admin")
+      )
+  );
+  const currentWorkspaceStatus =
+    trialWorkspaceAccess.actorKey === trialWorkspaceActorKey
+      ? trialWorkspaceAccess.status
+      : "loading";
+  const activeTrialWorkspace = currentWorkspaceStatus === "active";
+  const syntheticTrialEntry =
+    trialAvailable &&
+    actorRole === "operator" &&
+    accountScopesCurrent &&
+    accountScopesLoaded &&
+    Array.isArray(trialProps.accountScopes) &&
+    trialProps.accountScopes.length === 0 &&
+    runtimePosture !== null &&
+    runtimePosture !== undefined &&
+    (runtimePosture.environment === "local_development" ||
+      runtimePosture.environment === "test" ||
+      runtimePosture.environment === "synthetic_staging");
+  const trialAccess =
+    actorRole === "admin" ||
+    managesCaseProofAccount ||
+    activeTrialWorkspace ||
+    syntheticTrialEntry
+      ? "allowed"
+      : runtimePosture === undefined || runtimePosture === null
+        ? "checking"
+        : !accountScopesLoaded || currentWorkspaceStatus === "loading"
+          ? "checking"
+          : "denied";
+  const showTrial = trialAvailable && trialAccess === "allowed";
+  const clinicAudience = actorRole !== "admin" && trialAccess !== "allowed";
 
   useEffect(() => {
-    if (backendConnected && runtimePosture && view === "home" && trialAvailable && !readinessAvailable) {
-      onNavigate("trial");
+    if (
+      clinicAudience &&
+      trialAccess === "denied" &&
+      (view === "trial" || (view === "home" && !readinessAvailable))
+    ) {
+      onNavigate(readinessAvailable ? "home" : "reference", { replace: true });
+      return;
     }
-  }, [backendConnected, onNavigate, readinessAvailable, runtimePosture, trialAvailable, view]);
+    if (backendConnected && runtimePosture && view === "home" && showTrial && !readinessAvailable) {
+      onNavigate("trial", { replace: true });
+    }
+  }, [
+    backendConnected,
+    clinicAudience,
+    onNavigate,
+    readinessAvailable,
+    runtimePosture,
+    showTrial,
+    trialAccess,
+    view
+  ]);
 
   // The compact explanation is useful even when runtime capabilities are
   // offline or disabled, and must stay available at its deep link.
   if (view === "reference") {
-    return <CaseProofReferencePage onNavigate={onNavigate} />;
+    return <CaseProofReferencePage onNavigate={onNavigate} showTrial={showTrial} />;
   }
 
   if (!backendConnected || runtimePosture === null) {
@@ -54,7 +116,23 @@ export function CaseProofModulePage({
     );
   }
 
+  if (clinicAudience && view === "trial") {
+    if (!readinessAvailable) {
+      return <CaseProofReferencePage onNavigate={onNavigate} showTrial={false} />;
+    }
+    return (
+      <CaseProofHomePage
+        onNavigate={onNavigate}
+        showTrial={false}
+        readinessAvailable={readinessAvailable}
+      />
+    );
+  }
+
   if (!readinessAvailable && !trialAvailable) {
+    if (clinicAudience) {
+      return <CaseProofReferencePage onNavigate={onNavigate} showTrial={false} />;
+    }
     return (
       <CaseProofStateCard
         title="CaseProof is not turned on in this workspace yet"
@@ -65,7 +143,11 @@ export function CaseProofModulePage({
     );
   }
 
-  if (view === "trial" || (trialAvailable && !readinessAvailable)) {
+  if (clinicAudience && !readinessAvailable) {
+    return <CaseProofReferencePage onNavigate={onNavigate} showTrial={false} />;
+  }
+
+  if (view === "trial" || (showTrial && !readinessAvailable)) {
     if (!trialAvailable) {
       return (
         <CaseProofStateCard
@@ -91,7 +173,7 @@ export function CaseProofModulePage({
   return (
     <CaseProofHomePage
       onNavigate={onNavigate}
-      trialAvailable={trialAvailable}
+      showTrial={showTrial}
       readinessAvailable={readinessAvailable}
     />
   );

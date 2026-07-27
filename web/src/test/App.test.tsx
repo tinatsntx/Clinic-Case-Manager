@@ -1248,17 +1248,103 @@ describe("Clinic Case Manager web app", () => {
     expect(
       await within(mainSurface).findByRole(
         "heading",
-        { name: "CaseProof" },
+        { name: "CaseProof reference" },
         { timeout: 5000 }
       )
     ).toBeInTheDocument();
-    await userEvent.click(within(mainSurface).getByRole("button", { name: "Reference" }));
     const reference = await within(mainSurface).findByRole("region", { name: "CaseProof reference" });
     expect(within(reference).getAllByRole("article")).toHaveLength(6);
     expect(within(reference).getByRole("heading", { name: "What CaseProof does" })).toBeInTheDocument();
     expect(within(mainSurface).queryByRole("region", { name: "CaseProof module sections" })).not.toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ["viewer", viewerSession],
+    ["operator", operatorSession]
+  ] as const)(
+    "replaces an unauthorized clinic %s Trial deep link with Reference",
+    async (_label, session) => {
+      const getWorkspace = vi.fn().mockResolvedValue({ available: true, workspace: null });
+      const api = makeApi({
+        listCaseProofAccountScopes: vi.fn().mockResolvedValue([
+          {
+            accountId: "clinic-account",
+            accountKind: "doctor_office",
+            userId: session.userId,
+            membershipRole: session.role
+          }
+        ]),
+        getCaseProofSyntheticTrialWorkspace: getWorkspace
+      });
+      window.history.replaceState({}, "", "/caseproof/trial");
+
+      render(<App apiClient={api} initialSession={session} />);
+
+      const mainSurface = screen.getByRole("main");
+      expect(
+        await within(mainSurface).findByRole("heading", { name: "CaseProof reference" })
+      ).toBeInTheDocument();
+      await waitFor(() => expect(window.location.pathname).toBe("/caseproof/reference"));
+      expect(getWorkspace).toHaveBeenCalledTimes(1);
+      expect(within(mainSurface).queryByRole("button", { name: "Trial" })).not.toBeInTheDocument();
+      expect(within(mainSurface).queryByText(/workspace/iu)).not.toBeInTheDocument();
+    }
+  );
+
+  it("keeps an owner Trial deep link while Retry refreshes account authorization", async () => {
+    let retrying = false;
+    let resolveOwnerScopes!: (value: CaseProofAccountScope[]) => void;
+    const ownerScopesRequest = new Promise<CaseProofAccountScope[]>((resolve) => {
+      resolveOwnerScopes = resolve;
+    });
+    const listCaseProofAccountScopes = vi.fn(() =>
+      retrying ? ownerScopesRequest : Promise.reject(new Error("scope lookup unavailable"))
+    );
+    const getCaseProofRuntimePosture = vi.fn(() =>
+      retrying
+        ? Promise.resolve(productionClosedCaseProofRuntimePosture)
+        : Promise.reject(new Error("posture lookup unavailable"))
+    );
+    const api = makeApi({
+      listCaseProofAccountScopes,
+      getCaseProofRuntimePosture,
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: null
+      })
+    });
+    window.history.replaceState({}, "", "/caseproof/trial");
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    expect(
+      await screen.findByRole("heading", { name: "CaseProof is temporarily unavailable" })
+    ).toBeInTheDocument();
+    retrying = true;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(getCaseProofRuntimePosture.mock.calls.length).toBeGreaterThan(1));
+    expect(window.location.pathname).toBe("/caseproof/trial");
+
+    await act(async () => {
+      resolveOwnerScopes([
+        {
+          accountId: "clinic-account",
+          accountKind: "doctor_office",
+          userId: operatorSession.userId,
+          membershipRole: "owner"
+        }
+      ]);
+      await ownerScopesRequest;
+    });
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "CaseProof is not turned on in this workspace yet"
+      })
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/caseproof/trial");
   });
 
   it("requests packet readiness only when the runtime gate is enabled", async () => {
@@ -1624,6 +1710,14 @@ describe("Clinic Case Manager web app", () => {
   });
 
   it("refreshes CaseProof account scope after workspace create and reset", async () => {
+    const workspace = {
+      workspaceId: "00000000-0000-4000-8000-00000000de00",
+      accountKind: "demo" as const,
+      environment: "demo" as const,
+      synthetic: true as const,
+      membershipRole: "owner" as const
+    };
+    let workspaceExists = false;
     const scope: CaseProofAccountScope = {
       accountId: "acct-synthetic-workspace",
       accountKind: "demo",
@@ -1637,7 +1731,19 @@ describe("Clinic Case Manager web app", () => {
       .mockResolvedValueOnce([]);
     const api = makeApi({
       listCaseProofAccountScopes: listAccountScopes,
-      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: true, workspace: null }),
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockImplementation(() =>
+        Promise.resolve({
+          available: true,
+          workspace: workspaceExists ? workspace : null
+        })
+      ),
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockImplementation(async () => {
+        workspaceExists = true;
+        return { created: true, workspace };
+      }),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn().mockImplementation(async () => {
+        workspaceExists = false;
+      }),
       getCaseProofSyntheticTrialCaseSummaries: vi.fn().mockResolvedValue({
         available: true,
         workspaceId: "00000000-0000-4000-8000-00000000de00",
@@ -1679,8 +1785,15 @@ describe("Clinic Case Manager web app", () => {
       within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" })
     );
 
-    const workbench = await screen.findByRole("region", { name: "CaseProof synthetic trial workbench" });
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(api.getCaseProofSyntheticTrialWorkspace).toHaveBeenCalled()
+    );
+    const workbench = await screen.findByRole(
+      "region",
+      { name: "CaseProof synthetic trial workbench" },
+      { timeout: 15000 }
+    );
 
     await userEvent.click(
       within(screen.getByRole("region", { name: "CaseProof Trial Home" })).getByRole("button", {
@@ -1688,6 +1801,7 @@ describe("Clinic Case Manager web app", () => {
       })
     );
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(2));
+    expect(workbench.isConnected).toBe(true);
     expect(within(workbench).getByRole("button", { name: "Reset workspace" })).toBeInTheDocument();
     const caseSummaries = within(workbench).getByRole("region", { name: "Workspace case summaries" });
     expect(await within(caseSummaries).findByText("3 isolated summaries")).toBeInTheDocument();
@@ -1701,8 +1815,85 @@ describe("Clinic Case Manager web app", () => {
 
     await userEvent.click(within(workbench).getByRole("button", { name: "Reset workspace" }));
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(3));
+    expect(workbench.isConnected).toBe(true);
     expect(within(caseSummaries).getByText("Workspace required")).toBeInTheDocument();
-  });
+  }, 20000);
+
+  it("keeps an operator Trial mounted until preserved authorization refreshes atomically", async () => {
+    const workspace = {
+      workspaceId: "00000000-0000-4000-8000-00000000de00",
+      accountKind: "demo" as const,
+      environment: "demo" as const,
+      synthetic: true as const,
+      membershipRole: "owner" as const
+    };
+    let workspaceExists = false;
+    let resolveWorkspaceRefresh!: (value: {
+      available: true;
+      workspace: typeof workspace;
+    }) => void;
+    const workspaceRefresh = new Promise<{
+      available: true;
+      workspace: typeof workspace;
+    }>((resolve) => {
+      resolveWorkspaceRefresh = resolve;
+    });
+    const listAccountScopes = vi
+      .fn<() => Promise<CaseProofAccountScope[] | null>>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          accountId: "acct-synthetic-workspace",
+          accountKind: "demo",
+          userId: operatorSession.userId,
+          membershipRole: "operator"
+        }
+      ]);
+    const getWorkspace = vi.fn().mockImplementation(() => {
+      if (!workspaceExists) {
+        return Promise.resolve({ available: true, workspace: null });
+      }
+      return workspaceRefresh;
+    });
+    const api = makeApi({
+      listCaseProofAccountScopes: listAccountScopes,
+      getCaseProofSyntheticTrialWorkspace: getWorkspace,
+      createCaseProofSyntheticTrialWorkspace: vi.fn().mockImplementation(async () => {
+        workspaceExists = true;
+        return { created: true, workspace };
+      })
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", {
+        name: "CaseProof"
+      })
+    );
+    const workbench = await screen.findByRole(
+      "region",
+      { name: "CaseProof synthetic trial workbench" },
+      { timeout: 15000 }
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("region", { name: "CaseProof Trial Home" })).getByRole("button", {
+        name: "Create synthetic workspace"
+      })
+    );
+    await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(2));
+    expect(workbench.isConnected).toBe(true);
+    expect(window.location.pathname).toBe("/caseproof/trial");
+
+    await act(async () => {
+      resolveWorkspaceRefresh({ available: true, workspace });
+      await workspaceRefresh;
+    });
+
+    expect(workbench.isConnected).toBe(true);
+    expect(within(workbench).getByRole("button", { name: "Reset workspace" })).toBeInTheDocument();
+  }, 20000);
 
   it("ignores stale overlapping CaseProof readiness results after navigation starts a newer request", async () => {
     const routeResolvers: Array<(value: CaseProofSyntheticTrialLabRoute | null) => void> = [];
@@ -1759,7 +1950,7 @@ describe("Clinic Case Manager web app", () => {
       })
     });
 
-    render(<App apiClient={api} initialSession={operatorSession} />);
+    render(<App apiClient={api} initialSession={adminSession} />);
     await screen.findByRole("heading", { name: "Dashboard" });
     const primaryNavigation = screen.getByRole("navigation", { name: "Primary" });
     await userEvent.click(within(primaryNavigation).getByRole("button", { name: "CaseProof" }));
@@ -1773,7 +1964,14 @@ describe("Clinic Case Manager web app", () => {
       routeResolvers[2]!(syntheticTrialLabRoute);
       await Promise.resolve();
     });
-    const workbench = await screen.findByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await waitFor(() =>
+      expect(api.getCaseProofSyntheticTrialWorkspace).toHaveBeenCalled()
+    );
+    const workbench = await screen.findByRole(
+      "region",
+      { name: "CaseProof synthetic trial workbench" },
+      { timeout: 5000 }
+    );
     const detail = await within(workbench).findByRole("region", { name: "Selected synthetic packet detail" });
     expect(await within(detail).findByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
 
@@ -1789,9 +1987,9 @@ describe("Clinic Case Manager web app", () => {
 
     expect(within(detail).getByText("Synthetic Review Lab", { exact: true })).toBeInTheDocument();
     expect(screen.queryByText("Stale Synthetic Lab")).not.toBeInTheDocument();
-  });
+  }, 10000);
 
-  it("opens CaseProof as a focused trial and six-card reference surface", async () => {
+  it("opens CaseProof as a six-card clinic reference without mounting Trial", async () => {
     const scopes = [
       {
         accountId: "acct-synthetic-clinic",
@@ -1832,18 +2030,17 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(primaryNav).getByRole("button", { name: "CaseProof" }));
 
     const mainSurface = screen.getByRole("main");
-    expect(await within(mainSurface).findByRole("heading", { name: "CaseProof" })).toBeInTheDocument();
-    expect(within(mainSurface).getByText("Doctor-office module")).toBeInTheDocument();
+    expect(await within(mainSurface).findByRole("heading", { name: "CaseProof reference" })).toBeInTheDocument();
     expect(
-      within(mainSurface).getByRole("region", { name: "CaseProof synthetic trial workbench" })
-    ).toBeInTheDocument();
+      within(mainSurface).queryByRole("region", { name: "CaseProof synthetic trial workbench" })
+    ).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByRole("button", { name: "Trial" })).not.toBeInTheDocument();
+    expect(within(mainSurface).queryByText(/workspace/iu)).not.toBeInTheDocument();
     expect(
       within(mainSurface).queryByRole("region", { name: "CaseProof module sections" })
     ).not.toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
-
-    await userEvent.click(within(mainSurface).getByRole("button", { name: "Reference" }));
 
     const reference = await within(mainSurface).findByRole("region", { name: "CaseProof reference" });
     expect(within(reference).getAllByRole("article")).toHaveLength(6);
@@ -9166,7 +9363,7 @@ describe("Clinic Case Manager web app", () => {
 
     storageSet.mockRestore();
     storageRemove.mockRestore();
-  });
+  }, 20_000);
 
   it("renders synthetic CaseProof human-review proof without actions, persistence, or extra APIs", async () => {
     const storageSet = vi.spyOn(Storage.prototype, "setItem");

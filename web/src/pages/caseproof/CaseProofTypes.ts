@@ -3,11 +3,21 @@ import type { CaseProofRuntimePostureState } from "../../domain/caseProofRuntime
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
-  CaseProofSyntheticTrialLabRoute
+  CaseProofSyntheticTrialLabRoute,
+  Role
 } from "../../types";
 
 export type CaseProofModuleView = "guided" | "reference";
 export type CaseProofModuleRouteView = "home" | "trial" | "reference";
+export type CaseProofModuleNavigate = (
+  view: CaseProofModuleRouteView,
+  options?: { replace?: boolean }
+) => void;
+export interface CaseProofTrialWorkspaceAccess {
+  actorKey: string | null;
+  status: "loading" | "none" | "active" | "unavailable";
+  membershipRole?: "owner" | "operator";
+}
 
 export type CaseProofTrialWorkspaceClient = Pick<
   ApiClient,
@@ -54,7 +64,7 @@ export interface CaseProofPageProps {
   trialWorkspaceClient?: CaseProofTrialWorkspaceClient;
   trialWorkspaceActorKey?: string | null;
   canManageTrialWorkspace?: boolean;
-  onRefreshReadiness?: () => Promise<void>;
+  onRefreshReadiness?: (options?: { preserveAuthorization?: boolean }) => Promise<void>;
   syntheticDraftPersistenceEnabled?: boolean;
   syntheticDraftStorage?: Storage | null;
   syntheticFollowUpRecoveryStorage?: Storage | null;
@@ -64,6 +74,10 @@ export interface CaseProofPageProps {
 }
 
 export interface CaseProofModulePageProps extends CaseProofPageProps {
+  accountScopesActorKey: string | null;
+  accountScopesLoaded: boolean;
+  actorRole: Role;
+  trialWorkspaceAccess: CaseProofTrialWorkspaceAccess;
   view: CaseProofModuleRouteView;
-  onNavigate: (view: CaseProofModuleRouteView) => void;
+  onNavigate: CaseProofModuleNavigate;
 }

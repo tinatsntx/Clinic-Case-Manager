@@ -1,5 +1,5 @@
 import { CaseProofModuleNavigation } from "./CaseProofModuleNavigation";
-import type { CaseProofModuleRouteView } from "./CaseProofTypes";
+import type { CaseProofModuleNavigate } from "./CaseProofTypes";
 
 const referenceCards = [
   [
@@ -16,7 +16,7 @@ const referenceCards = [
   ],
   [
     "Is CaseProof on here?",
-    "This page shows only the packet-readiness and sample-trial capabilities enabled for the current workspace."
+    "This page shows only the packet-readiness and sample-trial capabilities enabled for the signed-in account."
   ],
   [
     "FAQ",
@@ -29,9 +29,11 @@ const referenceCards = [
 ] as const;
 
 export function CaseProofReferencePage({
-  onNavigate
+  onNavigate,
+  showTrial
 }: {
-  onNavigate: (view: CaseProofModuleRouteView) => void;
+  onNavigate: CaseProofModuleNavigate;
+  showTrial: boolean;
 }) {
   return (
     <div className="page-stack caseproof-module">
@@ -45,7 +47,7 @@ export function CaseProofReferencePage({
           Back to CaseProof
         </button>
       </header>
-      <CaseProofModuleNavigation activeView="reference" onNavigate={onNavigate} />
+      <CaseProofModuleNavigation activeView="reference" onNavigate={onNavigate} showTrial={showTrial} />
       <section className="caseproof-reference-cards" aria-label="CaseProof reference">
         {referenceCards.map(([title, detail]) => (
           <article key={title}>

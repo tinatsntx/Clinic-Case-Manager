@@ -190,7 +190,11 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     const appSource = readRepoFile("web/src/App.tsx");
 
     expect(appSource).toContain('if (route.name !== "settings" && route.name !== "caseproof")');
-    expect(appSource).toContain("setCaseProofAccountScopes(null);");
+    expect(appSource).toContain("setCaseProofAccountScopeState({");
+    expect(appSource).toContain("actorKey: session?.userId ?? null");
+    expect(appSource).toContain(
+      "caseProofAccountScopeState.actorKey === (session?.userId ?? null)"
+    );
     expect(appSource).toContain(".listCaseProofAccountScopes()");
     expect(appSource).not.toMatch(
       /\b(?:activeAccount|selectedAccount|switchAccount|setActiveAccount|accountChoice|setAccount|caseProofAccountRoute|caseProofAccountParam)\b/u

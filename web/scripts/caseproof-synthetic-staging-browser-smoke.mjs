@@ -489,7 +489,7 @@ async function runNavigationOnlyAction(
   action,
   target,
   assertionLabel,
-  { allowedSessionStorageKey = null } = {}
+  { allowedSessionStorageKey = null, expectedPathname = null } = {}
 ) {
   const mutationRequests = [];
   const recordMutation = (request) => {
@@ -519,7 +519,15 @@ async function runNavigationOnlyAction(
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   assert.deepEqual(mutationRequests, [], `${assertionLabel} attempted a mutation request.`);
-  if (allowedSessionStorageKey === null) {
+  if (expectedPathname !== null) {
+    assert.equal(
+      after.url,
+      new URL(expectedPathname, before.url).href,
+      `${assertionLabel} did not navigate to the expected route.`
+    );
+    assert.deepEqual(after.localStorage, before.localStorage, `${assertionLabel} changed local storage.`);
+    assert.deepEqual(after.sessionStorage, before.sessionStorage, `${assertionLabel} changed session storage.`);
+  } else if (allowedSessionStorageKey === null) {
     assert.deepEqual(after, before, `${assertionLabel} changed URL, history, or browser storage.`);
   } else {
     assert.equal(after.url, before.url, `${assertionLabel} changed URL.`);
@@ -1894,7 +1902,8 @@ async function runOperatorJourney(page, stage) {
       page,
       continuePacketReview,
       guidedReviewHeading,
-      "Continue packet review"
+      "Continue packet review",
+      { expectedPathname: "/caseproof/trial" }
     );
     await waitForVisible(reloadedGuidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
     assert.equal(

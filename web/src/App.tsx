@@ -351,6 +351,8 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+  const caseProofPacketReadinessEnabled =
+    caseProofRuntimePosture?.gates.packetReadinessEnabled === true;
   const loadCaseProofPacketReadiness = useCallback(async (caseId: string) => {
     const generation = ++caseProofPacketReadinessGenerationRef.current;
     setCaseProofPacketReadiness(undefined);
@@ -597,7 +599,6 @@ function AppContent({
           const item = await apiClient.getCase(currentRoute.id);
           if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
           setSelectedCase(item);
-          void loadCaseProofPacketReadiness(currentRoute.id);
           try {
             const audit = await apiClient.auditForCase(currentRoute.id);
             if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
@@ -674,7 +675,7 @@ function AppContent({
       setError("Backend unavailable. Showing the last loaded view if one exists.");
       return "failed";
     }
-  }, [apiClient, loadCaseProofPacketReadiness, loadPatientsForSyncView, session]);
+  }, [apiClient, loadPatientsForSyncView, session]);
 
   const refresh = useCallback(async (): Promise<void> => {
     await refreshWithOutcome();
@@ -717,7 +718,6 @@ function AppContent({
       try {
         const item = await apiClient.getCase(id);
         setSelectedCase(item);
-        void loadCaseProofPacketReadiness(id);
         try {
           const audit = await apiClient.auditForCase(id);
           setAuditEvents(audit);
@@ -733,14 +733,24 @@ function AppContent({
     if (route.name === "detail" || route.name === "edit") {
       void loadSelected(route.id);
     } else {
-      caseProofPacketReadinessGenerationRef.current += 1;
       setSelectedCase(null);
-      setCaseProofPacketReadiness(undefined);
       setAuditEvents([]);
       setAuditError(null);
       setConflict(null);
     }
-  }, [apiClient, loadCaseProofPacketReadiness, route]);
+  }, [apiClient, route]);
+
+  useEffect(() => {
+    if (
+      (route.name === "detail" || route.name === "edit") &&
+      caseProofPacketReadinessEnabled
+    ) {
+      void loadCaseProofPacketReadiness(route.id);
+      return;
+    }
+    caseProofPacketReadinessGenerationRef.current += 1;
+    setCaseProofPacketReadiness(undefined);
+  }, [caseProofPacketReadinessEnabled, loadCaseProofPacketReadiness, route]);
 
   useEffect(() => {
     if (route.name !== "sync-review") {

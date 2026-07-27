@@ -3008,7 +3008,6 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   stage.value = "distinct participant manual-code join";
   const validClaimMutationStart = participantMutationRequests.length;
   const joinUrlBeforeMutation = page.url();
-  const joinHistoryStateBeforeMutation = await page.evaluate(() => window.history.state);
   await joinEntry.getByLabel("Synthetic trial code", { exact: true }).fill(claimCode);
   const acceptanceResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url());
@@ -3032,7 +3031,34 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     exact: true
   });
   stage.value = "participant Getting Started visibility after join";
-  await waitForVisible(gettingStarted.getByRole("heading", { name: "Getting Started", exact: true }));
+  try {
+    await waitForVisible(gettingStarted.getByRole("heading", { name: "Getting Started", exact: true }));
+  } catch (error) {
+    const joinSurface = await page.evaluate(() => {
+      const trialButton = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Trial"
+      );
+      const referenceButton = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Reference"
+      );
+      const gettingStartedHeading = [...document.querySelectorAll("h1,h2,h3")].find(
+        (heading) => heading.textContent?.trim() === "Getting Started"
+      );
+      return {
+        pathname: window.location.pathname,
+        trialPressed: trialButton?.getAttribute("aria-pressed") ?? "missing",
+        referencePressed: referenceButton?.getAttribute("aria-pressed") ?? "missing",
+        gettingStartedPresent: Boolean(gettingStartedHeading),
+        gettingStartedHidden: Boolean(gettingStartedHeading?.closest("[hidden]"))
+      };
+    });
+    stage.value =
+      `participant Getting Started visibility after join (` +
+      `${joinSurface.pathname}; trial=${joinSurface.trialPressed}; ` +
+      `reference=${joinSurface.referencePressed}; present=${joinSurface.gettingStartedPresent}; ` +
+      `hidden=${joinSurface.gettingStartedHidden})`;
+    throw error;
+  }
   assert.equal(
     await caseProofView.getByRole("button", { name: "Trial", exact: true }).getAttribute("aria-pressed"),
     "true",
@@ -3050,11 +3076,11 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     ["POST /v1/caseproof/synthetic-trial-invitations/accept"],
     "The valid participant claim used a mutation outside the exact accept route."
   );
-  assert.equal(page.url(), joinUrlBeforeMutation, "The one-time participant claim changed the browser URL.");
-  assert.deepEqual(
-    await page.evaluate(() => window.history.state),
-    joinHistoryStateBeforeMutation,
-    "The one-time participant claim changed browser history state."
+  stage.value = "participant joined trial route";
+  assert.equal(
+    page.url(),
+    new URL("/caseproof/trial", joinUrlBeforeMutation).href,
+    "The one-time participant claim did not advance to the trial route."
   );
   const browserStorageAfterJoin = await page.evaluate(() => ({
     local: Object.fromEntries(Object.entries(window.localStorage)),
@@ -3117,10 +3143,15 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   if (!(await firstOnboardingStep.isChecked())) await firstOnboardingStep.click();
   await waitForVisible(onboarding.getByText("1 of 4 complete", { exact: true }));
   await waitForEnabled(firstOnboardingStep);
+  const participantReferenceUrlBeforeReload = page.url();
   await page.reload({ waitUntil: "domcontentloaded" });
-  await waitForVisible(page.getByRole("heading", { name: "Dashboard", exact: true }));
   await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
-  await openCaseProof(page, stage);
+  await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
+  assert.equal(
+    page.url(),
+    participantReferenceUrlBeforeReload,
+    "Reloading participant onboarding did not preserve its CaseProof deep link."
+  );
   stage.value = "participant reloaded Trial Home";
   await assertCaseProofTrialHome(page, {
     accessLabel: "Trial participant",
@@ -3660,7 +3691,7 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
   });
   let blockedRequests = 0;
   let blockedMutations = 0;
-  let clientErrors = 0;
+  const clientErrors = [];
   let consoleErrors = 0;
   let pageErrors = 0;
   let serverErrors = 0;
@@ -3695,7 +3726,8 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
         response.status() < 500 &&
         !isExpectedBrowserClientResponse(response)
       ) {
-        clientErrors += 1;
+        const { pathname } = new URL(response.url());
+        clientErrors.push(`${response.status()} ${pathname}`);
       }
       if (response.status() >= 500) serverErrors += 1;
     });
@@ -3704,8 +3736,10 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
     assert.equal(blockedRequests, 0, "Browser attempted a request outside the approved synthetic target.");
     stage.value = "browser mutation-allowlist safety assertion";
     assert.equal(blockedMutations, 0, "Browser attempted a mutation outside the synthetic lifecycle allowlist.");
-    stage.value = "browser client-response safety assertion";
-    assert.equal(clientErrors, 0, "Browser received an unexpected client error response.");
+    stage.value = clientErrors.length === 0
+      ? "browser client-response safety assertion"
+      : `browser client-response safety assertion (${[...new Set(clientErrors)].join(", ")})`;
+    assert.deepEqual(clientErrors, [], "Browser received an unexpected client error response.");
     stage.value = "browser console safety assertion";
     assert.equal(consoleErrors, 0, "Browser console emitted an error.");
     stage.value = "browser page-error safety assertion";

@@ -1014,7 +1014,8 @@ describe("CaseProof synthetic staging runners", () => {
     );
     expect(runner).toContain("Reloaded server-authoritative evaluation receipt");
     expect(runner).toContain("Viewer recorded evaluation readout navigation");
-    expect(runner).toContain("Self-guided evaluation changed browser history.");
+    expect(runner).toContain("Self-guided evaluation did not finish on the trial route.");
+    expect(runner).toContain("Self-guided evaluation changed browser history without changing routes.");
     expect(runner).toContain("Resume self-guided evaluation");
     expect(runner).toContain("Continue Trial Evaluation Scorecard");
     expect(runner).toContain(

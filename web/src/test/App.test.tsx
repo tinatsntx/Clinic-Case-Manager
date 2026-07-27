@@ -7,6 +7,7 @@ import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPoli
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofPacketReadiness,
   CaseProofRuntimePosture,
   CaseProofSyntheticTrialLabRoute,
   CDLCaseSyncEnvelope,
@@ -92,6 +93,14 @@ const productionClosedCaseProofRuntimePosture: CaseProofRuntimePosture = {
     syntheticCaseSummariesEnabled: false,
     syntheticTrialReviewProgressEnabled: false,
     syntheticTrialHandoffRehearsalEnabled: false
+  }
+};
+
+const packetReadinessEnabledPosture: CaseProofRuntimePosture = {
+  ...localCaseProofRuntimePosture,
+  gates: {
+    ...localCaseProofRuntimePosture.gates,
+    packetReadinessEnabled: true
   }
 };
 
@@ -1247,6 +1256,56 @@ describe("Clinic Case Manager web app", () => {
     expect(within(mainSurface).getByRole("region", { name: "CaseProof module sections" })).toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+  });
+
+  it("requests packet readiness only when the runtime gate is enabled", async () => {
+    const readiness: CaseProofPacketReadiness = {
+      contractVersion: 1,
+      caseId: cases[0].record.id,
+      templateKey: "single_crown",
+      templateLabel: "Single Crown",
+      status: "complete",
+      ready: true,
+      counts: { required: 1, present: 1, missing: 0, recommendedMissing: 0 },
+      items: [
+        {
+          key: "shade",
+          label: "Shade",
+          importance: "required",
+          evidenceKind: "scalar_field",
+          status: "present",
+          blocking: true
+        }
+      ]
+    };
+    const getCaseProofPacketReadiness = vi.fn().mockResolvedValue(readiness);
+    window.history.replaceState({}, "", `/cases/${cases[0].record.id}`);
+    render(
+      <App
+        apiClient={makeApi({
+          getCaseProofPacketReadiness,
+          getCaseProofRuntimePosture: vi.fn().mockResolvedValue(packetReadinessEnabledPosture)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+
+    expect(await screen.findByRole("region", { name: "CaseProof packet readiness" })).toBeInTheDocument();
+    expect(getCaseProofPacketReadiness).toHaveBeenCalledTimes(1);
+    expect(getCaseProofPacketReadiness).toHaveBeenCalledWith(cases[0].record.id);
+  });
+
+  it("does not probe the disabled packet-readiness route", async () => {
+    const getCaseProofPacketReadiness = vi.fn();
+    const api = makeApi({ getCaseProofPacketReadiness });
+    window.history.replaceState({}, "", `/cases/${cases[0].record.id}`);
+    render(<App apiClient={api} initialSession={operatorSession} />);
+
+    expect(await screen.findByRole("heading", { name: cases[0].record.patientIdentifier })).toBeInTheDocument();
+    await waitFor(() => expect(api.getCaseProofRuntimePosture).toHaveBeenCalledTimes(1));
+    await flushReact();
+    expect(getCaseProofPacketReadiness).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "CaseProof packet readiness" })).not.toBeInTheDocument();
   });
 
   it("keeps Settings rendered while runtime posture loads and fails closed on error", async () => {

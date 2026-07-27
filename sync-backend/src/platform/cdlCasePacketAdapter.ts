@@ -131,17 +131,58 @@ function buildRoutingTarget(packet: CasePacket, options: BuildCasePacketFromCDLC
 function buildRequirementSummary(record: CDLCaseRecord): CasePacketRequirement[] {
   const shadeRequired = isShadeBearingRestorativeWork(record);
   return [
-    requirement("patient_display_key", textOrNull(record.patientIdentifier) ? "received" : "missing"),
-    requirement("provider", textOrNull(record.providerName) ? "received" : "missing"),
-    requirement("case_type_or_product", textOrNull(record.caseType) || textOrNull(record.product) ? "received" : "missing"),
-    requirement("tooth", textOrNull(record.tooth) ? "received" : "missing"),
-    requirement("requested_return_date", textOrNull(record.requestedReturnDate) ? "received" : "missing"),
-    requirement("doctor_case_id", textOrNull(record.doctorCaseId) ? "received" : "missing"),
+    requirement("patient_display_key", packetStatus(record, "patient_display_key")),
+    requirement("provider", packetStatus(record, "provider")),
+    requirement("case_type_or_product", packetStatus(record, "case_type_or_product")),
+    requirement("tooth", packetStatus(record, "tooth")),
+    requirement("requested_return_date", packetStatus(record, "requested_return_date")),
+    requirement("doctor_case_id", packetStatus(record, "doctor_case_id")),
     requirement(
       "shade_when_restorative",
-      shadeRequired ? (textOrNull(record.shade) ? "received" : "missing") : "not_applicable"
+      shadeRequired ? packetStatus(record, "shade") : "not_applicable"
     )
   ];
+}
+
+/**
+ * Returns status-only evidence for requirement keys represented by the CDL case
+ * contract. It intentionally does not infer photos, files, impressions, or human
+ * confirmations from descriptive text.
+ */
+export function hasCDLCaseRequirementEvidence(
+  record: CDLCaseRecord,
+  requirementKey: string
+): boolean {
+  switch (requirementKey) {
+    case "patient_display_key":
+      return textOrNull(record.patientIdentifier) !== null;
+    case "provider":
+      return textOrNull(record.providerName) !== null;
+    case "doctor_case_id":
+      return textOrNull(record.doctorCaseId) !== null;
+    case "material_or_product":
+      return textOrNull(record.product) !== null;
+    case "requested_return_date":
+      return textOrNull(record.requestedReturnDate) !== null;
+    case "tooth":
+    case "tooth_number":
+    case "implant_site":
+      return textOrNull(record.tooth) !== null;
+    case "case_type_or_product":
+      return textOrNull(record.caseType) !== null || textOrNull(record.product) !== null;
+    case "shade":
+    case "shade_when_restorative":
+      return textOrNull(record.shade) !== null;
+    default:
+      return false;
+  }
+}
+
+function packetStatus(
+  record: CDLCaseRecord,
+  requirementKey: string
+): CasePacketRequirement["status"] {
+  return hasCDLCaseRequirementEvidence(record, requirementKey) ? "received" : "missing";
 }
 
 function requirement(

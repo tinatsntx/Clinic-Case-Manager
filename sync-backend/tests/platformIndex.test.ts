@@ -10,6 +10,7 @@ const expectedExportTargets = [
   "casePacket",
   "cdlCasePacketAdapter",
   "caseRequirementTemplates",
+  "casePacketReadiness",
   "casePacketReview",
   "aiCasePacketReview",
   "labDirectory",
@@ -69,6 +70,7 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.validateCasePacket).toBe("function");
     expect(typeof platform.buildCasePacketFromCDLCase).toBe("function");
     expect(typeof platform.listRequirementTemplates).toBe("function");
+    expect(typeof platform.evaluateCasePacketReadiness).toBe("function");
     expect(typeof platform.reviewCasePacketWithTemplate).toBe("function");
     expect(typeof platform.buildAiCaseReviewNotRunResult).toBe("function");
     expect(typeof platform.validateLabDirectoryEntry).toBe("function");
@@ -197,6 +199,7 @@ describe("CaseProof platform index", () => {
       "routes/caseProofAccountScopes.ts",
       "routes/caseProofExternalExchange.ts",
       "routes/caseProofLabDirectory.ts",
+      "routes/caseProofPacketReadiness.ts",
       "routes/caseProofSyntheticTrialWorkspace.ts"
     ]);
   });

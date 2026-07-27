@@ -274,7 +274,7 @@ describe("CaseProof account-scoped authorization planning docs", () => {
     expect(appSource).toContain("registerCaseProofAccountScopeRoutes");
     expect(
       appSource.replace(
-        /registerCaseProof(?:LabDirectory|ExternalExchange|SyntheticTrialWorkspace)Routes|registerCaseProofRuntimePostureRoute/gu,
+        /registerCaseProof(?:LabDirectory|ExternalExchange|SyntheticTrialWorkspace)Routes|registerCaseProof(?:RuntimePosture|PacketReadiness)Route/gu,
         ""
       )
     ).not.toMatch(

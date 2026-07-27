@@ -146,6 +146,10 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
   },
   {
+    modulePath: "../platform/casePacketReadiness",
+    relativePath: "sync-backend/src/routes/caseProofPacketReadiness.ts"
+  },
+  {
     modulePath: "../platform/caseProofSyntheticTrialWorkspaceStore.js",
     relativePath: "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts"
   }

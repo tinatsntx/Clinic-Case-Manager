@@ -94,6 +94,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     const webFiles = sourceFilesUnder("web/src").filter(
       (relativePath) =>
         !relativePath.startsWith("web/src/test/") &&
+        !relativePath.endsWith(".test.ts") &&
+        !relativePath.endsWith(".test.tsx") &&
         relativePath !== "web/src/api/syntheticTrialWorkspace.test.ts"
     );
     const offenders = webFiles.filter((relativePath) =>
@@ -103,7 +105,6 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(offenders.sort()).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
-      "web/src/api/runtimePosture.test.ts",
       "web/src/components/Shell.tsx",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
@@ -113,12 +114,16 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/domain/caseProofSyntheticTrialFollowUpWorklist.ts",
       "web/src/domain/caseProofSyntheticTrialInvitePreview.ts",
       "web/src/domain/caseProofSyntheticTrialWorkspaceDraftStore.ts",
+      "web/src/pages/CaseDetailPage.tsx",
       "web/src/pages/CaseProofPage.tsx",
       "web/src/pages/SettingsPage.tsx",
+      "web/src/pages/caseproof/CaseProofModulePage.tsx",
       "web/src/routes/routes.ts",
       "web/src/types.ts"
     ]);
-    expect(readRepoFile("web/src/routes/routes.ts")).toContain('{ name: "caseproof" }');
+    expect(readRepoFile("web/src/routes/routes.ts")).toContain(
+      '{ name: "caseproof"; view?: "home" | "trial" | "reference" }'
+    );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/api/client.ts")).toContain('"/v1/caseproof/account-scopes"');
     expect(readRepoFile("web/src/components/Shell.tsx")).toContain("ShieldCheck");
@@ -643,7 +648,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Data scope");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Production path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Current actor-scoped synthetic workspace posture and the boundaries that remain closed."
+      "Current sample workspace availability and the actions that remain unavailable."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Workspace Snapshot");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Closed Boundaries");
@@ -667,7 +672,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Delivery path");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Protected runtime");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Actor-scoped onboarding progress alongside the visible CaseProof readiness context."
+      "Onboarding progress for this workspace alongside the visible CaseProof readiness context."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Onboarding checklist");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
@@ -1002,7 +1007,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Demo Guardrails");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Readiness preview");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
-      "Writes are limited to the synthetic workspace, bounded trial progress/report-back, and manual claim-code lifecycle; no real-case, route, exchange, staging, or production write is available."
+      "Changes are limited to the sample workspace, bounded trial progress and feedback, and the manual join-code flow; no real-case, route, exchange, staging, or production change is available."
     );
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain(
       "No sending, dispatch, lab exchange, uploads, storage, or public links."
@@ -1021,7 +1026,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       /\b(?:startStaging|launchPilot|runPilot|approvePilot|savePilot|submitPilot)\b/u
     );
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('ariaLabel="Open CaseProof module"');
-    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('badge="Synthetic-safe"');
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('badge="Packet check"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain('aria-label="CaseProof dashboard summary"');
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).not.toContain("Account scope");

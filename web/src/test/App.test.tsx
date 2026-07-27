@@ -53,6 +53,7 @@ const localCaseProofRuntimePosture: CaseProofRuntimePosture = {
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
     syntheticTrialHandoffRehearsalEnabled: true,
+    packetReadinessEnabled: false,
     productionEnabled: false
   },
   actions: {
@@ -1175,9 +1176,8 @@ describe("Clinic Case Manager web app", () => {
     const mainSurface = screen.getByRole("main");
     const caseProofShortcut = screen.getByRole("button", { name: "Open CaseProof module" });
     expect(caseProofShortcut).toBeInTheDocument();
-    expect(within(caseProofShortcut).getByText("Trial module")).toBeInTheDocument();
-    expect(within(caseProofShortcut).getByText("Demo, workspace, help")).toBeInTheDocument();
-    expect(within(caseProofShortcut).getByText("Synthetic-safe")).toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("Check lab-case packet readiness")).toBeInTheDocument();
+    expect(within(caseProofShortcut).getByText("Packet check")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof readiness" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open CaseProof demo workflow" })).not.toBeInTheDocument();
     expect(within(mainSurface).queryByText("CaseProof Demo")).not.toBeInTheDocument();
@@ -1299,13 +1299,13 @@ describe("Clinic Case Manager web app", () => {
 
     const readiness = await screen.findByRole("region", { name: "CaseProof readiness status" });
     await waitFor(() => expect(within(readiness).getAllByText(status).length).toBeGreaterThan(0));
-    expect(within(readiness).getByText("Runtime posture")).toBeInTheDocument();
+    expect(screen.getByText("Workspace availability")).toBeInTheDocument();
     expect(
       within(readiness).getByText(
         `${prefix} Sending closed; uploads closed; AI closed; production closed. Workspace reset closed.`
       )
     ).toBeInTheDocument();
-    expect(api.getCaseProofRuntimePosture).toHaveBeenCalledTimes(1);
+    expect(api.getCaseProofRuntimePosture).toHaveBeenCalledTimes(2);
   });
 
   it("shows verified synthetic staging and the reset gate in CaseProof and Settings without leaking payload fields", async () => {
@@ -1336,7 +1336,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
     const settingsReadiness = await screen.findByRole("region", { name: "CaseProof readiness" });
     await waitFor(() => expect(within(settingsReadiness).getAllByText(expectedDetail).length).toBeGreaterThan(0));
-    expect(api.getCaseProofRuntimePosture).toHaveBeenCalledTimes(2);
+    expect(api.getCaseProofRuntimePosture).toHaveBeenCalledTimes(3);
 
     for (const forbiddenText of [
       "forbidden-runtime-id",
@@ -1641,7 +1641,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(inbox).getByText("Demo crown readiness review")).toBeInTheDocument();
     expect(within(inbox).getByText("Demo bridge route review")).toBeInTheDocument();
     expect(within(inbox).getByText("Completed demo reference")).toBeInTheDocument();
-    expect(inbox).toHaveTextContent("Actor-scoped workspace");
+    expect(inbox).toHaveTextContent("Current workspace");
     expect(inbox.textContent).not.toMatch(/SYNTHETIC,|doctor case|raw-row|do-not-return/i);
     expect(api.getCaseProofSyntheticTrialCaseSummaries).toHaveBeenCalledTimes(1);
 
@@ -1824,7 +1824,7 @@ describe("Clinic Case Manager web app", () => {
       name: "Synthetic trial workspace draft"
     });
     expect(within(workspacePreview).getByText("Workspace summaries unavailable")).toBeInTheDocument();
-    expect(within(workspacePreview).getByText("Fail closed")).toBeInTheDocument();
+    expect(within(workspacePreview).getAllByText("Unavailable").length).toBeGreaterThan(0);
     expect(within(workspacePreview).getByText("Read-only | Not saved")).toBeInTheDocument();
     expect(within(workspacePreview).getByText("Not prepared")).toBeInTheDocument();
     expect(within(workspacePreview).queryByRole("button", { name: "Prepare entry preview" })).not.toBeInTheDocument();
@@ -2023,7 +2023,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(gettingStarted).getByRole("heading", { name: "Getting Started" })).toBeInTheDocument();
     expect(
       within(gettingStarted).getByText(
-        "Actor-scoped onboarding progress alongside the visible CaseProof readiness context."
+        "Onboarding progress for this workspace alongside the visible CaseProof readiness context."
       )
     ).toBeInTheDocument();
     expect(within(gettingStarted).getByText("Onboarding checklist")).toBeInTheDocument();
@@ -2100,7 +2100,7 @@ describe("Clinic Case Manager web app", () => {
     });
     expect(within(trialWorkspace).getByRole("heading", { name: "Trial Workspace" })).toBeInTheDocument();
     expect(
-      within(trialWorkspace).getByText("Synthetic trial runway with a gated workspace lifecycle; claim handoff stays manual-code-only and protected actions remain closed.")
+      within(trialWorkspace).getByText("Sample trial path for this workspace; joining stays code-only and protected actions remain unavailable.")
     ).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Synthetic trial workspace")).toBeInTheDocument();
     expect(within(trialWorkspace).getByText("Gated runtime")).toBeInTheDocument();
@@ -2142,7 +2142,7 @@ describe("Clinic Case Manager web app", () => {
     ).toBeInTheDocument();
     expect(
       within(trialWorkspaceSetupSnapshot).getByText(
-        "Current actor-scoped synthetic workspace posture and the boundaries that remain closed."
+        "Current sample workspace availability and the actions that remain unavailable."
       )
     ).toBeInTheDocument();
     expect(within(trialWorkspaceSetupSnapshot).getByText("Snapshot only")).toBeInTheDocument();
@@ -3299,7 +3299,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(syntheticDemoJourney).getByText("Demo data source")).toBeInTheDocument();
     expect(within(syntheticDemoJourney).getByText("Generated only")).toBeInTheDocument();
     expect(within(syntheticDemoJourney).getByText("Runtime actions")).toBeInTheDocument();
-    expect(within(syntheticDemoJourney).getByText("Workspace lifecycle only")).toBeInTheDocument();
+    expect(within(syntheticDemoJourney).getByText("Sample workspace only")).toBeInTheDocument();
     expect(within(syntheticDemoJourney).getByText("Decision state")).toBeInTheDocument();
     expect(within(syntheticDemoJourney).getByText("Not saved")).toBeInTheDocument();
     expect(within(syntheticDemoJourney).getByText("Owner handoff")).toBeInTheDocument();
@@ -3786,7 +3786,7 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     const dataStatus = screen.getByRole("complementary", { name: "Data status" });
     expect(dataStatus).toBeInTheDocument();
-    expect(dataStatus.querySelector("summary")).toHaveTextContent(/Counts differ:/i);
+    expect(dataStatus.querySelector("summary")).toHaveTextContent(/Phone and web are out of sync/i);
     expect(screen.getByText("Phone capture")).toBeInTheDocument();
     expect(screen.queryByText(/Live operations snapshot/)).not.toBeInTheDocument();
     const priorities = screen.getByRole("region", { name: "Today's priorities" });
@@ -3816,8 +3816,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reportsCard).getByText("View")).toBeInTheDocument();
     expect(screen.queryByText("Equipment Due")).not.toBeInTheDocument();
     expect(screen.queryByText("Asset Data")).not.toBeInTheDocument();
-    expect(screen.getByText(/Sync:/)).toBeInTheDocument();
-    expect(screen.getAllByText(/open 67 phone \/ 1 web/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Phone and web are out of sync/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Review the differences in Sync Review/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Foreground Auto-Sync on/)).not.toBeInTheDocument();
     expect(screen.getByText(/synced CDL rows/i)).toBeInTheDocument();
 
@@ -3874,7 +3874,7 @@ describe("Clinic Case Manager web app", () => {
     const priorityQueue = screen.getByLabelText("Priority work queue");
     expect(within(priorityQueue).getByText(/SYNTHETIC, S0002/)).toBeInTheDocument();
     expect(within(priorityQueue).queryByText(/SYNTHETIC, S0000/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/overdue 1 of 2 rows still active; 1 missing/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Phone and web are out of sync/i).length).toBeGreaterThan(0);
 
     await userEvent.click(overdueCard as HTMLElement);
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
@@ -4892,6 +4892,7 @@ describe("Clinic Case Manager web app", () => {
     ]));
 
     unmount();
+    window.history.replaceState({}, "", "/");
     render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(transferCases) })} initialSession={viewerSession} />);
     await screen.findByText("CDL Dashboard");
     await user.click(screen.getByRole("button", { name: /Doctors/i }));
@@ -5731,6 +5732,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(screen.getByLabelText("Doctor")).getAllByRole("option")).toHaveLength(2);
 
     unmount();
+    window.history.replaceState({}, "", "/");
     const conflictingContact: DoctorContactEnvelope = {
       ...doctorContacts[0],
       record: {
@@ -6728,8 +6730,8 @@ describe("Clinic Case Manager web app", () => {
 
     render(<App apiClient={api} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
-    const initialLocation = window.location.href;
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    const settingsLocation = window.location.href;
 
     const proofLadderSummary = await screen.findByText("CaseProof synthetic proof ladder");
     const proofLadder = proofLadderSummary.closest("details") as HTMLDetailsElement | null;
@@ -10125,7 +10127,7 @@ describe("Clinic Case Manager web app", () => {
       extractCaseFields: 0,
       aiExtractAvailable: 0
     });
-    expect(window.location.href).toBe(initialLocation);
+    expect(window.location.href).toBe(settingsLocation);
     expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-readiness-review|route-blocker|route-choice|route-review|route-confirmation|route-preflight|route-final-check|route-summary-card|route-summary-detail|route-summary-note|route-summary-status|route-summary-verdict|route-summary-decision|route-summary-staff-review|route-summary-follow-up|route-summary-watchlist|route-summary-attention|route-summary-escalation|route-summary-resolution|route-summary-closure|route-summary-recap|route-summary-readout|route-summary-brief|route-summary-digest|route-summary-snapshot|route-summary-overview|route-summary-state|route-summary-queue|route-summary-board|route-summary-grid|route-summary-panel|route-summary-layout|route-summary-stack|route-summary-list|route-summary-table|route-summary-row|route-summary-column|route-summary-cell|route-summary-field|route-summary-value|route-summary-metric|route-summary-indicator|route-summary-signal|route-summary-marker|route-summary-badge|route-summary-chip|route-summary-token|route-summary-tag|route-summary-label|route-summary-pill/i.test(`${String(key)} ${String(value)}`))).toBe(false);
     expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-readiness-review|route-blocker|route-choice|route-review|route-confirmation|route-preflight|route-final-check|route-summary-card|route-summary-detail|route-summary-note|route-summary-status|route-summary-verdict|route-summary-decision|route-summary-staff-review|route-summary-follow-up|route-summary-watchlist|route-summary-attention|route-summary-escalation|route-summary-resolution|route-summary-closure|route-summary-recap|route-summary-readout|route-summary-brief|route-summary-digest|route-summary-snapshot|route-summary-overview|route-summary-state|route-summary-queue|route-summary-board|route-summary-grid|route-summary-panel|route-summary-layout|route-summary-stack|route-summary-list|route-summary-table|route-summary-row|route-summary-column|route-summary-cell|route-summary-field|route-summary-value|route-summary-metric|route-summary-indicator|route-summary-signal|route-summary-marker|route-summary-badge|route-summary-chip|route-summary-token|route-summary-tag|route-summary-label|route-summary-pill/i.test(String(key)))).toBe(false);
     expect(within(workflowRegion).queryByRole("button")).not.toBeInTheDocument();
@@ -11030,8 +11032,8 @@ describe("Clinic Case Manager web app", () => {
 
     render(<App apiClient={api} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
-    const initialLocation = window.location.href;
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    const settingsLocation = window.location.href;
 
     const reviewRegion = await screen.findByRole("region", { name: "CaseProof human review proof" });
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
@@ -11079,7 +11081,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reviewRegion).getByText("6 confirmed, 1 corrected, 1 waived, 0 held")).toBeInTheDocument();
     await flushReact();
     expect(apiCallCountsFor(api)).toEqual(countsAfterSettingsLoad);
-    expect(window.location.href).toBe(initialLocation);
+    expect(window.location.href).toBe(settingsLocation);
     expect(window.history.state).toEqual({});
     expect(storageSet.mock.calls.some(([key, value]) => /caseproof|review|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);
     expect(storageRemove.mock.calls.some(([key]) => /caseproof|review|packet/i.test(String(key)))).toBe(false);
@@ -11407,7 +11409,6 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={api} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     const initialListCasesCalls = vi.mocked(api.listCases).mock.calls.length;
-    const initialLocation = window.location.href;
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
 
     const scopeRegion = await screen.findByRole("region", { name: "CaseProof account scopes" });
@@ -11433,7 +11434,6 @@ describe("Clinic Case Manager web app", () => {
 
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.listCases).mock.calls.length).toBe(initialListCasesCalls);
-    expect(window.location.href).toBe(initialLocation);
     expect(apiCallCountsFor(api)).toEqual(apiCountsBeforePreview);
     expect(window.location.href).toBe(settingsLocation);
     expect(window.history.state).toBe(settingsHistoryState);

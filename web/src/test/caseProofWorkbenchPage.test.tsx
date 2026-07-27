@@ -140,6 +140,7 @@ const handoffEnabledRuntimePosture: CaseProofRuntimePosture = {
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
     syntheticTrialHandoffRehearsalEnabled: true,
+    packetReadinessEnabled: false,
     productionEnabled: false
   },
   actions: {
@@ -553,7 +554,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(referenceLibrary).not.toHaveAttribute("hidden");
     expect(screen.getByRole("button", { name: "Trial" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("region", { name: "CaseProof module sections" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Actor-scoped workspace");
+    expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Current workspace");
 
     fireEvent.click(screen.getByRole("button", { name: "Reference" }));
     expect(gettingStarted).not.toHaveAttribute("hidden");
@@ -3196,7 +3197,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(await within(readout).findByText("Workspace readout unavailable")).toBeInTheDocument();
     expect(
       within(readout).getByText(
-        "The exact actor-scoped three-packet summary and review records could not be verified, so no fallback workspace totals, packet rows, or continuation are shown."
+        "The exact three-packet summary and review records could not be verified, so no fallback workspace totals, packet rows, or continuation are shown."
       )
     ).toBeInTheDocument();
     expect(within(readout).queryByRole("list")).not.toBeInTheDocument();
@@ -3318,7 +3319,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       fireEvent.click(unavailableButton);
 
       expect(screen.queryByRole("region", { name: "Guided synthetic packet review" })).not.toBeInTheDocument();
-      expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Actor-scoped workspace");
+      expect(screen.getByLabelText("Synthetic demo packet inbox")).toHaveTextContent("Current workspace");
       expect(saveOnboardingProgress).not.toHaveBeenCalled();
       expect(saveReviewProgress).not.toHaveBeenCalled();
     }
@@ -3538,7 +3539,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const view = renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided review" }));
     const guidedReview = within(workbench).getByRole("region", {
@@ -3626,7 +3627,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided review" }));
     fireEvent.click(
@@ -3686,7 +3687,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       canManageTrialWorkspace: true
     });
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided review" }));
     fireEvent.click(
@@ -4640,7 +4641,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
     expect(
       within(workspacePreview).getByText(
-        "Browser-local draft progress is isolated to the fixed local demo and is not applied to an actor-scoped workspace."
+        "Browser-local draft progress stays in the fixed local demo and is not applied to a signed-in workspace."
       )
     ).toBeInTheDocument();
     expect(
@@ -5629,7 +5630,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
     const viewSwitcher = screen.getByRole("group", { name: "CaseProof view" });
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
     fireEvent.click(within(viewSwitcher).getByRole("button", { name: "Reference" }));
@@ -6455,7 +6456,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
     const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
@@ -6511,7 +6512,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Open SYN-TRIAL-003" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
@@ -6559,7 +6560,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     const readout = screen.getByRole("region", { name: "Synthetic workspace Trial Readout" });
     const firstReadoutPacket = within(
       within(readout).getByRole("list", { name: "Workspace Trial Readout packets" })
@@ -6627,7 +6628,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
     const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
@@ -6691,7 +6692,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
-    await within(workbench).findByText("Actor-scoped workspace");
+    await within(workbench).findByText("Current workspace");
     fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
     fireEvent.click(within(workbench).getByRole("button", { name: "Review recorded checkpoints" }));
     const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });

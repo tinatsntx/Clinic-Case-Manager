@@ -90,6 +90,7 @@ describe("CaseProof runtime posture route", () => {
         caseProofAccountsEnabled: true,
         caseProofLabDirectoryEnabled: true,
         caseProofExternalExchangeEnabled: true,
+        caseProofPacketReadinessEnabled: true,
         caseProofSyntheticTrialWorkspaceEnabled: true
       })
     });
@@ -113,6 +114,7 @@ describe("CaseProof runtime posture route", () => {
         syntheticCaseSummariesEnabled: false,
         syntheticTrialReviewProgressEnabled: false,
         syntheticTrialHandoffRehearsalEnabled: false,
+        packetReadinessEnabled: true,
         productionEnabled: false
       },
       actions: {
@@ -213,6 +215,7 @@ describe("CaseProof runtime posture route", () => {
         syntheticCaseSummariesEnabled: false,
         syntheticTrialReviewProgressEnabled: false,
         syntheticTrialHandoffRehearsalEnabled: false,
+        packetReadinessEnabled: false,
         productionEnabled: false
       },
       actions: {

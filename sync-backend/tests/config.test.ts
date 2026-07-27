@@ -63,6 +63,8 @@ describe("app config", () => {
     expect(testConfig().caseProofLabDirectoryEnabled).toBe(false);
     expect(loadConfig({}).caseProofExternalExchangeEnabled).toBe(false);
     expect(testConfig().caseProofExternalExchangeEnabled).toBe(false);
+    expect(loadConfig({}).caseProofPacketReadinessEnabled).toBe(false);
+    expect(testConfig().caseProofPacketReadinessEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticTrialWorkspaceEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticTrialWorkspaceEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticCaseSummariesEnabled).toBe(false);
@@ -86,6 +88,23 @@ describe("app config", () => {
     expect(loadConfig({ CASEPROOF_LAB_DIRECTORY_ENABLED: "false" }).caseProofLabDirectoryEnabled).toBe(false);
     expect(loadConfig({ CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "true" }).caseProofExternalExchangeEnabled).toBe(true);
     expect(loadConfig({ CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false" }).caseProofExternalExchangeEnabled).toBe(false);
+    expect(loadConfig({ CASEPROOF_PACKET_READINESS_ENABLED: "true" }).caseProofPacketReadinessEnabled).toBe(true);
+    expect(loadConfig({ CASEPROOF_PACKET_READINESS_ENABLED: "false" }).caseProofPacketReadinessEnabled).toBe(false);
+  });
+
+  it("permits the read-only packet-readiness gate in production", () => {
+    const config = loadConfig({
+      NODE_ENV: "production",
+      DATABASE_URL: "postgres://production-placeholder",
+      DEV_AUTH_ENABLED: "false",
+      AUTH_MODE: "token",
+      SYNC_API_TOKEN: "production-token-at-least-24-characters",
+      SYNC_API_ACTOR_ID: "production-readiness-viewer",
+      CORS_ORIGIN: "https://example.invalid",
+      CASEPROOF_PACKET_READINESS_ENABLED: "true"
+    });
+
+    expect(config.caseProofPacketReadinessEnabled).toBe(true);
   });
 
   it("permits the synthetic trial-workspace runtime only with its non-production dependencies", () => {

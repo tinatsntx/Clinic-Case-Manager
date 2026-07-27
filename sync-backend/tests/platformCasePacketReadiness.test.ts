@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import {
+  evaluateCasePacketReadiness,
+  resolveCaseProofTemplateKey
+} from "../src/platform/casePacketReadiness";
+import type { CDLCaseRecord } from "../src/types";
+
+function cdlCase(overrides: Partial<CDLCaseRecord> = {}): CDLCaseRecord {
+  return {
+    id: "00000000-0000-0000-0000-000000000701",
+    caseDate: "2026-07-26T14:00:00.000Z",
+    direction: "Outgoing",
+    status: "at-CDL",
+    providerName: "Readiness Provider Sentinel",
+    patientIdentifier: "READINESS, R0701",
+    caseType: "Single Crown",
+    priority: "routine",
+    labName: "Readiness Lab Sentinel",
+    doctorCaseId: "READINESS-701",
+    digitalCase: true,
+    deliveryMode: "readiness-delivery-sentinel",
+    product: "Readiness Zirconia Sentinel",
+    tooth: "19",
+    shade: "A2-readiness-sentinel",
+    shipDate: null,
+    estimatedArrivalAtCdl: null,
+    requestedReturnDate: "2026-08-03T14:00:00.000Z",
+    nextWalkoverDate: null,
+    sentToCdlAt: null,
+    receivedFromCdlAt: null,
+    completedAt: null,
+    cdlLastStatusRequestSentAt: null,
+    cdlFollowUpResponseSummary: "Readiness notes sentinel",
+    cdlPromisedReturnDate: null,
+    cdlFollowUpAfterDate: null,
+    cdlFollowUpRecordedAt: null,
+    needsReview: false,
+    ...overrides
+  };
+}
+
+describe("CaseProof packet readiness evaluator", () => {
+  it("evaluates a single crown with required, recommended, and conditional metadata", () => {
+    const result = evaluateCasePacketReadiness(cdlCase());
+
+    expect(result).toMatchObject({
+      contractVersion: 1,
+      templateKey: "single_crown",
+      templateLabel: "Single Crown",
+      status: "incomplete",
+      ready: false,
+      counts: {
+        required: 11,
+        present: 8,
+        missing: 3,
+        recommendedMissing: 2
+      }
+    });
+    expect(result.items.find((item) => item.key === "patient_display_key")).toMatchObject({
+      status: "present",
+      blocking: false
+    });
+    expect(result.items.find((item) => item.key === "scan_or_impression")).toMatchObject({
+      evidenceKind: "scan_or_impression_expected",
+      status: "missing",
+      blocking: true
+    });
+    expect(result.items.find((item) => item.key === "prep_photo")).toMatchObject({
+      importance: "recommended",
+      status: "missing",
+      blocking: false
+    });
+    expect(result.items.find((item) => item.key === "stump_shade")).toMatchObject({
+      importance: "conditional",
+      status: "not_applicable",
+      blocking: false
+    });
+  });
+
+  it("evaluates a bridge without treating an unstructured tooth value as bridge-unit evidence", () => {
+    const result = evaluateCasePacketReadiness(
+      cdlCase({ caseType: "Three-unit Bridge", product: "Zirconia Bridge" })
+    );
+
+    expect(result).toMatchObject({
+      templateKey: "bridge",
+      templateLabel: "Bridge",
+      counts: {
+        required: 13,
+        present: 7,
+        missing: 6,
+        recommendedMissing: 2
+      }
+    });
+    for (const key of ["bridge_units", "abutment_teeth", "pontic_teeth"]) {
+      expect(result.items.find((item) => item.key === key)).toMatchObject({
+        status: "missing",
+        blocking: true
+      });
+    }
+  });
+
+  it("evaluates an implant crown with the implant site but no invented implant details", () => {
+    const result = evaluateCasePacketReadiness(
+      cdlCase({ caseType: "Implant Crown", product: "Implant Zirconia" })
+    );
+
+    expect(result).toMatchObject({
+      templateKey: "implant_crown",
+      templateLabel: "Implant Crown",
+      counts: {
+        required: 16,
+        present: 8,
+        missing: 8,
+        recommendedMissing: 3
+      }
+    });
+    expect(result.items.find((item) => item.key === "implant_site")).toMatchObject({
+      status: "present",
+      blocking: false
+    });
+    expect(result.items.find((item) => item.key === "implant_system")).toMatchObject({
+      status: "missing",
+      blocking: true
+    });
+    expect(result.items.find((item) => item.key === "implant_tissue_photo")).toMatchObject({
+      status: "missing",
+      blocking: false
+    });
+  });
+
+  it("returns a stable minimized unsupported state for unknown case types", () => {
+    expect(evaluateCasePacketReadiness(cdlCase({ caseType: "Night Guard", product: null }))).toEqual({
+      contractVersion: 1,
+      caseId: "00000000-0000-0000-0000-000000000701",
+      templateKey: null,
+      templateLabel: "Unsupported case type",
+      status: "unsupported",
+      ready: false,
+      counts: {
+        required: 0,
+        present: 0,
+        missing: 0,
+        recommendedMissing: 0
+      },
+      items: []
+    });
+  });
+
+  it("classifies from normalized case type and product metadata deterministically", () => {
+    expect(resolveCaseProofTemplateKey({ caseType: "CROWN", product: null })).toBe("single_crown");
+    expect(resolveCaseProofTemplateKey({ caseType: "Crown / Bridge", product: null })).toBe("bridge");
+    expect(resolveCaseProofTemplateKey({ caseType: "Crown", product: "Implant-supported" })).toBe(
+      "implant_crown"
+    );
+    expect(resolveCaseProofTemplateKey({ caseType: "Veneer", product: "Porcelain" })).toBeNull();
+  });
+});

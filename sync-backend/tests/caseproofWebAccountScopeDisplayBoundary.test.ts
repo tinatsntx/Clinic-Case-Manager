@@ -195,7 +195,9 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     expect(appSource).not.toMatch(
       /\b(?:activeAccount|selectedAccount|switchAccount|setActiveAccount|accountChoice|setAccount|caseProofAccountRoute|caseProofAccountParam)\b/u
     );
-    expect(readRepoFile("web/src/routes/routes.ts")).toContain('{ name: "caseproof" }');
+    expect(readRepoFile("web/src/routes/routes.ts")).toContain(
+      '{ name: "caseproof"; view?: "home" | "trial" | "reference" }'
+    );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).toContain("Account scope");
     expect(readRepoFile("web/src/pages/CaseProofPage.tsx")).not.toMatch(

@@ -43,6 +43,7 @@ export interface CaseProofRuntimePosture {
     syntheticCaseSummariesEnabled: boolean;
     syntheticTrialReviewProgressEnabled: boolean;
     syntheticTrialHandoffRehearsalEnabled: boolean;
+    packetReadinessEnabled: boolean;
     productionEnabled: false;
   };
   actions: {
@@ -64,7 +65,7 @@ export interface CaseProofSyntheticTrialWorkspace {
 export interface CaseProofSyntheticTrialInvitation {
   invitationId: string;
   workspaceId: string;
-  status: "pending" | "accepted";
+  status: "pending" | "accepted" | "revoked";
   participantRole: "operator";
   delivery: "manual_code_only";
   publicLink: "disabled";
@@ -350,6 +351,41 @@ interface IPhoneDashboardSnapshotBase {
   counts: IPhoneDashboardCounts;
   updatedAt: string;
   updatedByActorId: string;
+}
+
+export type CaseProofPacketReadinessTemplateKey =
+  | "single_crown"
+  | "bridge"
+  | "implant_crown";
+
+export interface CaseProofPacketReadinessItem {
+  key: string;
+  label: string;
+  importance: "required" | "recommended" | "conditional";
+  evidenceKind:
+    | "scalar_field"
+    | "photo_expected"
+    | "scan_or_impression_expected"
+    | "document_expected"
+    | "human_confirmation";
+  status: "present" | "missing" | "not_applicable";
+  blocking: boolean;
+}
+
+export interface CaseProofPacketReadiness {
+  contractVersion: 1;
+  caseId: string;
+  templateKey: CaseProofPacketReadinessTemplateKey | null;
+  templateLabel: string;
+  status: "complete" | "incomplete" | "unsupported";
+  ready: boolean;
+  counts: {
+    required: number;
+    present: number;
+    missing: number;
+    recommendedMissing: number;
+  };
+  items: CaseProofPacketReadinessItem[];
 }
 
 export interface IPhoneDashboardSnapshotV1 extends IPhoneDashboardSnapshotBase {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
@@ -30,19 +30,20 @@ import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
 import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
-import { CaseProofPage } from "./pages/CaseProofPage";
+import { PublicPolicyPage } from "./pages/PublicPolicyPage";
 import { SyncReviewPage } from "./pages/SyncReviewPage";
 import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
 import { PatientsPage, type PatientListLoadStatus } from "./pages/PatientsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { applyPwaUpdate } from "./pwa";
-import type { AppRoute, CaseRouteFilter } from "./routes/routes";
+import { pathForRoute, routeFromLocation, type AppRoute, type CaseRouteFilter } from "./routes/routes";
 import type {
   AuditEvent,
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
+  CaseProofPacketReadiness,
   CaseProofRuntimePosture,
   CaseProofSyntheticTrialLabRoute,
   CDLCaseSyncEnvelope,
@@ -58,6 +59,14 @@ import type {
   WebAuthMode
 } from "./types";
 import "./styles/app.css";
+import "./styles/caseproof-viability.css";
+
+const CaseProofModulePage = lazy(async () => {
+  const module = await import("./pages/caseproof/CaseProofModulePage");
+  return { default: module.CaseProofModulePage };
+});
+
+const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
 
 interface AppAuthOptions {
   authMode?: WebAuthMode;
@@ -222,7 +231,17 @@ function AppContent({
   oidcHandlers: OidcHandlers;
 }) {
   const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
-  const [route, setRoute] = useState<AppRoute>({ name: "dashboard" });
+  const [route, setRouteState] = useState<AppRoute>(() =>
+    routeFromLocation(window.location.pathname, window.location.search)
+  );
+  const setRoute = useCallback((nextRoute: AppRoute) => {
+    const nextPath = pathForRoute(nextRoute);
+    const currentPath = `${window.location.pathname}${window.location.search}`;
+    setRouteState(nextRoute);
+    if (currentPath !== nextPath) {
+      window.history.pushState({}, "", nextPath);
+    }
+  }, []);
   const [cases, setCases] = useState<CDLCaseSyncEnvelope[]>([]);
   const [iphoneDashboardSnapshot, setIphoneDashboardSnapshot] = useState<IPhoneDashboardSnapshot | null>(null);
   const [doctorContacts, setDoctorContacts] = useState<DoctorContactEnvelope[] | null>(null);
@@ -251,6 +270,9 @@ function AppContent({
   const caseProofReadinessGenerationRef = useRef(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
+  const [caseProofPacketReadiness, setCaseProofPacketReadiness] =
+    useState<CaseProofPacketReadiness | null | undefined>(undefined);
+  const caseProofPacketReadinessGenerationRef = useRef(0);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [syncConflictEvents, setSyncConflictEvents] = useState<AuditEvent[]>([]);
@@ -329,6 +351,26 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+  const loadCaseProofPacketReadiness = useCallback(async (caseId: string) => {
+    const generation = ++caseProofPacketReadinessGenerationRef.current;
+    setCaseProofPacketReadiness(undefined);
+    if (!apiClient.getCaseProofPacketReadiness) {
+      if (caseProofPacketReadinessGenerationRef.current === generation) {
+        setCaseProofPacketReadiness(null);
+      }
+      return;
+    }
+    try {
+      const readiness = await apiClient.getCaseProofPacketReadiness(caseId);
+      if (caseProofPacketReadinessGenerationRef.current === generation) {
+        setCaseProofPacketReadiness(readiness);
+      }
+    } catch {
+      if (caseProofPacketReadinessGenerationRef.current === generation) {
+        setCaseProofPacketReadiness(null);
+      }
+    }
+  }, [apiClient]);
   const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
   const caseDerivedPatientRows = syncPatientsDerivedFromCases ?? derivedPatientsFromCases;
   const activeSyncPatientRows = syncPatients?.filter((item) => !item.sync.deletedAt) ?? null;
@@ -380,6 +422,25 @@ function AppContent({
   useEffect(() => {
     if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
       window.history.scrollRestoration = "manual";
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setRouteState(routeFromLocation(window.location.pathname, window.location.search));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (window.location.pathname === "/auth/callback") {
+      return;
+    }
+    const expectedPath = pathForRoute(routeFromLocation(window.location.pathname, window.location.search));
+    const currentPath = `${window.location.pathname}${window.location.search}`;
+    if (currentPath !== expectedPath) {
+      window.history.replaceState({}, "", expectedPath);
     }
   }, []);
 
@@ -536,6 +597,7 @@ function AppContent({
           const item = await apiClient.getCase(currentRoute.id);
           if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
           setSelectedCase(item);
+          void loadCaseProofPacketReadiness(currentRoute.id);
           try {
             const audit = await apiClient.auditForCase(currentRoute.id);
             if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
@@ -612,7 +674,7 @@ function AppContent({
       setError("Backend unavailable. Showing the last loaded view if one exists.");
       return "failed";
     }
-  }, [apiClient, loadPatientsForSyncView, session]);
+  }, [apiClient, loadCaseProofPacketReadiness, loadPatientsForSyncView, session]);
 
   const refresh = useCallback(async (): Promise<void> => {
     await refreshWithOutcome();
@@ -655,6 +717,7 @@ function AppContent({
       try {
         const item = await apiClient.getCase(id);
         setSelectedCase(item);
+        void loadCaseProofPacketReadiness(id);
         try {
           const audit = await apiClient.auditForCase(id);
           setAuditEvents(audit);
@@ -670,12 +733,14 @@ function AppContent({
     if (route.name === "detail" || route.name === "edit") {
       void loadSelected(route.id);
     } else {
+      caseProofPacketReadinessGenerationRef.current += 1;
       setSelectedCase(null);
+      setCaseProofPacketReadiness(undefined);
       setAuditEvents([]);
       setAuditError(null);
       setConflict(null);
     }
-  }, [apiClient, route]);
+  }, [apiClient, loadCaseProofPacketReadiness, route]);
 
   useEffect(() => {
     if (route.name !== "sync-review") {
@@ -822,6 +887,25 @@ function AppContent({
   }, [apiClient, session?.userId]);
 
   useEffect(() => {
+    if (!session?.backendVerified) {
+      setCaseProofRuntimePosture(undefined);
+      return;
+    }
+    let cancelled = false;
+    void apiClient.getCaseProofRuntimePosture().then(
+      (posture) => {
+        if (!cancelled) setCaseProofRuntimePosture(posture);
+      },
+      () => {
+        if (!cancelled) setCaseProofRuntimePosture(null);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, session?.backendVerified, session?.userId]);
+
+  useEffect(() => {
     if (route.name !== "settings" && route.name !== "caseproof") {
       caseProofReadinessGenerationRef.current += 1;
       return;
@@ -845,6 +929,10 @@ function AppContent({
   async function startOidcSignIn() {
     try {
       setAuthError(null);
+      const requestedPath = `${window.location.pathname}${window.location.search}`;
+      if (requestedPath !== "/auth/callback") {
+        window.sessionStorage.setItem(AUTH_RETURN_PATH_KEY, requestedPath);
+      }
       await oidcHandlers.signIn();
     } catch {
       setAuthError("Sign-in could not be started.");
@@ -859,11 +947,16 @@ function AppContent({
         login={login}
         onReturnToSignIn={(message) => {
           setAuthError(message);
+          window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
           window.history.replaceState({}, "", "/");
           setLocationVersion((value) => value + 1);
         }}
       />
     );
+  }
+
+  if (route.name === "privacy" || route.name === "terms" || route.name === "security") {
+    return <PublicPolicyPage kind={route.name} />;
   }
 
   if (!session) {
@@ -1029,6 +1122,10 @@ function AppContent({
     return result;
   }
 
+  const caseProofEntryEnabled = Boolean(
+    caseProofRuntimePosture?.gates.packetReadinessEnabled ||
+    caseProofRuntimePosture?.gates.syntheticTrialWorkspaceEnabled
+  );
   let page: React.ReactNode;
   if (route.name === "dashboard") {
     page = (
@@ -1045,6 +1142,7 @@ function AppContent({
         onOpenLab={() => setRoute({ name: "lab" })}
         onOpenPatients={() => setRoute({ name: "patients" })}
         onOpenCaseProof={() => setRoute({ name: "caseproof" })}
+        caseProofEnabled={caseProofEntryEnabled}
         onOpenExecutiveReport={() => setRoute({ name: "executive-report" })}
         onOpenReports={() => setRoute({ name: "reports" })}
       />
@@ -1200,30 +1298,34 @@ function AppContent({
     );
   } else if (route.name === "caseproof") {
     page = (
-      <CaseProofPage
-        backendConnected={health?.ok === true}
-        backendService={health?.service ?? null}
-        accountScopes={caseProofAccountScopes}
-        labDirectoryEntries={caseProofLabDirectoryEntries}
-        labDirectoryError={caseProofLabDirectoryError}
-        syntheticTrialLabRoute={
-          caseProofSyntheticTrialLabRoute.actorKey === (session?.userId ?? null)
-            ? caseProofSyntheticTrialLabRoute.route
-            : undefined
-        }
-        syntheticTrialLabRouteError={
-          caseProofSyntheticTrialLabRoute.actorKey === (session?.userId ?? null) &&
-          caseProofSyntheticTrialLabRoute.error
-        }
-        runtimePosture={caseProofRuntimePosture}
-        lastRefreshedAt={lastRefreshedAt}
-        webBuildLabel={webBuildLabel}
-        onOpenSettings={() => setRoute({ name: "settings" })}
-        trialWorkspaceClient={apiClient}
-        trialWorkspaceActorKey={session?.userId ?? null}
-        canManageTrialWorkspace={canEdit}
-        onRefreshReadiness={refreshCaseProofReadiness}
-      />
+      <Suspense fallback={<div className="empty-state">Loading CaseProof…</div>}>
+        <CaseProofModulePage
+          view={route.view ?? "home"}
+          onNavigate={(view) => setRoute({ name: "caseproof", view })}
+          backendConnected={health?.ok === true}
+          backendService={health?.service ?? null}
+          accountScopes={caseProofAccountScopes}
+          labDirectoryEntries={caseProofLabDirectoryEntries}
+          labDirectoryError={caseProofLabDirectoryError}
+          syntheticTrialLabRoute={
+            caseProofSyntheticTrialLabRoute.actorKey === (session?.userId ?? null)
+              ? caseProofSyntheticTrialLabRoute.route
+              : undefined
+          }
+          syntheticTrialLabRouteError={
+            caseProofSyntheticTrialLabRoute.actorKey === (session?.userId ?? null) &&
+            caseProofSyntheticTrialLabRoute.error
+          }
+          runtimePosture={caseProofRuntimePosture}
+          lastRefreshedAt={lastRefreshedAt}
+          webBuildLabel={webBuildLabel}
+          onOpenSettings={() => setRoute({ name: "settings" })}
+          trialWorkspaceClient={apiClient}
+          trialWorkspaceActorKey={session?.userId ?? null}
+          canManageTrialWorkspace={canEdit}
+          onRefreshReadiness={refreshCaseProofReadiness}
+        />
+      </Suspense>
     );
   } else if (route.name === "settings") {
     page = (
@@ -1254,6 +1356,7 @@ function AppContent({
         currentOverdue={currentOverdue}
         auditEvents={auditEvents}
         auditError={auditError}
+        packetReadiness={caseProofPacketReadiness}
         onEdit={() => setRoute({ name: "edit", id: selectedCase.record.id })}
         onArchive={() => archiveCase(selectedCase.record.id)}
         onReceive={(status) => receiveCase(selectedCase, status)}
@@ -1281,6 +1384,10 @@ function AppContent({
       pollingEnabled={liveRefresh.pollingEnabled}
       pendingUpdate={Boolean(availableUpdate) || pendingFormUpdate}
       outboxCount={outboxCount}
+      caseProofEnabled={caseProofEntryEnabled}
+      onOpenPrivacy={() => setRoute({ name: "privacy" })}
+      onOpenTerms={() => setRoute({ name: "terms" })}
+      onOpenSecurity={() => setRoute({ name: "security" })}
     >
       {availableUpdate ? (
         <div className="update-banner" role="status">
@@ -1338,8 +1445,11 @@ function OidcCallbackPage({
         if (!active) {
           return;
         }
-        window.history.replaceState({}, "", "/");
+        const returnPath = window.sessionStorage.getItem(AUTH_RETURN_PATH_KEY) || "/";
+        window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
+        window.history.replaceState({}, "", returnPath);
         login(session);
+        window.dispatchEvent(new PopStateEvent("popstate"));
       })
       .catch(() => {
         if (active) {

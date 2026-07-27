@@ -81,6 +81,26 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  backend-docs:
+    name: Backend documentation contract tests (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: sync-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: sync-backend/package-lock.json
+
+      - run: npm ci
+      - name: Run documentation contract tests (non-blocking)
+        run: npm run test:docs
+
   web:
     runs-on: ubuntu-latest
     defaults:

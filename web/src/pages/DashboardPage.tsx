@@ -297,6 +297,7 @@ export function DashboardPage({
   onOpenLab,
   onOpenPatients,
   onOpenCaseProof,
+  caseProofEnabled = false,
   onOpenExecutiveReport,
   onOpenReports
 }: {
@@ -313,6 +314,7 @@ export function DashboardPage({
   onOpenLab: () => void;
   onOpenPatients: () => void;
   onOpenCaseProof: () => void;
+  caseProofEnabled?: boolean;
   onOpenExecutiveReport: () => void;
   onOpenReports: () => void;
 }) {
@@ -599,16 +601,16 @@ export function DashboardPage({
               ariaLabel="Open executive report"
               onClick={onOpenExecutiveReport}
             />
-            <WorkspaceLink
+            {caseProofEnabled ? <WorkspaceLink
               title="CaseProof"
-              value="Trial module"
-              detail="Demo, workspace, help"
+              value="Open"
+              detail="Check lab-case packet readiness"
               icon={<ShieldCheck size={19} />}
               ariaLabel="Open CaseProof module"
-              badge="Synthetic-safe"
+              badge="Packet check"
               module
               onClick={onOpenCaseProof}
-            />
+            /> : null}
           </div>
           <div className="dashboard-sync-note" role="note">
             <strong>{cases.length} synced CDL rows</strong>

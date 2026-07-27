@@ -190,6 +190,29 @@ function expectCaseProofAbsent(container: HTMLElement) {
 }
 
 describe("CaseProof page placement boundaries", () => {
+  it("hides the Dashboard CaseProof shortcut when the module is not enabled", () => {
+    render(
+      <DashboardPage
+        cases={[]}
+        turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
+        health={{ ok: true, service: "sync-backend", time: "2026-07-04T12:00:00.000Z" }}
+        iphoneDashboardSnapshot={null}
+        patientDirectory={null}
+        lastRefreshedAt={null}
+        stale={false}
+        onOpenCase={vi.fn()}
+        onOpenCaseQueue={vi.fn()}
+        onOpenLab={vi.fn()}
+        onOpenPatients={vi.fn()}
+        onOpenCaseProof={vi.fn()}
+        onOpenExecutiveReport={vi.fn()}
+        onOpenReports={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: "Open CaseProof module" })).not.toBeInTheDocument();
+  });
+
   it("keeps the Dashboard directly mounted surface to one compact CaseProof module shortcut", () => {
     const openCaseProof = vi.fn();
 
@@ -207,6 +230,7 @@ describe("CaseProof page placement boundaries", () => {
         onOpenLab={vi.fn()}
         onOpenPatients={vi.fn()}
         onOpenCaseProof={openCaseProof}
+        caseProofEnabled
         onOpenExecutiveReport={vi.fn()}
         onOpenReports={vi.fn()}
       />

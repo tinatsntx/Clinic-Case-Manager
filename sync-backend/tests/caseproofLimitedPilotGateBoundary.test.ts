@@ -128,6 +128,7 @@ describe("CaseProof limited pilot gate boundary", () => {
       "sync-backend/src/routes/caseProofAccountScopes.ts",
       "sync-backend/src/routes/caseProofExternalExchange.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts",
+      "sync-backend/src/routes/caseProofPacketReadiness.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
       "web/src/api/client.ts"
     ]);

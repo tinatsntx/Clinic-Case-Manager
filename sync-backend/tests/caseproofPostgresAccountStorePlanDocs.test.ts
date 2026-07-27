@@ -219,7 +219,7 @@ describe("CaseProof Postgres account store planning docs", () => {
       /\bgetMembership\s*\(\s*accountId\s*,\s*userId/u,
       /\bcaseproof_accounts\b/u,
       /\bcaseproof_account_memberships\b/u,
-      /registerCaseProof/i,
+      /registerCaseProofAccount/i,
       /caseproof\/accounts/i,
       /case-proof\/accounts/i
     ];

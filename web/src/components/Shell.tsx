@@ -23,7 +23,11 @@ export function Shell({
   refreshState,
   pollingEnabled,
   pendingUpdate,
-  outboxCount = 0
+  outboxCount = 0,
+  caseProofEnabled,
+  onOpenPrivacy,
+  onOpenTerms,
+  onOpenSecurity
 }: {
   children: React.ReactNode;
   route: AppRoute;
@@ -42,6 +46,10 @@ export function Shell({
   pollingEnabled: boolean;
   pendingUpdate: boolean;
   outboxCount?: number;
+  caseProofEnabled: boolean;
+  onOpenPrivacy: () => void;
+  onOpenTerms: () => void;
+  onOpenSecurity: () => void;
 }) {
   const { session, logout } = useAuth();
   const casesActive = route.name === "cases" || route.name === "detail" || route.name === "new" || route.name === "edit";
@@ -122,7 +130,7 @@ export function Shell({
               <FileText size={18} /> Reports
             </button>
           </div>
-          <div className="nav-group nav-group--module">
+          {caseProofEnabled ? <div className="nav-group nav-group--module">
             <span className="nav-group-label">Platform module</span>
             <button
               className={`nav-module-button${route.name === "caseproof" ? " active" : ""}`}
@@ -136,7 +144,7 @@ export function Shell({
                 <small>Separate workspace</small>
               </span>
             </button>
-          </div>
+          </div> : null}
           <div className="nav-group">
             <span className="nav-group-label">System</span>
             <button
@@ -205,9 +213,34 @@ export function Shell({
           <button title="Sign out" onClick={logout}>
             <LogOut size={18} /> Sign out
           </button>
+          <nav className="app-legal-links" aria-label="Legal">
+            <button type="button" onClick={onOpenPrivacy}>Privacy</button>
+            <button type="button" onClick={onOpenTerms}>Terms</button>
+            <button type="button" onClick={onOpenSecurity}>Security</button>
+          </nav>
         </div>
       </aside>
-      <main id="main-content" className="main-surface" tabIndex={-1}>{children}</main>
+      <main id="main-content" className="main-surface" tabIndex={-1}>
+        {stale ? (
+          <div className="stale-view-banner" role="status" aria-live="polite">
+            <span>
+              <strong>Showing the last loaded view</strong>
+              {lastRefreshedAt ? ` as of ${formatStatusDate(lastRefreshedAt)}.` : "."}
+            </span>
+            <button type="button" onClick={onRefresh}>Retry</button>
+          </div>
+        ) : null}
+        {children}
+      </main>
     </div>
   );
+}
+
+function formatStatusDate(value: string): string {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  }).format(new Date(value));
 }

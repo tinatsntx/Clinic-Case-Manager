@@ -443,7 +443,7 @@ const caseProofModulePhases = [
 ] as const;
 
 type CaseProofModulePhaseId = (typeof caseProofModulePhases)[number]["id"];
-type CaseProofModuleView = "guided" | "reference";
+export type CaseProofModuleView = "guided" | "reference";
 
 const SYNTHETIC_TRIAL_EVALUATION_RECEIPT_BOUNDARY =
   "Synthetic evaluation receipt recorded for this workspace. It grants no approval, human verification, staging admission, production access, or PHI authority.";
@@ -566,7 +566,7 @@ function readinessStatus({
       label: "CaseProof readiness",
       status: "Checking runtime",
       tone: "neutral",
-      detail: "Read-only setup remains visible while the runtime posture check completes."
+      detail: "Read-only setup remains visible while the availability check completes."
     };
   }
   if (runtimePosture === null) {
@@ -574,7 +574,7 @@ function readinessStatus({
       label: "CaseProof readiness",
       status: "Runtime unavailable",
       tone: "danger",
-      detail: "The runtime posture could not be verified, so protected capabilities remain treated as closed."
+      detail: "Availability could not be verified, so protected capabilities remain unavailable."
     };
   }
   if (runtimePosture.environment === "production_closed") {
@@ -590,7 +590,7 @@ function readinessStatus({
       label: "CaseProof readiness",
       status: runtimeSignal.status,
       tone: runtimeSignal.tone,
-      detail: "Account scope, lab directory, synthetic packet proof, and human-review status can render within the reported runtime posture."
+      detail: "Account scope, lab directory, sample packet proof, and review status match the workspace availability check."
     };
   }
   return {
@@ -758,26 +758,7 @@ function SignalCard({ signal }: { signal: CaseProofSignal }) {
   );
 }
 
-export function CaseProofPage({
-  backendConnected,
-  backendService,
-  accountScopes,
-  labDirectoryEntries,
-  labDirectoryError,
-  syntheticTrialLabRoute,
-  syntheticTrialLabRouteError = false,
-  runtimePosture,
-  lastRefreshedAt,
-  webBuildLabel,
-  onOpenSettings,
-  trialWorkspaceClient,
-  trialWorkspaceActorKey = null,
-  canManageTrialWorkspace = false,
-  onRefreshReadiness,
-  syntheticDraftPersistenceEnabled = webConfig.caseProofSyntheticDraftPersistenceEnabled,
-  syntheticDraftStorage,
-  syntheticFollowUpRecoveryStorage
-}: {
+export interface CaseProofPageProps {
   backendConnected: boolean;
   backendService: string | null;
   accountScopes: CaseProofAccountScope[] | null;
@@ -796,7 +777,32 @@ export function CaseProofPage({
   syntheticDraftPersistenceEnabled?: boolean;
   syntheticDraftStorage?: Storage | null;
   syntheticFollowUpRecoveryStorage?: Storage | null;
-}) {
+  initialView?: CaseProofModuleView;
+  onViewChange?: (view: CaseProofModuleView) => void;
+}
+
+export function CaseProofPage({
+  backendConnected,
+  backendService,
+  accountScopes,
+  labDirectoryEntries,
+  labDirectoryError,
+  syntheticTrialLabRoute,
+  syntheticTrialLabRouteError = false,
+  runtimePosture,
+  lastRefreshedAt,
+  webBuildLabel,
+  onOpenSettings,
+  trialWorkspaceClient,
+  trialWorkspaceActorKey = null,
+  canManageTrialWorkspace = false,
+  onRefreshReadiness,
+  syntheticDraftPersistenceEnabled = webConfig.caseProofSyntheticDraftPersistenceEnabled,
+  syntheticDraftStorage,
+  syntheticFollowUpRecoveryStorage,
+  initialView = "guided",
+  onViewChange
+}: CaseProofPageProps) {
   const syntheticDraftPersistenceAllowed =
     import.meta.env.DEV && syntheticDraftPersistenceEnabled;
   const workflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
@@ -1049,7 +1055,7 @@ export function CaseProofPage({
   const joinClaimCodeInputRef = useRef<HTMLInputElement>(null);
   const referenceLibraryRef = useRef<HTMLDivElement>(null);
   const [activeModulePhase, setActiveModulePhase] = useState<CaseProofModulePhaseId>("start");
-  const [moduleView, setModuleView] = useState<CaseProofModuleView>("guided");
+  const [moduleView, setModuleView] = useState<CaseProofModuleView>(initialView);
   const [activeTrialSectionTarget, setActiveTrialSectionTarget] = useState<string | null>(null);
   const [pendingModuleSectionTarget, setPendingModuleSectionTarget] = useState<string | null>(null);
   useEffect(() => {
@@ -1058,6 +1064,9 @@ export function CaseProofPage({
     setSyntheticTrialEvaluationReceiptBusy(false);
     setSyntheticTrialEvaluationReceiptFeedback(null);
   }, [trialWorkspaceActorKey, trialWorkspaceClient]);
+  useEffect(() => {
+    setModuleView(initialView);
+  }, [initialView]);
   useLayoutEffect(() => {
     const library = referenceLibraryRef.current;
     if (!library) {
@@ -2951,8 +2960,8 @@ export function CaseProofPage({
           tone: "good",
           detail:
             activeTrialWorkspaceMembershipRole === "operator"
-              ? "One actor-scoped demo account is active with operator membership for this signed-in user."
-              : "One actor-scoped demo account is active with owner membership for this signed-in user."
+              ? "One demo account is active with operator access for this signed-in user."
+              : "One demo account is active with owner access for this signed-in user."
         };
       case "empty":
         return {
@@ -2968,7 +2977,7 @@ export function CaseProofPage({
           label: "Synthetic workspace",
           status: "Checking",
           tone: "neutral",
-          detail: "Reading actor-scoped synthetic workspace state from the backend."
+          detail: "Reading this signed-in user's sample workspace."
         };
       case "error":
         return {
@@ -2982,7 +2991,7 @@ export function CaseProofPage({
           label: "Synthetic workspace",
           status: "Disabled",
           tone: "neutral",
-          detail: "The production-fail-closed synthetic workspace lifecycle is unavailable in this environment."
+          detail: "The sample workspace setup flow is unavailable in this environment."
         };
     }
   })();
@@ -3051,7 +3060,7 @@ export function CaseProofPage({
             : {
                 label: "Ready to begin",
                 tone: "good",
-                detail: "No checklist item is saved yet. Mark a reviewed step to save actor-scoped progress."
+                detail: "No checklist item is saved yet. Mark a reviewed step to save progress for this workspace."
               };
         }
         return {
@@ -3066,7 +3075,7 @@ export function CaseProofPage({
         return {
           label: "Loading progress",
           tone: "neutral",
-          detail: "Checking actor-scoped onboarding progress for the active synthetic workspace."
+          detail: "Checking onboarding progress for the active sample workspace."
         };
       case "error":
         return {
@@ -3579,10 +3588,10 @@ export function CaseProofPage({
     },
     {
       label: "Runtime actions",
-      status: "Workspace lifecycle only",
+      status: "Sample workspace only",
       tone: "neutral",
       detail:
-        "Writes are limited to the gated synthetic workspace, onboarding/checkpoints/report-back, and manual claim-code lifecycle. Real cases, routing, uploads, public links, sending, exchange, and AI remain closed."
+        "Changes are limited to the sample workspace, checklist, feedback, and manual join-code flow. Real cases, routing, uploads, public links, sending, exchange, and AI remain unavailable."
     },
     {
       label: "Decision state",
@@ -3658,7 +3667,7 @@ export function CaseProofPage({
     },
     {
       label: "Minimized facts",
-      status: selectedPacketEvidence ? `${selectedPacketEvidence.facts.length} visible` : "Fail closed",
+      status: selectedPacketEvidence ? `${selectedPacketEvidence.facts.length} visible` : "Unavailable",
       tone: selectedPacketEvidence ? "good" : "danger",
       detail: selectedPacketEvidence
         ? `${selectedSyntheticPacket.caseTypeLabel} | ${selectedSyntheticPacket.priorityLabel} | ${selectedSyntheticPacket.stageLabel}`
@@ -4208,7 +4217,7 @@ export function CaseProofPage({
                             label: "Internal claim handoff",
                             status: "Summaries unavailable",
                             tone: "danger",
-                            detail: "The actor-scoped summary contract must be verified before owner review or claim-code creation can open."
+                            detail: "The sample packet summary must be verified before owner review or join-code creation can open."
                           }
                         : currentTrialInvitationRuntime.status === "loading"
                           ? {
@@ -4399,7 +4408,7 @@ export function CaseProofPage({
       label: "Setup actions",
       status: "Closed",
       tone: "neutral",
-      detail: "Beyond the gated synthetic workspace lifecycle, no lab connection, invite delivery, staging, pilot, or production setup action runs here."
+      detail: "Beyond this sample workspace, no lab connection, invite delivery, staging, pilot, or production setup action runs here."
     },
     {
       label: "Data scope",
@@ -5638,18 +5647,22 @@ export function CaseProofPage({
   ];
 
   const ActivePhaseIcon = activePhase.icon;
+  const changeModuleView = (view: CaseProofModuleView) => {
+    setModuleView(view);
+    onViewChange?.(view);
+  };
   const openModuleSection = (target: string) => {
-    setModuleView("reference");
+    changeModuleView("reference");
     setPendingModuleSectionTarget(target);
   };
   const openTrialModuleSection = (target: string) => {
     setActiveTrialSectionTarget(target);
-    setModuleView("guided");
+    changeModuleView("guided");
     setPendingModuleSectionTarget(target);
   };
   const openTrialWorkbench = () => {
     setActiveTrialSectionTarget(null);
-    setModuleView("guided");
+    changeModuleView("guided");
   };
   const openSelectedPacketReviewFromLab = () => {
     if (
@@ -7892,7 +7905,7 @@ export function CaseProofPage({
       ? "Session only | Save unavailable"
       : "Read-only | Not saved";
   const defaultPersistenceMessage = !browserLocalDraftInScope
-    ? "Browser-local draft progress is isolated to the fixed local demo and is not applied to an actor-scoped workspace."
+    ? "Browser-local draft progress stays in the fixed local demo and is not applied to a signed-in workspace."
     : !syntheticDraftPersistenceAllowed
     ? "Local draft saving is disabled in this build."
     : trialWorkspacePersistence.status === "saved" && !savedTrialWorkspaceDraftMatchesSelection
@@ -7934,8 +7947,8 @@ export function CaseProofPage({
           status: "Workspace active",
           detail:
             activeTrialWorkspaceMembershipRole === "operator"
-              ? "One actor-scoped synthetic demo account is active with operator membership."
-              : "One actor-scoped synthetic demo account is active with owner membership.",
+              ? "One sample demo account is active with operator access."
+              : "One sample demo account is active with owner access.",
           tone: "good"
         };
       case "error":
@@ -7947,7 +7960,7 @@ export function CaseProofPage({
       default:
         return {
           status: "Runtime disabled",
-          detail: "The synthetic workspace lifecycle is unavailable in this environment.",
+          detail: "The sample workspace setup flow is unavailable in this environment.",
           tone: "neutral"
         };
     }
@@ -8137,7 +8150,7 @@ export function CaseProofPage({
           action: "blocked",
           eyebrowLabel: "Your trial",
           title: "Trial workspace unavailable",
-          detail: "The backend did not return a safe actor-scoped workspace state, so the trial cannot advance.",
+          detail: "The backend did not return a safe workspace state, so the trial cannot advance.",
           progressLabel: "Verification failed",
           actionLabel: "Workspace unavailable",
           contextLabel: "Workspace",
@@ -8257,7 +8270,7 @@ export function CaseProofPage({
             case "open_onboarding":
               return {
                 title: "Continue Getting Started",
-                detail: "Resume the exact actor-scoped setup checklist before reviewing the three synthetic packets.",
+                detail: "Resume this workspace's setup checklist before reviewing the three sample packets.",
                 tone: "good"
               };
             case "continue_packet_review":
@@ -8326,7 +8339,7 @@ export function CaseProofPage({
           contextValue: trialWorkspaceRuntimeSummary.status,
           boundaryLabel:
             trialWorkspaceRuntimeFeedback ??
-            "Actor-scoped synthetic state only. Protected sending, upload, exchange, AI, production, and PHI behavior remains closed.",
+            "Sample data for this workspace only. Sending, uploads, exchange, AI, production, and PHI use remain unavailable.",
           tone: continuationCopy.tone,
           disabled: workspaceContinuation.disabled
         };
@@ -8351,7 +8364,7 @@ export function CaseProofPage({
           action: "blocked",
           eyebrowLabel: "Your trial",
           title: "Trial workspace unavailable",
-          detail: "The authenticated workspace lifecycle is unavailable, so no local trial fallback is opened.",
+          detail: "The signed-in workspace setup flow is unavailable, so no local trial fallback is opened.",
           progressLabel: "Runtime unavailable",
           actionLabel: "Workspace unavailable",
           contextLabel: "Workspace",
@@ -8568,7 +8581,7 @@ export function CaseProofPage({
         detail: allRecorded
           ? "All five fixed checkpoints are recorded for this synthetic packet. This is not completion, acceptance, or approval."
           : selectedReviewCheckpointCount > 0
-            ? "Continue the actor-scoped packet review from the first unrecorded checkpoint."
+            ? "Continue this workspace's packet review from the first unrecorded checkpoint."
             : "Begin the five-step review; only fixed checkpoint IDs can be saved.",
         packetLabel: selectedSyntheticPacket.packetLabel,
         checkpointLabel: `${selectedReviewCheckpointCount} of 5 recorded`,
@@ -8630,10 +8643,11 @@ export function CaseProofPage({
         <div>
           <h1>CaseProof</h1>
           <span className="eyebrow-label">Doctor-office module</span>
-          <p>Synthetic setup, readiness, and packet proof for clinic-to-lab exchange.</p>
+          <p>Check that every lab case is complete before it ships.</p>
         </div>
         <div className="status-cluster">
           <ShieldCheck size={20} />
+          <StatusPill tone="neutral">Demo mode — sample data only</StatusPill>
           <StatusPill tone={signals[0].tone}>{signals[0].status}</StatusPill>
         </div>
       </header>
@@ -8645,7 +8659,7 @@ export function CaseProofPage({
           aria-pressed={moduleView === "guided"}
           onClick={() => {
             setActiveTrialSectionTarget(null);
-            setModuleView("guided");
+            changeModuleView("guided");
           }}
         >
           <Play size={17} />
@@ -8655,7 +8669,7 @@ export function CaseProofPage({
           type="button"
           className={moduleView === "reference" ? "is-active" : ""}
           aria-pressed={moduleView === "reference"}
-          onClick={() => setModuleView("reference")}
+          onClick={() => changeModuleView("reference")}
         >
           <FolderOpen size={17} />
           Reference
@@ -8845,7 +8859,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Synthetic Trial Workbench</h2>
-            <span>Demo-only packet inbox with an isolated workspace lifecycle and protected actions closed.</span>
+            <span>Sample packet inbox for this workspace. Sending, uploads, exchange, and AI are unavailable.</span>
           </div>
           <StatusPill tone="good">{`${syntheticTrialPacketSummary.total} demo packets`}</StatusPill>
         </div>
@@ -8866,7 +8880,7 @@ export function CaseProofPage({
             <strong>{syntheticTrialPacketSummary.referenceComplete}</strong>
           </article>
           <article>
-            <span>Runtime posture</span>
+            <span>Workspace availability</span>
             <strong>{trialWorkspaceCapabilitySignal.status}</strong>
           </article>
         </div>
@@ -8909,7 +8923,7 @@ export function CaseProofPage({
             </div>
             <div>
               <span>Scenario</span>
-              <strong>{syntheticWorkbenchReady ? selectedSyntheticPacket.readinessLabel : "Fail closed"}</strong>
+              <strong>{syntheticWorkbenchReady ? selectedSyntheticPacket.readinessLabel : "Unavailable"}</strong>
             </div>
             <div>
               <span>Data</span>
@@ -9282,8 +9296,8 @@ export function CaseProofPage({
                 {activeTrialWorkspaceId
                   ? actorScopedTrialReviewProgressRuntime.status === "loading" ||
                     actorScopedTrialCaseSummariesRuntime.status === "loading"
-                    ? "Checking the complete actor-scoped three-packet review state. No fallback progress is shown."
-                    : "The complete actor-scoped three-packet review state could not be verified. No fallback count or continuation action is shown."
+                    ? "Checking the complete three-packet review for this workspace. No fallback progress is shown."
+                    : "The complete three-packet review could not be verified. No fallback count or continuation action is shown."
                   : "Create or continue an isolated synthetic workspace to load its review queue."}
               </span>
             </div>
@@ -9302,7 +9316,7 @@ export function CaseProofPage({
                 <FlaskConical size={18} />
                 <h3>Demo packet inbox</h3>
               </div>
-              <span>{activeTrialWorkspaceId ? "Actor-scoped workspace" : "Fixed local demo"}</span>
+              <span>{activeTrialWorkspaceId ? "Current workspace" : "Fixed local demo"}</span>
             </div>
             <div className="caseproof-worklist">
               {visibleSyntheticTrialPackets.map((packet) => {
@@ -10060,7 +10074,7 @@ export function CaseProofPage({
           <div className="section-heading">
             <div>
               <h2>Getting Started</h2>
-              <span>Actor-scoped onboarding progress alongside the visible CaseProof readiness context.</span>
+              <span>Onboarding progress for this workspace alongside the visible CaseProof readiness context.</span>
             </div>
             <StatusPill tone={onboardingChecklistStatus.tone}>{onboardingChecklistStatus.label}</StatusPill>
           </div>
@@ -10114,7 +10128,7 @@ export function CaseProofPage({
                       ? "All fixed packet checkpoints are recorded. Open the derived readout without creating completion or approval state."
                       : syntheticTrialReviewQueue
                         ? "The checklist is recorded. Continue to the first missing packet checkpoint without changing saved review state."
-                        : "The complete actor-scoped three-packet review state could not be verified, so no fallback packet is opened."}
+                        : "The complete three-packet review could not be verified, so no fallback packet is opened."}
                   </p>
                 </div>
                 <button
@@ -10136,7 +10150,7 @@ export function CaseProofPage({
                       : "Review progress unavailable"}
                 </button>
                 <small>
-                  Navigation only. Onboarding and packet review remain separate actor-scoped records; no answer,
+                  Navigation only. Onboarding and packet review remain separate workspace records; no answer,
                   decision, route, send, staging, or pilot state is created.
                 </small>
               </div>
@@ -10253,7 +10267,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Trial Workspace</h2>
-            <span>Synthetic trial runway with a gated workspace lifecycle; claim handoff stays manual-code-only and protected actions remain closed.</span>
+            <span>Sample trial path for this workspace; joining stays code-only and protected actions remain unavailable.</span>
           </div>
           <StatusPill tone="warn">Gated runtime</StatusPill>
         </div>
@@ -10309,7 +10323,7 @@ export function CaseProofPage({
         <div className="section-heading">
           <div>
             <h2>Trial Workspace Setup Snapshot</h2>
-            <span>Current actor-scoped synthetic workspace posture and the boundaries that remain closed.</span>
+            <span>Current sample workspace availability and the actions that remain unavailable.</span>
           </div>
           <StatusPill tone="warn">Snapshot only</StatusPill>
         </div>
@@ -11245,7 +11259,7 @@ export function CaseProofPage({
                 <div>
                   <span>Workspace readout</span>
                   <h3>Three-packet trial progress</h3>
-                  <p>Derived from the exact actor-scoped synthetic summaries and fixed review records.</p>
+                  <p>Derived from the sample summaries and fixed review records for this workspace.</p>
                 </div>
                 <StatusPill tone={syntheticTrialWorkspaceReadout.allCheckpointsRecorded ? "good" : "warn"}>
                   {`${syntheticTrialWorkspaceReadout.recordedCheckpoints} of 15 recorded`}
@@ -11355,7 +11369,7 @@ export function CaseProofPage({
                   </strong>
                   <p>
                     {syntheticTrialWorkspaceReadoutContinuation?.detail ??
-                      "The exact actor-scoped continuation could not be verified."}
+                      "The exact workspace continuation could not be verified."}
                   </p>
                 </div>
                 {syntheticTrialWorkspaceReadoutContinuation?.buttonLabel ? (
@@ -11376,7 +11390,7 @@ export function CaseProofPage({
               </div>
               <small>
                 {syntheticTrialHandoffRehearsalGateEnabled
-                  ? "Packet proof and rehearsal rows come only from validated actor-scoped backend state. Report-Back stays locked until all three rehearsals are recorded."
+                  ? "Packet proof and practice rows come only from validated workspace data. Feedback stays locked until all three practices are recorded."
                   : "Packet proof remains derived. Only the five fixed report-back choices may be saved through the checklist; no note, decision, approval, route, send, staging, or pilot state is saved."}
               </small>
             </>
@@ -11384,7 +11398,7 @@ export function CaseProofPage({
             <div className="caseproof-workspace-trial-readout-unavailable">
               <strong>Workspace readout unavailable</strong>
               <span>
-                The exact actor-scoped three-packet summary and review records could not be verified, so no fallback
+                The exact three-packet summary and review records could not be verified, so no fallback
                 workspace totals, packet rows, or continuation are shown.
               </span>
             </div>
@@ -11958,7 +11972,7 @@ export function CaseProofPage({
             {!canManageTrialWorkspace
               ? "View only. Operators or admins can start a browser-session walkthrough."
               : activeTrialWorkspaceId && !syntheticWorkbenchReady
-                ? "Summaries unavailable. Verify the actor-scoped synthetic summary contract before rehearsal."
+                ? "Summaries unavailable. Verify this workspace's sample summaries before practice."
               : !syntheticStagingRehearsalScope
                 ? "Workspace required. Start from an active actor-owned synthetic workspace."
                 : currentSyntheticStagingRehearsal?.status === "complete"
@@ -13093,7 +13107,7 @@ export function CaseProofPage({
                   detail={
                     selectedManualLabRoute
                       ? "The verified synthetic lab is visible only as a read-only route preview."
-                      : "The exact actor-scoped lab binding is unavailable, so no fallback route is shown."
+                      : "The exact lab binding for this workspace is unavailable, so no fallback route is shown."
                   }
                   tone={selectedManualLabRoute ? "good" : "danger"}
                 />
@@ -13116,7 +13130,7 @@ export function CaseProofPage({
             <MiniRow
               label="Human owner"
               status={selectedPacketEvidence?.humanReview.statusLabel ?? "Unavailable"}
-              detail={selectedPacketEvidence?.humanReview.detail ?? "Actor-scoped evidence could not be verified."}
+              detail={selectedPacketEvidence?.humanReview.detail ?? "Workspace evidence could not be verified."}
               tone={selectedPacketEvidence?.humanReview.tone ?? "danger"}
             />
           </div>
@@ -13412,7 +13426,7 @@ export function CaseProofPage({
         <div className="caseproof-boundary-list" role="list">
           {[
             currentTrialWorkspaceRuntime.status === "ready" || currentTrialWorkspaceRuntime.status === "empty"
-              ? "Writes are limited to the synthetic workspace, bounded trial progress/report-back, and manual claim-code lifecycle; no real-case, route, exchange, staging, or production write is available."
+              ? "Changes are limited to the sample workspace, bounded trial progress and feedback, and the manual join-code flow; no real-case, route, exchange, staging, or production change is available."
               : "No real-case, route, exchange, staging, or production write is available.",
             "No sending, dispatch, lab exchange, uploads, storage, or public links.",
             "No AI/model calls or diagnostic behavior.",

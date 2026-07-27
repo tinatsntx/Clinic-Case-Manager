@@ -11,6 +11,7 @@ import type {
   CaseProofLabDirectoryEntry,
   CaseProofSyntheticTrialInvitation,
   CaseProofRuntimePosture,
+  CaseProofPacketReadiness,
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialCaseSummary,
@@ -69,6 +70,7 @@ export interface ApiClient {
   listCaseProofAccountScopes(): Promise<CaseProofAccountScope[] | null>;
   listCaseProofLabDirectoryEntries(): Promise<CaseProofLabDirectoryEntry[] | null>;
   getCaseProofRuntimePosture(): Promise<CaseProofRuntimePosture>;
+  getCaseProofPacketReadiness?(caseId: string): Promise<CaseProofPacketReadiness | null>;
   getCaseProofSyntheticTrialWorkspace(): Promise<{
     available: boolean;
     workspace: CaseProofSyntheticTrialWorkspace | null;
@@ -336,6 +338,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
     typeof (gates as Record<string, unknown>).syntheticCaseSummariesEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialReviewProgressEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialHandoffRehearsalEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).packetReadinessEnabled !== "boolean" ||
     (gates as Record<string, unknown>).productionEnabled !== false ||
     typeof actions !== "object" ||
     actions === null ||
@@ -367,6 +370,7 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
       syntheticCaseSummariesEnabled: typedGates.syntheticCaseSummariesEnabled,
       syntheticTrialReviewProgressEnabled: typedGates.syntheticTrialReviewProgressEnabled,
       syntheticTrialHandoffRehearsalEnabled: typedGates.syntheticTrialHandoffRehearsalEnabled,
+      packetReadinessEnabled: typedGates.packetReadinessEnabled,
       productionEnabled: false
     },
     actions: {
@@ -376,6 +380,63 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
       aiAvailable: false
     }
   };
+}
+
+function parseCaseProofPacketReadiness(value: unknown): CaseProofPacketReadiness {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed CaseProof packet-readiness response");
+  }
+  const source = value as Record<string, unknown>;
+  const counts = source.counts;
+  const items = source.items;
+  const validTemplateKey =
+    source.templateKey === null ||
+    ["single_crown", "bridge", "implant_crown"].includes(String(source.templateKey));
+  if (
+    source.contractVersion !== 1 ||
+    typeof source.caseId !== "string" ||
+    !validTemplateKey ||
+    typeof source.templateLabel !== "string" ||
+    !["complete", "incomplete", "unsupported"].includes(String(source.status)) ||
+    typeof source.ready !== "boolean" ||
+    typeof counts !== "object" ||
+    counts === null ||
+    Array.isArray(counts) ||
+    !["required", "present", "missing", "recommendedMissing"].every(
+      (key) => Number.isInteger((counts as Record<string, unknown>)[key])
+    ) ||
+    !Array.isArray(items)
+  ) {
+    throw new Error("Malformed CaseProof packet-readiness response");
+  }
+
+  for (const item of items) {
+    if (
+      typeof item !== "object" ||
+      item === null ||
+      Array.isArray(item) ||
+      typeof (item as Record<string, unknown>).key !== "string" ||
+      typeof (item as Record<string, unknown>).label !== "string" ||
+      !["required", "recommended", "conditional"].includes(
+        String((item as Record<string, unknown>).importance)
+      ) ||
+      ![
+        "scalar_field",
+        "photo_expected",
+        "scan_or_impression_expected",
+        "document_expected",
+        "human_confirmation"
+      ].includes(String((item as Record<string, unknown>).evidenceKind)) ||
+      !["present", "missing", "not_applicable"].includes(
+        String((item as Record<string, unknown>).status)
+      ) ||
+      typeof (item as Record<string, unknown>).blocking !== "boolean"
+    ) {
+      throw new Error("Malformed CaseProof packet-readiness response");
+    }
+  }
+
+  return source as unknown as CaseProofPacketReadiness;
 }
 
 function parseCaseProofSyntheticTrialWorkspace(value: unknown): CaseProofSyntheticTrialWorkspace {
@@ -421,7 +482,7 @@ function parseCaseProofSyntheticTrialInvitation(value: unknown): CaseProofSynthe
     !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
     !isUuid(source.invitationId) ||
     !isUuid(source.workspaceId) ||
-    !["pending", "accepted"].includes(String(source.status)) ||
+    !["pending", "accepted", "revoked"].includes(String(source.status)) ||
     source.participantRole !== "operator" ||
     source.delivery !== "manual_code_only" ||
     source.publicLink !== "disabled" ||
@@ -430,7 +491,7 @@ function parseCaseProofSyntheticTrialInvitation(value: unknown): CaseProofSynthe
       source.acceptedAt === null ||
       (source.status === "accepted" && isIsoDateTime(source.acceptedAt))
     ) ||
-    (source.status === "pending" && source.acceptedAt !== null)
+    (source.status !== "accepted" && source.acceptedAt !== null)
   ) {
     throw new Error("Malformed synthetic trial invitation response");
   }
@@ -1379,6 +1440,18 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     getCaseProofRuntimePosture: async () =>
       parseCaseProofRuntimePosture(await request<unknown>("/v1/internal/caseproof/runtime-posture")),
+    getCaseProofPacketReadiness: async (caseId) => {
+      try {
+        return parseCaseProofPacketReadiness(
+          await request<unknown>(`/v1/caseproof/cases/${encodeURIComponent(caseId)}/readiness`)
+        );
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return null;
+        }
+        throw error;
+      }
+    },
     getCaseProofSyntheticTrialWorkspace: async () => {
       try {
         const response = await request<{ workspace: unknown | null }>("/v1/caseproof/synthetic-trial-workspace");

@@ -71,6 +71,8 @@ services:
         value: "false"
       - key: CASEPROOF_EXTERNAL_EXCHANGE_ENABLED
         value: "false"
+      - key: CASEPROOF_PACKET_READINESS_ENABLED
+        value: "false"
       - key: CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED
         value: "false"
       - key: CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED

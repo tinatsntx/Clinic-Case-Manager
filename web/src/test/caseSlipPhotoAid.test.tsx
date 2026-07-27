@@ -48,7 +48,7 @@ function makeApi() {
     exportBackendData: vi.fn().mockRejectedValue(new Error("disabled")),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
-    getCaseProofRuntimePosture: vi.fn(),
+    getCaseProofRuntimePosture: vi.fn().mockResolvedValue(null),
     getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({ available: false, workspace: null }),
     createCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
       created: true,

@@ -63,7 +63,7 @@ export function DataStatusPanel({
         ? "Exact overdue rows aligned"
         : "Counts aligned";
   const summaryStatus = countComparisons.length
-    ? `Counts differ: ${syncSummary}`
+    ? "Phone and web are out of sync"
     : stale
       ? "Refresh recommended"
       : "Current view";
@@ -97,7 +97,11 @@ export function DataStatusPanel({
               <dd>{formatSidebarDate(newestCaseUpdate)}</dd>
             </div>
           </dl>
-          <small className="sidebar-data-status-note">Sync: {syncSummary}</small>
+          <small className="sidebar-data-status-note">
+            {countComparisons.length
+              ? "Phone and web are out of sync — review the differences in Sync Review."
+              : `Sync: ${syncSummary}`}
+          </small>
         </div>
       </details>
     </aside>

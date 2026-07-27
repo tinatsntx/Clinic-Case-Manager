@@ -55,6 +55,7 @@ export interface AppConfig {
   caseProofAccountsEnabled: boolean;
   caseProofLabDirectoryEnabled: boolean;
   caseProofExternalExchangeEnabled: boolean;
+  caseProofPacketReadinessEnabled: boolean;
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
@@ -378,6 +379,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const caseProofAccountsEnabled = boolEnv(env.CASEPROOF_ACCOUNTS_ENABLED, false);
   const caseProofLabDirectoryEnabled = boolEnv(env.CASEPROOF_LAB_DIRECTORY_ENABLED, false);
   const caseProofExternalExchangeEnabled = boolEnv(env.CASEPROOF_EXTERNAL_EXCHANGE_ENABLED, false);
+  const caseProofPacketReadinessEnabled = boolEnv(
+    env.CASEPROOF_PACKET_READINESS_ENABLED,
+    false
+  );
   const caseProofSyntheticTrialWorkspaceEnabled = boolEnv(
     env.CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED,
     false
@@ -735,6 +740,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofAccountsEnabled,
     caseProofLabDirectoryEnabled,
     caseProofExternalExchangeEnabled,
+    caseProofPacketReadinessEnabled,
     caseProofSyntheticTrialWorkspaceEnabled,
     caseProofSyntheticCaseSummariesEnabled,
     caseProofSyntheticTrialReviewProgressEnabled,
@@ -794,6 +800,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofAccountsEnabled: false,
     caseProofLabDirectoryEnabled: false,
     caseProofExternalExchangeEnabled: false,
+    caseProofPacketReadinessEnabled: false,
     caseProofSyntheticTrialWorkspaceEnabled: false,
     caseProofSyntheticCaseSummariesEnabled: false,
     caseProofSyntheticTrialReviewProgressEnabled: false,

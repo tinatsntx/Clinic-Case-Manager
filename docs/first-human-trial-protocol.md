@@ -1,0 +1,51 @@
+# First Human Trial Protocol
+
+## Status and boundary
+
+This is preparation for the first human trial, not a record that one occurred. Do not create a findings document, completion record, or claim of human completion until an actual session has been observed and the owner has made the required post-session attestation.
+
+Run exactly one participant for no more than one hour. Use the local CaseProof synthetic staging profile only. No PHI, real patient identifiers, production accounts, uploads, sending, external sharing, or real clinical work are permitted.
+
+## Roles
+
+- **Owner:** starts the approved local handoff, provides the participant physical control of the browser, and performs cleanup.
+- **Participant:** is unfamiliar with the workflow and controls the browser from the unsubmitted Join step through the visible trial journey. The participant has no terminal interaction.
+- **Observer:** does not operate the participant browser and records the five most important points of confusion without putting PHI, claim codes, credentials, or participant identity into the notes.
+
+The owner and observer must not coach the participant through private instructions. They may stop the session for safety or answer only the fixed operational boundary: this is a synthetic-only trial and the participant may abort at any time.
+
+## Start the participant-controlled handoff
+
+The existing launcher already provides participant-controlled mode; no additional switch is needed. From the repository root:
+
+```powershell
+cd sync-backend
+$env:CASEPROOF_SYNTHETIC_STAGING_LABEL = "ccm-caseproof-synthetic-staging"
+npm run caseproof:local-trial
+```
+
+The launcher prepares the local loopback-only synthetic stack, uses visible UI to prepare the owner workspace and one-time claim code, then opens a fresh headed participant browser. It selects the visible URL path and prefills the claim code, but never submits **Join workspace**. Hand the browser to the participant at that point. The participant, not the owner or observer, performs Join and every later browser action.
+
+`independentHumanCompletion` remains `false` by design. A terminal receipt alone is not proof of independent human completion, comprehension, participant identity, unfamiliarity, or absence of coaching. Do not change it to true or report completion unless the owner separately reviews the observed session and explicitly attests after completion; the current data contract has no safe persisted owner-attestation field, so the value must remain false pending an owner-approved schema and review design.
+
+## During the one-hour session
+
+1. Start a one-hour timer when control passes to the participant.
+2. Keep the participant in the visible browser only. Do not give terminal, developer-tools, direct API, hidden URL, or state-injection access.
+3. Keep all entered and displayed information synthetic. Stop immediately if PHI or a real identifier might be entered or displayed.
+4. The observer records at most the top five confusions: the visible step, what the participant attempted, and the observed outcome. Use neutral, de-identified wording; do not record claim codes, URLs, screenshots, credentials, or free-form patient information.
+5. End at the visible terminal state, at the one-hour limit, or earlier on any abort condition.
+
+## Abort and cleanup
+
+Abort immediately for suspected PHI/real-identifier exposure, unexpected external request, production/non-loopback posture, participant discomfort, browser or guard failure, coaching pressure, or time limit expiration. Close or interrupt the participant session; the launcher is designed to stop the browser process tree and run scoped owner cleanup. Do not resume the same handoff after an abort.
+
+For a rehearsal of the abort path without a participant, run:
+
+```powershell
+cd sync-backend
+$env:CASEPROOF_SYNTHETIC_STAGING_LABEL = "ccm-caseproof-synthetic-staging"
+npm run caseproof:local-trial -- --verify-abort-cleanup
+```
+
+After either completion or abort, the owner verifies the synthetic workspace/code cleanup using the launcher result. Preserve only the observer's de-identified top-five confusion notes and the owner's separate operational decision. Do not fabricate a findings report, human-trial completion, or compliance conclusion.

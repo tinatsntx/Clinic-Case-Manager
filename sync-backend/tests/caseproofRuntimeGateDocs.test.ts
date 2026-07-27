@@ -48,6 +48,10 @@ const runtimeOnlyFlags = [
   "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED"
 ];
 
+const productionAllowedFlags = [
+  "CASEPROOF_PACKET_READINESS_ENABLED"
+];
+
 const hostedSyntheticStagingControls = [
   "CASEPROOF_SYNTHETIC_STAGING_PROFILE",
   "CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED",
@@ -669,7 +673,7 @@ describe("CaseProof runtime gate planning docs", () => {
     ];
     const filesDefiningCaseProofFlags = existingFiles(flagFiles).filter((relativePath) => {
       const source = readRepoFile(relativePath);
-      return [...implementedFlags, ...runtimeOnlyFlags].some((flag) => source.includes(flag));
+      return [...implementedFlags, ...runtimeOnlyFlags, ...productionAllowedFlags].some((flag) => source.includes(flag));
     });
 
     expect(filesDefiningCaseProofFlags.sort()).toEqual([...implementedCaseProofRuntimeFlagFiles].sort());
@@ -682,11 +686,19 @@ describe("CaseProof runtime gate planning docs", () => {
         "sync-backend/.env.example",
         "deploy/render/web-sync-caseproof-synthetic-staging.yaml"
       ].includes(relativePath);
+      const hasProductionAllowedFlags =
+        relativePath === "sync-backend/src/config.ts" ||
+        relativePath === "sync-backend/.env.example" ||
+        relativePath.startsWith("deploy/render/");
       const expectedFlags = relativePath === "docker-compose.web-sync.yml"
         ? runtimeOnlyFlags
         : hasHostedSyntheticControls
-        ? [...implementedFlags, ...runtimeOnlyFlags, ...hostedSyntheticStagingControls]
-        : [...implementedFlags, ...runtimeOnlyFlags];
+        ? [...implementedFlags, ...runtimeOnlyFlags, ...productionAllowedFlags, ...hostedSyntheticStagingControls]
+        : [
+            ...implementedFlags,
+            ...runtimeOnlyFlags,
+            ...(hasProductionAllowedFlags ? productionAllowedFlags : [])
+          ];
       const expected = source.includes(hostedHumanTrialControls[0])
         ? [...expectedFlags, ...hostedHumanTrialControls]
         : expectedFlags;
@@ -751,6 +763,7 @@ describe("CaseProof runtime gate planning docs", () => {
       "sync-backend/src/routes/caseProofAccountScopes.ts",
       "sync-backend/src/routes/caseProofExternalExchange.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts",
+      "sync-backend/src/routes/caseProofPacketReadiness.ts",
       "sync-backend/src/routes/caseProofRuntimePosture.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
       "sync-backend/src/routes/syntheticOidcIdp.ts",
@@ -767,7 +780,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("sync-backend/src/routes/caseProofRuntimePosture.ts")).toContain(
       "/v1/internal/caseproof/runtime-posture"
     );
-    expect(readRepoFile("web/src/routes/routes.ts")).toContain('| { name: "caseproof" }');
+    expect(readRepoFile("web/src/routes/routes.ts")).toContain(
+      '| { name: "caseproof"; view?: "home" | "trial" | "reference" }'
+    );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
   });
 

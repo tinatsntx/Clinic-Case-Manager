@@ -1,4 +1,4 @@
-import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3, Fingerprint, PackageCheck, RotateCcw, Truck, UserRound } from "lucide-react";
+import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3, Fingerprint, PackageCheck, Printer, RotateCcw, Truck, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
@@ -11,7 +11,7 @@ import {
 } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
-import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import type { AuditEvent, CaseProofPacketReadiness, CDLCaseSyncEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
 
 function formatDate(value: string | null): string {
@@ -175,6 +175,75 @@ function fieldSummary(fields: string[]): string {
   return fields.slice(0, 6).map(fieldLabel).join(", ");
 }
 
+function PacketReadinessPanel({
+  readiness,
+  onEdit
+}: {
+  readiness: CaseProofPacketReadiness;
+  onEdit: () => void;
+}) {
+  const headline =
+    readiness.status === "complete"
+      ? "Packet complete"
+      : readiness.status === "unsupported"
+        ? "Choose a supported restoration type"
+        : `${readiness.counts.missing} required ${readiness.counts.missing === 1 ? "item" : "items"} missing`;
+  const tone = readiness.status === "complete" ? "good" : readiness.status === "unsupported" ? "neutral" : "warn";
+
+  return (
+    <section
+      className="detail-section caseproof-packet-readiness"
+      aria-label="CaseProof packet readiness"
+      data-print-section="caseproof-cover-sheet"
+    >
+      <div className="section-heading detail-heading">
+        <h2><CheckCircle2 size={18} /> Packet Readiness</h2>
+        <StatusPill tone={tone}>{readiness.status === "complete" ? "Complete" : readiness.status === "unsupported" ? "Needs template" : "Incomplete"}</StatusPill>
+      </div>
+      <div className="caseproof-readiness-summary">
+        <div>
+          <span>{readiness.templateLabel}</span>
+          <strong>{headline}</strong>
+          <p>
+            {readiness.status === "complete"
+              ? "All required items recorded in Clinic Case Manager are ready for staff review."
+              : readiness.status === "unsupported"
+                ? "Update the case type to Single Crown, Bridge, or Implant Crown to use the checklist."
+                : "Review the missing items before using the clinic's normal lab handoff."}
+          </p>
+        </div>
+        <div className="caseproof-readiness-actions">
+          {readiness.status !== "complete" ? <button type="button" onClick={onEdit}><Edit3 size={17} /> Edit case</button> : null}
+          <button type="button" onClick={() => window.print()}><Printer size={17} /> Print cover sheet</button>
+        </div>
+      </div>
+      {readiness.items.length ? (
+        <div className="caseproof-readiness-checklist" role="list" aria-label="Packet requirements">
+          {readiness.items.map((item) => (
+            <div
+              key={item.key}
+              role="listitem"
+              className={`caseproof-readiness-item caseproof-readiness-item--${item.status}`}
+            >
+              <CheckCircle2 size={18} aria-hidden="true" />
+              <span>
+                <strong>{item.label}</strong>
+                <small>{item.importance === "required" ? "Required" : item.importance === "recommended" ? "Recommended" : "When applicable"}</small>
+              </span>
+              <StatusPill tone={item.status === "present" ? "good" : item.status === "not_applicable" ? "neutral" : item.blocking ? "warn" : "neutral"}>
+                {item.status === "present" ? "Present" : item.status === "not_applicable" ? "Not needed" : "Missing"}
+              </StatusPill>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <small className="caseproof-readiness-boundary">
+        Checklist metadata only. This does not send, approve, upload, or release the case.
+      </small>
+    </section>
+  );
+}
+
 export function CaseDetailPage({
   item,
   cases,
@@ -182,6 +251,7 @@ export function CaseDetailPage({
   currentOverdue,
   auditEvents,
   auditError,
+  packetReadiness,
   onEdit,
   onArchive,
   onReceive
@@ -192,6 +262,7 @@ export function CaseDetailPage({
   currentOverdue: CurrentOverdueResolution;
   auditEvents: AuditEvent[];
   auditError?: string | null;
+  packetReadiness?: CaseProofPacketReadiness | null;
   onEdit: () => void;
   onArchive: () => void;
   onReceive: (status: "completed" | "rework") => void;
@@ -372,6 +443,8 @@ export function CaseDetailPage({
           <Field label="Quality review" value={qualityIssue ? "Needs review" : "Clear"} />
         </div>
       </section>
+
+      {packetReadiness ? <PacketReadinessPanel readiness={packetReadiness} onEdit={onEdit} /> : null}
 
       <section className="detail-section" aria-label="Case dates">
         <DetailHeading title="CDL Timeline" icon={<Truck size={18} />} meta={statusDisplayLabel(item.record.status)} />

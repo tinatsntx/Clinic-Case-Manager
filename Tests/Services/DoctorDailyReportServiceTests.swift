@@ -458,6 +458,112 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertTrue(html.contains("JONES, K5678"))
     }
 
+    // The dispatch screen builds sendable snapshots once and feeds them to the
+    // snapshots overload instead of rebuilding them per render, so the two paths
+    // have to stay interchangeable.
+    func testConsolidatedReportFromPrebuiltSnapshotsMatchesOneShotBuild() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 5, day: 4, hour: 8, minute: 0, timeZone: timeZone)
+        let drA = DoctorContact(
+            name: "Dr Alpha",
+            emailTo: "alpha@example.com",
+            emailCC: "assistant@example.com",
+            preferredTimezone: "America/Chicago"
+        )
+        let drADuplicate = DoctorContact(
+            name: "Dr. Alpha, DDS",
+            emailTo: "",
+            preferredTimezone: "America/Chicago"
+        )
+        let drB = DoctorContact(
+            name: "Dr Beta",
+            emailTo: "beta@example.com",
+            preferredTimezone: "America/Chicago"
+        )
+        let doctors = [drA, drADuplicate, drB]
+
+        let alphaCase = CDLCaseLog(
+            date: reportDate,
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr Alpha",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 5, day: 1, hour: 9, minute: 0, timeZone: timeZone),
+            receivedFromCdlAt: makeDate(year: 2026, month: 5, day: 4, hour: 7, minute: 30, timeZone: timeZone),
+            docCaseId: "CN-A-1"
+        )
+        let betaCase = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Beta",
+            patientId: "SYNTHETIC, S0001",
+            caseType: "Bridge",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 24, hour: 10, minute: 0, timeZone: timeZone),
+            docCaseId: "CN-B-1",
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 28, hour: 0, minute: 0, timeZone: timeZone)
+        )
+        let cases = [alphaCase, betaCase]
+
+        let oneShot = DoctorDailyReportService.buildConsolidatedReport(
+            doctors: doctors,
+            cases: cases,
+            logs: [],
+            reportDate: reportDate,
+            resendOverride: false
+        )
+
+        let sendableSnapshots = DoctorDailyReportService.buildSendableSnapshots(
+            doctors: doctors,
+            cases: cases,
+            logs: [],
+            reportDate: reportDate,
+            resendOverride: false
+        )
+        let twoStep = DoctorDailyReportService.buildConsolidatedReport(
+            snapshots: sendableSnapshots,
+            reportDate: reportDate
+        )
+
+        XCTAssertNotNil(twoStep)
+        XCTAssertEqual(twoStep?.snapshots.map(\.doctor.name), oneShot?.snapshots.map(\.doctor.name))
+        XCTAssertEqual(twoStep?.snapshots.map(\.doctor.name), ["Dr Alpha", "Dr Beta"])
+        XCTAssertEqual(twoStep?.bccRecipients, oneShot?.bccRecipients)
+        XCTAssertEqual(twoStep?.ccRecipients, oneShot?.ccRecipients)
+        XCTAssertEqual(twoStep?.subject, oneShot?.subject)
+        XCTAssertEqual(twoStep?.htmlAttachmentFileName, oneShot?.htmlAttachmentFileName)
+        XCTAssertEqual(twoStep?.receivedTodayCount, oneShot?.receivedTodayCount)
+        XCTAssertEqual(twoStep?.atCDLCount, oneShot?.atCDLCount)
+        XCTAssertEqual(twoStep?.lateCaseCount, oneShot?.lateCaseCount)
+    }
+
+    // Identity parsing is memoized because it runs once per doctor/case pair while
+    // reports build; repeat and interleaved lookups must keep returning the value
+    // a fresh computation would.
+    func testDoctorIdentityParsingIsStableAcrossRepeatedCalls() {
+        let names = ["Dr. B. Vaughn", "Dr Alpha", "ALPHA", "Dr. Alpha, DDS", "Beta", "Dr Alphonse"]
+        let expectedKeys = ["B VAUGHN", "ALPHA", "ALPHA", "ALPHA", "BETA", "ALPHONSE"]
+
+        for (name, expected) in zip(names, expectedKeys) {
+            XCTAssertEqual(DoctorDailyReportService.doctorIdentityKey(name), expected)
+        }
+
+        for _ in 0 ..< 3 {
+            for (name, expected) in zip(names, expectedKeys).reversed() {
+                XCTAssertEqual(DoctorDailyReportService.doctorIdentityKey(name), expected)
+            }
+        }
+
+        for _ in 0 ..< 3 {
+            XCTAssertEqual(DoctorDailyReportService.doctorMatchScore("Dr Alpha", "ALPHA"), 100)
+            XCTAssertEqual(DoctorDailyReportService.doctorMatchScore("Dr Alpha", "Dr. Alpha, DDS"), 100)
+            XCTAssertEqual(DoctorDailyReportService.doctorMatchScore("Dr Alpha", "Dr Alphonse"), 0)
+            XCTAssertEqual(DoctorDailyReportService.doctorMatchScore("Dr Alpha", "Dr Beta"), 0)
+            XCTAssertEqual(DoctorDailyReportService.doctorMatchScore("Dr B Vaughn", "Vaughn"), 70)
+        }
+    }
+
     func testParseEmailList() {
         // Nil and empty cases
         XCTAssertEqual(DoctorDailyReportService.parseEmailList(nil), [])

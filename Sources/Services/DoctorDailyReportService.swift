@@ -190,6 +190,17 @@ enum DoctorDailyReportService {
 
     private static let formatterLock = NSLock()
 
+    // Doctor identity parsing is regex driven and runs once per (doctor, case row)
+    // pair while snapshots are built, so the same handful of names get parsed
+    // thousands of times per report build. These caches keep that work off the
+    // main thread's critical path; every cached function is pure, so a hit is
+    // always equal to a recompute.
+    private static let identityCacheLock = NSLock()
+    private static let identityCacheLimit = 5000
+    private static var identityKeyCache: [String: String] = [:]
+    private static var identityTokenCache: [String: [String]] = [:]
+    private static var matchScoreCache: [String: Int] = [:]
+
     static func buildSendableSnapshots(
         doctors: [DoctorContact],
         cases: [CDLCaseLog],
@@ -427,6 +438,25 @@ enum DoctorDailyReportService {
     }
 
     static func doctorIdentityKey(_ value: String) -> String {
+        identityCacheLock.lock()
+        let cached = identityKeyCache[value]
+        identityCacheLock.unlock()
+        if let cached {
+            return cached
+        }
+
+        let computed = computeDoctorIdentityKey(value)
+
+        identityCacheLock.lock()
+        if identityKeyCache.count >= identityCacheLimit {
+            identityKeyCache.removeAll(keepingCapacity: true)
+        }
+        identityKeyCache[value] = computed
+        identityCacheLock.unlock()
+        return computed
+    }
+
+    private static func computeDoctorIdentityKey(_ value: String) -> String {
         let cleaned = value
             .uppercased()
             .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
@@ -480,6 +510,26 @@ enum DoctorDailyReportService {
     }
 
     static func doctorMatchScore(_ lhs: String, _ rhs: String) -> Int {
+        let cacheKey = "\(lhs)\u{1}\(rhs)"
+        identityCacheLock.lock()
+        let cached = matchScoreCache[cacheKey]
+        identityCacheLock.unlock()
+        if let cached {
+            return cached
+        }
+
+        let computed = computeDoctorMatchScore(lhs, rhs)
+
+        identityCacheLock.lock()
+        if matchScoreCache.count >= identityCacheLimit {
+            matchScoreCache.removeAll(keepingCapacity: true)
+        }
+        matchScoreCache[cacheKey] = computed
+        identityCacheLock.unlock()
+        return computed
+    }
+
+    private static func computeDoctorMatchScore(_ lhs: String, _ rhs: String) -> Int {
         let lhsTokens = doctorIdentityTokens(lhs)
         let rhsTokens = doctorIdentityTokens(rhs)
         let lhsInitialism = doctorInitialism(lhsTokens)
@@ -532,9 +582,23 @@ enum DoctorDailyReportService {
     }
 
     private static func doctorIdentityTokens(_ value: String) -> [String] {
+        identityCacheLock.lock()
+        let cached = identityTokenCache[value]
+        identityCacheLock.unlock()
+        if let cached {
+            return cached
+        }
+
         let key = doctorIdentityKey(value)
-        guard !key.isEmpty else { return [] }
-        return key.split(separator: " ").map(String.init)
+        let tokens = key.isEmpty ? [] : key.split(separator: " ").map(String.init)
+
+        identityCacheLock.lock()
+        if identityTokenCache.count >= identityCacheLimit {
+            identityTokenCache.removeAll(keepingCapacity: true)
+        }
+        identityTokenCache[value] = tokens
+        identityCacheLock.unlock()
+        return tokens
     }
 
     private static func doctorCoreTokensCompatible(_ lhs: [String], _ rhs: [String]) -> Bool {

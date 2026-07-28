@@ -38,6 +38,13 @@ private enum LabTimingWindow: String, CaseIterable, Identifiable {
     }
 }
 
+/// Which daily doctor report button is opening the dispatch screen.
+private enum DailyDoctorReportLaunch: Equatable {
+    case combined
+    case individual
+    case review
+}
+
 struct DailySummaryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
@@ -74,6 +81,7 @@ struct DailySummaryView: View {
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
     @State private var doctorReportAutoStartMode: DoctorDailyReportAutoStartMode = .consolidated
+    @State private var doctorReportLaunch: DailyDoctorReportLaunch?
     @State private var selectedSourceFilter: OperationalSourceFilter = .all
     @State private var selectedLabTimingWindow: LabTimingWindow = .allTime
 
@@ -434,24 +442,33 @@ struct DailySummaryView: View {
                     Text("Create one polished doctor-indexed report, addressed to you, Bcc'd to eligible doctors, and CC'd to configured assistants.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    Button("Send One Combined Morning Report") {
-                        _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
-                        doctorReportAutoStart = true
-                        doctorReportAutoStartMode = .consolidated
-                        showDoctorReportDispatch = true
+                    Button {
+                        launchDoctorReportDispatch(.combined)
+                    } label: {
+                        doctorReportLaunchLabel(
+                            "Send One Combined Morning Report",
+                            isLaunching: doctorReportLaunch == .combined
+                        )
                     }
-                    Button("Send Remaining Individual Reports") {
-                        _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
-                        doctorReportAutoStart = true
-                        doctorReportAutoStartMode = .individual
-                        showDoctorReportDispatch = true
+                    .disabled(doctorReportLaunch != nil)
+                    Button {
+                        launchDoctorReportDispatch(.individual)
+                    } label: {
+                        doctorReportLaunchLabel(
+                            "Send Remaining Individual Reports",
+                            isLaunching: doctorReportLaunch == .individual
+                        )
                     }
-                    Button("Review / Preview Daily Doctor Reports") {
-                        _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
-                        doctorReportAutoStart = false
-                        doctorReportAutoStartMode = .consolidated
-                        showDoctorReportDispatch = true
+                    .disabled(doctorReportLaunch != nil)
+                    Button {
+                        launchDoctorReportDispatch(.review)
+                    } label: {
+                        doctorReportLaunchLabel(
+                            "Review / Preview Daily Doctor Reports",
+                            isLaunching: doctorReportLaunch == .review
+                        )
                     }
+                    .disabled(doctorReportLaunch != nil)
                     Text("Review / Preview shows the combined report plus each individual doctor report for single-doctor resends.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -742,6 +759,41 @@ struct DailySummaryView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func doctorReportLaunchLabel(_ title: String, isLaunching: Bool) -> some View {
+        HStack(spacing: 6) {
+            if isLaunching {
+                ProgressView()
+                    .controlSize(.mini)
+            }
+            Text(isLaunching ? "Opening..." : title)
+        }
+    }
+
+    /// Marks the tapped button as busy, then does the contact backfill and sheet
+    /// presentation one paint later so the tap registers visibly on screen.
+    private func launchDoctorReportDispatch(_ launch: DailyDoctorReportLaunch) {
+        guard doctorReportLaunch == nil else { return }
+        doctorReportLaunch = launch
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+            switch launch {
+            case .combined:
+                doctorReportAutoStart = true
+                doctorReportAutoStartMode = .consolidated
+            case .individual:
+                doctorReportAutoStart = true
+                doctorReportAutoStartMode = .individual
+            case .review:
+                doctorReportAutoStart = false
+                doctorReportAutoStartMode = .consolidated
+            }
+            showDoctorReportDispatch = true
+            doctorReportLaunch = nil
         }
     }
 

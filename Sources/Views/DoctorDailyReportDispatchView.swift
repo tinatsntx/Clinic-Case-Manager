@@ -21,6 +21,57 @@ private enum DoctorDailyReportDispatchMode {
     case single(doctorName: String, isResend: Bool)
 }
 
+/// Which send button is currently building its report, so it can show a busy state.
+private enum DoctorDailyReportPreparation: Equatable {
+    case combined
+    case individualBatch
+    case single(doctorID: UUID)
+}
+
+/// Everything one render pass of this screen needs.
+///
+/// Building snapshots walks every case row for every doctor, so deriving these
+/// values inside `body` meant a tap that only flips UI state rebuilt every report
+/// several times over and froze the main thread with no visible feedback.
+private struct DoctorDailyReportDispatchModel {
+    let allDrafts: [DoctorDailyReportDraft]
+    let sendableDrafts: [DoctorDailyReportDraft]
+    let consolidatedReport: ConsolidatedDoctorDailyReport?
+    let previewableConsolidatedReport: ConsolidatedDoctorDailyReport?
+    let alreadySentDoctorIDs: Set<UUID>
+}
+
+/// Holds the last built model so repeat renders with unchanged data are free.
+private final class DoctorDailyReportDispatchModelCache {
+    private var cachedKey: Int?
+    private var cachedModel: DoctorDailyReportDispatchModel?
+
+    func model(
+        for key: Int,
+        build: () -> DoctorDailyReportDispatchModel
+    ) -> DoctorDailyReportDispatchModel {
+        if let cachedModel, cachedKey == key {
+            return cachedModel
+        }
+        let model = build()
+        cachedKey = key
+        cachedModel = model
+        return model
+    }
+}
+
+/// A combined report rendered ahead of presenting the mail sheet.
+private struct PreparedConsolidatedDispatch: Identifiable {
+    let id = UUID()
+    let report: ConsolidatedDoctorDailyReport
+    let selfRecipient: String
+    let bccRecipients: [String]
+    let ccRecipients: [String]
+    let subject: String
+    let htmlBody: String
+    let htmlAttachmentFileName: String
+}
+
 struct DoctorDailyReportDispatchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -33,7 +84,9 @@ struct DoctorDailyReportDispatchView: View {
     @StateObject private var deliverySettings = DoctorReportDeliverySettingsService.shared
     @State private var resendAnyway: Bool = false
     @State private var activeDraft: DoctorDailyReportDraft?
-    @State private var activeConsolidatedReport: ConsolidatedDoctorDailyReport?
+    @State private var activeConsolidatedDispatch: PreparedConsolidatedDispatch?
+    @State private var preparation: DoctorDailyReportPreparation?
+    @State private var modelCache = DoctorDailyReportDispatchModelCache()
     @State private var pendingQueue: [DoctorDailyReportDraft] = []
     @State private var previewDraft: DoctorDailyReportDraft?
     @State private var previewConsolidatedReport: ConsolidatedDoctorDailyReport?
@@ -61,8 +114,40 @@ struct DoctorDailyReportDispatchView: View {
         self.autoStartMode = autoStartMode
     }
 
-    private var allDrafts: [DoctorDailyReportDraft] {
-        DoctorDailyReportService
+    /// The current model, rebuilt only when the underlying data actually changed.
+    private var currentModel: DoctorDailyReportDispatchModel {
+        modelCache.model(for: modelCacheKey, build: buildModel)
+    }
+
+    /// Cheap fingerprint of everything `buildModel()` reads.
+    private var modelCacheKey: Int {
+        var hasher = Hasher()
+        hasher.combine(reportDate)
+        hasher.combine(resendAnyway)
+        hasher.combine(rows.count)
+        hasher.combine(labRows.count)
+        hasher.combine(doctors.count)
+        hasher.combine(logs.count)
+        hasher.combine(newestTimestamp(rows) { $0.updatedAt })
+        hasher.combine(newestTimestamp(labRows) { $0.updatedAt })
+        hasher.combine(newestTimestamp(doctors) { $0.updatedAt })
+        hasher.combine(newestTimestamp(logs) { $0.sentAt })
+        return hasher.finalize()
+    }
+
+    private func newestTimestamp<Item>(_ items: [Item], _ timestamp: (Item) -> Date) -> Date {
+        var newest = Date.distantPast
+        for item in items {
+            let value = timestamp(item)
+            if value > newest {
+                newest = value
+            }
+        }
+        return newest
+    }
+
+    private func buildModel() -> DoctorDailyReportDispatchModel {
+        let allSnapshots = DoctorDailyReportService
             .dedupedSnapshots(
                 doctors
                     .filter { $0.sendDailyReport }
@@ -77,14 +162,9 @@ struct DoctorDailyReportDispatchView: View {
                         return snapshot.hasAnyCases ? snapshot : nil
                     }
             )
-            .map { snapshot in
-                DoctorDailyReportDraft(snapshot: snapshot, reportDate: snapshot.reportDate)
-            }
-            .sorted { $0.snapshot.doctor.name < $1.snapshot.doctor.name }
-    }
+            .sorted { $0.doctor.name < $1.doctor.name }
 
-    private var sendableDrafts: [DoctorDailyReportDraft] {
-        DoctorDailyReportService.buildSendableSnapshots(
+        let sendableSnapshots = DoctorDailyReportService.buildSendableSnapshots(
             doctors: doctors,
             cases: rows,
             labWorkLogs: labRows,
@@ -92,26 +172,31 @@ struct DoctorDailyReportDispatchView: View {
             reportDate: reportDate,
             resendOverride: resendAnyway
         )
-        .map { snapshot in
-            DoctorDailyReportDraft(snapshot: snapshot, reportDate: snapshot.reportDate)
-        }
-    }
 
-    private var consolidatedReport: ConsolidatedDoctorDailyReport? {
-        DoctorDailyReportService.buildConsolidatedReport(
-            doctors: doctors,
-            cases: rows,
-            labWorkLogs: labRows,
-            logs: logs,
-            reportDate: reportDate,
-            resendOverride: resendAnyway
+        let alreadySentDoctorIDs = Set(
+            allSnapshots
+                .filter {
+                    DoctorDailyReportService.alreadySent(
+                        doctor: $0.doctor,
+                        reportDate: $0.reportDate,
+                        logs: logs
+                    )
+                }
+                .map(\.doctor.id)
         )
-    }
 
-    private var previewableConsolidatedReport: ConsolidatedDoctorDailyReport? {
-        DoctorDailyReportService.buildConsolidatedReport(
-            snapshots: allDrafts.map(\.snapshot),
-            reportDate: reportDate
+        return DoctorDailyReportDispatchModel(
+            allDrafts: allSnapshots.map { DoctorDailyReportDraft(snapshot: $0, reportDate: $0.reportDate) },
+            sendableDrafts: sendableSnapshots.map { DoctorDailyReportDraft(snapshot: $0, reportDate: $0.reportDate) },
+            consolidatedReport: DoctorDailyReportService.buildConsolidatedReport(
+                snapshots: sendableSnapshots,
+                reportDate: reportDate
+            ),
+            previewableConsolidatedReport: DoctorDailyReportService.buildConsolidatedReport(
+                snapshots: allSnapshots,
+                reportDate: reportDate
+            ),
+            alreadySentDoctorIDs: alreadySentDoctorIDs
         )
     }
 
@@ -119,11 +204,24 @@ struct DoctorDailyReportDispatchView: View {
         DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
     }
 
-    private var remainingCount: Int {
-        sendableDrafts.count
+    private var isDispatchBusy: Bool {
+        preparation != nil || activeDraft != nil || activeConsolidatedDispatch != nil
+    }
+
+    @ViewBuilder
+    private func dispatchButtonLabel(_ title: String, isPreparing: Bool) -> some View {
+        HStack(spacing: 6) {
+            if isPreparing {
+                ProgressView()
+                    .controlSize(.mini)
+            }
+            Text(isPreparing ? "Preparing..." : title)
+        }
     }
 
     var body: some View {
+        let model = currentModel
+
         NavigationStack {
             List {
                 Section("One combined report") {
@@ -139,17 +237,22 @@ struct DoctorDailyReportDispatchView: View {
                             .foregroundStyle(dispatchMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
                     }
 
-                    if let previewableConsolidatedReport {
-                        Text("\(previewableConsolidatedReport.snapshots.count) doctor section\(previewableConsolidatedReport.snapshots.count == 1 ? "" : "s") available. \(previewableConsolidatedReport.bccRecipients.count) Bcc recipient\(previewableConsolidatedReport.bccRecipients.count == 1 ? "" : "s") and \(previewableConsolidatedReport.ccRecipients.count) CC recipient\(previewableConsolidatedReport.ccRecipients.count == 1 ? "" : "s").")
+                    if let previewableReport = model.previewableConsolidatedReport {
+                        Text("\(previewableReport.snapshots.count) doctor section\(previewableReport.snapshots.count == 1 ? "" : "s") available. \(previewableReport.bccRecipients.count) Bcc recipient\(previewableReport.bccRecipients.count == 1 ? "" : "s") and \(previewableReport.ccRecipients.count) CC recipient\(previewableReport.ccRecipients.count == 1 ? "" : "s").")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
 
-                        if consolidatedReport != nil {
-                            Button("Send One Combined Morning Report") {
-                                startConsolidatedDispatch()
+                        if model.consolidatedReport != nil {
+                            Button {
+                                prepareConsolidatedDispatch()
+                            } label: {
+                                dispatchButtonLabel(
+                                    "Send One Combined Morning Report",
+                                    isPreparing: preparation == .combined
+                                )
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(activeDraft != nil || activeConsolidatedReport != nil)
+                            .disabled(isDispatchBusy)
                         } else {
                             Text("No remaining combined report to send for this date.")
                                 .font(.caption2)
@@ -157,7 +260,7 @@ struct DoctorDailyReportDispatchView: View {
                         }
 
                         Button("Preview combined report") {
-                            previewConsolidatedReport = previewableConsolidatedReport
+                            previewConsolidatedReport = previewableReport
                         }
                         .buttonStyle(.bordered)
                     } else {
@@ -168,20 +271,25 @@ struct DoctorDailyReportDispatchView: View {
                 }
 
                 Section("Individual reports") {
-                    Text(remainingCount == 0
+                    Text(model.sendableDrafts.isEmpty
                         ? "No remaining individual doctor reports to send for this date."
-                        : "\(remainingCount) individual doctor report\(remainingCount == 1 ? "" : "s") remaining.")
+                        : "\(model.sendableDrafts.count) individual doctor report\(model.sendableDrafts.count == 1 ? "" : "s") remaining.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Button("Send Remaining Individual Reports") {
-                        startDispatch()
+                    Button {
+                        prepareBatchDispatch()
+                    } label: {
+                        dispatchButtonLabel(
+                            "Send Remaining Individual Reports",
+                            isPreparing: preparation == .individualBatch
+                        )
                     }
-                    .disabled(sendableDrafts.isEmpty)
+                    .disabled(model.sendableDrafts.isEmpty || isDispatchBusy)
                 }
 
                 Section("Doctors") {
-                    if allDrafts.isEmpty {
+                    if model.allDrafts.isEmpty {
                         Text("No doctor reports to send for this day.")
                             .foregroundStyle(.secondary)
                     } else {
@@ -189,12 +297,8 @@ struct DoctorDailyReportDispatchView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
 
-                        ForEach(allDrafts) { draft in
-                            let alreadySent = DoctorDailyReportService.alreadySent(
-                                doctor: draft.snapshot.doctor,
-                                reportDate: draft.reportDate,
-                                logs: logs
-                            )
+                        ForEach(model.allDrafts) { draft in
+                            let alreadySent = model.alreadySentDoctorIDs.contains(draft.snapshot.doctor.id)
                             let canSendThisReport = !draft.snapshot.toRecipients.isEmpty
 
                             VStack(alignment: .leading, spacing: 6) {
@@ -226,12 +330,17 @@ struct DoctorDailyReportDispatchView: View {
                                 }
 
                                 HStack {
-                                    Button(alreadySent ? "Resend just this report" : "Send just this report") {
-                                        startSingleDispatch(draft, alreadySent: alreadySent)
+                                    Button {
+                                        prepareSingleDispatch(draft, alreadySent: alreadySent)
+                                    } label: {
+                                        dispatchButtonLabel(
+                                            alreadySent ? "Resend just this report" : "Send just this report",
+                                            isPreparing: preparation == .single(doctorID: draft.snapshot.doctor.id)
+                                        )
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.small)
-                                    .disabled(!canSendThisReport || activeDraft != nil)
+                                    .disabled(!canSendThisReport || isDispatchBusy)
 
                                     Button("Preview email") {
                                         previewDraft = draft
@@ -262,17 +371,12 @@ struct DoctorDailyReportDispatchView: View {
                     handleComposerResult(result: result, error: error, draft: draft)
                 }
             }
-            .sheet(item: $activeConsolidatedReport) { report in
-                if let selfRecipient = deliverySettings.resolvedSelfRecipientAddress() {
-                    ConsolidatedDoctorDailyReportMailComposeView(
-                        report: report,
-                        selfRecipient: selfRecipient,
-                        preferredFromAddress: deliverySettings.resolvedFromAddress()
-                    ) { result, error in
-                        handleConsolidatedComposerResult(result: result, error: error, report: report)
-                    }
-                } else {
-                    Text("Set your doctor report delivery email in Settings before sending the combined report.")
+            .sheet(item: $activeConsolidatedDispatch) { dispatch in
+                ConsolidatedDoctorDailyReportMailComposeView(
+                    dispatch: dispatch,
+                    preferredFromAddress: deliverySettings.resolvedFromAddress()
+                ) { result, error in
+                    handleConsolidatedComposerResult(result: result, error: error, report: dispatch.report)
                 }
             }
             .sheet(item: $previewDraft) { draft in
@@ -292,9 +396,9 @@ struct DoctorDailyReportDispatchView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         switch autoStartMode {
                         case .consolidated:
-                            startConsolidatedDispatch()
+                            prepareConsolidatedDispatch()
                         case .individual:
-                            startDispatch()
+                            prepareBatchDispatch()
                         }
                     }
                 }
@@ -302,10 +406,47 @@ struct DoctorDailyReportDispatchView: View {
         }
     }
 
+    /// Flags the tapped button as busy, then builds the report one paint later.
+    ///
+    /// Report building blocks the main thread, so without the hand-off the tap
+    /// highlight never renders and the screen looks frozen or unresponsive.
+    private func beginPreparation(
+        _ action: DoctorDailyReportPreparation,
+        work: @escaping () -> Void
+    ) {
+        guard preparation == nil, activeDraft == nil, activeConsolidatedDispatch == nil else { return }
+        preparation = action
+        dispatchMessage = nil
+        dispatchMessageIsError = false
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            work()
+            preparation = nil
+        }
+    }
+
+    private func prepareConsolidatedDispatch() {
+        beginPreparation(.combined) {
+            startConsolidatedDispatch()
+        }
+    }
+
+    private func prepareBatchDispatch() {
+        beginPreparation(.individualBatch) {
+            startDispatch()
+        }
+    }
+
+    private func prepareSingleDispatch(_ draft: DoctorDailyReportDraft, alreadySent: Bool) {
+        beginPreparation(.single(doctorID: draft.snapshot.doctor.id)) {
+            startSingleDispatch(draft, alreadySent: alreadySent)
+        }
+    }
+
     private func startDispatch() {
         dispatchMode = .batch
         beginDispatch(
-            drafts: sendableDrafts,
+            drafts: currentModel.sendableDrafts,
             emptyMessage: "No eligible reports to send. Check doctor contacts and resend toggle."
         )
     }
@@ -328,7 +469,7 @@ struct DoctorDailyReportDispatchView: View {
             return
         }
 
-        guard let consolidatedReport else {
+        guard let consolidatedReport = currentModel.consolidatedReport else {
             dispatchMessageIsError = true
             dispatchMessage = "No eligible combined report to send. Check doctor contacts, case activity, and the resend toggle."
             return
@@ -344,7 +485,23 @@ struct DoctorDailyReportDispatchView: View {
             return
         }
 
-        activeConsolidatedReport = consolidatedReport
+        var usedRecipientKeys = Set(doctorBccRecipients.map(DoctorDailyReportService.emailRecipientKey))
+        usedRecipientKeys.insert(selfRecipientKey)
+        let doctorCcRecipients = consolidatedReport.ccRecipients.filter {
+            !usedRecipientKeys.contains(DoctorDailyReportService.emailRecipientKey($0))
+        }
+
+        // Render the email body here, while the button still shows its busy state,
+        // so the mail sheet opens immediately instead of stalling mid-presentation.
+        activeConsolidatedDispatch = PreparedConsolidatedDispatch(
+            report: consolidatedReport,
+            selfRecipient: selfRecipient,
+            bccRecipients: doctorBccRecipients,
+            ccRecipients: doctorCcRecipients,
+            subject: consolidatedReport.subject,
+            htmlBody: consolidatedReport.htmlBody,
+            htmlAttachmentFileName: consolidatedReport.htmlAttachmentFileName
+        )
     }
 
     private func startSingleDispatch(_ draft: DoctorDailyReportDraft, alreadySent: Bool) {
@@ -426,7 +583,7 @@ struct DoctorDailyReportDispatchView: View {
         } catch {
             dispatchMessageIsError = true
             dispatchMessage = "Could not save combined report logs: \(error.localizedDescription)"
-            activeConsolidatedReport = nil
+            activeConsolidatedDispatch = nil
             return
         }
 
@@ -447,7 +604,7 @@ struct DoctorDailyReportDispatchView: View {
             dispatchMessage = "Combined doctor report finished with an unknown result."
         }
 
-        activeConsolidatedReport = nil
+        activeConsolidatedDispatch = nil
     }
 
     private func handleComposerResult(
@@ -580,6 +737,10 @@ private struct ConsolidatedDoctorDailyReportPreviewSheet: View {
 private struct DoctorDailyReportHTMLPreview: UIViewRepresentable {
     let html: String
 
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIView(context _: Context) -> WKWebView {
         let webView = WKWebView(frame: .zero)
         webView.isOpaque = false
@@ -588,31 +749,23 @@ private struct DoctorDailyReportHTMLPreview: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context _: Context) {
+    // Reloading on every update pass restarts the render and drops the reader's
+    // scroll position, so only load when the report itself changed.
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        guard context.coordinator.loadedHTML != html else { return }
+        context.coordinator.loadedHTML = html
         webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    final class Coordinator {
+        var loadedHTML: String?
     }
 }
 
 private struct ConsolidatedDoctorDailyReportMailComposeView: UIViewControllerRepresentable {
-    let report: ConsolidatedDoctorDailyReport
-    let selfRecipient: String
+    let dispatch: PreparedConsolidatedDispatch
     let preferredFromAddress: String
     let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
-
-    private var bccRecipients: [String] {
-        let selfKey = DoctorDailyReportService.emailRecipientKey(selfRecipient)
-        return report.bccRecipients.filter {
-            DoctorDailyReportService.emailRecipientKey($0) != selfKey
-        }
-    }
-
-    private var ccRecipients: [String] {
-        var usedRecipientKeys = Set(bccRecipients.map(DoctorDailyReportService.emailRecipientKey))
-        usedRecipientKeys.insert(DoctorDailyReportService.emailRecipientKey(selfRecipient))
-        return report.ccRecipients.filter {
-            !usedRecipientKeys.contains(DoctorDailyReportService.emailRecipientKey($0))
-        }
-    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onFinish: onFinish)
@@ -621,20 +774,20 @@ private struct ConsolidatedDoctorDailyReportMailComposeView: UIViewControllerRep
     func makeUIViewController(context: Context) -> MFMailComposeViewController {
         let controller = MFMailComposeViewController()
         controller.mailComposeDelegate = context.coordinator
-        controller.setToRecipients([selfRecipient])
-        controller.setBccRecipients(bccRecipients)
-        if !ccRecipients.isEmpty {
-            controller.setCcRecipients(ccRecipients)
+        controller.setToRecipients([dispatch.selfRecipient])
+        controller.setBccRecipients(dispatch.bccRecipients)
+        if !dispatch.ccRecipients.isEmpty {
+            controller.setCcRecipients(dispatch.ccRecipients)
         }
         if preferredFromAddress.isLikelyEmail {
             controller.setPreferredSendingEmailAddress(preferredFromAddress)
         }
-        controller.setSubject(report.subject)
-        controller.setMessageBody(report.htmlBody, isHTML: true)
+        controller.setSubject(dispatch.subject)
+        controller.setMessageBody(dispatch.htmlBody, isHTML: true)
         controller.addAttachmentData(
-            Data(report.htmlBody.utf8),
+            Data(dispatch.htmlBody.utf8),
             mimeType: "text/html",
-            fileName: report.htmlAttachmentFileName
+            fileName: dispatch.htmlAttachmentFileName
         )
         return controller
     }

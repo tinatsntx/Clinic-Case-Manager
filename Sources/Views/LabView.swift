@@ -53,6 +53,11 @@ struct LabView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @StateObject private var labSettings = LabSettingsService.shared
+    @StateObject private var cardCaptureState = LabCardCaptureState.shared
+
+    /// Held as a stored property: rebuilding the publisher inside `body` restarts
+    /// the interval on every render, so the reminder check fires erratically.
+    private let queueReminderTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     @State private var selectedSection: LabTabSection = .quickLog
     @State private var queueFilter: LabQueueFilter = .all
@@ -171,8 +176,13 @@ struct LabView: View {
             .onChange(of: labRows.map(\.updatedAt)) { _, _ in
                 checkForAgedQueueCase()
             }
-            .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now in
+            .onReceive(queueReminderTimer) { now in
                 checkForAgedQueueCase(now: now)
+            }
+            .onChange(of: cardCaptureState.isCapturing) { _, isCapturing in
+                if !isCapturing {
+                    checkForAgedQueueCase()
+                }
             }
         }
     }
@@ -266,6 +276,9 @@ struct LabView: View {
             return
         }
         guard activeQueueReminder == nil, toastMessage == nil else { return }
+        // Raising this alert while a photo picker or camera is up would dismiss
+        // the picker out from under the user.
+        guard !cardCaptureState.isCapturing else { return }
 
         queueReminderSnoozedUntil = queueReminderSnoozedUntil.filter { $0.value > now }
         let metrics = LabTaskPerformanceService.metricsByTask(labRows: labRows)
@@ -477,6 +490,7 @@ private struct QuickLogSection: View {
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @StateObject private var labSettings = LabSettingsService.shared
+    @StateObject private var cardCaptureState = LabCardCaptureState.shared
     @State private var doctorName: String = ""
     @State private var selectedPanColorName: String = ""
     @State private var patientDisplayKey: String = ""
@@ -490,7 +504,9 @@ private struct QuickLogSection: View {
     @State private var instructionNote: String = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedPhotoImage: UIImage?
+    @State private var showPhotoPicker: Bool = false
     @State private var showCamera: Bool = false
+    @State private var hasActiveCapture: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var isSaving: Bool = false
     @State private var isScanningCaseCard: Bool = false
@@ -532,7 +548,9 @@ private struct QuickLogSection: View {
                 }
 
                 HStack {
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Button {
+                        showPhotoPicker = true
+                    } label: {
                         Label(selectedPhotoImage == nil ? "Choose card photo" : "Replace card photo", systemImage: "photo")
                     }
 
@@ -689,6 +707,7 @@ private struct QuickLogSection: View {
             }
             .disabled(isSaving)
         }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
         .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 selectedPhotoImage = image
@@ -717,6 +736,18 @@ private struct QuickLogSection: View {
             syncPrimaryTaskSelection()
             syncSuggestedDueDateIfNeeded()
         }
+        .onDisappear {
+            syncCaptureState(isActive: false)
+        }
+        .onChange(of: showPhotoPicker) { _, _ in
+            syncCaptureState()
+        }
+        .onChange(of: showCamera) { _, _ in
+            syncCaptureState()
+        }
+        .onChange(of: isScanningCaseCard) { _, _ in
+            syncCaptureState()
+        }
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
         }
@@ -742,6 +773,19 @@ private struct QuickLogSection: View {
         .onChange(of: dueDate) { _, newValue in
             guard includeDueDate, let suggestedDueDateForSelection else { return }
             usesSuggestedDueDate = Calendar.current.isDate(newValue, inSameDayAs: suggestedDueDateForSelection)
+        }
+    }
+
+    /// Keeps the shared capture flag in step with this screen's picker/scan state
+    /// so the queue reminder alert cannot dismiss an open picker.
+    private func syncCaptureState(isActive: Bool? = nil) {
+        let active = isActive ?? (showPhotoPicker || showCamera || isScanningCaseCard)
+        guard active != hasActiveCapture else { return }
+        hasActiveCapture = active
+        if active {
+            cardCaptureState.beginCapture()
+        } else {
+            cardCaptureState.endCapture()
         }
     }
 
@@ -1551,6 +1595,7 @@ private struct LabWorkDetailView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @StateObject private var labSettings = LabSettingsService.shared
+    @StateObject private var cardCaptureState = LabCardCaptureState.shared
 
     let row: LabWorkLog
     let onUpdated: (String, Bool) -> Void
@@ -1569,7 +1614,9 @@ private struct LabWorkDetailView: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedPhotoImage: UIImage?
     @State private var markPhotoForRemoval: Bool = false
+    @State private var showPhotoPicker: Bool = false
     @State private var showCamera: Bool = false
+    @State private var hasActiveCapture: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var auditEvents: [LabWorkAuditEvent] = []
     @State private var isScanningCaseCard: Bool = false
@@ -1636,7 +1683,9 @@ private struct LabWorkDetailView: View {
                 }
 
                 HStack {
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Button {
+                        showPhotoPicker = true
+                    } label: {
                         Label(row.cardPhotoRelativePath == nil ? "Choose card photo" : "Replace card photo", systemImage: "photo")
                     }
                     Button("Take card photo") {
@@ -1960,6 +2009,7 @@ private struct LabWorkDetailView: View {
                 }
             }
         }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
         .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 selectedPhotoImage = image
@@ -2002,7 +2052,19 @@ private struct LabWorkDetailView: View {
             syncSuggestedDueDateIfNeeded()
             refreshAuditEvents()
         }
+        .onDisappear {
+            syncCaptureState(isActive: false)
+        }
         .scrollDismissesKeyboard(.immediately)
+        .onChange(of: showPhotoPicker) { _, _ in
+            syncCaptureState()
+        }
+        .onChange(of: showCamera) { _, _ in
+            syncCaptureState()
+        }
+        .onChange(of: isScanningCaseCard) { _, _ in
+            syncCaptureState()
+        }
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
         }
@@ -2290,6 +2352,19 @@ private struct LabWorkDetailView: View {
             return
         }
         showCamera = true
+    }
+
+    /// Keeps the shared capture flag in step with this screen's picker/scan state
+    /// so the queue reminder alert cannot dismiss an open picker.
+    private func syncCaptureState(isActive: Bool? = nil) {
+        let active = isActive ?? (showPhotoPicker || showCamera || isScanningCaseCard)
+        guard active != hasActiveCapture else { return }
+        hasActiveCapture = active
+        if active {
+            cardCaptureState.beginCapture()
+        } else {
+            cardCaptureState.endCapture()
+        }
     }
 
     private var sortedSelectedTaskKeys: [String] {

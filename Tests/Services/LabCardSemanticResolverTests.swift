@@ -310,6 +310,80 @@ final class LabCardSemanticResolverTests: XCTestCase {
         XCTAssertEqual(evidence.first(where: { $0.field == .patientName })?.rawText, "JONES LARRY")
     }
 
+    // A card carrying both numbers should key off the DoD, per clinic practice.
+    func testPrefersDoDOverSsnWhenBothAreVisible() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "BURNS, RICHARD"),
+                evidence(.patientIdentifier, "SSN 123 45 3480 DOD 109238471562")
+            ],
+            patients: [],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "BURNS, R1562")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "BURNS R 1562")
+    }
+
+    func testPrefersLongerUnlabeledDoDRunOverUnlabeledSsnRun() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "BURNS, RICHARD"),
+                evidence(.patientIdentifier, "123453480 109238471562")
+            ],
+            patients: [],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "BURNS, R1562")
+    }
+
+    func testFallsBackToSsnLast4WhenNoDoDIsPresent() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "BURNS, RICHARD"),
+                evidence(.patientIdentifier, "SSN 123 45 3480")
+            ],
+            patients: [],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "BURNS, R3480")
+    }
+
+    // The printed card header must never become the patient, including when OCR
+    // misreads a character of it.
+    func testRejectsMisreadCardHeaderAsPatientLastName() {
+        for header in ["DENTAL", "DENTAI", "OENTAL", "LABORATORV"] {
+            let result = LabCardSemanticResolver.resolve(
+                evidence: [
+                    evidence(.patientName, "\(header), RICHARD"),
+                    evidence(.patientIdentifier, "109238471562")
+                ],
+                patients: [],
+                knownDoctors: []
+            )
+
+            XCTAssertNil(
+                result.patientResolution?.canonicalPatientID,
+                "\(header) should not be accepted as a patient last name"
+            )
+        }
+    }
+
+    func testKeepsRealSurnameThatResemblesAShortFormWord() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "CROWNE, RICHARD"),
+                evidence(.patientIdentifier, "109238471562")
+            ],
+            patients: [],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "CROWNE, R1562")
+    }
+
     private func evidence(
         _ field: LabCardField,
         _ rawText: String,

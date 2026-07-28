@@ -219,6 +219,14 @@ enum LabCardSemanticResolver {
             append(group, score: 60)
         }
 
+        // A DoD/EDIPI number outranks an SSN when both are written on the card.
+        for group in firstCaptureMatches(
+            pattern: #"(?i)\b(?:DOD(?:\s+ID)?|DODID|EDIPI)\b\s*[:#\-]?\s*([0-9][0-9\-\s]{6,}[0-9])\b"#,
+            in: rawText
+        ) {
+            append(group, score: 58)
+        }
+
         for group in firstCaptureMatches(
             pattern: #"(?i)\b(?:SSN|DOD(?:\s+ID)?|DODID|LAST\s*4|LAST4)\b\s*[:#\-]?\s*([0-9][0-9\-\s]{6,}[0-9])\b"#,
             in: rawText
@@ -235,9 +243,10 @@ enum LabCardSemanticResolver {
 
         if !dateLike {
             for match in regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: rawText) {
-                let digits = String(match.filter(\.isNumber))
-                guard digits.count >= 8, digits.count <= 12 else { continue }
-                append(digits, score: 40)
+                for digits in identifierDigitRuns(in: match) {
+                    guard digits.count >= 8, digits.count <= 12 else { continue }
+                    append(digits, score: unlabeledIdentifierScore(digitCount: digits.count))
+                }
             }
 
             for match in regexMatches(pattern: #"\b[0-9]{4}(?![0-9\/\-])\b"#, in: rawText) {
@@ -250,6 +259,36 @@ enum LabCardSemanticResolver {
         }
 
         return candidates
+    }
+
+    /// Unlabeled runs are ranked by what their length implies: a 10-12 digit
+    /// DoD/EDIPI first, then a 9 digit SSN. Without the split, a card showing
+    /// both scored them equally, the tie read as ambiguous, and no identifier
+    /// came back at all.
+    private static func unlabeledIdentifierScore(digitCount: Int) -> Int {
+        switch digitCount {
+        case 10 ... 12:
+            return 45
+        case 9:
+            return 42
+        default:
+            return 40
+        }
+    }
+
+    /// Splits an over-long match back into its separate numbers.
+    ///
+    /// The run pattern allows internal spaces and dashes so an SSN written as
+    /// `123 45 6789` stays whole, but that also lets a match swallow an SSN row
+    /// and the DoD row beside it. The merged digits then exceed any real
+    /// identifier and both numbers were dropped.
+    private static func identifierDigitRuns(in match: String) -> [String] {
+        let whole = String(match.filter(\.isNumber))
+        guard whole.count > 12 else { return [whole] }
+        return match
+            .split(whereSeparator: \.isWhitespace)
+            .map { String($0.filter(\.isNumber)) }
+            .filter { !$0.isEmpty }
     }
 
     private static func parsedPatientNames(from rawText: String) -> [ParsedPatientName] {
@@ -378,7 +417,54 @@ enum LabCardSemanticResolver {
     }
 
     private static func isSafePatientLastName(_ value: String) -> Bool {
-        value.count >= 3 && !blockedPatientLastNameTokens.contains(value)
+        guard value.count >= 3, !blockedPatientLastNameTokens.contains(value) else { return false }
+        return !resemblesBlockedLastNameToken(value)
+    }
+
+    /// Catches printed form words the OCR misread by a character, such as DENTAI
+    /// or OENTAL for DENTAL.
+    ///
+    /// Only long tokens are compared loosely: at six characters or more a real
+    /// surname is unlikely to sit one edit away from a form word, while shorter
+    /// entries like CROWN would wrongly reject names such as CROWNE. Turning a
+    /// header into a patient record is worse than asking for the name by hand.
+    private static func resemblesBlockedLastNameToken(_ value: String) -> Bool {
+        guard value.count >= 6 else { return false }
+        return blockedPatientLastNameTokens.contains { blocked in
+            guard blocked.count >= 6, abs(blocked.count - value.count) <= 1 else { return false }
+            return isWithinOneEdit(value, blocked)
+        }
+    }
+
+    private static func isWithinOneEdit(_ lhs: String, _ rhs: String) -> Bool {
+        if lhs == rhs { return true }
+        let left = Array(lhs)
+        let right = Array(rhs)
+        if left.count == right.count {
+            var differences = 0
+            for index in left.indices where left[index] != right[index] {
+                differences += 1
+                if differences > 1 { return false }
+            }
+            return differences == 1
+        }
+
+        let shorter = left.count < right.count ? left : right
+        let longer = left.count < right.count ? right : left
+        var shorterIndex = 0
+        var longerIndex = 0
+        var skipped = false
+        while shorterIndex < shorter.count, longerIndex < longer.count {
+            if shorter[shorterIndex] == longer[longerIndex] {
+                shorterIndex += 1
+                longerIndex += 1
+                continue
+            }
+            if skipped { return false }
+            skipped = true
+            longerIndex += 1
+        }
+        return true
     }
 
     private static var blockedPatientLastNameTokens: Set<String> {

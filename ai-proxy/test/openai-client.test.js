@@ -132,3 +132,90 @@ test("prompt directs lab-card extraction to header crop panels", async (t) => {
   assert.equal(imageInput.image_url.detail, "auto");
   assert.equal("temperature" in capturedRequestBody, false);
 });
+
+test("sends the configured reasoning effort on extraction requests", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sentBodies = [];
+
+  globalThis.fetch = async (_url, options) => {
+    sentBodies.push(JSON.parse(String(options.body)));
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ patient_name: "DOE, JOHN" }) } }]
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  await extractFieldsViaOpenAI({
+    payload: makePayload(),
+    config: {
+      openAIApiKey: "test-key",
+      openAIBaseUrl: "https://api.openai.com/v1",
+      openAIModel: "gpt-5.6-sol",
+      openAIModelFallbacks: [],
+      openAIReasoningEffort: "low",
+      requestTimeoutMs: 20_000,
+      maxRetries: 0
+    },
+    logger: silentLogger,
+    requestId: "test-request"
+  });
+
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0].reasoning_effort, "low");
+});
+
+test("retries without reasoning effort when the provider rejects the parameter", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sentBodies = [];
+
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options.body));
+    sentBodies.push(body);
+
+    if (body.reasoning_effort !== undefined) {
+      return new Response(JSON.stringify({
+        error: { message: "Unrecognized request argument supplied: reasoning_effort" }
+      }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ patient_name: "DOE, JOHN" }) } }]
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const result = await extractFieldsViaOpenAI({
+    payload: makePayload(),
+    config: {
+      openAIApiKey: "test-key",
+      openAIBaseUrl: "https://api.openai.com/v1",
+      openAIModel: "gpt-5.6-sol",
+      openAIModelFallbacks: [],
+      openAIReasoningEffort: "low",
+      requestTimeoutMs: 20_000,
+      maxRetries: 0
+    },
+    logger: silentLogger,
+    requestId: "test-request"
+  });
+
+  assert.equal(result.patient_name, "DOE, JOHN");
+  assert.equal(sentBodies.length, 2);
+  assert.equal(sentBodies[0].reasoning_effort, "low");
+  assert.equal(sentBodies[1].reasoning_effort, undefined);
+});

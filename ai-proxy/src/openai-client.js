@@ -211,6 +211,17 @@ function isStructuredOutputUnsupportedError(error) {
     || message.includes("json_schema");
 }
 
+function isReasoningEffortUnsupportedError(error) {
+  if (!(error instanceof HttpError)) {
+    return false;
+  }
+  if (error.providerStatusCode !== 400) {
+    return false;
+  }
+  const message = String(error.providerMessage ?? error.message ?? "").toLowerCase();
+  return message.includes("reasoning_effort") || message.includes("reasoning effort");
+}
+
 function isModelUnavailableError(error) {
   if (!(error instanceof HttpError)) {
     return false;
@@ -293,7 +304,7 @@ function buildPrompt({ ocrText, draftFields, requiredFields, structuredOutput })
   ].join("\n");
 }
 
-function buildRequestBody({ payload, model, structuredOutput }) {
+function buildRequestBody({ payload, model, structuredOutput, reasoningEffort }) {
   const prompt = buildPrompt({
     ...payload,
     structuredOutput
@@ -334,10 +345,25 @@ function buildRequestBody({ payload, model, structuredOutput }) {
     };
   }
 
+  // Reading fields off a card is transcription, not deliberation. On reasoning
+  // models the effort level dominates response time, so this is the biggest
+  // latency lever available without changing models. Dropped automatically if
+  // the provider rejects the parameter.
+  if (reasoningEffort) {
+    body.reasoning_effort = reasoningEffort;
+  }
+
   return body;
 }
 
-async function runExtractionWithMode({ payload, config, logger, requestId, structuredOutput }) {
+async function runExtractionWithMode({
+  payload,
+  config,
+  logger,
+  requestId,
+  structuredOutput,
+  reasoningEffort
+}) {
   const url = openAIChatCompletionsURL(config.openAIBaseUrl);
   const models = extractionModels(config);
   const maxAttempts = config.maxRetries + 1;
@@ -345,7 +371,7 @@ async function runExtractionWithMode({ payload, config, logger, requestId, struc
 
   for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
     const model = models[modelIndex];
-    const requestBody = buildRequestBody({ payload, model, structuredOutput });
+    const requestBody = buildRequestBody({ payload, model, structuredOutput, reasoningEffort });
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
@@ -428,28 +454,49 @@ async function runExtractionWithMode({ payload, config, logger, requestId, struc
 }
 
 export async function extractFieldsViaOpenAI({ payload, config, logger, requestId }) {
-  try {
-    return await runExtractionWithMode({
-      payload,
-      config,
-      logger,
-      requestId,
-      structuredOutput: true
-    });
-  } catch (error) {
-    if (isStructuredOutputUnsupportedError(error)) {
-      logger.warn("openai.structured_output_fallback", {
-        requestId,
-        model: config.openAIModel,
-        message: String(error.message ?? "Structured output unsupported")
-      });
-      return runExtractionWithMode({
+  const reasoningEffort = config.openAIReasoningEffort;
+
+  const runWithFallbacks = async (effort) => {
+    try {
+      return await runExtractionWithMode({
         payload,
         config,
         logger,
         requestId,
-        structuredOutput: false
+        structuredOutput: true,
+        reasoningEffort: effort
       });
+    } catch (error) {
+      if (isStructuredOutputUnsupportedError(error)) {
+        logger.warn("openai.structured_output_fallback", {
+          requestId,
+          model: config.openAIModel,
+          message: String(error.message ?? "Structured output unsupported")
+        });
+        return runExtractionWithMode({
+          payload,
+          config,
+          logger,
+          requestId,
+          structuredOutput: false,
+          reasoningEffort: effort
+        });
+      }
+      throw error;
+    }
+  };
+
+  try {
+    return await runWithFallbacks(reasoningEffort);
+  } catch (error) {
+    if (reasoningEffort && isReasoningEffortUnsupportedError(error)) {
+      logger.warn("openai.reasoning_effort_fallback", {
+        requestId,
+        model: config.openAIModel,
+        reasoningEffort,
+        message: String(error.message ?? "reasoning_effort unsupported")
+      });
+      return runWithFallbacks(undefined);
     }
     throw error;
   }

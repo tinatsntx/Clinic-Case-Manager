@@ -15,6 +15,7 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
    - Set `AI_PROXY_BEARER_TOKEN` in `.env` for any non-local or shared deployment.
    - Optional: set `OPENAI_MODEL` (default is `gpt-5.6-sol`).
    - Optional: set `OPENAI_MODEL_FALLBACKS` as a comma-separated fallback list (default is `gpt-5.6-terra,gpt-5.5`).
+   - Optional: set `OPENAI_REASONING_EFFORT` to `minimal`, `low`, `medium`, or `high` (default is `low`). Card extraction is transcription rather than deliberation, so low effort returns sooner; any other value leaves the parameter off and uses the model's own default. If the provider rejects the parameter the request is retried without it.
    - Optional limits: `MAX_IMAGE_BYTES` (default 8388608) and `MAX_BODY_BYTES` (default 16777216).
 3. Start:
    - `npm start`

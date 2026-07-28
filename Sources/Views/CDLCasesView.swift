@@ -1346,6 +1346,7 @@ struct ImportPaperworkSheet: View {
     @State private var draftRequestedReturnEnabled: Bool = false
     @State private var draftRequestedReturnDate: Date = .now
     @State private var aiEnhancing: Bool = false
+    @State private var aiEnhancementTask: Task<Void, Never>?
     @State private var aiEnhancementMessage: String?
     @State private var aiFailureMessage: String?
     @State private var aiFieldMetadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
@@ -1699,10 +1700,10 @@ struct ImportPaperworkSheet: View {
                 }
                 .disabled(parsing || missingRequiredPhoto || importSaveBlockedReason(for: result) != nil)
             }
-            Button(parsing ? "Parsing..." : "Parse") {
+            Button(parsing ? "Parsing..." : (aiEnhancing ? "AI checking..." : "Parse")) {
                 Task { await parse() }
             }
-            .disabled(uiImage == nil || parsing)
+            .disabled(uiImage == nil || parsing || aiEnhancing)
         }
         ToolbarItem(placement: .cancellationAction) {
             Button("Close") { dismiss() }
@@ -1723,6 +1724,9 @@ struct ImportPaperworkSheet: View {
             saveAlertMessage = blockingIssue
             return
         }
+        // Saving takes the fields as they stand now; a late AI reply must not
+        // rewrite a draft that has already been committed.
+        cancelPendingAIEnhancement()
         let isOutgoing = recordDirection == "Outgoing"
         let requiresPhotoBeforeSave = !isOutgoing || (isOutgoing && !draftDigitalCase)
         let incomingDisposition = importedIncomingDisposition
@@ -2389,6 +2393,7 @@ struct ImportPaperworkSheet: View {
         ImportTelemetryService.increment(ImportTelemetryService.aiFallbackInvoked)
         defer { aiEnhancing = false }
 
+        let startedAt = Date()
         do {
             let result = try await aiProxy.extractFields(
                 ocrText: ocrText,
@@ -2396,22 +2401,31 @@ struct ImportPaperworkSheet: View {
                 draftFields: buildAIDraftFields(),
                 requiredFields: requiredFields
             )
+            // The case may already be saved; a late reply must not edit the draft.
+            guard !Task.isCancelled else { return }
+            let elapsed = aiElapsedLabel(since: startedAt)
             guard !result.isEmpty else {
-                aiEnhancementMessage = "AI checked the image and returned no additional field updates."
+                aiEnhancementMessage = "AI checked the image in \(elapsed) and returned no additional field updates."
                 return
             }
 
             let appliedCount = applyAIResult(result)
             if appliedCount > 0 {
                 ImportTelemetryService.increment(ImportTelemetryService.aiFieldsApplied, by: appliedCount)
-                aiEnhancementMessage = "AI enhanced \(appliedCount) field\(appliedCount == 1 ? "" : "s")."
+                aiEnhancementMessage = "AI enhanced \(appliedCount) field\(appliedCount == 1 ? "" : "s") in \(elapsed)."
             } else {
-                aiEnhancementMessage = "AI response received, but no usable values were returned."
+                aiEnhancementMessage = "AI responded in \(elapsed), but no usable values were returned."
             }
         } catch {
+            guard !Task.isCancelled else { return }
             ImportTelemetryService.increment(ImportTelemetryService.aiFailed)
-            aiFailureMessage = aiFailureText(for: error)
+            aiFailureMessage = "\(aiFailureText(for: error)) (after \(aiElapsedLabel(since: startedAt)))"
         }
+    }
+
+    /// Puts a number on "the AI takes too long" so slow runs can be diagnosed.
+    private func aiElapsedLabel(since startedAt: Date) -> String {
+        String(format: "%.1fs", Date().timeIntervalSince(startedAt))
     }
 
     private func aiFailureText(for error: Error) -> String {
@@ -2493,6 +2507,7 @@ struct ImportPaperworkSheet: View {
     private func parse() async {
         let images = allImportImages()
         guard !images.isEmpty else { return }
+        cancelPendingAIEnhancement()
         parsing = true
         defer { parsing = false }
         aiEnhancing = false
@@ -2513,12 +2528,30 @@ struct ImportPaperworkSheet: View {
             let parsed = CDLFreeTextParser.parse(text: text)
             parseResult = parsed
             applyDraft(from: parsed)
+
+            // OCR and the local parse are done, so the case is enterable now. AI
+            // only fills gaps from here, and waiting on it should never hold up
+            // saving a case.
+            parsing = false
+
             if let aiImage = aiReferenceImage() {
-                await enhanceWithAIIfNeeded(ocrText: text, image: aiImage)
+                let task = Task {
+                    await enhanceWithAIIfNeeded(ocrText: text, image: aiImage)
+                }
+                aiEnhancementTask = task
+                await task.value
+                aiEnhancementTask = nil
             }
         } catch {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Stops an in-flight AI pass, used when the case is saved or reparsed first.
+    private func cancelPendingAIEnhancement() {
+        aiEnhancementTask?.cancel()
+        aiEnhancementTask = nil
+        aiEnhancing = false
     }
 
     private func allImportImages() -> [UIImage] {

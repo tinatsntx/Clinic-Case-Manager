@@ -31,6 +31,15 @@ function parseIntSafe(input, fallback, { min, max } = {}) {
   return value;
 }
 
+// Card extraction is transcription, so the lowest effort the model offers is
+// the right default; "" or "default" opts out and leaves the model's own
+// default in place.
+function parseReasoningEffort(input) {
+  const value = String(input ?? "low").trim().toLowerCase();
+  const allowed = ["minimal", "low", "medium", "high"];
+  return allowed.includes(value) ? value : undefined;
+}
+
 function parseModelList(input) {
   return String(input ?? "")
     .split(",")
@@ -46,6 +55,7 @@ export function getConfig() {
     openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
     openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.6-sol").trim(),
     openAIModelFallbacks: parseModelList(process.env.OPENAI_MODEL_FALLBACKS ?? "gpt-5.6-terra,gpt-5.5"),
+    openAIReasoningEffort: parseReasoningEffort(process.env.OPENAI_REASONING_EFFORT),
     openAIBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").trim(),
     requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 20_000, { min: 1_000, max: 120_000 }),
     maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),

@@ -66,6 +66,11 @@ final class ImageStorageService {
     private static let legacyExternalFolderName = "Clinic Case Manager Photos"
     private static let maxSavedImageDimension: CGFloat = 2200
     private static let jpegCompressionQuality: CGFloat = 0.68
+    // Vision models downscale an uploaded image before tiling it, so pixels past
+    // this point cost upload time on the clinic's connection without reaching the
+    // model. Archived case photos keep the larger dimension above.
+    private static let maxAIPayloadImageDimension: CGFloat = 1600
+    private static let aiPayloadCompressionQuality: CGFloat = 0.6
 
     private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "ImageStorageService")
     private var activeExternalFolderURL: URL?
@@ -423,18 +428,22 @@ final class ImageStorageService {
         return success
     }
 
-    private func preparedJPEGData(for image: UIImage) -> Data? {
+    private func preparedJPEGData(
+        for image: UIImage,
+        maxDimension: CGFloat = ImageStorageService.maxSavedImageDimension,
+        compressionQuality: CGFloat = ImageStorageService.jpegCompressionQuality
+    ) -> Data? {
         let originalSize = image.size
         guard originalSize.width > 0, originalSize.height > 0 else {
-            return image.jpegData(compressionQuality: Self.jpegCompressionQuality)
+            return image.jpegData(compressionQuality: compressionQuality)
         }
 
         let longestSide = max(originalSize.width, originalSize.height)
-        guard longestSide > Self.maxSavedImageDimension else {
-            return image.jpegData(compressionQuality: Self.jpegCompressionQuality)
+        guard longestSide > maxDimension else {
+            return image.jpegData(compressionQuality: compressionQuality)
         }
 
-        let scale = Self.maxSavedImageDimension / longestSide
+        let scale = maxDimension / longestSide
         let targetSize = CGSize(width: floor(originalSize.width * scale), height: floor(originalSize.height * scale))
         let format = UIGraphicsImageRendererFormat.default()
         format.opaque = true
@@ -442,7 +451,7 @@ final class ImageStorageService {
         let rendered = renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
-        return rendered.jpegData(compressionQuality: Self.jpegCompressionQuality)
+        return rendered.jpegData(compressionQuality: compressionQuality)
     }
 
     private func firstExistingLocation(for filename: String) -> CasePhotoStorageLocation? {
@@ -467,6 +476,16 @@ final class ImageStorageService {
 
     func managedJPEGData(for image: UIImage) -> Data? {
         preparedJPEGData(for: image)
+    }
+
+    /// Encoding for images sent to the AI proxy, sized for upload speed rather
+    /// than archival quality.
+    func aiPayloadJPEGData(for image: UIImage) -> Data? {
+        preparedJPEGData(
+            for: image,
+            maxDimension: Self.maxAIPayloadImageDimension,
+            compressionQuality: Self.aiPayloadCompressionQuality
+        )
     }
 
     func load(filename: String) -> UIImage? {

@@ -260,7 +260,7 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
-        guard let imageData = ImageStorageService.shared.managedJPEGData(for: image) else {
+        guard let imageData = ImageStorageService.shared.aiPayloadJPEGData(for: image) else {
             throw AIProxyClientError.invalidImage
         }
 

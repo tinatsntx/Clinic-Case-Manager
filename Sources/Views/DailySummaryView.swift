@@ -82,6 +82,7 @@ struct DailySummaryView: View {
     @State private var doctorReportAutoStart: Bool = false
     @State private var doctorReportAutoStartMode: DoctorDailyReportAutoStartMode = .consolidated
     @State private var doctorReportLaunch: DailyDoctorReportLaunch?
+    @State private var preparingLateCaseRequest: Bool = false
     @State private var selectedSourceFilter: OperationalSourceFilter = .all
     @State private var selectedLabTimingWindow: LabTimingWindow = .allTime
 
@@ -486,9 +487,15 @@ struct DailySummaryView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Button("Generate + Email CDL Late Case Request") {
-                        presentLateCaseRequestEmailComposer()
+                    Button {
+                        beginLateCaseRequestEmail()
+                    } label: {
+                        doctorReportLaunchLabel(
+                            "Generate + Email CDL Late Case Request",
+                            isLaunching: preparingLateCaseRequest
+                        )
                     }
+                    .disabled(preparingLateCaseRequest)
 
                     if !cdlLateRequestRows.isEmpty {
                         ForEach(cdlLateRequestRows.prefix(6)) { row in
@@ -1011,6 +1018,19 @@ No case activity recorded this week.
         printController.printingItem = caseCoveragePrintoutURL
         AppHaptics.selection()
         printController.present(animated: true, completionHandler: nil)
+    }
+
+    /// Shows the busy state before building the draft, which walks every late
+    /// case and renders the email body on the main thread.
+    private func beginLateCaseRequestEmail() {
+        guard !preparingLateCaseRequest else { return }
+        preparingLateCaseRequest = true
+        reportErrorMessage = nil
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            presentLateCaseRequestEmailComposer()
+            preparingLateCaseRequest = false
+        }
     }
 
     private func presentLateCaseRequestEmailComposer() {

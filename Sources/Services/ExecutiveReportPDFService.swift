@@ -299,10 +299,13 @@ enum ExecutiveReportPDFService {
                 builder.drawParagraph("No provider activity recorded in this period.")
             } else {
                 builder.drawParagraph("CDL In counts cases whose Sent to CDL date falls inside this report period.")
+                builder.drawParagraph("Patients counts distinct patients across CDL and in-house lab in this period. Rework counts remake/redo cases and is included in CDL In. A case entered more than once counts once.")
                 let rows = providerRows.prefix(10).map { stat in
                     [
                         stat.doctorName,
+                        "\(stat.patientsServed)",
                         "\(stat.cdlCreated)",
+                        "\(stat.reworkCount)",
                         "\(stat.cdlCompleted)",
                         "\(stat.labReceived)",
                         "\(stat.labCompleted)",
@@ -311,9 +314,9 @@ enum ExecutiveReportPDFService {
                     ]
                 }
                 builder.drawTable(
-                    headers: ["Doctor", "CDL In", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
+                    headers: ["Doctor", "Patients", "CDL In", "Rework", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
                     rows: rows,
-                    columnWidths: [122, 58, 64, 58, 64, 60, 64]
+                    columnWidths: [96, 50, 46, 50, 52, 46, 52, 44, 54]
                 )
             }
 
@@ -452,16 +455,19 @@ enum ExecutiveReportPDFService {
             .union(openByProvider.keys)
 
         return providers.map { provider in
-            let createdRows = createdByProvider[provider] ?? []
-            let completedRows = completedByProvider[provider] ?? []
-            let openRows = openByProvider[provider] ?? []
+            // Deduped so one case entered twice is not two units of production.
+            let createdRows = DoctorProductionStatsService.dedupedProductionRows(createdByProvider[provider] ?? [])
+            let completedRows = DoctorProductionStatsService.dedupedProductionRows(completedByProvider[provider] ?? [])
+            let openRows = DoctorProductionStatsService.dedupedProductionRows(openByProvider[provider] ?? [])
             let overdue = openRows.filter {
                 isOverdue(row: $0, referenceDate: snapshot.referenceDate, evaluationContext: snapshot.turnaroundContext)
             }.count
             let review = openRows.filter { needsReview($0) }.count
             return ProviderStat(
                 provider: provider,
+                patients: DoctorProductionStatsService.distinctPatientCount(cdlRows: createdRows),
                 created: createdRows.count,
+                rework: createdRows.filter(DoctorProductionStatsService.isReworkProduction).count,
                 completed: completedRows.count,
                 overdue: overdue,
                 review: review
@@ -581,6 +587,7 @@ enum ExecutiveReportPDFService {
         let digitalMix = ratio(current.digitalCreatedCount, of: max(current.createdCount, 1))
 
         lines.append("Created \(current.createdCount) cases and completed \(current.completedCount), with a completion rate of \(percentString(completionRate)) (\(percentagePointDelta(current: completionRate, previous: previousCompletionRate)) vs prior period).")
+        lines.append("Those created cases cover \(current.distinctPatientCount) distinct patient\(current.distinctPatientCount == 1 ? "" : "s") and include \(current.reworkCreatedCount) remake/redo case\(current.reworkCreatedCount == 1 ? "" : "s").")
         lines.append("Open backlog stands at \(current.openBacklogCount), including \(current.overdueOpenCount) overdue at CDL and \(current.reviewOpenCount) flagged for quality review.")
         lines.append("Received \(current.receivedCount) cases from CDL in the period; on-time return rate is \(percentStringOrNA(current.onTimeRate, samples: current.onTimeSamples)) across \(current.onTimeSamples) completed cases with requested return targets.")
         if current.onTimeSamples > 0 {
@@ -588,7 +595,7 @@ enum ExecutiveReportPDFService {
         }
         lines.append("Digital workflow mix is \(percentString(digitalMix)) (\(current.digitalCreatedCount) of \(current.createdCount) created cases).")
         if let topProvider {
-            lines.append("Top volume provider: \(topProvider.provider) (\(topProvider.created) created / \(topProvider.completed) completed).")
+            lines.append("Top volume provider: \(topProvider.provider) (\(topProvider.patients) patients, \(topProvider.created) created, \(topProvider.rework) rework, \(topProvider.completed) completed).")
         } else {
             lines.append("No provider activity was recorded in this reporting window.")
         }
@@ -701,6 +708,8 @@ private struct Snapshot {
     let openRows: [CDLCaseLog]
     let createdCount: Int
     let completedCount: Int
+    let distinctPatientCount: Int
+    let reworkCreatedCount: Int
     let openBacklogCount: Int
     let overdueOpenCount: Int
     let reviewOpenCount: Int
@@ -719,18 +728,28 @@ private struct Snapshot {
         let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: rows)
         self.turnaroundContext = turnaroundContext
         let referenceDate = min(Date(), interval.end)
-        let createdRows = rows.filter { $0.date >= interval.start && $0.date < interval.end }
-        let completedRows = rows.filter {
-            guard let completedAt = $0.completedAt else { return false }
-            return completedAt >= interval.start && completedAt < interval.end
-        }
-        let openRows = rows.filter {
-            $0.status.lowercased() != "completed"
-                && $0.date < interval.end
-        }
+        // Deduped here so every downstream count - totals, provider stats,
+        // highlights - shares one definition of a case.
+        let createdRows = DoctorProductionStatsService.dedupedProductionRows(
+            rows.filter { $0.date >= interval.start && $0.date < interval.end }
+        )
+        let completedRows = DoctorProductionStatsService.dedupedProductionRows(
+            rows.filter {
+                guard let completedAt = $0.completedAt else { return false }
+                return completedAt >= interval.start && completedAt < interval.end
+            }
+        )
+        let openRows = DoctorProductionStatsService.dedupedProductionRows(
+            rows.filter {
+                $0.status.lowercased() != "completed"
+                    && $0.date < interval.end
+            }
+        )
 
         let createdCount = createdRows.count
         let completedCount = completedRows.count
+        let distinctPatientCount = DoctorProductionStatsService.distinctPatientCount(cdlRows: createdRows)
+        let reworkCreatedCount = createdRows.filter(DoctorProductionStatsService.isReworkProduction).count
         let openBacklogCount = openRows.count
         let overdueOpenCount = openRows.filter {
             ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate, evaluationContext: turnaroundContext)
@@ -781,6 +800,8 @@ private struct Snapshot {
         self.openRows = openRows
         self.createdCount = createdCount
         self.completedCount = completedCount
+        self.distinctPatientCount = distinctPatientCount
+        self.reworkCreatedCount = reworkCreatedCount
         self.openBacklogCount = openBacklogCount
         self.overdueOpenCount = overdueOpenCount
         self.reviewOpenCount = reviewOpenCount
@@ -873,7 +894,9 @@ private struct CombinedOperationalSnapshot {
 
 private struct ProviderStat {
     let provider: String
+    let patients: Int
     let created: Int
+    let rework: Int
     let completed: Int
     let overdue: Int
     let review: Int

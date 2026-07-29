@@ -2046,11 +2046,9 @@ struct ImportPaperworkSheet: View {
             draftCaseType,
             draftProduct
         ]
-        let pattern = #"(?i)\b(?:redo|re[-\s]?do|redone|remake|re[-\s]?make|rework|re[-\s]?work)\b"#
-        return candidates.contains { value in
-            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-            return firstMatchGroups(in: value, pattern: pattern) != nil
-        }
+        // Shared with report-time rework classification so intake tagging and
+        // production counting can never drift apart.
+        return candidates.contains { DoctorProductionStatsService.containsReworkKeyword($0) }
     }
 
     private func recentSimilarCompletedCase(

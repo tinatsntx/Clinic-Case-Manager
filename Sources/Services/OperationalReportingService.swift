@@ -24,6 +24,14 @@ struct ReportWorkItem: Identifiable, Equatable {
     let isOverdue: Bool
     let isOpen: Bool
     let turnaroundBusinessDays: Double?
+    /// Work being redone rather than new production. Always false for in-house
+    /// lab items: a denture repair is legitimate first-time bench work and is
+    /// already reported separately as repair volume.
+    let isRework: Bool
+    /// Counting keys for fair production totals. Kept apart from `sourceID`,
+    /// which identifies the record for display rather than for counting.
+    let productionPatientKey: String
+    let productionCaseKey: String
 
     var id: String {
         "\(source.rawValue)-\(sourceID)"
@@ -109,7 +117,10 @@ extension CDLCaseLog: ReportWorkItemConvertible {
             isQualityReview: needsReview || !CDLCaseQualityService.issues(for: self).isEmpty,
             isOverdue: ExecutiveReportPDFService.isOverdue(row: self, referenceDate: now),
             isOpen: open,
-            turnaroundBusinessDays: turnaroundDays
+            turnaroundBusinessDays: turnaroundDays,
+            isRework: DoctorProductionStatsService.isReworkProduction(self),
+            productionPatientKey: DoctorProductionStatsService.patientProductionKey(for: self),
+            productionCaseKey: DoctorProductionStatsService.caseIdentityKey(for: self)
         )
     }
 }
@@ -138,7 +149,10 @@ extension LabWorkLog: ReportWorkItemConvertible {
             isQualityReview: nil,
             isOverdue: isOverdue(referenceDate: now),
             isOpen: isOpen,
-            turnaroundBusinessDays: turnaroundBusinessDays
+            turnaroundBusinessDays: turnaroundBusinessDays,
+            isRework: false,
+            productionPatientKey: DoctorProductionStatsService.patientProductionKey(forLab: self),
+            productionCaseKey: id.uuidString
         )
     }
 }
@@ -357,26 +371,29 @@ enum OperationalReportingService {
         let doctorNames = Set(currentCDL.map(\.doctorName)).union(currentLab.map(\.doctorName))
 
         return doctorNames.map { doctorName in
-            let cdlCreated = currentCDL.filter {
+            let cdlCreated = dedupedByCase(currentCDL.filter {
                 normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.sentToCdlAt, isIn: interval.start..<interval.end)
-            }
-            let cdlCompleted = currentCDL.filter {
+            })
+            let cdlCompleted = dedupedByCase(currentCDL.filter {
                 normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.completedAt, isIn: interval.start..<interval.end)
-            }
+            })
             let labReceived = currentLab.filter {
                 normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.receivedAt, isIn: interval.start..<interval.end)
             }
             let labCompleted = currentLab.filter {
                 normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.completedAt, isIn: interval.start..<interval.end)
             }
-            let openTotal = (cdlCreated + cdlCompleted + labReceived + labCompleted).filter(\.isOpen).count
-            let overdueTotal = (currentCDL + currentLab).filter {
+            let openTotal = dedupedByCase(cdlCreated + cdlCompleted + labReceived + labCompleted).filter(\.isOpen).count
+            let overdueTotal = dedupedByCase((currentCDL + currentLab).filter {
                 normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && $0.isOpen && $0.isOverdue
-            }.count
+            }).count
+            let patientsServed = Set((cdlCreated + labReceived).map(\.productionPatientKey)).count
 
             return ProviderOperationalRow(
                 doctorName: doctorName,
+                patientsServed: patientsServed,
                 cdlCreated: cdlCreated.count,
+                reworkCount: cdlCreated.filter(\.isRework).count,
                 cdlCompleted: cdlCompleted.count,
                 labReceived: labReceived.count,
                 labCompleted: labCompleted.count,
@@ -612,6 +629,12 @@ enum OperationalReportingService {
         DoctorDailyReportService.doctorIdentityKey(value)
     }
 
+    /// One case counts once, however many times it was entered.
+    private static func dedupedByCase(_ items: [ReportWorkItem]) -> [ReportWorkItem] {
+        var seen: Set<String> = []
+        return items.filter { seen.insert("\($0.source.rawValue)-\($0.productionCaseKey)").inserted }
+    }
+
     private static func sortDate(_ date: Date?, fallback: Date) -> Date {
         date ?? fallback
     }
@@ -619,7 +642,12 @@ enum OperationalReportingService {
 
 struct ProviderOperationalRow: Identifiable, Equatable {
     let doctorName: String
+    /// Distinct patients treated across CDL and in-house lab in the period.
+    let patientsServed: Int
     let cdlCreated: Int
+    /// Remakes/redos included in `cdlCreated`, broken out so redone work cannot
+    /// pad production unnoticed.
+    let reworkCount: Int
     let cdlCompleted: Int
     let labReceived: Int
     let labCompleted: Int

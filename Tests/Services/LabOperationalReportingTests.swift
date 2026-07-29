@@ -800,6 +800,66 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertTrue(brief.contains("Combined operations"))
     }
 
+    // Dr. Knight's question: 23 cases, but how many patients was that? The brief
+    // has to answer both, and duplicate entries must not inflate either number.
+    func testExecutiveBriefReportsDistinctPatientsReworkAndDedupedCases() {
+        let anchorDate = makeDate(year: 2026, month: 6, day: 10, hour: 9, minute: 0)
+        let calendar = Calendar.current
+
+        let firstAppliance = CDLCaseLog(
+            date: anchorDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Knight",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Crown",
+            sentToCdlAt: anchorDate,
+            docCaseId: "CN-900001"
+        )
+        let secondAppliance = CDLCaseLog(
+            date: calendar.date(byAdding: .hour, value: 1, to: anchorDate)!,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Knight",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Denture",
+            sentToCdlAt: anchorDate,
+            docCaseId: "CN-900002"
+        )
+        let duplicateOfFirst = CDLCaseLog(
+            date: calendar.date(byAdding: .hour, value: 2, to: anchorDate)!,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Knight",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Crown",
+            sentToCdlAt: anchorDate,
+            docCaseId: "CN-900001"
+        )
+        let remakeForOtherPatient = CDLCaseLog(
+            date: calendar.date(byAdding: .hour, value: 3, to: anchorDate)!,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Knight",
+            patientId: "SYNTHETIC, S0001",
+            caseType: "Crown",
+            sentToCdlAt: anchorDate,
+            docCaseId: "CN-900003",
+            rxInstructionsRaw: "Remake, margin open"
+        )
+
+        let brief = ExecutiveReportPDFService.executiveBrief(
+            rows: [firstAppliance, secondAppliance, duplicateOfFirst, remakeForOtherPatient],
+            period: .week,
+            anchorDate: anchorDate
+        )
+
+        // Three cases, not four: the duplicate case number collapses.
+        XCTAssertTrue(brief.contains("Created 3 cases"), brief)
+        XCTAssertTrue(brief.contains("2 distinct patients"), brief)
+        XCTAssertTrue(brief.contains("1 remake/redo case"), brief)
+    }
+
     func testReportCaseMixRejectsWorkflowLabelsAndDerivesFromProduct() {
         XCTAssertNil(CDLCaseClassificationService.reportableCaseMixLabel(product: nil, caseType: "CDL"))
         XCTAssertNil(CDLCaseClassificationService.reportableCaseMixLabel(product: nil, caseType: "New Case"))

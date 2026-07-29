@@ -3,6 +3,57 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## 2026-07-29 OWNER DIRECTIVE (priority): Fair Doctor Production Counting In The Executive Report
+
+Owner request (Tina, relayed from Dr. Knight): the executive report's doctor production numbers must be fair and un-gameable. Today a doctor's count inflates when a remake/redo is entered as a new case, when one patient's work is split across several case rows, or when the same case is entered twice. Dr. Knight's framing: "she has 23 cases, but how many patients did they work on?" The report must show, per doctor, distinct patients treated alongside case/RX counts, and break out rework so redone work cannot pad production unnoticed. Design below is complete; implement as specified. Scope is the laboratory production view (CDL + in-house lab) only.
+
+### Root causes (verified against current code)
+
+1. `ExecutiveReportPDFService.buildProviderStats` (Sources/Services/ExecutiveReportPDFService.swift:445) and `OperationalReportingService.buildProviderRows` (Sources/Services/OperationalReportingService.swift:349) count raw `CDLCaseLog` rows. Every row = 1 production unit. No patient-distinct metric exists anywhere in the report.
+2. Remakes are only transiently marked. Import auto-tags `status = "rework"` via keyword detection (Sources/Views/CDLCasesView.swift:~1884, regex at :2049), but workflow transitions overwrite status (`CDLCaseWorkflowService.applyReceive`, `suggestedStatusAfterDirectionChange` maps rework -> at-CDL). A completed remake is indistinguishable from first-time production at report time. The RX/charting text that triggered detection IS persisted (`rxInstructionsRaw`, `chartingNotesRaw`), so report-time reclassification is possible for legacy rows.
+3. No dedupe: two rows sharing one `docCaseId` count twice.
+4. One row carrying several products counts 1 while the same work split into N rows counts N; the equalizer is reporting distinct patients next to case count (both numbers are real; the report must show both).
+
+### Implementation spec
+
+**1. New service `Sources/Services/DoctorProductionStatsService.swift`** (pure, static, no SwiftData imports), single source of truth for production fairness:
+
+- `static let reworkKeywordPattern` — move the regex from CDLCasesView.swift:2049 (`redo|re-do|redone|remake|re-make|rework|re-work`) here; CDLCasesView must reference this constant so import tagging and report classification can never drift apart.
+- `static func caseIdentityKey(for row: CDLCaseLog) -> String` — trimmed uppercase `docCaseId` when non-empty, else `id.uuidString`. Used to dedupe: within any counted set, rows sharing a key count once (keep the earliest `date`).
+- `static func patientProductionKey(for row: CDLCaseLog) -> String` — normalize `patientId` ("LAST, I1234" and free-text variants) to `LASTNAME|1234` (require exactly 4 trailing digits; uppercase; strip punctuation). When patientId is empty/"UNKNOWN"/unparseable, fall back to `caseIdentityKey` so two unknown patients never merge (fail toward counting MORE patients, never fewer — a doctor must not lose credit to an OCR gap). Reuse the parsing approach of `normalizedPatientKey` (CDLCasesView.swift:1989) but implement here as the shared canonical version.
+- `static func patientProductionKey(forLab row: LabWorkLog) -> String` — same normalization from `patientDisplayKey` ("STONE D 1431" shape), fallback `id.uuidString`.
+- `static func isReworkProduction(_ row: CDLCaseLog) -> Bool` — true when normalized `status == "rework"` OR `reworkKeywordPattern` matches any of `caseType`, `product`, `notes`, `rxInstructionsRaw`, `chartingNotesRaw`. Do NOT classify in-house-lab repair task types (denture repair/partial repair/add tooth) as rework — those are legitimate first-time lab production; `LabSnapshot.repairVolume` already reports them separately.
+- `static func dedupedProductionRows(_ rows: [CDLCaseLog]) -> [CDLCaseLog]` and `static func distinctPatientCount(cdlRows:labRows:) -> Int`.
+
+**2. `ReportWorkItem` (OperationalReportingService.swift:4)** — add three fields populated in both `asReportWorkItem` conformances from the new service: `let isRework: Bool` (always false for lab items), `let productionPatientKey: String`, and `let productionCaseKey: String` (CDL: `caseIdentityKey`; lab: `id.uuidString`). Leave `sourceID` untouched — it is a display/identity concern, not a counting key.
+
+**3. `ProviderOperationalRow` + `buildProviderRows` (OperationalReportingService.swift:349)** — dedupe each counted set by `productionCaseKey` before counting; add `patientsServed: Int` (distinct `productionPatientKey` across that doctor's cdlCreated + labReceived) and `reworkCount: Int` (rework-classified among cdlCreated, after dedupe).
+
+**4. Executive PDF (ExecutiveReportPDFService.swift)**:
+- Provider Workload table (:297-318) headers become `["Doctor", "Patients", "CDL In", "Rework", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"]`; keep total column width <= current 490pt (suggest [96, 50, 46, 50, 52, 46, 52, 44, 54]); add a caption line under the existing "CDL In counts..." paragraph: "Patients counts distinct patients across CDL and in-house lab in this period. Rework counts remake/redo cases and is included in CDL In."
+- `buildProviderStats` (:445): dedupe by `caseIdentityKey`; add `patients` and `rework` to `ProviderStat`; top-provider highlight line (:591) becomes "Top volume provider: NAME (P patients, N new cases, R rework, C completed)."
+- `buildHighlights` (:577): add line "Created N cases across P distinct patients (R rework/remake cases)." using deduped counts.
+- `executiveBrief` (:64) must mirror the same numbers (it shares these builders; verify output text includes the patients/rework split).
+
+**5. Tests** — new `Tests/Services/DoctorProductionStatsServiceTests.swift` plus extend `Tests/Services/LabOperationalReportingTests.swift` (brief test exists at :791). Required cases (synthetic data only, `SYNTHETIC, S0000` style):
+- Same `docCaseId` on two rows -> counts once in created/completed/provider stats.
+- One patient, three case rows, one tagged via `status = "rework"`, one via remake keyword in `rxInstructionsRaw` -> patients=1, rework=2, CDL In=3.
+- Completed remake (status "completed", keyword in charting notes) still classified rework.
+- Combo case (single row, denture+RPD components) -> 1 case, 1 patient.
+- Two rows with empty/UNKNOWN patientId -> 2 distinct patients (no merging).
+- Same patient in CDL and lab rows -> patientsServed counts them once.
+- Lab denture-repair task row -> NOT rework.
+- `executiveBrief` string contains the distinct-patients line for a doctor with split cases.
+
+**6. Follow-up slice (separate commit, optional but recommended)** — durable flag `reworkMarkedAt: Date?` on `CDLCaseLog` (additive optional; lightweight migration): set at import when redo detection fires and when a user manually sets status to "rework" in `CDLCaseDetailView`; classifier ORs it in. Web-sync DTO field addition is a separate follow-up; do not couple it to this slice.
+
+### Acceptance + guardrails
+
+- Prove via GitHub Actions `iOS Tests` on push to main (Swift does not compile on this Windows host). Guarded push per loop protocol (`git fetch` first; reconcile if origin/main moved).
+- No PHI or real identifiers in tests, fixtures, commits, or this log. No behavior change to daily doctor reports, walkover, or sync in this slice.
+- Do not remove or rename existing report sections; this slice adds columns/lines and corrects counting only.
+- Done means: provider production in the executive PDF and brief shows Patients / CDL In / Rework per doctor with deduped counts, all listed tests green in CI.
+
 ## 2026-07-23 Current Mission Evidence
 
 - Current observed hosted-trial evidence candidate builds on the published cage hardening. The first-attempt-only observer mission requires the durable synthetic evaluation receipt, a separate network-blocked four-choice observer confirmation, exact trial/operations-window binding, reviewed fixed operations roles, cage `SAFE`, trusted cleanup, and post-monitor before emitting only three SHA-256 digests. A dependent protected GitHub-hosted review verifies its signed observation environment, recomputes the run digest from the exact commit/run and component hashes, and accepts only one exact fixed-comment approval from a user ID different from the workflow dispatch actor. It emits no token, account ID, comment, URL, participant identity, code, or response body and says real-world identity is not proven. Full local proof passes 239 backend files / 2,159 tests plus one Windows-skipped Linux integration, 46 web files / 686 tests, both builds, both Compose configs, zero-vulnerability audits after the transitive `find-my-way` 9.7.0 patch, dormant hosted admission, workflow lint, and two clean independent reviews. Exact-SHA CI remains before publication. The target registry remains empty, ingress deny-all, the hosted runtime flag false, and no hosted, production, PHI, send, upload, public-link, exchange, or AI action occurred.

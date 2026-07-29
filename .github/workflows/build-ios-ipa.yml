@@ -1,7 +1,16 @@
 name: Build iOS IPA (unsigned)
 
+# Builds automatically once "iOS Tests" passes on main, rather than on every
+# push. Both workflows run on macOS runners, so triggering on push spent two
+# runners per commit and produced installable builds for commits that had not
+# been proven yet. Chaining keeps builds automatic while spending the runner
+# only on a commit worth installing.
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["iOS Tests"]
+    types: [completed]
+    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,6 +21,10 @@ permissions:
 
 jobs:
   build:
+    # Manual runs always build; automatic runs only follow a green test run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     runs-on: macos-latest
     defaults:
       run:
@@ -20,6 +33,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # workflow_run starts from the default branch head, so pin the exact
+          # commit whose tests passed.
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
 
       - name: Install XcodeGen
         run: |

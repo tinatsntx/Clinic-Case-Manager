@@ -80,25 +80,8 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
-
-  backend-docs:
-    name: Backend documentation contract tests (non-blocking)
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    defaults:
-      run:
-        working-directory: sync-backend
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: sync-backend/package-lock.json
-
-      - run: npm ci
       - name: Run documentation contract tests (non-blocking)
+        continue-on-error: true
         run: npm run test:docs
 
   web:
@@ -120,15 +103,6 @@ jobs:
       - run: npm test -- --no-file-parallelism
       - run: npm run build
 
-  compose-config:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate dormant CaseProof hosted admission
-        run: node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
-      - run: docker compose -f docker-compose.web-sync.yml config
-      - run: docker compose -f docker-compose.web-sync.synthetic-staging.yml config
-
   synthetic-staging:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -140,6 +114,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
       - name: Validate isolated CaseProof synthetic staging
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs config
@@ -238,6 +214,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate dormant CaseProof hosted admission
+        run: node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
+
+      - name: Validate Web Sync Compose configuration
+        run: |
+          docker compose -f docker-compose.web-sync.yml config
+          docker compose -f docker-compose.web-sync.synthetic-staging.yml config
+
       - name: Scan web sync files for obvious secrets
         run: |
           python - <<'PY'
@@ -318,11 +302,6 @@ jobs:
 
           print(f"Scanned {len(files)} tracked web-sync files; no obvious secret patterns found.")
           PY
-
-  artifact-guard:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
       - name: Block committed generated artifacts
         run: |

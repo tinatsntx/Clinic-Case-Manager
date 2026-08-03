@@ -699,6 +699,146 @@ final class LabOperationalReportingTests: XCTestCase {
 
         XCTAssertEqual(providerRows.first?.doctorName, "Dr Lab")
         XCTAssertEqual(providerRows.first?.cdlCreated, 1)
+        XCTAssertEqual(providerRows.first?.cdlPatients, 1)
+    }
+
+    func testProviderRowsDoNotBlendLabItemsIntoCDLPatientCount() {
+        let interval = DateInterval(
+            start: makeDate(year: 2026, month: 7, day: 1, hour: 0, minute: 0),
+            end: makeDate(year: 2026, month: 8, day: 1, hour: 0, minute: 0)
+        )
+        let cdlRows = (0..<36).map { index in
+            let patientIndex = index < 32 ? index : index - 32
+            let last4 = String(format: "%04d", patientIndex)
+            return CDLCaseLog(
+                date: makeDate(year: 2026, month: 7, day: 2, hour: 9, minute: index),
+                direction: "Outgoing",
+                status: "at-CDL",
+                provider: "Dr Naik",
+                patientId: "SYNTHETIC, S\(last4)",
+                caseType: "Denture",
+                sentToCdlAt: makeDate(year: 2026, month: 7, day: 2, hour: 9, minute: index),
+                docCaseId: "CN-NAIK-\(index)"
+            )
+        }
+        let labRows = (0..<16).map { index in
+            let patientID: String
+            if index < 8 {
+                patientID = "SYNTHETIC, S\(String(format: "%04d", index))"
+            } else {
+                patientID = "LABONLY, L\(String(format: "%04d", 1000 + index))"
+            }
+            return LabWorkLog(
+                receivedAt: makeDate(year: 2026, month: 7, day: 3, hour: 9, minute: index),
+                doctorName: "Dr Naik",
+                patientDisplayKey: patientID,
+                taskTypeKeys: [LabWorkTaskType.pourUpCase.rawValue]
+            )
+        }
+
+        let providerRows = OperationalReportingService.buildProviderRows(
+            cdlRows: cdlRows,
+            labRows: labRows,
+            interval: interval
+        )
+
+        XCTAssertEqual(providerRows.count, 1)
+        XCTAssertEqual(providerRows[0].cdlCreated, 36)
+        XCTAssertEqual(providerRows[0].cdlPatients, 32)
+        XCTAssertEqual(providerRows[0].labReceived, 16)
+        XCTAssertEqual(ExecutiveReportPDFService.providerWorkloadTableRows(providerRows)[0][1], "32")
+
+        let brief = ExecutiveReportPDFService.executiveBrief(
+            rows: cdlRows,
+            labRows: labRows,
+            period: .month,
+            anchorDate: makeDate(year: 2026, month: 7, day: 15, hour: 9, minute: 0)
+        )
+        XCTAssertTrue(brief.contains("Top CDL volume provider: Dr Naik (32 distinct patients, 36 CDL In"), brief)
+        XCTAssertFalse(brief.contains("40 distinct patients"), brief)
+    }
+
+    func testProviderRowsIncludeHistoricalOpenWorkAndOverdueIsSubsetOfOpen() {
+        let interval = DateInterval(
+            start: makeDate(year: 2026, month: 4, day: 1, hour: 0, minute: 0),
+            end: makeDate(year: 2026, month: 5, day: 1, hour: 0, minute: 0)
+        )
+        let historicalOpen = CDLCaseLog(
+            date: makeDate(year: 2026, month: 3, day: 1, hour: 9, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Historical",
+            patientId: "SYNTHETIC, S9000",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 3, day: 1, hour: 9, minute: 0),
+            docCaseId: "CN-HISTORICAL-1",
+            requestedReturnDate: makeDate(year: 2026, month: 3, day: 10, hour: 9, minute: 0)
+        )
+
+        let providerRows = OperationalReportingService.buildProviderRows(
+            cdlRows: [historicalOpen],
+            labRows: [],
+            interval: interval
+        )
+
+        XCTAssertEqual(providerRows.count, 1)
+        XCTAssertEqual(providerRows[0].cdlCreated, 0)
+        XCTAssertEqual(providerRows[0].openTotal, 1)
+        XCTAssertEqual(providerRows[0].overdueTotal, 1)
+        XCTAssertLessThanOrEqual(providerRows[0].overdueTotal, providerRows[0].openTotal)
+    }
+
+    func testProviderRowsMergeDoctorTitleVariantsIntoOneRow() {
+        let interval = DateInterval(
+            start: makeDate(year: 2026, month: 4, day: 1, hour: 0, minute: 0),
+            end: makeDate(year: 2026, month: 5, day: 1, hour: 0, minute: 0)
+        )
+        let cdlRow = CDLCaseLog(
+            date: makeDate(year: 2026, month: 4, day: 2, hour: 9, minute: 0),
+            direction: "Outgoing",
+            status: "completed",
+            provider: "Dr Alpha",
+            patientId: "SYNTHETIC, S8000",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 2, hour: 9, minute: 0),
+            completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            docCaseId: "CN-TITLE-1"
+        )
+        let labRow = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 2, hour: 10, minute: 0),
+            doctorName: "Alpha",
+            patientDisplayKey: "SYNTHETIC, S8000",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue]
+        )
+
+        let providerRows = OperationalReportingService.buildProviderRows(
+            cdlRows: [cdlRow],
+            labRows: [labRow],
+            interval: interval
+        )
+
+        XCTAssertEqual(providerRows.count, 1)
+        XCTAssertEqual(providerRows[0].doctorName, "Dr Alpha")
+        XCTAssertEqual(providerRows[0].cdlCreated, 1)
+        XCTAssertEqual(providerRows[0].labReceived, 1)
+    }
+
+    func testProviderWorkloadTableDoesNotHideEleventhProvider() {
+        let providerRows = (0..<11).map { index in
+            ProviderOperationalRow(
+                doctorName: "Dr Synthetic \(index)",
+                cdlPatients: 1,
+                cdlCreated: 1,
+                reworkCount: 0,
+                cdlCompleted: 1,
+                labReceived: 0,
+                labCompleted: 0,
+                openTotal: 0,
+                overdueTotal: 0
+            )
+        }
+
+        XCTAssertEqual(ExecutiveReportPDFService.providerWorkloadTableRows(providerRows).count, 11)
     }
 
     func testCDLInAddendumRowsUseSentToCDLDateAndShowSourceDetails() {

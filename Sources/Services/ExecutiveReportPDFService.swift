@@ -66,10 +66,14 @@ enum ExecutiveReportPDFService {
         let current = Snapshot(rows: rows, interval: period.interval(anchorDate: anchorDate, calendar: calendar))
         let previous = Snapshot(rows: rows, interval: period.previousInterval(anchorDate: anchorDate, calendar: calendar))
         let currentInterval = period.interval(anchorDate: anchorDate, calendar: calendar)
-        let providerStats = buildProviderStats(from: current)
+        let providerRows = OperationalReportingService.buildProviderRows(cdlRows: rows, labRows: labRows, interval: currentInterval)
         let labSnapshot = LabSnapshot(rows: labRows, interval: currentInterval)
         let combinedSnapshot = CombinedOperationalSnapshot(cdlSnapshot: current, labSnapshot: labSnapshot)
-        let highlights = buildHighlights(current: current, previous: previous, topProvider: providerStats.first)
+        let highlights = buildHighlights(
+            current: current,
+            previous: previous,
+            topProvider: providerRows.first { $0.cdlCreated > 0 }
+        )
         let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
         var lines: [String] = []
@@ -96,7 +100,6 @@ enum ExecutiveReportPDFService {
 
         let current = Snapshot(rows: rows, interval: interval)
         let previous = Snapshot(rows: rows, interval: previousInterval)
-        let providerStats = buildProviderStats(from: current)
         let labSnapshot = LabSnapshot(rows: labRows, interval: interval)
         let combinedSnapshot = CombinedOperationalSnapshot(cdlSnapshot: current, labSnapshot: labSnapshot)
         let providerRows = OperationalReportingService.buildProviderRows(cdlRows: rows, labRows: labRows, interval: interval)
@@ -109,7 +112,11 @@ enum ExecutiveReportPDFService {
             limit: 10
         )
         let riskCases = buildRiskCases(from: current, labRows: labRows, interval: interval)
-        let highlights = buildHighlights(current: current, previous: previous, topProvider: providerStats.first)
+        let highlights = buildHighlights(
+            current: current,
+            previous: previous,
+            topProvider: providerRows.first { $0.cdlCreated > 0 }
+        )
         let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
         let filename = "Clinic-Executive-Report-\(period.rawValue)-\(timestampForFilename(Date())).pdf"
@@ -298,23 +305,11 @@ enum ExecutiveReportPDFService {
             if providerRows.isEmpty {
                 builder.drawParagraph("No provider activity recorded in this period.")
             } else {
-                builder.drawParagraph("CDL In counts cases whose Sent to CDL date falls inside this report period.")
-                builder.drawParagraph("Patients counts distinct patients across CDL and in-house lab in this period. Rework counts remake/redo cases and is included in CDL In. A case entered more than once counts once.")
-                let rows = providerRows.prefix(10).map { stat in
-                    [
-                        stat.doctorName,
-                        "\(stat.patientsServed)",
-                        "\(stat.cdlCreated)",
-                        "\(stat.reworkCount)",
-                        "\(stat.cdlCompleted)",
-                        "\(stat.labReceived)",
-                        "\(stat.labCompleted)",
-                        "\(stat.openTotal)",
-                        "\(stat.overdueTotal)"
-                    ]
-                }
+                builder.drawParagraph("Sorted by CDL In, highest first. CDL In counts cases whose Sent to CDL date falls inside this report period.")
+                builder.drawParagraph("CDL Pts counts distinct patients among CDL In only. Lab activity remains a separate item count and does not increase patient production. Rework is included in CDL In. A case entered more than once counts once.")
+                let rows = providerWorkloadTableRows(providerRows)
                 builder.drawTable(
-                    headers: ["Doctor", "Patients", "CDL In", "Rework", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
+                    headers: ["Doctor", "CDL Pts", "CDL In", "Rework", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
                     rows: rows,
                     columnWidths: [96, 50, 46, 50, 52, 46, 52, 44, 54]
                 )
@@ -445,42 +440,6 @@ enum ExecutiveReportPDFService {
         return String(format: "%.1f pp", delta)
     }
 
-    private static func buildProviderStats(from snapshot: Snapshot) -> [ProviderStat] {
-        let createdByProvider = Dictionary(grouping: snapshot.createdRows) { normalizeProvider($0.provider) }
-        let completedByProvider = Dictionary(grouping: snapshot.completedRows) { normalizeProvider($0.provider) }
-        let openByProvider = Dictionary(grouping: snapshot.openRows) { normalizeProvider($0.provider) }
-
-        let providers = Set(createdByProvider.keys)
-            .union(completedByProvider.keys)
-            .union(openByProvider.keys)
-
-        return providers.map { provider in
-            // Deduped so one case entered twice is not two units of production.
-            let createdRows = DoctorProductionStatsService.dedupedProductionRows(createdByProvider[provider] ?? [])
-            let completedRows = DoctorProductionStatsService.dedupedProductionRows(completedByProvider[provider] ?? [])
-            let openRows = DoctorProductionStatsService.dedupedProductionRows(openByProvider[provider] ?? [])
-            let overdue = openRows.filter {
-                isOverdue(row: $0, referenceDate: snapshot.referenceDate, evaluationContext: snapshot.turnaroundContext)
-            }.count
-            let review = openRows.filter { needsReview($0) }.count
-            return ProviderStat(
-                provider: provider,
-                patients: DoctorProductionStatsService.distinctPatientCount(cdlRows: createdRows),
-                created: createdRows.count,
-                rework: createdRows.filter(DoctorProductionStatsService.isReworkProduction).count,
-                completed: completedRows.count,
-                overdue: overdue,
-                review: review
-            )
-        }
-        .sorted { lhs, rhs in
-            if lhs.created != rhs.created { return lhs.created > rhs.created }
-            if lhs.completed != rhs.completed { return lhs.completed > rhs.completed }
-            if lhs.review != rhs.review { return lhs.review > rhs.review }
-            return lhs.provider < rhs.provider
-        }
-    }
-
     private static func buildCaseTypeStats(from snapshot: Snapshot) -> [CaseTypeStat] {
         let completed = snapshot.completedRows.compactMap { row -> (label: String, turnaroundDays: Double)? in
             guard let label = CDLCaseClassificationService.reportableCaseMixLabel(product: row.product, caseType: row.caseType),
@@ -580,7 +539,23 @@ enum ExecutiveReportPDFService {
         }
     }
 
-    private static func buildHighlights(current: Snapshot, previous: Snapshot, topProvider: ProviderStat?) -> [String] {
+    static func providerWorkloadTableRows(_ providerRows: [ProviderOperationalRow]) -> [[String]] {
+        providerRows.map { stat in
+            [
+                stat.doctorName,
+                "\(stat.cdlPatients)",
+                "\(stat.cdlCreated)",
+                "\(stat.reworkCount)",
+                "\(stat.cdlCompleted)",
+                "\(stat.labReceived)",
+                "\(stat.labCompleted)",
+                "\(stat.openTotal)",
+                "\(stat.overdueTotal)"
+            ]
+        }
+    }
+
+    private static func buildHighlights(current: Snapshot, previous: Snapshot, topProvider: ProviderOperationalRow?) -> [String] {
         var lines: [String] = []
         let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
         let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
@@ -595,9 +570,10 @@ enum ExecutiveReportPDFService {
         }
         lines.append("Digital workflow mix is \(percentString(digitalMix)) (\(current.digitalCreatedCount) of \(current.createdCount) created cases).")
         if let topProvider {
-            lines.append("Top volume provider: \(topProvider.provider) (\(topProvider.patients) patients, \(topProvider.created) created, \(topProvider.rework) rework, \(topProvider.completed) completed).")
+            let patientWord = topProvider.cdlPatients == 1 ? "patient" : "patients"
+            lines.append("Top CDL volume provider: \(topProvider.doctorName) (\(topProvider.cdlPatients) distinct \(patientWord), \(topProvider.cdlCreated) CDL In, \(topProvider.reworkCount) rework, \(topProvider.cdlCompleted) CDL completed).")
         } else {
-            lines.append("No provider activity was recorded in this reporting window.")
+            lines.append("No CDL In provider activity was recorded in this reporting window.")
         }
         if let avg = current.avgTurnaroundDays {
             lines.append(String(format: "Average turnaround is %.1f workdays for completed cases in this period.", avg))
@@ -886,20 +862,16 @@ private struct CombinedOperationalSnapshot {
         totalOverdue = cdlSnapshot.overdueOpenCount + labSnapshot.overdueCount
         technicianThroughput = labSnapshot.completedCount
 
-        let cdlDoctors = Set(cdlSnapshot.createdRows.map(\.provider))
-        let labDoctors = Set(labSnapshot.receivedRows.map(\.doctorName))
+        let cdlDoctors = Set(cdlSnapshot.createdRows.compactMap { row -> String? in
+            let key = DoctorDailyReportService.doctorIdentityKey(row.provider)
+            return key.isEmpty ? nil : key
+        })
+        let labDoctors = Set(labSnapshot.receivedRows.compactMap { row -> String? in
+            let key = DoctorDailyReportService.doctorIdentityKey(row.doctorName)
+            return key.isEmpty ? nil : key
+        })
         providerRequestVolume = cdlDoctors.union(labDoctors).count
     }
-}
-
-private struct ProviderStat {
-    let provider: String
-    let patients: Int
-    let created: Int
-    let rework: Int
-    let completed: Int
-    let overdue: Int
-    let review: Int
 }
 
 private struct CaseTypeStat {

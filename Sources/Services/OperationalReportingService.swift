@@ -367,45 +367,58 @@ enum OperationalReportingService {
     ) -> [ProviderOperationalRow] {
         let currentCDL = cdlRows.map { $0.asReportWorkItem(now: min(Date(), interval.end)) }
         let currentLab = labRows.filter { !$0.isArchived }.map { $0.asReportWorkItem(now: min(Date(), interval.end)) }
+        let allItems = currentCDL + currentLab
+        var displayNameByDoctorKey: [String: String] = [:]
+        for item in allItems {
+            let doctorKey = normalizedDoctor(item.doctorName)
+            guard !doctorKey.isEmpty else { continue }
+            if displayNameByDoctorKey[doctorKey] == nil {
+                displayNameByDoctorKey[doctorKey] = item.doctorName
+            }
+        }
 
-        let doctorNames = Set(currentCDL.map(\.doctorName)).union(currentLab.map(\.doctorName))
-
-        return doctorNames.map { doctorName in
+        return displayNameByDoctorKey.map { doctorKey, doctorName in
             let cdlCreated = dedupedByCase(currentCDL.filter {
-                normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.sentToCdlAt, isIn: interval.start..<interval.end)
+                normalizedDoctor($0.doctorName) == doctorKey && date($0.sentToCdlAt, isIn: interval.start..<interval.end)
             })
             let cdlCompleted = dedupedByCase(currentCDL.filter {
-                normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.completedAt, isIn: interval.start..<interval.end)
+                normalizedDoctor($0.doctorName) == doctorKey && date($0.completedAt, isIn: interval.start..<interval.end)
             })
             let labReceived = currentLab.filter {
-                normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.receivedAt, isIn: interval.start..<interval.end)
+                normalizedDoctor($0.doctorName) == doctorKey && date($0.receivedAt, isIn: interval.start..<interval.end)
             }
             let labCompleted = currentLab.filter {
-                normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.completedAt, isIn: interval.start..<interval.end)
+                normalizedDoctor($0.doctorName) == doctorKey && date($0.completedAt, isIn: interval.start..<interval.end)
             }
-            let openTotal = dedupedByCase(cdlCreated + cdlCompleted + labReceived + labCompleted).filter(\.isOpen).count
-            let overdueTotal = dedupedByCase((currentCDL + currentLab).filter {
-                normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && $0.isOpen && $0.isOverdue
-            }).count
-            let patientsServed = Set((cdlCreated + labReceived).map(\.productionPatientKey)).count
+            let openItems = dedupedByCase(
+                currentCDL.filter {
+                    normalizedDoctor($0.doctorName) == doctorKey && $0.isOpen && $0.createdAt < interval.end
+                }
+                + currentLab.filter {
+                    normalizedDoctor($0.doctorName) == doctorKey
+                        && $0.isOpen
+                        && ($0.receivedAt ?? $0.createdAt) < interval.end
+                }
+            )
+            let cdlPatients = Set(cdlCreated.map(\.productionPatientKey)).count
 
             return ProviderOperationalRow(
                 doctorName: doctorName,
-                patientsServed: patientsServed,
+                cdlPatients: cdlPatients,
                 cdlCreated: cdlCreated.count,
                 reworkCount: cdlCreated.filter(\.isRework).count,
                 cdlCompleted: cdlCompleted.count,
                 labReceived: labReceived.count,
                 labCompleted: labCompleted.count,
-                openTotal: openTotal,
-                overdueTotal: overdueTotal
+                openTotal: openItems.count,
+                overdueTotal: openItems.filter(\.isOverdue).count
             )
         }
         .sorted { lhs, rhs in
+            if lhs.cdlCreated != rhs.cdlCreated { return lhs.cdlCreated > rhs.cdlCreated }
+            if lhs.cdlPatients != rhs.cdlPatients { return lhs.cdlPatients > rhs.cdlPatients }
+            if lhs.labReceived != rhs.labReceived { return lhs.labReceived > rhs.labReceived }
             if lhs.openTotal != rhs.openTotal { return lhs.openTotal > rhs.openTotal }
-            if lhs.cdlCreated + lhs.labReceived != rhs.cdlCreated + rhs.labReceived {
-                return lhs.cdlCreated + lhs.labReceived > rhs.cdlCreated + rhs.labReceived
-            }
             return lhs.doctorName < rhs.doctorName
         }
     }
@@ -642,8 +655,9 @@ enum OperationalReportingService {
 
 struct ProviderOperationalRow: Identifiable, Equatable {
     let doctorName: String
-    /// Distinct patients treated across CDL and in-house lab in the period.
-    let patientsServed: Int
+    /// Distinct patients among `cdlCreated`. Lab work stays a separate item
+    /// count so it cannot silently inflate the patient-production ranking.
+    let cdlPatients: Int
     let cdlCreated: Int
     /// Remakes/redos included in `cdlCreated`, broken out so redone work cannot
     /// pad production unnoticed.

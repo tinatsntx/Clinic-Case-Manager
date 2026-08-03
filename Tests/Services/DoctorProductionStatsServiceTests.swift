@@ -136,6 +136,30 @@ final class DoctorProductionStatsServiceTests: XCTestCase {
         )
     }
 
+    func testLabRowsWithUnreadableDisplayKeyUsePatientRecordIDForDedupe() {
+        let patientRecordID = UUID()
+        let first = LabWorkLog(
+            receivedAt: makeDate(day: 2),
+            doctorName: "Dr Alpha",
+            patientDisplayKey: "SYNTHETIC",
+            patientRecordID: patientRecordID,
+            taskTypeKeys: [LabWorkTaskType.dentureRepair.rawValue]
+        )
+        let second = LabWorkLog(
+            receivedAt: makeDate(day: 3),
+            doctorName: "Dr Alpha",
+            patientDisplayKey: "SYNTHETIC",
+            patientRecordID: patientRecordID,
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue]
+        )
+
+        XCTAssertEqual(
+            DoctorProductionStatsService.patientProductionKey(forLab: first),
+            DoctorProductionStatsService.patientProductionKey(forLab: second)
+        )
+        XCTAssertEqual(DoctorProductionStatsService.distinctPatientCount(cdlRows: [], labRows: [first, second]), 1)
+    }
+
     // Bench repairs are legitimate first-time lab production and are already
     // reported separately as repair volume.
     func testLabRepairWorkIsNotCountedAsRework() {

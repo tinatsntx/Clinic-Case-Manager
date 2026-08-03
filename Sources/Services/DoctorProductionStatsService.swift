@@ -39,7 +39,13 @@ enum DoctorProductionStatsService {
     }
 
     static func patientProductionKey(forLab row: LabWorkLog) -> String {
-        normalizedPatientKey(row.patientDisplayKey) ?? row.id.uuidString
+        if let normalizedKey = normalizedPatientKey(row.patientDisplayKey) {
+            return normalizedKey
+        }
+        if let patientRecordID = row.patientRecordID {
+            return "PATIENT_RECORD|\(patientRecordID.uuidString)"
+        }
+        return row.id.uuidString
     }
 
     /// Accepts the shapes the app stores patients in - `DOE, J1234`,

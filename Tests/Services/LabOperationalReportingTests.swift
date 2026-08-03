@@ -745,8 +745,10 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(providerRows.count, 1)
         XCTAssertEqual(providerRows[0].cdlCreated, 36)
         XCTAssertEqual(providerRows[0].cdlPatients, 32)
+        XCTAssertEqual(providerRows[0].cdlUnresolvedPatientCases, 0)
         XCTAssertEqual(providerRows[0].labReceived, 16)
         XCTAssertEqual(ExecutiveReportPDFService.providerWorkloadTableRows(providerRows)[0][1], "32")
+        XCTAssertEqual(ExecutiveReportPDFService.providerWorkloadTableRows(providerRows)[0][2], "0")
 
         let brief = ExecutiveReportPDFService.executiveBrief(
             rows: cdlRows,
@@ -754,8 +756,45 @@ final class LabOperationalReportingTests: XCTestCase {
             period: .month,
             anchorDate: makeDate(year: 2026, month: 7, day: 15, hour: 9, minute: 0)
         )
-        XCTAssertTrue(brief.contains("Top CDL volume provider: Dr Naik (32 distinct patients, 36 CDL In"), brief)
-        XCTAssertFalse(brief.contains("40 distinct patients"), brief)
+        XCTAssertTrue(brief.contains("Top CDL volume provider: Dr Naik (32 distinct patient IDs, 0 ID gaps, 36 CDL In"), brief)
+        XCTAssertFalse(brief.contains("40 distinct patient IDs"), brief)
+    }
+
+    func testProviderRowsDiscloseUnreadablePatientIDsWithoutInflatingPatientCount() {
+        let interval = DateInterval(
+            start: makeDate(year: 2026, month: 7, day: 1, hour: 0, minute: 0),
+            end: makeDate(year: 2026, month: 8, day: 1, hour: 0, minute: 0)
+        )
+        let identified = CDLCaseLog(
+            date: makeDate(year: 2026, month: 7, day: 2, hour: 9, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Audit",
+            patientId: "SYNTHETIC, S0001",
+            caseType: "Denture",
+            sentToCdlAt: makeDate(year: 2026, month: 7, day: 2, hour: 9, minute: 0),
+            docCaseId: "CN-AUDIT-1"
+        )
+        let unresolved = CDLCaseLog(
+            date: makeDate(year: 2026, month: 7, day: 3, hour: 9, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Audit",
+            patientId: "UNKNOWN",
+            caseType: "RPD",
+            sentToCdlAt: makeDate(year: 2026, month: 7, day: 3, hour: 9, minute: 0),
+            docCaseId: "CN-AUDIT-2"
+        )
+
+        let row = OperationalReportingService.buildProviderRows(
+            cdlRows: [identified, unresolved],
+            labRows: [],
+            interval: interval
+        ).first
+
+        XCTAssertEqual(row?.cdlCreated, 2)
+        XCTAssertEqual(row?.cdlPatients, 1)
+        XCTAssertEqual(row?.cdlUnresolvedPatientCases, 1)
     }
 
     func testProviderRowsIncludeHistoricalOpenWorkAndOverdueIsSubsetOfOpen() {
@@ -828,6 +867,7 @@ final class LabOperationalReportingTests: XCTestCase {
             ProviderOperationalRow(
                 doctorName: "Dr Synthetic \(index)",
                 cdlPatients: 1,
+                cdlUnresolvedPatientCases: 0,
                 cdlCreated: 1,
                 reworkCount: 0,
                 cdlCompleted: 1,
@@ -874,6 +914,7 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(rows.first?.caseNumber, "CN100001-1")
         XCTAssertEqual(rows.first?.patientID, "SMITH, J1234")
         XCTAssertEqual(rows.first?.caseType, "Denture")
+        XCTAssertEqual(ExecutiveReportPDFService.reportCompactDateString(rows[0].sentToCdlAt), "4/2/26")
     }
 
     func testDoctorSnapshotIncludesLabSectionWhenLabWorkExists() {
@@ -996,7 +1037,7 @@ final class LabOperationalReportingTests: XCTestCase {
 
         // Three cases, not four: the duplicate case number collapses.
         XCTAssertTrue(brief.contains("Created 3 cases"), brief)
-        XCTAssertTrue(brief.contains("2 distinct patients"), brief)
+        XCTAssertTrue(brief.contains("2 distinct patient IDs"), brief)
         XCTAssertTrue(brief.contains("1 remake/redo case"), brief)
     }
 

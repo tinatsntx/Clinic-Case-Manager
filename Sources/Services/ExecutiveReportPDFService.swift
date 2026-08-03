@@ -306,12 +306,12 @@ enum ExecutiveReportPDFService {
                 builder.drawParagraph("No provider activity recorded in this period.")
             } else {
                 builder.drawParagraph("Sorted by CDL In, highest first. CDL In counts cases whose Sent to CDL date falls inside this report period.")
-                builder.drawParagraph("CDL Pts counts distinct patients among CDL In only. Lab activity remains a separate item count and does not increase patient production. Rework is included in CDL In. A case entered more than once counts once.")
+                builder.drawParagraph("CDL Pts counts distinct valid patient IDs among CDL In only. ID Gaps counts CDL In cases whose patient ID could not be verified; those cases do not inflate CDL Pts. Lab activity remains separate. Rework is included in CDL In. A duplicate case number counts once.")
                 let rows = providerWorkloadTableRows(providerRows)
                 builder.drawTable(
-                    headers: ["Doctor", "CDL Pts", "CDL In", "Rework", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
+                    headers: ["Doctor", "CDL Pts", "ID Gaps", "CDL In", "Rework", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
                     rows: rows,
-                    columnWidths: [96, 50, 46, 50, 52, 46, 52, 44, 54]
+                    columnWidths: [92, 48, 48, 44, 48, 50, 44, 50, 44, 68]
                 )
             }
 
@@ -373,17 +373,17 @@ enum ExecutiveReportPDFService {
                 let rows = cdlInAddendumRows.map { item in
                     [
                         item.doctorName,
-                        reportDateString(item.sentToCdlAt),
-                        reportDateString(item.enteredAt),
+                        reportCompactDateString(item.sentToCdlAt),
+                        reportCompactDateString(item.enteredAt),
                         item.caseNumber,
                         item.patientID,
                         item.caseType
                     ]
                 }
                 builder.drawTable(
-                    headers: ["Doctor", "Sent to CDL", "Entered", "Case #", "Patient", "Case Type"],
+                    headers: ["Doctor", "Sent", "Entered", "Case #", "Patient ID", "Case Type"],
                     rows: rows,
-                    columnWidths: [92, 78, 70, 96, 100, 100]
+                    columnWidths: [84, 56, 56, 90, 150, 100]
                 )
             }
 
@@ -544,6 +544,7 @@ enum ExecutiveReportPDFService {
             [
                 stat.doctorName,
                 "\(stat.cdlPatients)",
+                "\(stat.cdlUnresolvedPatientCases)",
                 "\(stat.cdlCreated)",
                 "\(stat.reworkCount)",
                 "\(stat.cdlCompleted)",
@@ -562,7 +563,10 @@ enum ExecutiveReportPDFService {
         let digitalMix = ratio(current.digitalCreatedCount, of: max(current.createdCount, 1))
 
         lines.append("Created \(current.createdCount) cases and completed \(current.completedCount), with a completion rate of \(percentString(completionRate)) (\(percentagePointDelta(current: completionRate, previous: previousCompletionRate)) vs prior period).")
-        lines.append("Those created cases cover \(current.distinctPatientCount) distinct patient\(current.distinctPatientCount == 1 ? "" : "s") and include \(current.reworkCreatedCount) remake/redo case\(current.reworkCreatedCount == 1 ? "" : "s").")
+        let unresolvedCreatedText = current.unresolvedPatientCaseCount == 0
+            ? "all patient IDs resolved"
+            : "\(current.unresolvedPatientCaseCount) case\(current.unresolvedPatientCaseCount == 1 ? "" : "s") with an unresolved patient ID"
+        lines.append("Those created cases cover \(current.distinctPatientCount) distinct patient ID\(current.distinctPatientCount == 1 ? "" : "s"), with \(unresolvedCreatedText), and include \(current.reworkCreatedCount) remake/redo case\(current.reworkCreatedCount == 1 ? "" : "s").")
         lines.append("Open backlog stands at \(current.openBacklogCount), including \(current.overdueOpenCount) overdue at CDL and \(current.reviewOpenCount) flagged for quality review.")
         lines.append("Received \(current.receivedCount) cases from CDL in the period; on-time return rate is \(percentStringOrNA(current.onTimeRate, samples: current.onTimeSamples)) across \(current.onTimeSamples) completed cases with requested return targets.")
         if current.onTimeSamples > 0 {
@@ -570,8 +574,9 @@ enum ExecutiveReportPDFService {
         }
         lines.append("Digital workflow mix is \(percentString(digitalMix)) (\(current.digitalCreatedCount) of \(current.createdCount) created cases).")
         if let topProvider {
-            let patientWord = topProvider.cdlPatients == 1 ? "patient" : "patients"
-            lines.append("Top CDL volume provider: \(topProvider.doctorName) (\(topProvider.cdlPatients) distinct \(patientWord), \(topProvider.cdlCreated) CDL In, \(topProvider.reworkCount) rework, \(topProvider.cdlCompleted) CDL completed).")
+            let patientIDWord = topProvider.cdlPatients == 1 ? "patient ID" : "patient IDs"
+            let gapWord = topProvider.cdlUnresolvedPatientCases == 1 ? "ID gap" : "ID gaps"
+            lines.append("Top CDL volume provider: \(topProvider.doctorName) (\(topProvider.cdlPatients) distinct \(patientIDWord), \(topProvider.cdlUnresolvedPatientCases) \(gapWord), \(topProvider.cdlCreated) CDL In, \(topProvider.reworkCount) rework, \(topProvider.cdlCompleted) CDL completed).")
         } else {
             lines.append("No CDL In provider activity was recorded in this reporting window.")
         }
@@ -637,6 +642,13 @@ enum ExecutiveReportPDFService {
         return formatter.string(from: date)
     }
 
+    static func reportCompactDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "M/d/yy"
+        return formatter.string(from: date)
+    }
+
     private static func reportDisplayValue(_ value: String?, fallback: String) -> String {
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? fallback : trimmed
@@ -685,6 +697,7 @@ private struct Snapshot {
     let createdCount: Int
     let completedCount: Int
     let distinctPatientCount: Int
+    let unresolvedPatientCaseCount: Int
     let reworkCreatedCount: Int
     let openBacklogCount: Int
     let overdueOpenCount: Int
@@ -725,6 +738,7 @@ private struct Snapshot {
         let createdCount = createdRows.count
         let completedCount = completedRows.count
         let distinctPatientCount = DoctorProductionStatsService.distinctPatientCount(cdlRows: createdRows)
+        let unresolvedPatientCaseCount = DoctorProductionStatsService.unresolvedPatientCaseCount(in: createdRows)
         let reworkCreatedCount = createdRows.filter(DoctorProductionStatsService.isReworkProduction).count
         let openBacklogCount = openRows.count
         let overdueOpenCount = openRows.filter {
@@ -777,6 +791,7 @@ private struct Snapshot {
         self.createdCount = createdCount
         self.completedCount = completedCount
         self.distinctPatientCount = distinctPatientCount
+        self.unresolvedPatientCaseCount = unresolvedPatientCaseCount
         self.reworkCreatedCount = reworkCreatedCount
         self.openBacklogCount = openBacklogCount
         self.overdueOpenCount = overdueOpenCount

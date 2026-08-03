@@ -26,26 +26,24 @@ enum DoctorProductionStatsService {
         return trimmed.isEmpty ? row.id.uuidString : trimmed
     }
 
-    /// Counting key for a patient, as `LASTNAME|1234`.
+    /// Counting key for an identified patient, as `LASTNAME|1234`.
     ///
-    /// When the identifier cannot be read the row falls back to its own case
-    /// key, so two unreadable patients stay two patients. Counting toward more
-    /// patients is the safe direction: a doctor must never lose credit for real
-    /// treatment because the OCR missed an ID.
-    static func patientProductionKey(for row: CDLCaseLog) -> String {
+    /// An unreadable identifier stays unresolved instead of falling back to the
+    /// case key. Treating every unreadable case as a different patient can
+    /// silently overstate an executive patient count.
+    static func patientProductionKey(for row: CDLCaseLog) -> String? {
         normalizedPatientKey(row.patientId)
             ?? normalizedPatientKey(row.label)
-            ?? caseIdentityKey(for: row)
     }
 
-    static func patientProductionKey(forLab row: LabWorkLog) -> String {
+    static func patientProductionKey(forLab row: LabWorkLog) -> String? {
         if let normalizedKey = normalizedPatientKey(row.patientDisplayKey) {
             return normalizedKey
         }
         if let patientRecordID = row.patientRecordID {
             return "PATIENT_RECORD|\(patientRecordID.uuidString)"
         }
-        return row.id.uuidString
+        return nil
     }
 
     /// Accepts the shapes the app stores patients in - `DOE, J1234`,
@@ -114,11 +112,19 @@ enum DoctorProductionStatsService {
     }
 
     static func distinctPatientCount(cdlRows: [CDLCaseLog], labRows: [LabWorkLog] = []) -> Int {
-        var keys = Set(cdlRows.map { patientProductionKey(for: $0) })
+        var keys = Set(cdlRows.compactMap { patientProductionKey(for: $0) })
         for row in labRows {
-            keys.insert(patientProductionKey(forLab: row))
+            if let key = patientProductionKey(forLab: row) {
+                keys.insert(key)
+            }
         }
         return keys.count
+    }
+
+    /// Case count, not patient count, for deduped CDL rows whose patient
+    /// identity is not strong enough to contribute to `distinctPatientCount`.
+    static func unresolvedPatientCaseCount(in rows: [CDLCaseLog]) -> Int {
+        dedupedProductionRows(rows).filter { patientProductionKey(for: $0) == nil }.count
     }
 
     static func reworkCount(in rows: [CDLCaseLog]) -> Int {

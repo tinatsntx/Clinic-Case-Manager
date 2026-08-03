@@ -30,7 +30,7 @@ struct ReportWorkItem: Identifiable, Equatable {
     let isRework: Bool
     /// Counting keys for fair production totals. Kept apart from `sourceID`,
     /// which identifies the record for display rather than for counting.
-    let productionPatientKey: String
+    let productionPatientKey: String?
     let productionCaseKey: String
 
     var id: String {
@@ -400,11 +400,13 @@ enum OperationalReportingService {
                         && ($0.receivedAt ?? $0.createdAt) < interval.end
                 }
             )
-            let cdlPatients = Set(cdlCreated.map(\.productionPatientKey)).count
+            let cdlPatients = Set(cdlCreated.compactMap(\.productionPatientKey)).count
+            let cdlUnresolvedPatientCases = cdlCreated.filter { $0.productionPatientKey == nil }.count
 
             return ProviderOperationalRow(
                 doctorName: doctorName,
                 cdlPatients: cdlPatients,
+                cdlUnresolvedPatientCases: cdlUnresolvedPatientCases,
                 cdlCreated: cdlCreated.count,
                 reworkCount: cdlCreated.filter(\.isRework).count,
                 cdlCompleted: cdlCompleted.count,
@@ -655,9 +657,12 @@ enum OperationalReportingService {
 
 struct ProviderOperationalRow: Identifiable, Equatable {
     let doctorName: String
-    /// Distinct patients among `cdlCreated`. Lab work stays a separate item
-    /// count so it cannot silently inflate the patient-production ranking.
+    /// Distinct valid patient identifiers among `cdlCreated`. Lab work stays a
+    /// separate item count so it cannot silently inflate the CDL ranking.
     let cdlPatients: Int
+    /// Deduped CDL cases whose patient identifier could not be verified. These
+    /// remain visible without being invented as additional patients.
+    let cdlUnresolvedPatientCases: Int
     let cdlCreated: Int
     /// Remakes/redos included in `cdlCreated`, broken out so redone work cannot
     /// pad production unnoticed.

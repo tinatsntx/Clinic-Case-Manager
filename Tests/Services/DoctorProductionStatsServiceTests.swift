@@ -101,14 +101,16 @@ final class DoctorProductionStatsServiceTests: XCTestCase {
         XCTAssertEqual(DoctorProductionStatsService.distinctPatientCount(cdlRows: [row]), 1)
     }
 
-    // Failing toward more patients keeps a doctor from losing credit when the
-    // identifier could not be read.
-    func testUnreadablePatientIdentifiersDoNotMergeIntoOnePatient() {
+    // Unreadable identifiers must remain visible as data gaps without being
+    // invented as separate people in an executive patient count.
+    func testUnreadablePatientIdentifiersAreExcludedAndReportedAsGaps() {
         let first = makeCase(caseNumber: "CN-6001", patientId: "UNKNOWN", day: 2)
         let second = makeCase(caseNumber: "CN-6002", patientId: "UNKNOWN", day: 3)
         let empty = makeCase(caseNumber: "CN-6003", patientId: "", day: 4)
 
-        XCTAssertEqual(DoctorProductionStatsService.distinctPatientCount(cdlRows: [first, second, empty]), 3)
+        let rows = [first, second, empty]
+        XCTAssertEqual(DoctorProductionStatsService.distinctPatientCount(cdlRows: rows), 0)
+        XCTAssertEqual(DoctorProductionStatsService.unresolvedPatientCaseCount(in: rows), 3)
     }
 
     func testPatientKeyMatchesAcrossStoredIdentifierShapes() {

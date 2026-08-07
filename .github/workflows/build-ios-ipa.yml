@@ -26,6 +26,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
     runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -507,6 +508,7 @@ jobs:
           name: unsigned-ipa
           path: build/unsigned.ipa
           if-no-files-found: error
+          retention-days: 14
 
       - name: Upload IPA diagnostics
         if: success()
@@ -515,6 +517,7 @@ jobs:
           name: ipa-diagnostics
           path: build/ipa_diagnostics.txt
           if-no-files-found: error
+          retention-days: 14
 
       - name: Upload xcodebuild log
         if: always()
@@ -523,3 +526,4 @@ jobs:
           name: xcodebuild-log
           path: build/xcodebuild_archive.log
           if-no-files-found: ignore
+          retention-days: 7

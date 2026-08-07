@@ -28,6 +28,7 @@ permissions:
 jobs:
   test:
     runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -168,3 +169,4 @@ jobs:
           name: ios-test-logs
           path: build/test-logs
           if-no-files-found: ignore
+          retention-days: 14

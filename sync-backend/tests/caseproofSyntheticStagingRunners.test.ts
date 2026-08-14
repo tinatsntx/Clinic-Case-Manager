@@ -1244,6 +1244,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain('signIn(page, "operator")');
     expect(runner).toContain('signIn(page, "viewer", "operator")');
     expect(runner).toContain('sameActorUrl.searchParams.set("identity_role", identityRole)');
+    expect(runner).toContain('url.pathname === "/caseproof/trial"');
     expect(runner).toContain("Open synced patients");
     expect(runner).toContain("Patient detail: SYNTHETIC, S0000");
     expect(runner).toContain("Open case SYN-CASE-101");

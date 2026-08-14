@@ -19,6 +19,7 @@ import type {
   CaseProofSyntheticTrialHandoffRehearsal,
   CaseProofSyntheticTrialFollowUpRetest,
   CaseProofSyntheticTrialLabRoute,
+  CaseProofSyntheticTrialMissingInformationResolution,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReviewProgress,
@@ -53,6 +54,8 @@ type TrialWorkspaceClient = Pick<
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
+      | "getCaseProofSyntheticTrialMissingInformationResolution"
+      | "saveCaseProofSyntheticTrialMissingInformationResolution"
       | "getCaseProofSyntheticTrialHandoffRehearsals"
       | "saveCaseProofSyntheticTrialHandoffRehearsal"
       | "revokeCaseProofSyntheticTrialInvitation"
@@ -174,6 +177,7 @@ const handoffEnabledRuntimePosture: CaseProofRuntimePosture = {
     syntheticTrialWorkspaceEnabled: true,
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
+    syntheticTrialMissingInformationResolutionEnabled: true,
     syntheticTrialHandoffRehearsalEnabled: true,
     packetReadinessEnabled: false,
     productionEnabled: false
@@ -4251,6 +4255,129 @@ describe("CaseProof synthetic trial workbench page", () => {
         name: "Record missing information as reviewed"
       })
     ).not.toBeChecked();
+  });
+
+  it("requires and records the participant-owned synthetic missing-information resolution", async () => {
+    const participantWorkspace = {
+      ...activeWorkspace,
+      membershipRole: "operator" as const
+    };
+    const participantProgress = reviewProgressRecords({
+      1: ["intake", "evidence", "missing"]
+    }).map((entry) =>
+      entry.displayOrder === 1 ? { ...entry, revision: 3 } : entry
+    );
+    const resolution: CaseProofSyntheticTrialMissingInformationResolution = {
+      workspaceId: activeWorkspace.workspaceId,
+      summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+      displayOrder: 1,
+      resolutionState: "recorded",
+      revision: 1,
+      sourceReviewRevision: 3
+    };
+    const getResolution = vi.fn().mockResolvedValue({
+      available: true,
+      workspaceId: activeWorkspace.workspaceId,
+      resolution: null
+    });
+    const saveResolution = vi.fn().mockResolvedValue(resolution);
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress:
+        mockActiveWorkspaceReviewProgressRead(participantProgress),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn(),
+      getCaseProofSyntheticTrialMissingInformationResolution: getResolution,
+      saveCaseProofSyntheticTrialMissingInformationResolution: saveResolution,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      trialWorkspaceActorKey: "synthetic-participant",
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const workbench = screen.getByRole("region", {
+      name: "CaseProof synthetic trial workbench"
+    });
+    await within(workbench).findByText("Current workspace");
+    await waitFor(() => expect(getResolution).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Continue saved review" }));
+
+    const guidedReview = within(workbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    expect(
+      within(guidedReview).getByRole("checkbox", { name: "Record route draft as reviewed" })
+    ).toBeDisabled();
+    const exercise = within(guidedReview).getByRole("region", {
+      name: "Synthetic missing-information resolution"
+    });
+    fireEvent.click(
+      within(exercise).getByRole("button", { name: "Record synthetic resolution" })
+    );
+
+    await waitFor(() => expect(saveResolution).toHaveBeenCalledTimes(1));
+    expect(saveResolution).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: activeWorkspace.workspaceId,
+        summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+        revision: 3,
+        completedCheckpointIds: ["intake", "evidence", "missing"]
+      })
+    );
+    expect(
+      await within(exercise).findByText("Synthetic resolution recorded. Continue packet review.")
+    ).toBeInTheDocument();
+    expect(
+      within(guidedReview).getByRole("checkbox", { name: "Record route draft as reviewed" })
+    ).toBeEnabled();
+    expect(JSON.stringify(saveResolution.mock.calls)).not.toMatch(/claimCode|patient|note/iu);
+  });
+
+  it("keeps missing-information resolution controls out of the owner experience", async () => {
+    const getResolution = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords({ 1: ["intake", "evidence", "missing"] })
+      ),
+      getCaseProofSyntheticTrialMissingInformationResolution: getResolution,
+      saveCaseProofSyntheticTrialMissingInformationResolution: vi.fn(),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const workbench = screen.getByRole("region", {
+      name: "CaseProof synthetic trial workbench"
+    });
+    await within(workbench).findByText("Current workspace");
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Continue saved review" }));
+    expect(
+      within(workbench).queryByRole("region", {
+        name: "Synthetic missing-information resolution"
+      })
+    ).not.toBeInTheDocument();
+    expect(getResolution).not.toHaveBeenCalled();
   });
 
   it("does not show a completed packet save message after selection moves to another packet", async () => {

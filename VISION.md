@@ -6,7 +6,15 @@ Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Facilitated Session Context
+### Current Milestone: Participant Missing-Information Resolution
+
+The visible Internal Synthetic Test now requires the accepted tester to record one fixed synthetic missing-information resolution after the first three Review checkpoints and before route review, human review, handoff, Report-Back, or Readout can advance. The bodyless write is bound to the current Review ETag, participant/workspace/summary scope is enforced server-side, and duplicate, stale, contradictory, cross-workspace, or incomplete state fails closed. Owners continue to see only the minimized server-derived stage; a missing marker keeps that stage at `review`. See `docs/caseproof-synthetic-missing-information-resolution.md`.
+
+The stored actor key exists only to enforce authenticated participant scope and is never returned in the owner projection or resolution API response. The marker contains no free text, patient data, contact data, claim code, payload, approval, send, route decision, upload, or AI output. It is controlled internal synthetic usability evidence only, not identity proof, independent human completion, outside-lab validation, clinical correctness, production readiness, or PHI authority. The master goal remains active and all production, PHI, deployment, send, upload, public-link, real-exchange, real-case-AI, VA-sharing, and paid/vendor boundaries remain closed.
+
+Complete local publication proof is green: focused route/store/API/UI coverage; full backend `161` files / `1,712` passed plus `2` intentional skips; full web `53` files / `766` passed; docs `65` files / `438` passed; both production builds; both zero-vulnerability audits; both Compose validations; real migration and PostgreSQL concurrency rehearsal; API and responsive production-browser journeys at 1440px, 390px, and 320px; exact `72`-event rollback/restore; restored smoke; nonempty 13-pattern privacy-log review; and zero-resource teardown. Publication and exact-SHA CI remain pending until the guarded direct-main push succeeds.
+
+### Published Prior Milestone: Facilitated Session Context
 
 The current cohesive slice makes internal usability evidence truthful at capture time. Every new owner-only Internal Synthetic Observation Record requires one fixed `facilitatedSessionContext`: `unfamiliar_dental_tester_observed` or `assisted_rehearsal`. Legacy records display `not_recorded`; follow-up retests inherit the original value unchanged. The exact contract is `docs/caseproof-facilitated-session-context.md`. No identity, actor ID, claim code, free text, screenshot, URL, stable participant identifier, patient data, or PHI is retained.
 

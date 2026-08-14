@@ -1,6 +1,12 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Facilitated Session Context
+## Current Milestone: Participant Missing-Information Resolution
+
+The Phase 2 visible product ladder now includes a participant-owned missing-information resolution exercise within the published Internal Synthetic Test. The accepted tester records one fixed marker after the first three Review checkpoints for the exact missing-information packet. Server-side ETag, account, membership, invitation, summary, and checkpoint checks keep later Review, handoff, Report-Back, and Readout stages closed until the marker is current. The owner sees only the existing minimized stage, which remains `review` when the marker is absent. See `docs/caseproof-synthetic-missing-information-resolution.md`.
+
+This is controlled internal synthetic usability capability. It does not establish identity, independent human completion, outside-lab validation, clinical correctness, approval, production readiness, or PHI authority. Production, PHI, deployment, sending, uploads, public links, real exchange, real-case AI, VA/external sharing, paid services, and vendor actions remain closed. The complete local lifecycle is green across backend `161` files / `1,712` passed plus `2` intentional skips, web `53` files / `766` passed, docs `65` files / `438` passed, builds, audits, Compose, real migration/concurrency/API/browser rehearsal, responsive checks, exact `72`-event rollback/restore, restored smoke, privacy review, and teardown. Publication and exact-SHA CI remain pending.
+
+## Published Prior Milestone: Facilitated Session Context
 
 The visible owner observation flow now requires one fixed session classification: `unfamiliar_dental_tester_observed` or `assisted_rehearsal`. Legacy records remain explicitly `not_recorded`, and the bounded follow-up retest inherits the original classification. See `docs/caseproof-facilitated-session-context.md`.
 

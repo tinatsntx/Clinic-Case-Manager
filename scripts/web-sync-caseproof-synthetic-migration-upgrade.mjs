@@ -18,7 +18,7 @@ const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-stagi
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([
-  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32
+  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33
 ]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
@@ -30,11 +30,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 export const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "6483b85a452499f72974d6bb8bf739762e03dbae9ddcdd8c3181bdbbcc3cb7e0",
-  constraints: "9cf820e0ae6c99c16156b799e0a2f078847205a2d0bafa5901cff2ae778ac028",
-  indexes: "3d2ab758bb0a80486392abe7138d47cd80e5a3d0ff4836eed8649746e0f38008",
+  columns: "92ec6a12cdac50ad31c057618665e63b49848f2ad875c3b4aef718e820faf117",
+  constraints: "b5e57b7c8c47c03e87aa8a44f2880de0bbd9ad0e0ade11de7fbd2461ec049ac6",
+  indexes: "144fe765e0dc592f94e64a886314d78a77a1c7e0bbd5b52630be953d51d80e84",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "4e254f23c4a78557c65d21ac42e170f613e3509c555ee1aedad8d8f2352a8036"
+  owners: "2098d08e4a3985874520dde4e84bb4d4fca3b3d42d460526fe8673c5040b3122"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),
@@ -46,6 +46,7 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["synthetic", "trial", "observations"]),
   Object.freeze(["synthetic", "trial", "follow", "up", "retests"]),
   Object.freeze(["synthetic", "trial", "invitations"]),
+  Object.freeze(["synthetic", "trial", "missing", "information", "resolutions"]),
   Object.freeze(["synthetic", "trial", "handoff", "rehearsals"]),
   Object.freeze(["synthetic", "trial", "handoff", "rehearsal", "events"]),
   Object.freeze(["synthetic", "trial", "onboarding", "progress"]),

@@ -40,6 +40,7 @@ const implementedFlags = [
   "CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED",
   "CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED",
   "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED",
+  "CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED",
   "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
   "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED"
 ];
@@ -141,7 +142,7 @@ describe("CaseProof runtime gate planning docs", () => {
   it("documents the implemented required-false flags and later CaseProof flags as placeholders only", () => {
     const source = readRepoFile("docs/caseproof-production-gates-plan.md");
 
-    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are implemented/i);
+    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are implemented/i);
     expect(source).toMatch(/required-false/i);
     expect(source).toMatch(/feature flags/i);
     expect(source).toMatch(/production preflight/i);
@@ -711,6 +712,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false");
@@ -721,6 +723,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false");
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false");

@@ -21,7 +21,7 @@ function safeEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 const sourceSnapshot = {
-  contractVersion: 7,
+  contractVersion: 8,
   cdlCases: 3,
   auditEvents: 7,
   caseProofAccounts: 2,
@@ -33,6 +33,7 @@ const sourceSnapshot = {
   caseProofExternalExchangeDrafts: 0,
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
+  caseProofMissingInformationResolutionRows: 0,
   caseProofHandoffRehearsalRows: 0,
   caseProofHandoffRehearsalEventRows: 72,
   caseProofValidHandoffRehearsalEventRows: 72,
@@ -53,6 +54,7 @@ const sourceSnapshot = {
   labDirectoryFingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   onboardingFingerprint: "44444444444444444444444444444444",
   reviewProgressFingerprint: "77777777777777777777777777777777",
+  missingInformationResolutionFingerprint: "12121212121212121212121212121212",
   handoffRehearsalFingerprint: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   handoffRehearsalEventFingerprint: "cccccccccccccccccccccccccccccccc",
   reportBackFingerprint: "88888888888888888888888888888888",
@@ -73,6 +75,7 @@ const requiredArchiveTables = [
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_trial_missing_information_resolutions",
   "caseproof_synthetic_trial_handoff_rehearsals",
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
@@ -304,7 +307,14 @@ describe("CaseProof synthetic staging rollback", () => {
     ]));
     expect(kinds.indexOf("backup-promote")).toBeLessThan(kinds.indexOf("terminate"));
     expect(kinds.indexOf("restart")).toBeLessThan(kinds.indexOf("backup-cleanup"));
-    expect(snapshotSql).toContain("'contractVersion', 7");
+    expect(snapshotSql).toContain("'contractVersion', 8");
+    expect(snapshotSql).toContain(
+      "'caseProofMissingInformationResolutionRows', (SELECT count(*) FROM caseproof_synthetic_trial_missing_information_resolutions)"
+    );
+    expect(snapshotSql).toContain("'missingInformationResolutionFingerprint'");
+    expect(snapshotSql).toContain(
+      "FROM caseproof_synthetic_trial_missing_information_resolutions"
+    );
     expect(snapshotSql).toContain(
       "'caseProofEvaluationReceiptRows', (SELECT count(*) FROM caseproof_synthetic_trial_evaluation_receipts)"
     );
@@ -370,7 +380,7 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(fake.calls.map(callKind)).not.toContain("drop");
   });
 
-  it("requires snapshot contract version 7", async () => {
+  it("requires snapshot contract version 8", async () => {
     const { runSyntheticStagingRollback } = await loadRollback();
     const fake = createFakeDirectSpawnRunner({
       snapshots: [{ ...sourceSnapshot, contractVersion: 6 }]

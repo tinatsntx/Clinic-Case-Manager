@@ -1,13 +1,15 @@
 # CaseProof Production Gates Plan
 
 Generated: 2026-06-18
-Updated: 2026-07-12
+Updated: 2026-08-14
 
-Status: `CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are implemented as disabled required-false runtime gates. The synthetic trial-workspace, synthetic case-summary, synthetic trial review-progress, synthetic-staging, and hosted human-trial gates are additionally rejected by backend config in production. This document enables no production behavior.
+Status: `CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are implemented as disabled required-false runtime gates. The synthetic trial-workspace, synthetic case-summary, synthetic trial review-progress, synthetic missing-information resolution, synthetic-staging, and hosted human-trial gates are additionally rejected by backend config in production. This document enables no production behavior.
+
+The missing-information-resolution gate and its synthetic-only lifecycle have complete local automated proof. That proof does not enable the gate in production, grant PHI authority, or replace guarded publication, exact-SHA CI, provider configuration, hosted admission, or human trial evidence.
 
 ## Implemented Disabled Flag
 
-`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
+`CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
 
 The hosted human-trial gate additionally requires `CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT` as an exact UTC timestamp no more than two hours in the future. Long hosted synthetic token issuance stops automatically at that timestamp. Production preflight and the PHI gate require this timestamp to be unset.
 
@@ -29,7 +31,7 @@ CASEPROOF_AI_REVIEW_ENABLED=false
 
 ## Required-False Production Policy
 
-Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`, `CASEPROOF_LAB_DIRECTORY_ENABLED=false`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=false`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED=false`, `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false`, and no hosted human-trial expiry. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
+Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`, `CASEPROOF_LAB_DIRECTORY_ENABLED=false`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED=false`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED=false`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=false`, `CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED=false`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED=false`, `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false`, and no hosted human-trial expiry. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
 
 Any future owner-approved override should record:
 

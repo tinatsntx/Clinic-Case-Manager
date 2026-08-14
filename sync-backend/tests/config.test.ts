@@ -21,6 +21,7 @@ function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
     CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
     CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
     CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true",
+    CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "true",
     CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "true",
     CASEPROOF_LAB_DIRECTORY_ENABLED: "true",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "true",
@@ -77,6 +78,8 @@ describe("app config", () => {
     expect(testConfig().caseProofSyntheticCaseSummariesEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticTrialReviewProgressEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticTrialReviewProgressEnabled).toBe(false);
+    expect(loadConfig({}).caseProofSyntheticTrialMissingInformationResolutionEnabled).toBe(false);
+    expect(testConfig().caseProofSyntheticTrialMissingInformationResolutionEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticTrialHandoffRehearsalEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticTrialHandoffRehearsalEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticStagingEnabled).toBe(false);
@@ -205,6 +208,42 @@ describe("app config", () => {
     ).toThrow(/must be false in production/i);
   });
 
+  it("permits synthetic missing-information resolution only behind review progress and outside production", () => {
+    const enabled = loadConfig({
+      NODE_ENV: "development",
+      DATABASE_URL: "postgres://synthetic-only",
+      CASEPROOF_ACCOUNTS_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "true"
+    });
+    expect(enabled.caseProofSyntheticTrialMissingInformationResolutionEnabled).toBe(true);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "development",
+        DATABASE_URL: "postgres://synthetic-only",
+        CASEPROOF_ACCOUNTS_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "true"
+      })
+    ).toThrow(/requires the synthetic trial review progress runtime gate/i);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://synthetic-only",
+        CASEPROOF_ACCOUNTS_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "true",
+        CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "true"
+      })
+    ).toThrow(/must be false in production/i);
+  });
+
   it("permits synthetic handoff rehearsal only behind every synthetic dependency and outside production", () => {
     const enabled = loadConfig({
       NODE_ENV: "development",
@@ -265,6 +304,7 @@ describe("app config", () => {
       caseProofSyntheticTrialWorkspaceEnabled: true,
       caseProofSyntheticCaseSummariesEnabled: true,
       caseProofSyntheticTrialReviewProgressEnabled: true,
+      caseProofSyntheticTrialMissingInformationResolutionEnabled: true,
       caseProofSyntheticTrialHandoffRehearsalEnabled: true,
       caseProofSyntheticStagingEnabled: true,
       seedSyntheticData: true,
@@ -460,6 +500,10 @@ describe("app config", () => {
     [
       "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED=true",
       { CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false" }
+    ],
+    [
+      "CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED=true",
+      { CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "false" }
     ],
     [
       "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED=true",

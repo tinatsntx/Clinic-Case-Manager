@@ -3,7 +3,13 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## Current Facilitated Session Context Milestone
+## Current Participant Missing-Information Resolution Milestone
+
+The active slice is the participant-owned Synthetic Missing-Information Resolution. The accepted tester sees one fixed **Record synthetic resolution** action after the first three Review checkpoints for the exact missing-information packet. A bodyless `If-Match` write records fixed actor/workspace/summary metadata; later Review, handoff, Report-Back, and Readout remain closed until the marker is current. Owners receive only the existing minimized stage, which remains `review` when the marker is absent. Duplicate, stale, contradictory, cross-workspace, or incomplete state fails closed. See `docs/caseproof-synthetic-missing-information-resolution.md`.
+
+The stored internal actor key exists only for participant-scoped authorization and is not returned to the owner or resolution API consumer. This is controlled internal synthetic usability capability, not identity proof, independent completion, outside-lab validation, clinical correctness, approval, production readiness, or PHI authority. Keep the master goal active. Local proof is complete: backend `161` files / `1,712` passed plus `2` intentional skips, web `53` files / `766` passed, docs `65` files / `438` passed, both builds/audits/Compose validations, real migration and concurrency, API and responsive browser journeys, exact `72`-event rollback/restore, restored smoke, privacy review, and teardown. Guarded publication and exact-SHA CI remain before this milestone is called published. Production, PHI, deploy, send, upload, public-link, real-exchange, AI, VA/external-sharing, paid-service, and vendor actions remain closed.
+
+## Published Prior Facilitated Session Context Milestone
 
 The current slice is the fixed owner-only Facilitated Session Context. Use `docs/caseproof-facilitated-session-context.md` as the source of truth. New observation writes require `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; legacy version 1 records display `not_recorded`; follow-up retests inherit the original value. Stale, duplicate, contradictory, invalid, incomplete, or cross-workspace state fails closed. No identity, actor ID, claim code, free text, screenshots, URLs, stable participant identifier, patient data, or PHI is retained.
 

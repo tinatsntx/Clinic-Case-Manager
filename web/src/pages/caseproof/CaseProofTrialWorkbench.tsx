@@ -137,6 +137,7 @@ import type {
   CaseProofSyntheticTrialFollowUpRetest,
   CaseProofSyntheticTrialFacilitatedSessionContext,
   CaseProofSyntheticTrialLabRoute,
+  CaseProofSyntheticTrialMissingInformationResolution,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
@@ -331,6 +332,19 @@ type CaseProofTrialReviewProgressRuntimeState =
       actorKey: string | null;
       workspaceId: string;
       progress: readonly CaseProofSyntheticTrialReviewProgress[];
+    };
+
+type CaseProofTrialMissingInformationResolutionRuntimeState =
+  | {
+      status: "disabled" | "unavailable" | "loading" | "no_workspace" | "not_participant" | "error";
+      workspaceId: null;
+      resolution: null;
+    }
+  | {
+      status: "ready";
+      actorKey: string | null;
+      workspaceId: string;
+      resolution: CaseProofSyntheticTrialMissingInformationResolution | null;
     };
 
 type CaseProofTrialHandoffRehearsalRuntimeState =
@@ -990,6 +1004,16 @@ export function CaseProofPage({
     );
   const [trialReviewProgressBusy, setTrialReviewProgressBusy] = useState(false);
   const [trialReviewProgressFeedback, setTrialReviewProgressFeedback] = useState<string | null>(null);
+  const [trialMissingInformationResolutionRuntime, setTrialMissingInformationResolutionRuntime] =
+    useState<CaseProofTrialMissingInformationResolutionRuntimeState>({
+      status: "disabled",
+      workspaceId: null,
+      resolution: null
+    });
+  const [trialMissingInformationResolutionBusy, setTrialMissingInformationResolutionBusy] =
+    useState(false);
+  const [trialMissingInformationResolutionFeedback, setTrialMissingInformationResolutionFeedback] =
+    useState<string | null>(null);
   const [trialHandoffRehearsalRuntime, setTrialHandoffRehearsalRuntime] =
     useState<CaseProofTrialHandoffRehearsalRuntimeState>({
       status: "disabled",
@@ -1032,6 +1056,12 @@ export function CaseProofPage({
     runtimePosture.gates.syntheticTrialReviewProgressEnabled === true &&
     runtimePosture.gates.syntheticTrialHandoffRehearsalEnabled === true &&
     runtimePosture.gates.labDirectoryEnabled === true &&
+    runtimePosture.gates.productionEnabled === false;
+  const syntheticTrialMissingInformationResolutionGateEnabled =
+    runtimePosture?.gates.syntheticTrialWorkspaceEnabled === true &&
+    runtimePosture.gates.syntheticCaseSummariesEnabled === true &&
+    runtimePosture.gates.syntheticTrialReviewProgressEnabled === true &&
+    runtimePosture.gates.syntheticTrialMissingInformationResolutionEnabled === true &&
     runtimePosture.gates.productionEnabled === false;
   const trialWorkspaceRuntimeMatchesCurrentScope =
     trialWorkspaceRuntimeScope.client === trialWorkspaceClient &&
@@ -1187,6 +1217,14 @@ export function CaseProofPage({
       trialReviewProgressRuntime.workspaceId !== activeTrialWorkspaceId)
       ? { status: "loading", workspaceId: null, progress: [] }
       : trialReviewProgressRuntime;
+  const actorScopedTrialMissingInformationResolutionRuntime:
+    CaseProofTrialMissingInformationResolutionRuntimeState =
+    trialMissingInformationResolutionRuntime.status === "ready" &&
+    (trialMissingInformationResolutionRuntime.actorKey !== trialWorkspaceActorKey ||
+      activeTrialWorkspaceId === null ||
+      trialMissingInformationResolutionRuntime.workspaceId !== activeTrialWorkspaceId)
+      ? { status: "loading", workspaceId: null, resolution: null }
+      : trialMissingInformationResolutionRuntime;
   const actorScopedTrialHandoffRehearsalRuntime: CaseProofTrialHandoffRehearsalRuntimeState =
     trialHandoffRehearsalRuntime.status === "ready" &&
     (trialHandoffRehearsalRuntime.actorKey !== trialWorkspaceActorKey ||
@@ -1415,6 +1453,11 @@ export function CaseProofPage({
         (progress) => progress.displayOrder === selectedSyntheticPacketDisplayOrder
       ) ?? null
     : null;
+  const participantMissingInformationResolution =
+    activeTrialWorkspaceMembershipRole === "operator" &&
+    actorScopedTrialMissingInformationResolutionRuntime.status === "ready"
+      ? actorScopedTrialMissingInformationResolutionRuntime.resolution
+      : null;
   const selectedTrialHandoffRehearsal = syntheticTrialHandoffRehearsalQueue
     ? syntheticTrialHandoffRehearsalQueue.rehearsals.find(
         (rehearsal) => rehearsal.displayOrder === selectedSyntheticPacketDisplayOrder
@@ -2012,6 +2055,24 @@ export function CaseProofPage({
     ? selectedCompletedReviewCheckpointIds.includes(activeReviewCheckpointId)
     : false;
   const selectedReviewCheckpointCount = selectedCompletedReviewCheckpointIds.length;
+  const selectedMissingInformationCheckpointRecorded =
+    selectedSyntheticPacketDisplayOrder === 1 &&
+    CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.slice(0, 3).every(
+      (checkpointId, index) => selectedCompletedReviewCheckpointIds[index] === checkpointId
+    );
+  const selectedMissingInformationResolutionRecorded =
+    participantMissingInformationResolution !== null &&
+    selectedActorScopedReviewProgress !== null &&
+    participantMissingInformationResolution.workspaceId ===
+      selectedActorScopedReviewProgress.workspaceId &&
+    participantMissingInformationResolution.summaryId === selectedActorScopedReviewProgress.summaryId;
+  const selectedReviewCheckpointRequiresMissingInformationResolution =
+    syntheticTrialMissingInformationResolutionGateEnabled &&
+    activeTrialWorkspaceMembershipRole === "operator" &&
+    selectedSyntheticPacketDisplayOrder === 1 &&
+    (activeReviewCheckpointId === "route" || activeReviewCheckpointId === "review") &&
+    (!selectedMissingInformationCheckpointRecorded ||
+      !selectedMissingInformationResolutionRecorded);
   const selectedPacketReviewActionLabel = !canManageTrialWorkspace
     ? "View selected packet review"
     : selectedReviewCheckpointCount === 0
@@ -2036,6 +2097,7 @@ export function CaseProofPage({
     !selectedActorScopedReviewProgress ||
     !activeReviewCheckpointId ||
     !canManageTrialWorkspace ||
+    selectedReviewCheckpointRequiresMissingInformationResolution ||
     trialReviewProgressBusy ||
     trialHandoffRehearsalBusy ||
     reportBackBusy;
@@ -2048,6 +2110,8 @@ export function CaseProofPage({
   const selectedTrialHandoffControlsDisabled =
     !activeTrialWorkspaceStateVerified ||
     !canManageTrialWorkspace ||
+    selectedReviewCheckpointRequiresMissingInformationResolution ||
+    trialMissingInformationResolutionBusy ||
     !selectedPacketReviewFullyRecorded ||
     !selectedTrialHandoffIsFirstPending ||
     !selectedManualLabRoute ||
@@ -2743,6 +2807,104 @@ export function CaseProofPage({
     currentTrialWorkspaceRuntime.status,
     activeTrialWorkspaceId,
     trialStateRefreshCount
+  ]);
+  useEffect(() => {
+    const loadResolution =
+      trialWorkspaceClient?.getCaseProofSyntheticTrialMissingInformationResolution;
+    if (!syntheticTrialMissingInformationResolutionGateEnabled) {
+      setTrialMissingInformationResolutionBusy(false);
+      setTrialMissingInformationResolutionFeedback(null);
+      setTrialMissingInformationResolutionRuntime({
+        status: "disabled",
+        workspaceId: null,
+        resolution: null
+      });
+      return;
+    }
+    if (!activeTrialWorkspace) {
+      setTrialMissingInformationResolutionBusy(false);
+      setTrialMissingInformationResolutionRuntime({
+        status:
+          currentTrialWorkspaceRuntime.status === "loading"
+            ? "loading"
+            : currentTrialWorkspaceRuntime.status === "error"
+              ? "error"
+              : "no_workspace",
+        workspaceId: null,
+        resolution: null
+      });
+      return;
+    }
+    if (activeTrialWorkspace.membershipRole !== "operator") {
+      setTrialMissingInformationResolutionBusy(false);
+      setTrialMissingInformationResolutionFeedback(null);
+      setTrialMissingInformationResolutionRuntime({
+        status: "not_participant",
+        workspaceId: null,
+        resolution: null
+      });
+      return;
+    }
+    if (!loadResolution) {
+      setTrialMissingInformationResolutionRuntime({
+        status: "unavailable",
+        workspaceId: null,
+        resolution: null
+      });
+      return;
+    }
+
+    const actorKey = trialWorkspaceActorKey;
+    let cancelled = false;
+    setTrialMissingInformationResolutionBusy(false);
+    setTrialMissingInformationResolutionFeedback(null);
+    setTrialMissingInformationResolutionRuntime({
+      status: "loading",
+      workspaceId: null,
+      resolution: null
+    });
+    void loadResolution()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available || result.workspaceId !== activeTrialWorkspace.workspaceId) {
+          setTrialMissingInformationResolutionRuntime({
+            status: "error",
+            workspaceId: null,
+            resolution: null
+          });
+          return;
+        }
+        setTrialMissingInformationResolutionRuntime({
+          status: "ready",
+          actorKey,
+          workspaceId: result.workspaceId,
+          resolution: result.resolution
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrialMissingInformationResolutionRuntime({
+            status: "error",
+            workspaceId: null,
+            resolution: null
+          });
+          setTrialMissingInformationResolutionFeedback(
+            "Synthetic resolution state could not be verified. No completion is assumed."
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTrialWorkspace,
+    currentTrialWorkspaceRuntime.status,
+    syntheticTrialMissingInformationResolutionGateEnabled,
+    trialStateRefreshCount,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
   ]);
   useEffect(() => {
     const activeWorkspace =
@@ -7560,6 +7722,12 @@ export function CaseProofPage({
       setClaimCodeCopyFeedback(null);
       setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
       setTrialReviewProgressFeedback(null);
+      setTrialMissingInformationResolutionRuntime({
+        status: "no_workspace",
+        workspaceId: null,
+        resolution: null
+      });
+      setTrialMissingInformationResolutionFeedback(null);
       setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
       setTrialHandoffFollowUpDraft(null);
       setTrialHandoffRehearsalFeedback(null);
@@ -7586,6 +7754,11 @@ export function CaseProofPage({
           setActiveTrialSectionTarget(null);
           setTrialWorkspaceRuntime({ status: "unavailable", workspace: null });
           setTrialReviewProgressRuntime({ status: "unavailable", workspaceId: null, progress: [] });
+          setTrialMissingInformationResolutionRuntime({
+            status: "unavailable",
+            workspaceId: null,
+            resolution: null
+          });
           setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
         } else {
           if (!refreshed.workspace) {
@@ -7600,6 +7773,11 @@ export function CaseProofPage({
           );
           if (!refreshed.workspace) {
             setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
+            setTrialMissingInformationResolutionRuntime({
+              status: "no_workspace",
+              workspaceId: null,
+              resolution: null
+            });
             setTrialHandoffRehearsalRuntime({ status: "no_workspace", workspaceId: null, rehearsals: [] });
           }
         }
@@ -7966,6 +8144,7 @@ export function CaseProofPage({
       !canManageTrialWorkspace ||
       !activeTrialWorkspaceStateVerified ||
       trialReviewProgressBusy ||
+      trialMissingInformationResolutionBusy ||
       trialHandoffRehearsalBusy ||
       reportBackBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
@@ -7973,6 +8152,18 @@ export function CaseProofPage({
       !saveProgress ||
       !loadProgress
     ) {
+      return;
+    }
+    if (
+      syntheticTrialMissingInformationResolutionGateEnabled &&
+      activeTrialWorkspaceMembershipRole === "operator" &&
+      selectedSyntheticPacketDisplayOrder === 1 &&
+      (checkpointId === "route" || checkpointId === "review") &&
+      !selectedMissingInformationResolutionRecorded
+    ) {
+      setTrialReviewProgressFeedback(
+        "Record the synthetic missing-information resolution before continuing this packet review."
+      );
       return;
     }
 
@@ -8106,6 +8297,95 @@ export function CaseProofPage({
     } finally {
       if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
         setTrialReviewProgressBusy(false);
+      }
+    }
+  };
+  const recordSelectedMissingInformationResolution = async () => {
+    const saveResolution =
+      trialWorkspaceClient?.saveCaseProofSyntheticTrialMissingInformationResolution;
+    const loadResolution =
+      trialWorkspaceClient?.getCaseProofSyntheticTrialMissingInformationResolution;
+    if (
+      !syntheticTrialMissingInformationResolutionGateEnabled ||
+      activeTrialWorkspaceMembershipRole !== "operator" ||
+      !activeTrialWorkspaceStateVerified ||
+      !trialWorkspaceClient ||
+      !saveResolution ||
+      !loadResolution ||
+      !selectedActorScopedReviewProgress ||
+      !selectedMissingInformationCheckpointRecorded ||
+      selectedMissingInformationResolutionRecorded ||
+      trialMissingInformationResolutionBusy ||
+      trialReviewProgressBusy
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedProgress = selectedActorScopedReviewProgress;
+    const operationIsCurrent = () =>
+      isCurrentTrialWorkspaceOperation(operationClient, operationActorKey) &&
+      currentTrialWorkspaceRuntime.status === "ready" &&
+      currentTrialWorkspaceRuntime.workspace.workspaceId === expectedProgress.workspaceId;
+    setTrialMissingInformationResolutionBusy(true);
+    setTrialMissingInformationResolutionFeedback(null);
+    try {
+      const saved = await saveResolution(expectedProgress);
+      if (!operationIsCurrent()) {
+        return;
+      }
+      if (
+        saved.workspaceId !== expectedProgress.workspaceId ||
+        saved.summaryId !== expectedProgress.summaryId ||
+        saved.sourceReviewRevision !== expectedProgress.revision
+      ) {
+        throw new Error("Mismatched synthetic resolution state");
+      }
+      setTrialMissingInformationResolutionRuntime({
+        status: "ready",
+        actorKey: operationActorKey,
+        workspaceId: saved.workspaceId,
+        resolution: saved
+      });
+      setTrialMissingInformationResolutionFeedback(
+        "Synthetic resolution recorded. Continue packet review."
+      );
+    } catch {
+      try {
+        const refreshed = await loadResolution();
+        if (!operationIsCurrent()) {
+          return;
+        }
+        if (!refreshed.available || refreshed.workspaceId !== expectedProgress.workspaceId) {
+          throw new Error("Resolution state unavailable");
+        }
+        setTrialMissingInformationResolutionRuntime({
+          status: "ready",
+          actorKey: operationActorKey,
+          workspaceId: refreshed.workspaceId,
+          resolution: refreshed.resolution
+        });
+        setTrialMissingInformationResolutionFeedback(
+          refreshed.resolution?.summaryId === expectedProgress.summaryId
+            ? "Backend truth was refreshed. The synthetic resolution is recorded."
+            : "Backend truth was restored. The synthetic resolution was not recorded."
+        );
+      } catch {
+        if (operationIsCurrent()) {
+          setTrialMissingInformationResolutionRuntime({
+            status: "error",
+            workspaceId: null,
+            resolution: null
+          });
+          setTrialMissingInformationResolutionFeedback(
+            "The synthetic resolution could not be recorded or verified. Review remains closed."
+          );
+        }
+      }
+    } finally {
+      if (operationIsCurrent()) {
+        setTrialMissingInformationResolutionBusy(false);
       }
     }
   };
@@ -10128,6 +10408,52 @@ export function CaseProofPage({
                               : "Checkpoint state is unavailable until the actor, workspace, and packet scope are verified.")}
                       </small>
                     </fieldset>
+                  ) : null}
+                  {syntheticTrialMissingInformationResolutionGateEnabled &&
+                  activeTrialWorkspaceMembershipRole === "operator" &&
+                  selectedSyntheticPacketDisplayOrder === 1 &&
+                  selectedMissingInformationCheckpointRecorded ? (
+                    <section
+                      className="caseproof-missing-information-resolution"
+                      aria-label="Synthetic missing-information resolution"
+                    >
+                      <div>
+                        <span>Participant exercise</span>
+                        <h4>Synthetic missing-information resolution</h4>
+                        <p>
+                          Record that you completed this fixed synthetic exercise. This does not
+                          change packet data, send anything, or approve the case.
+                        </p>
+                      </div>
+                      {selectedMissingInformationResolutionRecorded ? (
+                        <StatusPill tone="good">Recorded</StatusPill>
+                      ) : (
+                        <button
+                          type="button"
+                          className="primary-button"
+                          disabled={
+                            trialMissingInformationResolutionBusy ||
+                            actorScopedTrialMissingInformationResolutionRuntime.status !== "ready"
+                          }
+                          onClick={() => void recordSelectedMissingInformationResolution()}
+                        >
+                          <ClipboardCheck size={18} aria-hidden="true" />
+                          {trialMissingInformationResolutionBusy
+                            ? "Recording..."
+                            : "Record synthetic resolution"}
+                        </button>
+                      )}
+                      <small role="status" aria-live="polite">
+                        {trialMissingInformationResolutionFeedback ??
+                          (selectedMissingInformationResolutionRecorded
+                            ? "Synthetic resolution recorded. Continue packet review."
+                            : actorScopedTrialMissingInformationResolutionRuntime.status === "loading"
+                              ? "Checking backend resolution state..."
+                              : actorScopedTrialMissingInformationResolutionRuntime.status === "error"
+                                ? "Resolution state is unavailable. Review remains closed."
+                                : "This completion record contains fixed synthetic metadata only.")}
+                      </small>
+                    </section>
                   ) : null}
                   {guidedReviewAtFinalStep ? (
                     <div

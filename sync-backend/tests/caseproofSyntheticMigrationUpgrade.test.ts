@@ -43,6 +43,13 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         (fileName) => fileName !== "032_caseproof_synthetic_trial_observation_context.sql"
       )
     );
+    const withoutMissingInformationResolution = buildSyntheticMigrationUpgradePlan(
+      migrationFiles().filter(
+        (fileName) =>
+          fileName !==
+          "033_caseproof_synthetic_trial_missing_information_resolutions.sql"
+      )
+    );
 
     expect(plan.ok).toBe(true);
     expect(plan.migrations.missing).toEqual([]);
@@ -70,6 +77,9 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(plan.migrations.upgrade).toContain(
       "032_caseproof_synthetic_trial_observation_context.sql"
     );
+    expect(plan.migrations.upgrade).toContain(
+      "033_caseproof_synthetic_trial_missing_information_resolutions.sql"
+    );
     expect(withoutEvaluationReceipt.ok).toBe(false);
     expect(withoutEvaluationReceipt.migrations.missing).toContain(29);
     expect(withoutObservation.ok).toBe(false);
@@ -78,6 +88,35 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(withoutFollowUpRetest.migrations.missing).toContain(31);
     expect(withoutObservationContext.ok).toBe(false);
     expect(withoutObservationContext.migrations.missing).toContain(32);
+    expect(withoutMissingInformationResolution.ok).toBe(false);
+    expect(withoutMissingInformationResolution.migrations.missing).toContain(33);
+  });
+
+  it("derives the missing-information resolution table contract", async () => {
+    const { caseProofSchemaContractFromMigrationSql } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+
+    expect(contract.tableNames).toContain(
+      "caseproof_synthetic_trial_missing_information_resolutions"
+    );
+    expect(contract.columnKeys).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_missing_information_resolutions.workspace_id",
+        "caseproof_synthetic_trial_missing_information_resolutions.user_id",
+        "caseproof_synthetic_trial_missing_information_resolutions.summary_id",
+        "caseproof_synthetic_trial_missing_information_resolutions.resolution_state",
+        "caseproof_synthetic_trial_missing_information_resolutions.source_review_revision"
+      ])
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_missing_info_resolution_workspace_fk",
+        "caseproof_synthetic_trial_missing_info_resolution_summary_fk"
+      ])
+    );
+    expect(contract.indexNames).not.toContain(
+      "caseproof_synthetic_trial_missing_info_resolution_actor_idx"
+    );
   });
 
   it("derives the review-progress columns, constraints, index, and summary foreign key", async () => {

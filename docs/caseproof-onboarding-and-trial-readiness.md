@@ -5,6 +5,14 @@ Updated: 2026-08-14
 
 ## Current Milestone
 
+The Internal Synthetic Test now gives the accepted tester a visible missing-information resolution exercise inside Review. After the first three canonical checkpoints for the exact missing-information packet, the tester records one fixed marker; later Review, handoff, Report-Back, and Readout remain closed until backend truth confirms it. The owner sees only the minimized stage and receives no participant identity or resolution payload. See `docs/caseproof-synthetic-missing-information-resolution.md`.
+
+This makes the trial more usable and behaviorally meaningful without claiming identity, independent human completion, outside-lab validation, clinical correctness, approval, production readiness, or PHI authority. The stored internal actor key is used only for authorization and is not exposed by owner or resolution API projections. Production, PHI, deployment, sending, uploads, public links, real exchange, AI, external sharing, and vendor actions remain closed.
+
+Complete local proof is green across the full backend (`1,712` passed plus `2` intentional skips), web (`766` passed), and docs (`438` passed) suites; builds, zero-vulnerability audits, both Compose validations, real migration/concurrency/API/browser rehearsal, 1440px/390px/320px checks, exact `72`-event rollback/restore, restored smoke, privacy review, and teardown. Publication and exact-SHA CI remain pending.
+
+## Published Prior Milestone
+
 Trial readiness now includes a fixed owner-only Facilitated Session Context for every new internal observation. The owner selects `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; automation always uses the latter, legacy records remain `not_recorded`, and the bounded follow-up retest inherits the source value. This improves evidence honesty without establishing identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. See `docs/caseproof-facilitated-session-context.md`.
 
 ## Current Mission Evidence

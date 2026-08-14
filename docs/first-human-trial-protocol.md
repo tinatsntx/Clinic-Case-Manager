@@ -1,5 +1,13 @@
 # First Human Trial Protocol
 
+## Synthetic Resolution Exercise
+
+Before an internal tester can finish Review, handoff, Report-Back, or Readout, the visible workflow requires one fixed **Record synthetic resolution** action for the exact missing-information packet. The marker is bound to the authenticated participant, workspace, summary, and current Review revision. It contains no free text or clinical answer and does not alter packet facts. Owners see only the minimized workflow stage. See `docs/caseproof-synthetic-missing-information-resolution.md`.
+
+Completion of this action by browser automation, Tina, or an assisted tester remains internal synthetic rehearsal. It does not establish real-world identity, comprehension, independent human completion, unfamiliarity, outside-lab validation, clinical correctness, approval, production readiness, or PHI authority. Only an actually observed participant-controlled session may produce human observations under this protocol.
+
+The implementation has complete local automated proof, including responsive owner/participant browser journeys, but guarded publication and exact-SHA CI remain pending. Automated proof does not satisfy the human-observation requirement in this protocol.
+
 ## Relationship To The Internal Observation Record
 
 The owner-only Internal Synthetic Observation Record is a facilitated synthetic-session artifact, not a first-human-trial result. New records require the fixed context `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; the former records only the owner's observation and does not verify identity, independence, comprehension, or unfamiliarity. It is `If-Match` bound, immutable/idempotent on exact retry, deleted by reset, and contains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It cannot prove independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority. See `docs/caseproof-facilitated-session-context.md`.

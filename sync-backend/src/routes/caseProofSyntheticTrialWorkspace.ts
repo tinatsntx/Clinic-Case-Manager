@@ -20,6 +20,7 @@ const ONBOARDING_PROGRESS_ROUTE = `${ROUTE}/onboarding-progress`;
 const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
 const LAB_ROUTE = `${ROUTE}/lab-route`;
 const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
+const MISSING_INFORMATION_RESOLUTION_ROUTE = `${ROUTE}/missing-information-resolution`;
 const HANDOFF_REHEARSALS_ROUTE = `${ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 const PARTICIPANT_REPORT_BACK_ROUTE = `${ROUTE}/participant-report-back`;
@@ -49,6 +50,7 @@ type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: boolean;
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
+  caseProofSyntheticTrialMissingInformationResolutionEnabled: boolean;
   caseProofSyntheticTrialHandoffRehearsalEnabled: boolean;
   caseProofLabDirectoryEnabled: boolean;
 };
@@ -115,6 +117,15 @@ export type MinimizedSyntheticTrialReviewProgress = {
   displayOrder: number;
   completedCheckpointIds: string[];
   revision: number;
+};
+
+export type MinimizedSyntheticTrialMissingInformationResolution = {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  resolutionState: "recorded";
+  revision: 1;
+  sourceReviewRevision: number;
 };
 
 export type MinimizedSyntheticTrialHandoffRehearsal = {
@@ -524,6 +535,37 @@ function minimizeReviewProgress(progress: unknown): MinimizedSyntheticTrialRevie
 
 function reviewProgressEtag(progress: MinimizedSyntheticTrialReviewProgress): string {
   return `"${progress.workspaceId}:${progress.summaryId}:${progress.revision}"`;
+}
+
+function minimizeMissingInformationResolution(
+  resolution: unknown
+): MinimizedSyntheticTrialMissingInformationResolution | null {
+  if (typeof resolution !== "object" || resolution === null || Array.isArray(resolution)) {
+    return null;
+  }
+  const candidate = resolution as Record<string, unknown>;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    typeof candidate.summaryId !== "string" ||
+    !UUID_PATTERN.test(candidate.summaryId) ||
+    candidate.displayOrder !== 1 ||
+    candidate.resolutionState !== "recorded" ||
+    candidate.revision !== 1 ||
+    typeof candidate.sourceReviewRevision !== "number" ||
+    !Number.isSafeInteger(candidate.sourceReviewRevision) ||
+    candidate.sourceReviewRevision < 1
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    summaryId: candidate.summaryId,
+    displayOrder: 1,
+    resolutionState: "recorded",
+    revision: 1,
+    sourceReviewRevision: candidate.sourceReviewRevision
+  };
 }
 
 function minimizeHandoffRehearsal(
@@ -1130,6 +1172,9 @@ function sendReviewProgressSaveResult(
   if (result.status === "stale") {
     return reply.code(412).send({ error: "precondition_failed" });
   }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "prerequisite_required" });
+  }
   if (result.status === "unavailable") {
     return reply.code(503).send({ error: "synthetic_trial_review_progress_store_unavailable" });
   }
@@ -1142,6 +1187,77 @@ function sendReviewProgressSaveResult(
   }
   reply.header("ETag", reviewProgressEtag(progress));
   return reply.send({ progress });
+}
+
+function sendMissingInformationResolutionLookupResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["getMissingInformationResolutionForParticipantActor"]
+      >
+    >
+  >
+) {
+  if (result.status === "unavailable") {
+    return reply.code(503).send({
+      error: "synthetic_trial_missing_information_resolution_store_unavailable"
+    });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  if (result.status !== "ready") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (!UUID_PATTERN.test(result.workspaceId)) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const resolution =
+    result.resolution === null
+      ? null
+      : minimizeMissingInformationResolution(result.resolution);
+  if (
+    result.resolution !== null &&
+    (resolution === null || resolution.workspaceId !== result.workspaceId)
+  ) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  return reply.send({ workspaceId: result.workspaceId, resolution });
+}
+
+function sendMissingInformationResolutionSaveResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["saveMissingInformationResolutionForParticipantActor"]
+      >
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "prerequisite_required" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({
+      error: "synthetic_trial_missing_information_resolution_store_unavailable"
+    });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const resolution = minimizeMissingInformationResolution(result.resolution);
+  if (!resolution) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  return reply.code(result.status === "saved" ? 201 : 200).send({ resolution });
 }
 
 function sendHandoffRehearsalLookupResult(
@@ -2345,6 +2461,89 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
           request.actor!.id,
           summaryId,
           checkpointIds,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
+  app.get(
+    MISSING_INFORMATION_RESOLUTION_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialMissingInformationResolutionEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const load = store?.getMissingInformationResolutionForParticipantActor;
+      if (!load) {
+        return reply.code(503).send({
+          error: "synthetic_trial_missing_information_resolution_store_unavailable"
+        });
+      }
+      return sendMissingInformationResolutionLookupResult(
+        reply,
+        await load.call(store, request.actor!.id)
+      );
+    }
+  );
+
+  app.put(
+    `${MISSING_INFORMATION_RESOLUTION_ROUTE}/:summaryId`,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialMissingInformationResolutionEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const summaryId = reviewSummaryId(request);
+      const expected = expectedReviewProgressVersion(request);
+      if (!summaryId || expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expected.summaryId !== summaryId) {
+        return invalidRequest(reply);
+      }
+      const save = store?.saveMissingInformationResolutionForParticipantActor;
+      if (!save) {
+        return reply.code(503).send({
+          error: "synthetic_trial_missing_information_resolution_store_unavailable"
+        });
+      }
+      return sendMissingInformationResolutionSaveResult(
+        reply,
+        await save.call(
+          store,
+          request.actor!.id,
+          summaryId,
           expected.workspaceId,
           expected.revision
         )

@@ -113,6 +113,7 @@ describe("CaseProof runtime posture route", () => {
         syntheticTrialWorkspaceEnabled: true,
         syntheticCaseSummariesEnabled: false,
         syntheticTrialReviewProgressEnabled: false,
+        syntheticTrialMissingInformationResolutionEnabled: false,
         syntheticTrialHandoffRehearsalEnabled: false,
         packetReadinessEnabled: true,
         productionEnabled: false

@@ -35,6 +35,7 @@ const caseProofTables = [
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_handoff_rehearsals",
   "caseproof_synthetic_trial_invitations",
+  "caseproof_synthetic_trial_missing_information_resolutions",
   "caseproof_synthetic_trial_observations",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_report_back",
@@ -281,6 +282,8 @@ function healthyBaseFetch(input: URL | RequestInfo, init: RequestInit = {}) {
             syntheticTrialWorkspaceEnabled: true,
             syntheticCaseSummariesEnabled: true,
             syntheticTrialReviewProgressEnabled: true,
+            syntheticTrialMissingInformationResolutionEnabled: true,
+            syntheticTrialHandoffRehearsalEnabled: true,
             productionEnabled: false
           },
           actions: {
@@ -317,15 +320,15 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     }).ok).toBe(false);
     expect(plan.ok).toBe(true);
     expect(EXPECTED_SCHEMA_FINGERPRINTS).toEqual({
-      columns: "6483b85a452499f72974d6bb8bf739762e03dbae9ddcdd8c3181bdbbcc3cb7e0",
-      constraints: "9cf820e0ae6c99c16156b799e0a2f078847205a2d0bafa5901cff2ae778ac028",
-      indexes: "3d2ab758bb0a80486392abe7138d47cd80e5a3d0ff4836eed8649746e0f38008",
+      columns: "92ec6a12cdac50ad31c057618665e63b49848f2ad875c3b4aef718e820faf117",
+      constraints: "b5e57b7c8c47c03e87aa8a44f2880de0bbd9ad0e0ade11de7fbd2461ec049ac6",
+      indexes: "144fe765e0dc592f94e64a886314d78a77a1c7e0bbd5b52630be953d51d80e84",
       altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-      owners: "4e254f23c4a78557c65d21ac42e170f613e3509c555ee1aedad8d8f2352a8036"
+      owners: "2098d08e4a3985874520dde4e84bb4d4fca3b3d42d460526fe8673c5040b3122"
     });
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 15)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 16)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -340,7 +343,8 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "029_caseproof_synthetic_trial_evaluation_receipts.sql",
       "030_caseproof_synthetic_trial_observations.sql",
       "031_caseproof_synthetic_trial_follow_up_retests.sql",
-      "032_caseproof_synthetic_trial_observation_context.sql"
+      "032_caseproof_synthetic_trial_observation_context.sql",
+      "033_caseproof_synthetic_trial_missing_information_resolutions.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",

@@ -76,6 +76,8 @@ services:
         value: "false"
       - key: CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED
         value: "false"
+      - key: CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED
+        value: "false"
       - key: CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED
         value: "false"
       - key: CASEPROOF_SYNTHETIC_STAGING_ENABLED

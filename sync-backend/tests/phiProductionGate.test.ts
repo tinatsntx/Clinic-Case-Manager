@@ -38,6 +38,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED: "false",
     CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: "false",
+    CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "false",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false",
     CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "false",
@@ -309,6 +310,24 @@ describe("PHI production resource gate", () => {
     const missing = await run({ CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED");
+  });
+
+  it("requires the CaseProof synthetic missing-information resolution flag to be explicitly disabled", async () => {
+    const enabled = await run({
+      CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "true"
+    });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain(
+      "CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED"
+    );
+
+    const missing = await run({
+      CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: undefined
+    });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain(
+      "CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED"
+    );
   });
 
   it("requires the CaseProof synthetic trial handoff-rehearsal flag to be explicitly disabled", async () => {

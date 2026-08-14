@@ -232,6 +232,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED),
+    "CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED=false; synthetic trial resolution records are not permitted in production."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED),
     "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
     "Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false; synthetic staging mode is never a production runtime."

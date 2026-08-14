@@ -4,7 +4,15 @@ Updated: 2026-08-14. This is the single document to start or restart the autonom
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## Active Milestone: Facilitated Session Context
+## Active Milestone: Participant Missing-Information Resolution
+
+The current cohesive slice makes the synthetic tester perform one visible, fixed missing-information resolution exercise inside Review. The accepted `operator` can record the bodyless action only after the first three canonical checkpoints for the one exact missing-information packet and only with the current Review ETag. Route review, human review, handoff, Report-Back, and Readout stay closed until the server-authoritative marker exists. Duplicate, stale, contradictory, cross-workspace, or incomplete state fails closed; owner progress remains identity-free and minimized to the existing stage contract. Use `docs/caseproof-synthetic-missing-information-resolution.md` as the source of truth.
+
+This milestone stores only fixed synthetic metadata plus the internal authenticated actor key required for participant-scoped authorization. That actor key is not exposed to the owner or API consumer. Do not add free text, patient data, claim codes, payloads, decisions, approvals, sends, uploads, public links, real exchange, AI, production, PHI, deployment, external sharing, or vendor actions. Verify and publish this cohesive batch, then immediately continue the active beta loop; success is a milestone and never master-goal completion.
+
+Local publication proof is complete and green: full backend `161` files / `1,712` passed plus `2` intentional skips, full web `53` files / `766` passed, docs `65` files / `438` passed, both production builds, both zero-vulnerability audits, both Compose validations, real migration/concurrency/API/browser proof, 1440px/390px/320px responsive checks, exact `72`-event rollback/restore, restored smoke, 13-pattern privacy-log review, and zero-resource teardown. Guarded direct-main publication and exact-SHA CI are the remaining gates for this milestone.
+
+## Published Prior Milestone: Facilitated Session Context
 
 The current cohesive slice adds the fixed owner-only Facilitated Session Context defined in `docs/caseproof-facilitated-session-context.md`. Every new Internal Synthetic Observation Record requires exactly one of `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; legacy version 1 records display `not_recorded`, and follow-up retests inherit the source value unchanged. Exact retries include context, while stale, duplicate, contradictory, incomplete, invalid, or cross-workspace state fails closed. Never retain identity, actor ID, claim code, free text, screenshots, URLs, stable participant identifiers, patient data, or PHI.
 

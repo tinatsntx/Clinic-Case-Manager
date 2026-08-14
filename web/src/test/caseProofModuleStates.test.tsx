@@ -16,6 +16,7 @@ const disabledPosture: CaseProofRuntimePosture = {
     syntheticTrialWorkspaceEnabled: false,
     syntheticCaseSummariesEnabled: false,
     syntheticTrialReviewProgressEnabled: false,
+    syntheticTrialMissingInformationResolutionEnabled: false,
     syntheticTrialHandoffRehearsalEnabled: false,
     packetReadinessEnabled: false,
     productionEnabled: false

@@ -85,6 +85,7 @@ export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
     "POST /v1/caseproof/synthetic-trial-invitations/accept": 1,
     "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
     "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
+    "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId": 1,
     "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
     "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1,
     [SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION]: 1
@@ -93,7 +94,9 @@ export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
     "POST /synthetic-oidc/token",
     "POST /v1/caseproof/synthetic-trial-invitations/accept",
     ...Array(4).fill("PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress"),
-    ...Array(15).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
+    ...Array(3).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
+    "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId",
+    ...Array(12).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
     ...Array(6).fill("PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"),
     "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
     SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION
@@ -210,6 +213,8 @@ const ALLOWED_BROWSER_MUTATIONS = new Set([
 ]);
 const ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/review-progress\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN =
+  /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/missing-information-resolution\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/handoff-rehearsals\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 let activeWebOrigin = SYNTHETIC_STAGING_WEB_URL;
@@ -249,6 +254,7 @@ function isAllowedBrowserMutation(request) {
     (activeMode === "exact_local" && signature === "POST /synthetic-oidc/token") ||
     ALLOWED_BROWSER_MUTATIONS.has(signature) ||
     ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature) ||
+    ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN.test(signature) ||
     ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
   );
 }
@@ -740,6 +746,27 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
         new RegExp(`Step ${step} of ${REVIEW_CHECKPOINT_LABELS.length} \\| ${step} of 5 recorded`, "u")
       )
     );
+    if (packetLabel === "SYN-TRIAL-001" && step === 3) {
+      const resolution = guidedReview.getByRole("region", {
+        name: "Synthetic missing-information resolution",
+        exact: true
+      });
+      if ((await resolution.count()) === 1) {
+        stage.value = `${packetLabel} synthetic missing-information resolution`;
+        const recordResolution = resolution.getByRole("button", {
+          name: "Record synthetic resolution",
+          exact: true
+        });
+        await waitForEnabled(recordResolution);
+        await recordResolution.click();
+        await waitForVisible(
+          resolution.getByText("Synthetic resolution recorded. Continue packet review.", {
+            exact: true
+          })
+        );
+        await assertNoHorizontalOverflow(page, resolution);
+      }
+    }
     if (step < REVIEW_CHECKPOINT_LABELS.length) {
       stage.value = `${packetLabel} checkpoint ${step} advance`;
       await guidedReview.getByRole("button", { name: "Next step", exact: true }).click();
@@ -1332,6 +1359,10 @@ async function openCaseProof(page, stage) {
   const heading = page.getByRole("heading", { name: /^CaseProof(?: reference)?$/u });
   if (stage) stage.value = `${stagePrefix}: CaseProof navigation`;
   await navigation.click();
+  await page.waitForURL(
+    (url) => url.origin === activeWebOrigin && url.pathname === "/caseproof",
+    { timeout: ACTION_TIMEOUT_MS }
+  );
   if (stage) stage.value = `${stagePrefix}: CaseProof page heading`;
   try {
     await heading.waitFor({ state: "visible", timeout: 3_000 });
@@ -3539,7 +3570,13 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     stage.value = `participant completes ${packetLabel} review at 320px`;
     const packetReviewMutationStart = participantMutationRequests.length;
     await recordAllSelectedPacketCheckpoints(page, stage, packetLabel);
-    const packetReviewMutations = participantMutationRequests.slice(packetReviewMutationStart);
+    const packetMutations = participantMutationRequests.slice(packetReviewMutationStart);
+    const packetReviewMutations = packetMutations.filter((signature) =>
+      ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)
+    );
+    const packetResolutionMutations = packetMutations.filter((signature) =>
+      ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN.test(signature)
+    );
     assert.equal(
       packetReviewMutations.length,
       REVIEW_CHECKPOINT_LABELS.length,
@@ -3554,6 +3591,11 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
       new Set(packetReviewMutations).size,
       1,
       `${packetLabel} wrote checkpoints to more than one review-progress record.`
+    );
+    assert.equal(
+      packetResolutionMutations.length,
+      packetLabel === "SYN-TRIAL-001" ? 1 : 0,
+      `${packetLabel} issued an unexpected missing-information resolution mutation count.`
     );
     participantReviewMutationPathByPacket[packetLabel] = packetReviewMutations[0];
     await waitForVisible(reviewQueue.getByText(`${(index + 1) * 5} of 15 recorded`, { exact: true }));
@@ -3726,6 +3768,8 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   const participantMutationSequence = participantMutationRequests.map((signature) =>
     ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature)
       ? "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"
+      : ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN.test(signature)
+        ? "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId"
       : ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
         ? "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"
         : signature

@@ -35,6 +35,7 @@ const ONBOARDING_PATH = `${WORKSPACE_PATH}/onboarding-progress`;
 const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 const LAB_ROUTE_PATH = `${WORKSPACE_PATH}/lab-route`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
+const MISSING_INFORMATION_RESOLUTION_PATH = `${WORKSPACE_PATH}/missing-information-resolution`;
 const HANDOFF_REHEARSALS_PATH = `${WORKSPACE_PATH}/handoff-rehearsals`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
 const PARTICIPANT_REPORT_BACK_PATH = `${WORKSPACE_PATH}/participant-report-back`;
@@ -51,6 +52,7 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `DELETE ${WORKSPACE_PATH}`,
   `PUT ${ONBOARDING_PATH}`,
   `PUT ${REVIEW_PROGRESS_PATH}/:uuid`,
+  `PUT ${MISSING_INFORMATION_RESOLUTION_PATH}/:uuid`,
   `PUT ${HANDOFF_REHEARSALS_PATH}/:uuid`,
   `PUT ${REPORT_BACK_PATH}`,
   `PUT ${EVALUATION_RECEIPT_PATH}`,
@@ -436,6 +438,78 @@ async function authenticatedRequest(fetchImpl, plan, token, path, init = {}) {
       ...(init.headers ?? {})
     })
   });
+}
+
+async function saveParticipantPacketReview(
+  fetchImpl,
+  plan,
+  token,
+  workspaceId,
+  entry,
+  missingInformationPacket,
+  label
+) {
+  if (!missingInformationPacket) {
+    return authenticatedRequest(
+      fetchImpl,
+      plan,
+      token,
+      `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:0"` },
+        body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS })
+      }
+    );
+  }
+
+  const reviewedMissingInformation = await authenticatedRequest(
+    fetchImpl,
+    plan,
+    token,
+    `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
+    {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:0"` },
+      body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS.slice(0, 3) })
+    }
+  );
+  expectStatus(reviewedMissingInformation, 200, `${label} missing-information checkpoint save`);
+  requireCondition(
+    reviewedMissingInformation.json?.progress?.revision === 1,
+    `${label} missing-information checkpoint revision was not recorded.`
+  );
+
+  const resolution = await authenticatedRequest(
+    fetchImpl,
+    plan,
+    token,
+    `${MISSING_INFORMATION_RESOLUTION_PATH}/${entry.summaryId}`,
+    {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:1"` }
+    }
+  );
+  expectStatus(resolution, 201, `${label} synthetic missing-information resolution`);
+  requireCondition(
+    resolution.json?.resolution?.workspaceId === workspaceId &&
+      resolution.json?.resolution?.summaryId === entry.summaryId &&
+      resolution.json?.resolution?.resolutionState === "recorded" &&
+      resolution.json?.resolution?.sourceReviewRevision === 1,
+    `${label} synthetic missing-information resolution was not exact.`
+  );
+
+  return authenticatedRequest(
+    fetchImpl,
+    plan,
+    token,
+    `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
+    {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:1"` },
+      body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS })
+    }
+  );
 }
 
 function assertActor(result, role) {
@@ -1806,22 +1880,20 @@ export async function runSyntheticStagingSmoke(
         ),
       "Participant packet review did not begin as three independent empty records."
     );
-    for (const entry of review.json.progress) {
+    for (const [index, entry] of review.json.progress.entries()) {
       requireUuid(entry?.summaryId, "Participant packet review included a non-UUID summary identifier.");
-      const saved = await authenticatedRequest(
+      const saved = await saveParticipantPacketReview(
         fetchImpl,
         plan,
         participantOperatorToken,
-        `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
-        {
-          method: "PUT",
-          headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:0"` },
-          body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS })
-        }
+        workspaceId,
+        entry,
+        index === 0,
+        "Participant packet review"
       );
       expectStatus(saved, 200, "Participant packet review save");
       requireCondition(
-        saved.json?.progress?.revision === 1 &&
+        saved.json?.progress?.revision === (index === 0 ? 2 : 1) &&
           saved.json?.progress?.completedCheckpointIds?.join(",") === REVIEW_CHECKPOINTS.join(","),
         "Participant packet review did not persist the exact five checkpoints."
       );
@@ -2223,17 +2295,15 @@ export async function runSyntheticStagingSmoke(
         ),
       "Follow-up preparation did not reset all three participant review records."
     );
-    for (const entry of review.json.progress) {
-      const saved = await authenticatedRequest(
+    for (const [index, entry] of review.json.progress.entries()) {
+      const saved = await saveParticipantPacketReview(
         fetchImpl,
         plan,
         participantOperatorToken,
-        `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
-        {
-          method: "PUT",
-          headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:0"` },
-          body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS })
-        }
+        workspaceId,
+        entry,
+        index === 0,
+        "Follow-up participant review"
       );
       expectStatus(saved, 200, "Follow-up review save");
     }
@@ -2435,7 +2505,9 @@ export async function runSyntheticStagingSmoke(
     requireCondition(
       viewerReview.json?.workspaceId === workspaceId &&
         viewerReview.json?.progress?.every(
-          (entry) => entry.revision === 1 && entry.completedCheckpointIds?.length === 5
+          (entry, index) =>
+            entry.revision === (index === 0 ? 2 : 1) &&
+            entry.completedCheckpointIds?.length === 5
         ),
       "Participant viewer packet review did not preserve its own persisted progress."
     );

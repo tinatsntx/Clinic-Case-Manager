@@ -198,6 +198,37 @@ export type CaseProofSyntheticTrialReviewProgressLookupResult =
 export type CaseProofSyntheticTrialReviewProgressSaveResult =
   | { status: "saved"; progress: CaseProofSyntheticTrialReviewProgress }
   | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export interface CaseProofSyntheticTrialMissingInformationResolution {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  resolutionState: "recorded";
+  revision: 1;
+  sourceReviewRevision: number;
+}
+
+export type CaseProofSyntheticTrialMissingInformationResolutionLookupResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      resolution: CaseProofSyntheticTrialMissingInformationResolution | null;
+    }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialMissingInformationResolutionSaveResult =
+  | {
+      status: "saved" | "existing";
+      resolution: CaseProofSyntheticTrialMissingInformationResolution;
+    }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
   | { status: "stale" }
   | { status: "ambiguous" }
   | { status: "unavailable" };
@@ -507,6 +538,15 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedRevision: number
   ): Promise<CaseProofSyntheticTrialReviewProgressSaveResult>;
+  getMissingInformationResolutionForParticipantActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialMissingInformationResolutionLookupResult>;
+  saveMissingInformationResolutionForParticipantActor?(
+    actorId: string,
+    summaryId: string,
+    expectedWorkspaceId: string,
+    expectedReviewRevision: number
+  ): Promise<CaseProofSyntheticTrialMissingInformationResolutionSaveResult>;
   listHandoffRehearsalsForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialHandoffRehearsalLookupResult>;

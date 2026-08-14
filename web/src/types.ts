@@ -42,6 +42,7 @@ export interface CaseProofRuntimePosture {
     syntheticTrialWorkspaceEnabled: boolean;
     syntheticCaseSummariesEnabled: boolean;
     syntheticTrialReviewProgressEnabled: boolean;
+    syntheticTrialMissingInformationResolutionEnabled: boolean;
     syntheticTrialHandoffRehearsalEnabled: boolean;
     packetReadinessEnabled: boolean;
     productionEnabled: false;
@@ -270,6 +271,15 @@ export interface CaseProofSyntheticTrialReviewProgress {
   displayOrder: number;
   completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[];
   revision: number;
+}
+
+export interface CaseProofSyntheticTrialMissingInformationResolution {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: 1;
+  resolutionState: "recorded";
+  revision: 1;
+  sourceReviewRevision: number;
 }
 
 export const CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES = [

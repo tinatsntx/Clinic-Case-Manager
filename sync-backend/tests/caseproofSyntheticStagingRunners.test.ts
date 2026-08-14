@@ -89,6 +89,14 @@ const smokeReviewProgress = new Map<string, Array<{
   completedCheckpointIds: string[];
   revision: number;
 }>>();
+const smokeMissingInformationResolutions = new Map<string, {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: 1;
+  resolutionState: "recorded";
+  revision: 1;
+  sourceReviewRevision: number;
+}>();
 type SmokeHandoffRehearsalState = "not_started" | "rehearsal_prepared" | "rehearsal_recorded";
 type SmokeHandoffRehearsal = {
   workspaceId: string;
@@ -286,6 +294,18 @@ function hasExactSmokeReviewPrerequisite(role: SmokeRole) {
   );
 }
 
+function hasExactSmokeResolutionPrerequisite(role: SmokeRole) {
+  const resolution = smokeMissingInformationResolutions.get(role);
+  const firstProgress = smokeReviewProgress.get(role)?.[0];
+  return Boolean(
+    resolution &&
+      firstProgress &&
+      resolution.workspaceId === smokeWorkspaceIds[role] &&
+      resolution.summaryId === firstProgress.summaryId &&
+      resolution.sourceReviewRevision <= firstProgress.revision
+  );
+}
+
 function hasExactSmokeHandoffPrerequisite(role: SmokeRole) {
   const rehearsals = smokeHandoffRehearsals.get(role) ?? [];
   return rehearsals.length === 3 && rehearsals.every(
@@ -427,6 +447,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       smokeWorkspaceMembershipRoles.delete(identityRole);
       smokeOnboarding.delete(identityRole);
       smokeReviewProgress.delete(identityRole);
+      smokeMissingInformationResolutions.delete(identityRole);
       smokeHandoffRehearsals.delete(identityRole);
       smokeReportBack.delete(identityRole);
       smokeEvaluationReceipts.delete(identityRole);
@@ -437,6 +458,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         smokeWorkspaceMembershipRoles.delete("viewer");
         smokeOnboarding.delete("viewer");
         smokeReviewProgress.delete("viewer");
+        smokeMissingInformationResolutions.delete("viewer");
         smokeHandoffRehearsals.delete("viewer");
         smokeReportBack.delete("viewer");
         smokeEvaluationReceipts.delete("viewer");
@@ -661,6 +683,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     smokeObservations.delete(workspaceId);
     createSmokeOnboarding("viewer");
     createSmokeReviewProgress("viewer");
+    smokeMissingInformationResolutions.delete("viewer");
     createSmokeHandoffRehearsals("viewer");
     smokeReportBack.delete("viewer");
     smokeEvaluationReceipts.delete("viewer");
@@ -747,7 +770,12 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
       return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
     }
-    if (!hasExactSmokeReviewPrerequisite(identityRole) || !hasExactSmokeHandoffPrerequisite(identityRole)) {
+    if (
+      !hasExactSmokeReviewPrerequisite(identityRole) ||
+      (smokeWorkspaceMembershipRoles.get(identityRole) === "operator" &&
+        !hasExactSmokeResolutionPrerequisite(identityRole)) ||
+      !hasExactSmokeHandoffPrerequisite(identityRole)
+    ) {
       return Promise.resolve(json({ error: "report_back_prerequisite_required" }, { status: 409 }));
     }
     const reportBack = smokeReportBack.get(identityRole) ?? createSmokeReportBack(identityRole);
@@ -844,6 +872,47 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         "cache-control": "no-store, private",
         vary: "Authorization, X-Dev-User, X-Dev-Role"
       }
+    }));
+  }
+  if (url.pathname.startsWith("/v1/caseproof/synthetic-trial-workspace/missing-information-resolution")) {
+    if (init.method === "PUT" && role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (
+      !identityRole ||
+      !smokeWorkspaceRoles.has(identityRole) ||
+      smokeWorkspaceMembershipRoles.get(identityRole) !== "operator"
+    ) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const progress = smokeReviewProgress.get(identityRole) ?? createSmokeReviewProgress(identityRole);
+    const firstProgress = progress[0];
+    if (!firstProgress) {
+      return Promise.resolve(json({ error: "conflict" }, { status: 409 }));
+    }
+    if (init.method === "PUT") {
+      const requested = new Headers(init.headers).get("if-match");
+      if (
+        requested !== `"${firstProgress.workspaceId}:${firstProgress.summaryId}:${firstProgress.revision}"` ||
+        firstProgress.completedCheckpointIds.join(",") !== ["intake", "evidence", "missing"].join(",")
+      ) {
+        return Promise.resolve(json({ error: "prerequisite_required" }, { status: 409 }));
+      }
+      const existing = smokeMissingInformationResolutions.get(identityRole);
+      const resolution = existing ?? {
+        workspaceId: firstProgress.workspaceId,
+        summaryId: firstProgress.summaryId,
+        displayOrder: 1 as const,
+        resolutionState: "recorded" as const,
+        revision: 1 as const,
+        sourceReviewRevision: firstProgress.revision
+      };
+      smokeMissingInformationResolutions.set(identityRole, resolution);
+      return Promise.resolve(json({ resolution }, { status: existing ? 200 : 201 }));
+    }
+    return Promise.resolve(json({
+      workspaceId: smokeWorkspaceIds[identityRole],
+      resolution: smokeMissingInformationResolutions.get(identityRole) ?? null
     }));
   }
   if (url.pathname.startsWith("/v1/caseproof/synthetic-trial-workspace/review-progress")) {
@@ -1060,6 +1129,9 @@ describe("CaseProof synthetic staging runners", () => {
     );
     expect(SYNTHETIC_STAGING_HOSTED_MUTATIONS).toContain(
       "PUT /v1/caseproof/synthetic-trial-workspace/follow-up-retest"
+    );
+    expect(SYNTHETIC_STAGING_HOSTED_MUTATIONS).toContain(
+      "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:uuid"
     );
   });
 

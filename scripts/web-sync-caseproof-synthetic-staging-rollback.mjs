@@ -38,6 +38,7 @@ const REQUIRED_BACKUP_TABLES = [
   "caseproof_external_exchange_drafts",
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_trial_missing_information_resolutions",
   "caseproof_synthetic_trial_handoff_rehearsals",
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
@@ -68,6 +69,7 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofExternalExchangeDrafts",
   "caseProofOnboardingRows",
   "caseProofReviewProgressRows",
+  "caseProofMissingInformationResolutionRows",
   "caseProofHandoffRehearsalRows",
   "caseProofHandoffRehearsalEventRows",
   "caseProofValidHandoffRehearsalEventRows",
@@ -99,6 +101,7 @@ const REQUIRED_POPULATED_KEYS = [
 const REQUIRED_POST_REHEARSAL_RESET_COUNTS = Object.freeze({
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
+  caseProofMissingInformationResolutionRows: 0,
   caseProofHandoffRehearsalRows: 0,
   caseProofReportBackRows: 0,
   caseProofEvaluationReceiptRows: 0,
@@ -114,6 +117,7 @@ const SNAPSHOT_FINGERPRINT_KEYS = [
   "labDirectoryFingerprint",
   "onboardingFingerprint",
   "reviewProgressFingerprint",
+  "missingInformationResolutionFingerprint",
   "handoffRehearsalFingerprint",
   "handoffRehearsalEventFingerprint",
   "reportBackFingerprint",
@@ -247,7 +251,7 @@ SELECT '${RESTORED_HANDOFF_GUARD_MARKER}';
 ROLLBACK;`;
 
 const SNAPSHOT_SQL = `SELECT json_build_object(
-  'contractVersion', 7,
+  'contractVersion', 8,
   'cdlCases', (SELECT count(*) FROM cdl_cases),
   'auditEvents', (SELECT count(*) FROM audit_events),
   'caseProofAccounts', (SELECT count(*) FROM caseproof_accounts),
@@ -289,6 +293,7 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'caseProofExternalExchangeDrafts', (SELECT count(*) FROM caseproof_external_exchange_drafts),
   'caseProofOnboardingRows', (SELECT count(*) FROM caseproof_synthetic_trial_onboarding_progress),
   'caseProofReviewProgressRows', (SELECT count(*) FROM caseproof_synthetic_trial_review_progress),
+  'caseProofMissingInformationResolutionRows', (SELECT count(*) FROM caseproof_synthetic_trial_missing_information_resolutions),
   'caseProofHandoffRehearsalRows', (SELECT count(*) FROM caseproof_synthetic_trial_handoff_rehearsals),
   'caseProofHandoffRehearsalEventRows', (SELECT count(*) FROM caseproof_synthetic_trial_handoff_rehearsal_events),
   'caseProofValidHandoffRehearsalEventRows', (
@@ -338,6 +343,10 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'reviewProgressFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || schema_version::text || ':' || revision::text || ':' || intake_reviewed::text || ':' || evidence_reviewed::text || ':' || missing_information_reviewed::text || ':' || route_posture_reviewed::text || ':' || human_ownership_reviewed::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), ''))
     FROM caseproof_synthetic_trial_review_progress
+  ),
+  'missingInformationResolutionFingerprint', (
+    SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || schema_version::text || ':' || revision::text || ':' || resolution_state || ':' || source_review_revision::text || ':' || recorded_at::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), ''))
+    FROM caseproof_synthetic_trial_missing_information_resolutions
   ),
   'handoffRehearsalFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || summary_id::text || ':' || lab_directory_entry_id::text || ':' || schema_version::text || ':' || revision::text || ':' || state || ':' || follow_up_required::text, ',' ORDER BY workspace_id::text, user_id, summary_id::text), ''))
@@ -460,7 +469,7 @@ function parseSnapshot(stdout) {
   if (JSON.stringify(Object.keys(snapshot).sort()) !== JSON.stringify(SNAPSHOT_KEYS)) {
     throw new Error("Database snapshot contained unexpected evidence fields.");
   }
-  if (snapshot.contractVersion !== 7) {
+  if (snapshot.contractVersion !== 8) {
     throw new Error("Database snapshot contract version was invalid.");
   }
   for (const key of SNAPSHOT_COUNT_KEYS) {

@@ -31,6 +31,9 @@ import type {
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialLabRouteLookupResult,
   CaseProofSyntheticTrialLabRouteSummaryBinding,
+  CaseProofSyntheticTrialMissingInformationResolution,
+  CaseProofSyntheticTrialMissingInformationResolutionLookupResult,
+  CaseProofSyntheticTrialMissingInformationResolutionSaveResult,
   CaseProofSyntheticTrialInvitationAcceptResult,
   CaseProofSyntheticTrialInvitationCreateResult,
   CaseProofSyntheticTrialInvitationLookupResult,
@@ -89,6 +92,8 @@ const SYNTHETIC_LAB_DISPLAY_NAME = "Synthetic Review Lab";
 const INVITATION_TABLE = "caseproof_synthetic_trial_invitations";
 const HANDOFF_REHEARSAL_TABLE = "caseproof_synthetic_trial_handoff_rehearsals";
 const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
+const MISSING_INFORMATION_RESOLUTION_TABLE =
+  "caseproof_synthetic_trial_missing_information_resolutions";
 const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
 const EVALUATION_RECEIPT_TABLE = "caseproof_synthetic_trial_evaluation_receipts";
 const OBSERVATION_TABLE = "caseproof_synthetic_trial_observations";
@@ -167,6 +172,18 @@ const REVIEW_PROGRESS_COLUMNS = [
   "human_ownership_reviewed",
   "created_at",
   "updated_at"
+].join(", ");
+const MISSING_INFORMATION_RESOLUTION_COLUMNS = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "user_id",
+  "summary_id",
+  "schema_version",
+  "revision",
+  "resolution_state",
+  "source_review_revision",
+  "recorded_at"
 ].join(", ");
 const HANDOFF_REHEARSAL_COLUMNS = [
   "workspace_id",
@@ -319,6 +336,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       caseSummariesEnabled: boolean;
       handoffRehearsalEnabled?: boolean;
       reviewProgressEnabled?: boolean;
+      missingInformationResolutionEnabled?: boolean;
       syntheticLabRouteEnabled?: boolean;
       evaluationReceiptEnabled?: boolean;
       observationEnabled?: boolean;
@@ -326,7 +344,8 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }> = {
       caseSummariesEnabled: false,
       handoffRehearsalEnabled: false,
-      reviewProgressEnabled: false
+      reviewProgressEnabled: false,
+      missingInformationResolutionEnabled: false
     }
   ) {}
 
@@ -628,7 +647,10 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      if (this.options.observationEnabled) {
+      if (
+        this.options.observationEnabled ||
+        this.options.missingInformationResolutionEnabled
+      ) {
         await acquireActorWorkspaceLocksSequentially(
           transactionClient,
           actorId,
@@ -823,6 +845,30 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       );
       if (reviewProgressTablePresent === null) {
         return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      const resolutionTableRows = await transactionClient.query(
+        missingInformationResolutionTablePresenceSql()
+      );
+      const resolutionTablePresent = mapMissingInformationResolutionTablePresence(
+        resolutionTableRows.rows
+      );
+      if (resolutionTablePresent === null) {
+        return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      if (resolutionTablePresent) {
+        const removedResolutions = await transactionClient.query(
+          `DELETE FROM ${MISSING_INFORMATION_RESOLUTION_TABLE}
+           WHERE workspace_id = $1
+             AND account_kind = 'demo'
+             AND synthetic = TRUE
+           RETURNING user_id, summary_id`,
+          [ownerAccess.workspace.workspaceId]
+        );
+        if (!matchesWorkspaceScopedReviewRows(removedResolutions.rows, membershipSet.userIds)) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       if (reviewProgressTablePresent) {
@@ -1498,6 +1544,53 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       if (existingProgress.revision !== expectedRevision) {
         return rollbackTransaction(reviewProgressSaveResult("stale"));
       }
+      if (
+        this.options.missingInformationResolutionEnabled &&
+        lookup.workspace.membershipRole === "operator" &&
+        existingProgress.displayOrder === 1 &&
+        (canonicalCheckpointIds.includes("route") ||
+          canonicalCheckpointIds.includes("review"))
+      ) {
+        const summaries = mapCaseSummaryRows(
+          (await transactionClient.query(caseSummarySelectSql(), [lookup.workspace.workspaceId])).rows,
+          lookup.workspace.workspaceId
+        );
+        const missingSummary = summaries?.filter(
+          (summary) => summary.readinessStatus === "missing_information"
+        );
+        const summary = missingSummary?.[0];
+        if (
+          summaries === null ||
+          missingSummary?.length !== 1 ||
+          !summary ||
+          summary.summaryId !== summaryId
+        ) {
+          return rollbackTransaction(reviewProgressSaveResult("ambiguous"));
+        }
+        const resolution = mapMissingInformationResolutionRows(
+          (
+            await transactionClient.query(missingInformationResolutionSelectSql(), [
+              lookup.workspace.workspaceId,
+              actorId
+            ])
+          ).rows,
+          lookup.workspace.workspaceId,
+          actorId,
+          summary,
+          existingProgress.revision
+        );
+        if (resolution === undefined) {
+          return rollbackTransaction(reviewProgressSaveResult("ambiguous"));
+        }
+        if (
+          resolution === null ||
+          !CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.slice(0, 3).every(
+            (checkpointId, index) => canonicalCheckpointIds[index] === checkpointId
+          )
+        ) {
+          return rollbackTransaction(reviewProgressSaveResult("prerequisite_required"));
+        }
+      }
 
       const savedRows = expectedRevision === 0
         ? await transactionClient.query(
@@ -1533,6 +1626,138 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
           )
         : commitTransaction(reviewProgressSaveResult("saved", savedProgress));
     }, reviewProgressSaveResult("unavailable"));
+  }
+
+  async getMissingInformationResolutionForParticipantActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialMissingInformationResolutionLookupResult> {
+    if (!this.options.missingInformationResolutionEnabled) {
+      return missingInformationResolutionLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return missingInformationResolutionLookupResult("ambiguous");
+    }
+    if (!hasConnectionProvider(this.client)) {
+      return missingInformationResolutionLookupResult("unavailable");
+    }
+
+    return withRepeatableReadOnlyTransaction(
+      this.client,
+      async (transactionClient) => {
+        const scope = await loadParticipantMissingInformationResolutionScope(
+          transactionClient,
+          actorId,
+          false
+        );
+        if (scope.status !== "ready") {
+          return rollbackTransaction(missingInformationResolutionLookupResult(scope.status));
+        }
+        const resolution = mapMissingInformationResolutionRows(
+          (
+            await transactionClient.query(missingInformationResolutionSelectSql(), [
+              scope.workspaceId,
+              actorId
+            ])
+          ).rows,
+          scope.workspaceId,
+          actorId,
+          scope.summary,
+          scope.reviewProgress.revision
+        );
+        return resolution === undefined
+          ? rollbackTransaction(missingInformationResolutionLookupResult("ambiguous"))
+          : commitTransaction(
+              missingInformationResolutionLookupResult(
+                "ready",
+                scope.workspaceId,
+                resolution
+              )
+            );
+      },
+      missingInformationResolutionLookupResult("unavailable")
+    );
+  }
+
+  async saveMissingInformationResolutionForParticipantActor(
+    actorId: string,
+    summaryId: string,
+    expectedWorkspaceId: string,
+    expectedReviewRevision: number
+  ): Promise<CaseProofSyntheticTrialMissingInformationResolutionSaveResult> {
+    if (!this.options.missingInformationResolutionEnabled) {
+      return missingInformationResolutionSaveResult("not_found");
+    }
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(summaryId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isValidExpectedRevision(expectedReviewRevision) ||
+      expectedReviewRevision === 0
+    ) {
+      return missingInformationResolutionSaveResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await acquireActorWorkspaceLocks(transactionClient, actorId, expectedWorkspaceId);
+      const scope = await loadParticipantMissingInformationResolutionScope(
+        transactionClient,
+        actorId,
+        true
+      );
+      if (scope.status !== "ready") {
+        return rollbackTransaction(missingInformationResolutionSaveResult(scope.status));
+      }
+      if (scope.workspaceId !== expectedWorkspaceId || scope.summary.summaryId !== summaryId) {
+        return rollbackTransaction(missingInformationResolutionSaveResult("stale"));
+      }
+      if (scope.reviewProgress.revision !== expectedReviewRevision) {
+        return rollbackTransaction(missingInformationResolutionSaveResult("stale"));
+      }
+      if (!reviewProgressSupportsMissingInformationResolution(scope.reviewProgress)) {
+        return rollbackTransaction(
+          missingInformationResolutionSaveResult("prerequisite_required")
+        );
+      }
+
+      const existing = mapMissingInformationResolutionRows(
+        (
+          await transactionClient.query(missingInformationResolutionSelectSql(), [
+            scope.workspaceId,
+            actorId
+          ])
+        ).rows,
+        scope.workspaceId,
+        actorId,
+        scope.summary,
+        scope.reviewProgress.revision
+      );
+      if (existing === undefined) {
+        return rollbackTransaction(missingInformationResolutionSaveResult("ambiguous"));
+      }
+      if (existing !== null) {
+        return existing.sourceReviewRevision === expectedReviewRevision
+          ? commitTransaction(missingInformationResolutionSaveResult("existing", existing))
+          : rollbackTransaction(missingInformationResolutionSaveResult("stale"));
+      }
+
+      const saved = mapMissingInformationResolutionRows(
+        (
+          await transactionClient.query(missingInformationResolutionInsertSql(), [
+            scope.workspaceId,
+            actorId,
+            summaryId,
+            expectedReviewRevision
+          ])
+        ).rows,
+        scope.workspaceId,
+        actorId,
+        scope.summary,
+        scope.reviewProgress.revision
+      );
+      return saved === null || saved === undefined
+        ? rollbackTransaction(missingInformationResolutionSaveResult("ambiguous"))
+        : commitTransaction(missingInformationResolutionSaveResult("saved", saved));
+    }, missingInformationResolutionSaveResult("unavailable"));
   }
 
   async listHandoffRehearsalsForActor(
@@ -1748,6 +1973,38 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return reportBackLookupResult(lookup.status);
       }
 
+      if (
+        this.options.missingInformationResolutionEnabled &&
+        lookup.workspace.membershipRole === "operator"
+      ) {
+        const resolutionScope = await loadParticipantMissingInformationResolutionScope(
+          this.client,
+          actorId,
+          false
+        );
+        if (resolutionScope.status !== "ready") {
+          return reportBackLookupResult(resolutionScope.status);
+        }
+        const resolution = mapMissingInformationResolutionRows(
+          (
+            await this.client.query(missingInformationResolutionSelectSql(), [
+              resolutionScope.workspaceId,
+              actorId
+            ])
+          ).rows,
+          resolutionScope.workspaceId,
+          actorId,
+          resolutionScope.summary,
+          resolutionScope.reviewProgress.revision
+        );
+        if (resolution === undefined) {
+          return reportBackLookupResult("ambiguous");
+        }
+        if (resolution === null) {
+          return reportBackLookupResult("prerequisite_required");
+        }
+      }
+
       const prerequisites = mapReportBackPrerequisitesRows(
         (
           await this.client.query(
@@ -1890,12 +2147,45 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
           [ownerAccess.workspace.workspaceId, participantActorId]
         )
       ).rows;
-      const participantStage = mapParticipantStageRows(
+      let participantStage = mapParticipantStageRows(
         participantStageRows,
         Boolean(this.options.handoffRehearsalEnabled)
       );
       if (participantStage === null) {
         return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
+      }
+      if (
+        this.options.missingInformationResolutionEnabled &&
+        participantStage === "report_back"
+      ) {
+        const resolutionScope = await loadParticipantMissingInformationResolutionScope(
+          transactionClient,
+          participantActorId,
+          false
+        );
+        if (resolutionScope.status !== "ready") {
+          return rollbackTransaction(
+            participantReportBackLookupResult(resolutionScope.status)
+          );
+        }
+        const resolution = mapMissingInformationResolutionRows(
+          (
+            await transactionClient.query(missingInformationResolutionSelectSql(), [
+              resolutionScope.workspaceId,
+              participantActorId
+            ])
+          ).rows,
+          resolutionScope.workspaceId,
+          participantActorId,
+          resolutionScope.summary,
+          resolutionScope.reviewProgress.revision
+        );
+        if (resolution === undefined) {
+          return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
+        }
+        if (resolution === null) {
+          participantStage = "review";
+        }
       }
       const participantReportRows = (
         await transactionClient.query(participantReportBackSelectSql(
@@ -2063,6 +2353,38 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
       if (lookup.workspace.workspaceId !== expectedWorkspaceId) {
         return rollbackTransaction(reportBackSaveResult("stale"));
+      }
+
+      if (
+        this.options.missingInformationResolutionEnabled &&
+        lookup.workspace.membershipRole === "operator"
+      ) {
+        const resolutionScope = await loadParticipantMissingInformationResolutionScope(
+          transactionClient,
+          actorId,
+          true
+        );
+        if (resolutionScope.status !== "ready") {
+          return rollbackTransaction(reportBackSaveResult(resolutionScope.status));
+        }
+        const resolution = mapMissingInformationResolutionRows(
+          (
+            await transactionClient.query(missingInformationResolutionSelectSql(), [
+              resolutionScope.workspaceId,
+              actorId
+            ])
+          ).rows,
+          resolutionScope.workspaceId,
+          actorId,
+          resolutionScope.summary,
+          resolutionScope.reviewProgress.revision
+        );
+        if (resolution === undefined) {
+          return rollbackTransaction(reportBackSaveResult("ambiguous"));
+        }
+        if (resolution === null) {
+          return rollbackTransaction(reportBackSaveResult("prerequisite_required"));
+        }
       }
 
       const prerequisites = mapReportBackPrerequisitesRows(
@@ -2791,6 +3113,17 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
          RETURNING user_id`,
         [expectedWorkspaceId, participantActorId]
       );
+      const removedMissingInformationResolutions = this.options.missingInformationResolutionEnabled
+        ? await transactionClient.query(
+            `DELETE FROM ${MISSING_INFORMATION_RESOLUTION_TABLE}
+             WHERE workspace_id = $1
+               AND user_id = $2
+               AND account_kind = 'demo'
+               AND synthetic = TRUE
+             RETURNING user_id, summary_id`,
+            [expectedWorkspaceId, participantActorId]
+          )
+        : null;
       const removedReviewProgress = await transactionClient.query(
         `DELETE FROM ${REVIEW_PROGRESS_TABLE}
          WHERE workspace_id = $1
@@ -2814,6 +3147,12 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         !matchesWorkspaceScopedUserRows(removedReceipts.rows, participantIds) ||
         !matchesWorkspaceScopedUserRows(removedReportBack.rows, participantIds) ||
         !matchesWorkspaceScopedUserRows(removedOnboarding.rows, participantIds) ||
+        (removedMissingInformationResolutions !== null &&
+          (removedMissingInformationResolutions.rows.length !== 1 ||
+            !matchesWorkspaceScopedReviewRows(
+              removedMissingInformationResolutions.rows,
+              participantIds
+            ))) ||
         !matchesWorkspaceScopedReviewRows(removedReviewProgress.rows, participantIds) ||
         !matchesWorkspaceScopedHandoffRows(removedHandoffRehearsals.rows, participantIds)
       ) {
@@ -2835,6 +3174,99 @@ type HandoffRehearsalScopeResult =
       labDirectoryEntryId: string;
     }
   | { status: "not_found" | "ambiguous" | "unavailable" };
+
+type MissingInformationResolutionScopeResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      summary: CaseProofSyntheticTrialCaseSummary;
+      reviewProgress: CaseProofSyntheticTrialReviewProgress;
+    }
+  | { status: "not_found" | "ambiguous" };
+
+async function loadParticipantMissingInformationResolutionScope(
+  client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
+  actorId: string,
+  forUpdate: boolean
+): Promise<MissingInformationResolutionScopeResult> {
+  const candidates = await client.query(activeDemoWorkspaceCandidatesSql(forUpdate), [actorId]);
+  const access = actorWorkspaceAccessFromRows(candidates.rows, actorId, ["operator"], true);
+  if (access.kind === "none" || access.kind === "role_mismatch") {
+    return Object.freeze({ status: "not_found" });
+  }
+  if (access.kind !== "ready") {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const workspaceId = access.workspace.workspaceId;
+
+  const membershipSet = mapWorkspaceResetMembershipRows(
+    (await client.query(workspaceActiveSyntheticMembershipsSql(forUpdate), [workspaceId])).rows,
+    workspaceId
+  );
+  if (membershipSet === null) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const memberships = [...membershipSet.byId.values()];
+  const owners = memberships.filter((membership) => membership.role === "owner");
+  const operators = memberships.filter((membership) => membership.role === "operator");
+  if (
+    owners.length !== 1 ||
+    operators.length !== 1 ||
+    operators[0]?.userId !== actorId
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+
+  const invitationRows = (
+    await client.query(ownerInvitationSelectSql(forUpdate), [workspaceId])
+  ).rows;
+  const currentInvitation = mapOwnerInvitationRows(invitationRows, workspaceId);
+  if (
+    currentInvitation === null ||
+    currentInvitation === "ambiguous" ||
+    currentInvitation.status !== "accepted" ||
+    invitationRows[0]?.created_by_user_id !== owners[0]?.userId ||
+    invitationRows[0]?.accepted_by_user_id !== actorId
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+
+  const summaries = mapCaseSummaryRows(
+    (await client.query(caseSummarySelectSql(), [workspaceId])).rows,
+    workspaceId
+  );
+  if (summaries === null) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const missingSummaries = summaries.filter(
+    (summary) => summary.readinessStatus === "missing_information"
+  );
+  const summary = missingSummaries[0];
+  if (missingSummaries.length !== 1 || !summary) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+
+  const reviewProgress = mapSingleReviewProgressRows(
+    (
+      await client.query(reviewProgressSelectSql(), [workspaceId, actorId, summary.summaryId])
+    ).rows,
+    workspaceId,
+    actorId,
+    summary.summaryId
+  );
+  if (reviewProgress === null) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  return Object.freeze({ status: "ready", workspaceId, summary, reviewProgress });
+}
+
+function reviewProgressSupportsMissingInformationResolution(
+  progress: CaseProofSyntheticTrialReviewProgress
+): boolean {
+  return CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.slice(0, 3).every(
+    (checkpointId, index) => progress.completedCheckpointIds[index] === checkpointId
+  );
+}
 
 async function loadHandoffRehearsalScope(
   client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
@@ -3447,6 +3879,10 @@ function reviewProgressTablePresenceSql(): string {
   return `SELECT to_regclass('public.${REVIEW_PROGRESS_TABLE}') IS NOT NULL AS table_exists`;
 }
 
+function missingInformationResolutionTablePresenceSql(): string {
+  return `SELECT to_regclass('public.${MISSING_INFORMATION_RESOLUTION_TABLE}') IS NOT NULL AS table_exists`;
+}
+
 function invitationTablePresenceSql(): string {
   return `SELECT to_regclass('public.${INVITATION_TABLE}') IS NOT NULL AS table_exists`;
 }
@@ -3459,14 +3895,14 @@ function evaluationReceiptTablePresenceSql(): string {
   return `SELECT to_regclass('public.${EVALUATION_RECEIPT_TABLE}') IS NOT NULL AS table_exists`;
 }
 
-function ownerInvitationSelectSql(): string {
+function ownerInvitationSelectSql(forUpdate = false): string {
   return `SELECT ${INVITATION_COLUMNS}
           FROM caseproof_synthetic_trial_invitations
           WHERE workspace_id = $1
             AND account_kind = 'demo'
             AND synthetic = TRUE
             AND invitation_status <> 'revoked'
-          ORDER BY created_at DESC, id DESC`;
+          ORDER BY created_at DESC, id DESC${forUpdate ? " FOR UPDATE" : ""}`;
 }
 
 function invitationInsertSql(): string {
@@ -3562,7 +3998,7 @@ function invitationConflictByHashSql(): string {
           ORDER BY created_at DESC, id DESC`;
 }
 
-function workspaceActiveSyntheticMembershipsSql(): string {
+function workspaceActiveSyntheticMembershipsSql(forUpdate = false): string {
   return `SELECT id, user_id, role
           FROM caseproof_account_memberships
           WHERE account_id = $1
@@ -3570,7 +4006,7 @@ function workspaceActiveSyntheticMembershipsSql(): string {
             AND synthetic = TRUE
             AND status = 'active'
             AND deleted_at IS NULL
-          ORDER BY role ASC, id ASC`;
+          ORDER BY role ASC, id ASC${forUpdate ? " FOR UPDATE" : ""}`;
 }
 
 function reportBackPrerequisitesSql(handoffRehearsalEnabled: boolean): string {
@@ -3934,6 +4370,33 @@ function reviewProgressUpdateSql(): string {
           RETURNING ${REVIEW_PROGRESS_COLUMNS}`;
 }
 
+function missingInformationResolutionSelectSql(): string {
+  return `SELECT ${MISSING_INFORMATION_RESOLUTION_COLUMNS}
+          FROM ${MISSING_INFORMATION_RESOLUTION_TABLE}
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY summary_id ASC`;
+}
+
+function missingInformationResolutionInsertSql(): string {
+  return `INSERT INTO ${MISSING_INFORMATION_RESOLUTION_TABLE} (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            summary_id,
+            schema_version,
+            revision,
+            resolution_state,
+            source_review_revision,
+            recorded_at
+          ) VALUES ($1, 'demo', TRUE, $2, $3, 1, 1, 'recorded', $4, CURRENT_TIMESTAMP)
+          ON CONFLICT (workspace_id, user_id, summary_id) DO NOTHING
+          RETURNING ${MISSING_INFORMATION_RESOLUTION_COLUMNS}`;
+}
+
 function reviewProgressValues(
   workspaceId: string,
   actorId: string,
@@ -4198,6 +4661,46 @@ function mapSingleReviewProgressRows(
   return progress?.summaryId === summaryId ? progress : null;
 }
 
+function mapMissingInformationResolutionRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  summary: CaseProofSyntheticTrialCaseSummary,
+  currentReviewRevision: number
+): CaseProofSyntheticTrialMissingInformationResolution | null | undefined {
+  if (rows.length === 0) {
+    return null;
+  }
+  if (rows.length !== 1) {
+    return undefined;
+  }
+  const row = rows[0];
+  if (
+    summary.readinessStatus !== "missing_information" ||
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.user_id !== actorId ||
+    row.summary_id !== summary.summaryId ||
+    row.schema_version !== 1 ||
+    row.revision !== 1 ||
+    row.resolution_state !== "recorded" ||
+    typeof row.source_review_revision !== "number" ||
+    !Number.isSafeInteger(row.source_review_revision) ||
+    row.source_review_revision < 1 ||
+    row.source_review_revision > currentReviewRevision ||
+    !isTimestamp(row.recorded_at)
+  ) {
+    return undefined;
+  }
+  return missingInformationResolution(
+    workspaceId,
+    summary.summaryId,
+    summary.displayOrder,
+    row.source_review_revision
+  );
+}
+
 function mapReviewProgressTablePresence(rows: readonly QueryRow[]): boolean | null {
   if (rows.length !== 1 || typeof rows[0].table_exists !== "boolean") {
     return null;
@@ -4206,6 +4709,12 @@ function mapReviewProgressTablePresence(rows: readonly QueryRow[]): boolean | nu
 }
 
 function mapHandoffRehearsalTablePresence(rows: readonly QueryRow[]): boolean | null {
+  return mapReviewProgressTablePresence(rows);
+}
+
+function mapMissingInformationResolutionTablePresence(
+  rows: readonly QueryRow[]
+): boolean | null {
   return mapReviewProgressTablePresence(rows);
 }
 
@@ -5585,6 +6094,22 @@ function reviewProgress(
   });
 }
 
+function missingInformationResolution(
+  workspaceId: string,
+  summaryId: string,
+  displayOrder: number,
+  sourceReviewRevision: number
+): CaseProofSyntheticTrialMissingInformationResolution {
+  return Object.freeze({
+    workspaceId,
+    summaryId,
+    displayOrder,
+    resolutionState: "recorded",
+    revision: 1,
+    sourceReviewRevision
+  });
+}
+
 function canonicalPersistedHandoffRehearsalState(
   value: unknown
 ): Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started"> | null {
@@ -6488,6 +7013,47 @@ function reviewProgressSaveResult(
         )
       })
     : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
+}
+
+function missingInformationResolutionLookupResult(
+  status: CaseProofSyntheticTrialMissingInformationResolutionLookupResult["status"],
+  workspaceId?: string,
+  resolution?: CaseProofSyntheticTrialMissingInformationResolution | null
+): CaseProofSyntheticTrialMissingInformationResolutionLookupResult {
+  return status === "ready" && workspaceId !== undefined && resolution !== undefined
+    ? Object.freeze({
+        status,
+        workspaceId,
+        resolution:
+          resolution === null
+            ? null
+            : missingInformationResolution(
+                resolution.workspaceId,
+                resolution.summaryId,
+                resolution.displayOrder,
+                resolution.sourceReviewRevision
+              )
+      })
+    : Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function missingInformationResolutionSaveResult(
+  status: CaseProofSyntheticTrialMissingInformationResolutionSaveResult["status"],
+  resolution?: CaseProofSyntheticTrialMissingInformationResolution
+): CaseProofSyntheticTrialMissingInformationResolutionSaveResult {
+  return (status === "saved" || status === "existing") && resolution !== undefined
+    ? Object.freeze({
+        status,
+        resolution: missingInformationResolution(
+          resolution.workspaceId,
+          resolution.summaryId,
+          resolution.displayOrder,
+          resolution.sourceReviewRevision
+        )
+      })
+    : Object.freeze({
+        status: status === "saved" || status === "existing" ? "ambiguous" : status
+      });
 }
 
 function handoffRehearsalLookupResult(

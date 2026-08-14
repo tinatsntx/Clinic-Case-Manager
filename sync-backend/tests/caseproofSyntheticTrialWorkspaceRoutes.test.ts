@@ -17,6 +17,7 @@ const onboardingProgressEndpoint = `${endpoint}/onboarding-progress`;
 const caseSummariesEndpoint = `${endpoint}/case-summaries`;
 const labRouteEndpoint = `${endpoint}/lab-route`;
 const reviewProgressEndpoint = `${endpoint}/review-progress`;
+const missingInformationResolutionEndpoint = `${endpoint}/missing-information-resolution`;
 const handoffRehearsalsEndpoint = `${endpoint}/handoff-rehearsals`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const participantReportBackEndpoint = `${endpoint}/participant-report-back`;
@@ -117,6 +118,15 @@ const reviewProgressRecords = () => [
   reviewProgressRecord(2),
   reviewProgressRecord(3)
 ];
+const missingInformationResolutionRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  summaryId: caseSummaryRecord(1).summaryId,
+  displayOrder: 1,
+  resolutionState: "recorded" as const,
+  revision: 1 as const,
+  sourceReviewRevision: 3,
+  ...extra
+});
 const handoffRehearsalRecord = (displayOrder: number, extra: Record<string, unknown> = {}) => ({
   workspaceId,
   summaryId: caseSummaryRecord(displayOrder).summaryId,
@@ -323,6 +333,23 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   reviewProgressSaveResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["saveReviewProgressForActor"]>
   > = { status: "saved", progress: reviewProgressRecord(1, { revision: 3 }) as never };
+  missingInformationResolutionLookupResult: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["getMissingInformationResolutionForParticipantActor"]
+      >
+    >
+  > = { status: "ready", workspaceId, resolution: null };
+  missingInformationResolutionSaveResult: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["saveMissingInformationResolutionForParticipantActor"]
+      >
+    >
+  > = {
+    status: "saved",
+    resolution: missingInformationResolutionRecord()
+  };
   handoffRehearsalLookupResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["listHandoffRehearsalsForActor"]>
   > = { status: "ready", workspaceId, rehearsals: handoffRehearsalRecords() as never };
@@ -484,6 +511,27 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     return this.reviewProgressSaveResult;
   }
 
+  async getMissingInformationResolutionForParticipantActor(actorId: string) {
+    this.calls.push({ method: "get-missing-information-resolution", actorId });
+    return this.missingInformationResolutionLookupResult;
+  }
+
+  async saveMissingInformationResolutionForParticipantActor(
+    actorId: string,
+    summaryId: string,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({
+      method: "save-missing-information-resolution",
+      actorId,
+      summaryId,
+      expectedWorkspaceId,
+      expectedRevision
+    });
+    return this.missingInformationResolutionSaveResult;
+  }
+
   async listHandoffRehearsalsForActor(actorId: string) {
     this.calls.push({ method: "list-handoff-rehearsals", actorId });
     return this.handoffRehearsalLookupResult;
@@ -603,6 +651,7 @@ const baseConfig = (): AppConfig & {
   caseProofSyntheticTrialWorkspaceEnabled: true,
   caseProofSyntheticCaseSummariesEnabled: true,
   caseProofSyntheticTrialReviewProgressEnabled: true,
+  caseProofSyntheticTrialMissingInformationResolutionEnabled: true,
   caseProofSyntheticTrialHandoffRehearsalEnabled: true,
   caseProofLabDirectoryEnabled: true
 });
@@ -2767,6 +2816,135 @@ describe("CaseProof synthetic trial workspace routes", () => {
     });
     expect(stale.statusCode).toBe(412);
     expect(stale.json()).toEqual({ error: "precondition_failed" });
+  });
+
+  it("reads only the participant synthetic resolution projection", async () => {
+    const emptyStore = new FakeStore();
+    const emptyApp = buildRouteApp(emptyStore);
+    apps.push(emptyApp);
+    const empty = await emptyApp.inject({
+      method: "GET",
+      url: missingInformationResolutionEndpoint,
+      headers: authHeaders("operator")
+    });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual({ workspaceId, resolution: null });
+
+    const recordedStore = new FakeStore();
+    recordedStore.missingInformationResolutionLookupResult = {
+      status: "ready",
+      workspaceId,
+      resolution: missingInformationResolutionRecord({ actorId: "hidden", note: "hidden" }) as never
+    };
+    const recordedApp = buildRouteApp(recordedStore);
+    apps.push(recordedApp);
+    const recorded = await recordedApp.inject({
+      method: "GET",
+      url: missingInformationResolutionEndpoint,
+      headers: authHeaders("operator")
+    });
+    expect(recorded.statusCode).toBe(200);
+    expect(recorded.json()).toEqual({
+      workspaceId,
+      resolution: missingInformationResolutionRecord()
+    });
+    expect(recorded.headers["cache-control"]).toBe("no-store, private");
+    expect(JSON.stringify(recorded.json())).not.toMatch(/actor|note|claim|patient|free.?text/iu);
+  });
+
+  it("records the participant synthetic resolution with a bodyless ETag request", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+
+    const response = await app.inject({
+      method: "PUT",
+      url: `${missingInformationResolutionEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${workspaceId}:${summaryId}:3"`,
+        "x-caseproof-actor-id": "spoofed"
+      }
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({ resolution: missingInformationResolutionRecord() });
+    expect(store.calls).toEqual([
+      {
+        method: "save-missing-information-resolution",
+        actorId,
+        summaryId,
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 3
+      }
+    ]);
+  });
+
+  it("fails synthetic resolution closed for disabled, viewer, body, ETag, and store conflicts", async () => {
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+    const disabledStore = new FakeStore();
+    const disabledApp = buildRouteApp(disabledStore, {
+      caseProofSyntheticTrialMissingInformationResolutionEnabled: false,
+      devAuthEnabled: false
+    });
+    apps.push(disabledApp);
+    const disabled = await disabledApp.inject({
+      method: "GET",
+      url: missingInformationResolutionEndpoint
+    });
+    expect(disabled.statusCode).toBe(404);
+    expect(disabledStore.calls).toEqual([]);
+
+    for (const [role, ifMatch, payload, expectedCode] of [
+      ["viewer", `"${workspaceId}:${summaryId}:3"`, undefined, 403],
+      ["operator", undefined, undefined, 428],
+      ["operator", `"${workspaceId}:${caseSummaryRecord(2).summaryId}:3"`, undefined, 400],
+      ["operator", `"${workspaceId}:${summaryId}:3"`, "{}", 400]
+    ] as const) {
+      const store = new FakeStore();
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: `${missingInformationResolutionEndpoint}/${summaryId}`,
+        headers: {
+          ...authHeaders(role),
+          ...(ifMatch ? { "if-match": ifMatch } : {}),
+          ...(payload ? { "content-type": "application/json" } : {})
+        },
+        ...(payload ? { payload } : {})
+      });
+      expect(response.statusCode).toBe(expectedCode);
+      expect(store.calls).toEqual([]);
+    }
+
+    for (const [result, expectedCode, expectedBody] of [
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [{ status: "prerequisite_required" }, 409, { error: "prerequisite_required" }],
+      [{ status: "stale" }, 412, { error: "precondition_failed" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [
+        { status: "unavailable" },
+        503,
+        { error: "synthetic_trial_missing_information_resolution_store_unavailable" }
+      ]
+    ] as const) {
+      const store = new FakeStore();
+      store.missingInformationResolutionSaveResult = result as never;
+      const app = buildRouteApp(store);
+      apps.push(app);
+      const response = await app.inject({
+        method: "PUT",
+        url: `${missingInformationResolutionEndpoint}/${summaryId}`,
+        headers: {
+          ...authHeaders("operator"),
+          "if-match": `"${workspaceId}:${summaryId}:3"`
+        }
+      });
+      expect(response.statusCode).toBe(expectedCode);
+      expect(response.json()).toEqual(expectedBody);
+    }
   });
 
   it("reads exactly three minimized handoff rehearsals and saves one exact transition", async () => {

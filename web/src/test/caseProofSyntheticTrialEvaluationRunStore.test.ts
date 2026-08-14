@@ -61,6 +61,7 @@ const safeSyntheticRuntime: CaseProofRuntimePosture = {
     syntheticTrialWorkspaceEnabled: true,
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
+    syntheticTrialMissingInformationResolutionEnabled: true,
     syntheticTrialHandoffRehearsalEnabled: true,
     packetReadinessEnabled: false,
     productionEnabled: false

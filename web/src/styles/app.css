@@ -3005,6 +3005,42 @@ label {
   overflow-wrap: anywhere;
 }
 
+.caseproof-missing-information-resolution {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-missing-information-resolution > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.caseproof-missing-information-resolution h4,
+.caseproof-missing-information-resolution p {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.caseproof-missing-information-resolution h4 {
+  font-size: 0.92rem;
+}
+
+.caseproof-missing-information-resolution p,
+.caseproof-missing-information-resolution small {
+  color: var(--ccm-secondary-text);
+  overflow-wrap: anywhere;
+}
+
+.caseproof-missing-information-resolution small {
+  grid-column: 1 / -1;
+}
+
 .caseproof-internal-observation {
   min-width: 0;
   display: grid;
@@ -5660,6 +5696,14 @@ textarea {
   .caseproof-invite-simulation-actions,
   .caseproof-guided-review-card-heading {
     display: grid;
+  }
+
+  .caseproof-missing-information-resolution {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .caseproof-missing-information-resolution .primary-button {
+    width: 100%;
   }
 
   .caseproof-demo-entry-join-form {

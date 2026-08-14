@@ -20,6 +20,7 @@ import type {
   CaseProofSyntheticTrialEvaluationReceipt,
   CaseProofSyntheticTrialFollowUpRetest,
   CaseProofSyntheticTrialLabRoute,
+  CaseProofSyntheticTrialMissingInformationResolution,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
   CaseProofSyntheticTrialObservation,
@@ -160,6 +161,14 @@ export interface ApiClient {
     completedCheckpointIds: readonly CaseProofSyntheticTrialReviewCheckpointId[],
     expectedProgress: CaseProofSyntheticTrialReviewProgress
   ): Promise<CaseProofSyntheticTrialReviewProgress>;
+  getCaseProofSyntheticTrialMissingInformationResolution?(): Promise<{
+    available: boolean;
+    workspaceId: string | null;
+    resolution: CaseProofSyntheticTrialMissingInformationResolution | null;
+  }>;
+  saveCaseProofSyntheticTrialMissingInformationResolution?(
+    expectedProgress: CaseProofSyntheticTrialReviewProgress
+  ): Promise<CaseProofSyntheticTrialMissingInformationResolution>;
   getCaseProofSyntheticTrialHandoffRehearsals?(): Promise<{
     available: boolean;
     workspaceId: string | null;
@@ -355,6 +364,8 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
     typeof (gates as Record<string, unknown>).syntheticTrialWorkspaceEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticCaseSummariesEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialReviewProgressEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>)
+      .syntheticTrialMissingInformationResolutionEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialHandoffRehearsalEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).packetReadinessEnabled !== "boolean" ||
     (gates as Record<string, unknown>).productionEnabled !== false ||
@@ -387,6 +398,8 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
       syntheticTrialWorkspaceEnabled: typedGates.syntheticTrialWorkspaceEnabled,
       syntheticCaseSummariesEnabled: typedGates.syntheticCaseSummariesEnabled,
       syntheticTrialReviewProgressEnabled: typedGates.syntheticTrialReviewProgressEnabled,
+      syntheticTrialMissingInformationResolutionEnabled:
+        typedGates.syntheticTrialMissingInformationResolutionEnabled,
       syntheticTrialHandoffRehearsalEnabled: typedGates.syntheticTrialHandoffRehearsalEnabled,
       packetReadinessEnabled: typedGates.packetReadinessEnabled,
       productionEnabled: false
@@ -1182,6 +1195,42 @@ function parseCaseProofSyntheticTrialReviewProgress(
       (checkpointId) => completed.has(checkpointId)
     ),
     revision: source.revision
+  };
+}
+
+function parseCaseProofSyntheticTrialMissingInformationResolution(
+  value: unknown
+): CaseProofSyntheticTrialMissingInformationResolution {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial missing-information resolution response");
+  }
+  const source = value as Record<string, unknown>;
+  if (
+    Object.keys(source).length !== 6 ||
+    typeof source.workspaceId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+      source.workspaceId
+    ) ||
+    typeof source.summaryId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+      source.summaryId
+    ) ||
+    source.displayOrder !== 1 ||
+    source.resolutionState !== "recorded" ||
+    source.revision !== 1 ||
+    typeof source.sourceReviewRevision !== "number" ||
+    !Number.isSafeInteger(source.sourceReviewRevision) ||
+    source.sourceReviewRevision < 1
+  ) {
+    throw new Error("Malformed synthetic trial missing-information resolution response");
+  }
+  return {
+    workspaceId: source.workspaceId,
+    summaryId: source.summaryId,
+    displayOrder: 1,
+    resolutionState: "recorded",
+    revision: 1,
+    sourceReviewRevision: source.sourceReviewRevision
   };
 }
 
@@ -2255,6 +2304,81 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         saved.revision !== expected.revision + 1
       ) {
         throw new Error("Malformed synthetic trial review progress response");
+      }
+      return saved;
+    },
+    getCaseProofSyntheticTrialMissingInformationResolution: async () => {
+      try {
+        const response = await request<unknown>(
+          "/v1/caseproof/synthetic-trial-workspace/missing-information-resolution"
+        );
+        if (typeof response !== "object" || response === null || Array.isArray(response)) {
+          throw new Error("Malformed synthetic trial missing-information resolution response");
+        }
+        const source = response as Record<string, unknown>;
+        if (
+          Object.keys(source).length !== 2 ||
+          typeof source.workspaceId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+            source.workspaceId
+          ) ||
+          !Object.prototype.hasOwnProperty.call(source, "resolution")
+        ) {
+          throw new Error("Malformed synthetic trial missing-information resolution response");
+        }
+        const resolution =
+          source.resolution === null
+            ? null
+            : parseCaseProofSyntheticTrialMissingInformationResolution(source.resolution);
+        if (resolution !== null && resolution.workspaceId !== source.workspaceId) {
+          throw new Error("Malformed synthetic trial missing-information resolution response");
+        }
+        return { available: true, workspaceId: source.workspaceId, resolution };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspaceId: null, resolution: null };
+        }
+        throw error;
+      }
+    },
+    saveCaseProofSyntheticTrialMissingInformationResolution: async (expectedProgress) => {
+      const expected = parseCaseProofSyntheticTrialReviewProgress(expectedProgress);
+      if (
+        expected.displayOrder !== 1 ||
+        expected.revision < 1 ||
+        !CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.slice(0, 3).every(
+          (checkpointId, index) => expected.completedCheckpointIds[index] === checkpointId
+        )
+      ) {
+        throw new Error("Invalid synthetic trial missing-information resolution request");
+      }
+      const response = await request<unknown>(
+        `/v1/caseproof/synthetic-trial-workspace/missing-information-resolution/${encodeURIComponent(expected.summaryId)}`,
+        {
+          method: "PUT",
+          headers: {
+            "If-Match": `"${expected.workspaceId}:${expected.summaryId}:${expected.revision}"`
+          }
+        }
+      );
+      if (
+        typeof response !== "object" ||
+        response === null ||
+        Array.isArray(response) ||
+        Object.keys(response).length !== 1 ||
+        !Object.prototype.hasOwnProperty.call(response, "resolution")
+      ) {
+        throw new Error("Malformed synthetic trial missing-information resolution response");
+      }
+      const saved = parseCaseProofSyntheticTrialMissingInformationResolution(
+        (response as Record<string, unknown>).resolution
+      );
+      if (
+        saved.workspaceId !== expected.workspaceId ||
+        saved.summaryId !== expected.summaryId ||
+        saved.sourceReviewRevision !== expected.revision
+      ) {
+        throw new Error("Malformed synthetic trial missing-information resolution response");
       }
       return saved;
     },

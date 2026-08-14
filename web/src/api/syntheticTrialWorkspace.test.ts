@@ -9,6 +9,7 @@ const invitationPath = `${path}/invitation`;
 const acceptInvitationPath = "http://test.local/v1/caseproof/synthetic-trial-invitations/accept";
 const caseSummariesPath = `${path}/case-summaries`;
 const reviewProgressPath = `${path}/review-progress`;
+const missingInformationResolutionPath = `${path}/missing-information-resolution`;
 const handoffRehearsalsPath = `${path}/handoff-rehearsals`;
 const reportBackPath = `${path}/report-back`;
 const participantReportBackPath = `${path}/participant-report-back`;
@@ -105,6 +106,15 @@ const reviewProgress = caseSummaries.map((summary, index) => ({
     index === 0 ? (["intake", "evidence"] as const) : ([] as const),
   revision: index === 0 ? 2 : 0
 }));
+
+const missingInformationResolution = {
+  workspaceId: workspace.workspaceId,
+  summaryId: caseSummaries[0].summaryId,
+  displayOrder: 1,
+  resolutionState: "recorded",
+  revision: 1,
+  sourceReviewRevision: 3
+} as const;
 
 const handoffRehearsals = caseSummaries.map((summary, index) => ({
   workspaceId: workspace.workspaceId,
@@ -1309,6 +1319,121 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
         reviewProgress[0]
       )
     ).rejects.toThrow("Invalid synthetic trial review progress request");
+  });
+
+  it("gets an exact participant resolution, preserves null, and returns unavailable for 404", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, {
+          workspaceId: workspace.workspaceId,
+          resolution: missingInformationResolution
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, { workspaceId: workspace.workspaceId, resolution: null })
+      )
+      .mockResolvedValueOnce(response(404, { error: "not_found" }));
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialMissingInformationResolution!()
+    ).resolves.toEqual({
+      available: true,
+      workspaceId: workspace.workspaceId,
+      resolution: missingInformationResolution
+    });
+    await expect(
+      makeClient().getCaseProofSyntheticTrialMissingInformationResolution!()
+    ).resolves.toEqual({
+      available: true,
+      workspaceId: workspace.workspaceId,
+      resolution: null
+    });
+    await expect(
+      makeClient().getCaseProofSyntheticTrialMissingInformationResolution!()
+    ).resolves.toEqual({ available: false, workspaceId: null, resolution: null });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      missingInformationResolutionPath,
+      expect.objectContaining({ credentials: "omit" })
+    );
+  });
+
+  it("records a resolution bodylessly with the exact review ETag", async () => {
+    const expected = {
+      ...reviewProgress[0],
+      completedCheckpointIds: ["intake", "evidence", "missing"] as const,
+      revision: 3
+    };
+    fetchMock.mockResolvedValueOnce(
+      response(201, { resolution: missingInformationResolution })
+    );
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialMissingInformationResolution!(expected)
+    ).resolves.toEqual(missingInformationResolution);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${missingInformationResolutionPath}/${expected.summaryId}`,
+      expect.objectContaining({ method: "PUT" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect(request.body).toBeUndefined();
+    expect((request.headers as Headers).get("If-Match")).toBe(
+      `"${workspace.workspaceId}:${expected.summaryId}:3"`
+    );
+  });
+
+  it("rejects malformed, expanded, cross-workspace, and premature resolution contracts", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, {
+          workspaceId: workspace.workspaceId,
+          resolution: { ...missingInformationResolution, note: "not allowed" }
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          workspaceId: workspace.workspaceId,
+          resolution: {
+            ...missingInformationResolution,
+            workspaceId: "22222222-2222-4222-8222-222222222222"
+          }
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          resolution: missingInformationResolution,
+          actorId: "hidden"
+        })
+      );
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialMissingInformationResolution!()
+    ).rejects.toThrow("Malformed synthetic trial missing-information resolution response");
+    await expect(
+      makeClient().getCaseProofSyntheticTrialMissingInformationResolution!()
+    ).rejects.toThrow("Malformed synthetic trial missing-information resolution response");
+
+    const expected = {
+      ...reviewProgress[0],
+      completedCheckpointIds: ["intake", "evidence", "missing"] as const,
+      revision: 3
+    };
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialMissingInformationResolution!(expected)
+    ).rejects.toThrow("Malformed synthetic trial missing-information resolution response");
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialMissingInformationResolution!({
+        ...expected,
+        completedCheckpointIds: ["intake", "evidence"],
+        revision: 2
+      })
+    ).rejects.toThrow("Invalid synthetic trial missing-information resolution request");
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialMissingInformationResolution!({
+        ...expected,
+        revision: 0
+      })
+    ).rejects.toThrow("Invalid synthetic trial missing-information resolution request");
   });
 
   it("gets exact actor-scoped handoff rehearsals and returns unavailable for 404", async () => {

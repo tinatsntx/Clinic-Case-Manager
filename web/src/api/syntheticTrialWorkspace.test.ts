@@ -14,6 +14,7 @@ const reportBackPath = `${path}/report-back`;
 const participantReportBackPath = `${path}/participant-report-back`;
 const evaluationReceiptPath = `${path}/evaluation-receipt`;
 const observationPath = `${path}/internal-observation`;
+const followUpRetestPath = `${path}/follow-up-retest`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -183,6 +184,23 @@ const observation = {
     syntheticDataOnly: true
   },
   recordedAt: "2026-07-15T12:05:00.000Z",
+  observationScope: "facilitated_internal_synthetic",
+  independentHumanIdentity: "not_proven",
+  outsideLabValidation: "not_claimed",
+  approval: "not_granted",
+  production: "closed",
+  phi: "excluded"
+} as const;
+const followUpRetest = {
+  workspaceId: workspace.workspaceId,
+  contractVersion: 1,
+  retestVersion: 1,
+  status: "prepared",
+  sourceReportBackRevision: answeredReportBack.revision,
+  focusCategories: ["trial_entry", "readout_next_action"],
+  preparedAt: "2026-07-15T12:10:00.000Z",
+  attempt: 2,
+  attemptLimit: 2,
   observationScope: "facilitated_internal_synthetic",
   independentHumanIdentity: "not_proven",
   outsideLabValidation: "not_claimed",
@@ -1060,6 +1078,88 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     await expect(
       makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
     ).rejects.toThrow("Malformed synthetic trial participant report-back response");
+  });
+
+  it("gets and prepares one strict bodyless follow-up retest", async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { followUpRetest }))
+      .mockResolvedValueOnce(response(201, { followUpRetest }));
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialFollowUpRetest!()
+    ).resolves.toEqual({ available: true, followUpRetest });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, followUpRetestPath, expect.any(Object));
+
+    await expect(
+      makeClient().prepareCaseProofSyntheticTrialFollowUpRetest!(answeredReportBack)
+    ).resolves.toEqual(followUpRetest);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      followUpRetestPath,
+      expect.objectContaining({ method: "PUT" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect((request.headers as Headers).get("If-Match")).toBe(
+      '"11111111-1111-4111-8111-111111111111:2"'
+    );
+    expect(request.body).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce(response(404, { error: "not_found" }));
+    await expect(
+      makeClient().getCaseProofSyntheticTrialFollowUpRetest!()
+    ).resolves.toEqual({ available: false, followUpRetest: null });
+  });
+
+  it("rejects expanded, contradictory, or cross-workspace follow-up retests", async () => {
+    const malformed = [
+      { ...followUpRetest, actorId: "hidden" },
+      { ...followUpRetest, claimCode: "hidden" },
+      { ...followUpRetest, note: "hidden" },
+      { ...followUpRetest, focusCategories: [] },
+      { ...followUpRetest, focusCategories: ["trial_entry", "trial_entry"] },
+      { ...followUpRetest, attempt: 3 },
+      { ...followUpRetest, production: "open" }
+    ];
+    for (const value of malformed) {
+      fetchMock.mockResolvedValueOnce(response(200, { followUpRetest: value }));
+    }
+    for (let attempt = 0; attempt < malformed.length; attempt += 1) {
+      await expect(
+        makeClient().getCaseProofSyntheticTrialFollowUpRetest!()
+      ).rejects.toThrow("Malformed synthetic trial follow-up retest response");
+    }
+
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, {
+          followUpRetest: {
+            ...followUpRetest,
+            workspaceId: "22222222-2222-4222-8222-222222222222"
+          }
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          followUpRetest: { ...followUpRetest, sourceReportBackRevision: 3 }
+        })
+      );
+    await expect(
+      makeClient().prepareCaseProofSyntheticTrialFollowUpRetest!(answeredReportBack)
+    ).rejects.toThrow("Malformed synthetic trial follow-up retest response");
+    await expect(
+      makeClient().prepareCaseProofSyntheticTrialFollowUpRetest!(answeredReportBack)
+    ).rejects.toThrow("Malformed synthetic trial follow-up retest response");
+    await expect(
+      makeClient().prepareCaseProofSyntheticTrialFollowUpRetest!({
+        workspaceId: workspace.workspaceId,
+        workflowClarity: "unanswered",
+        packetEvidenceClarity: "unanswered",
+        missingInformationClarity: "unanswered",
+        routeOwnerClarity: "unanswered",
+        trialReadoutClarity: "unanswered",
+        revision: 0
+      })
+    ).rejects.toThrow("Invalid synthetic trial follow-up retest request");
   });
 
   it("gets exact actor-scoped packet review progress and returns unavailable for 404", async () => {

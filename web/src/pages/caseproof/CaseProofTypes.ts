@@ -43,6 +43,8 @@ export type CaseProofTrialWorkspaceClient = Pick<
       | "saveCaseProofSyntheticTrialReportBack"
       | "saveCaseProofSyntheticTrialEvaluationReceipt"
       | "saveCaseProofSyntheticTrialObservation"
+      | "getCaseProofSyntheticTrialFollowUpRetest"
+      | "prepareCaseProofSyntheticTrialFollowUpRetest"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
       | "getCaseProofSyntheticTrialHandoffRehearsals"

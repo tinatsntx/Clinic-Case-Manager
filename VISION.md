@@ -1,16 +1,16 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-08-13
+Updated: 2026-08-14
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Owner-Recorded Internal Synthetic Observation
+### Current Milestone: Bounded Internal Synthetic Follow-Up Retest
 
-The current milestone is the owner-only Internal Synthetic Observation Record described in `docs/caseproof-internal-synthetic-observation-record.md`. It records only fixed friction categories after an accepted separate participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists. The session must use a participant-controlled browser, visible guidance, and synthetic data only. The write is bound to the current Report-Back revision with `If-Match`, exact retries are immutable/idempotent, and reset deletes the record. No identity, actor ID, claim code, free text, screenshot, URL, or stable participant identifier is retained. This is a facilitated internal usability artifact, not independent human proof, outside-lab validation, approval, production readiness, or PHI authority.
+The current milestone extends the owner-only Internal Synthetic Observation Record with exactly one server-authoritative in-place follow-up retest, as defined in `docs/caseproof-bounded-follow-up-retest.md`. After a non-empty initial fixed observation, the same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner sees only fixed `resolved`, `repeated`, or `new` comparisons. The server enforces two attempts total, stores only bounded metadata plus a server-only `completed_at` marker, and fails closed on stale, duplicate, contradictory, incomplete, or cross-workspace state. No identity, actor ID, claim code, free text, screenshot, URL, stable participant identifier, patient data, or PHI is retained.
 
-The hosted external-OIDC prerequisite at `b61c3e72` is published and CI-green. It remains a dormant, synthetic-only admission prerequisite; it does not configure a provider, deploy, open ingress, or establish outside-lab evidence. The master goal remains active. The next loop is a bounded synthetic follow-up/retest or, when available, honest actual human findings.
+This is facilitated internal synthetic usability capability, not independent human proof, outside-lab validation, approval, production readiness, or PHI authority. Publication and exact-SHA CI must be recorded only after they are independently verified. The hosted external-OIDC prerequisite at `b61c3e72` remains dormant and synthetic-only; the next beta mission is secure hosted synthetic admission without provider configuration, deployment, paid services, or ingress mutation. The master goal remains active.
 
 Published Internal Synthetic Test capability: CaseProof has one visible `/caseproof/internal-test` entry for Tina to prepare an internal usability session without terminal use. The owner receives exactly one state-derived action at a time; the tester remains in a separate authenticated participant experience; and the owner-only projection exposes only the minimized server-derived stage `not_prepared | ready_for_tester | joined | setup | review | report_back | readout`. Stage derivation uses one repeatable-read, read-only transaction and fails closed on duplicate, contradictory, cross-workspace, non-monotonic, or incomplete state. This is controlled internal synthetic usability capability only, never outside-lab validation or independent-human proof. The contract is in `docs/caseproof-internal-synthetic-test.md`, and the overall goal remains active.
 
@@ -487,3 +487,9 @@ A CaseProof/CCM change is done when it is useful, safe, and durable:
 - It improves visible trial readiness, onboarding, or workflow clarity when the current slice is user-facing.
 - For user-facing workflows, it states whether web, iOS, and phone-browser parity are complete, partial, blocked, or intentionally out of scope.
 - It can be explained clearly to Tina, a doctor, a scheduler, a technician, a lab owner, and the next implementation agent.
+
+## Bounded Follow-Up Retest Milestone
+
+CaseProof's internal usability path includes exactly one server-authoritative, in-place retest after a non-empty initial fixed observation. The accepted synthetic participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner compares only fixed categories as `resolved`, `repeated`, or `new`. The server enforces a two-attempt limit and records completion with a server-only `completed_at` marker. This is a facilitated internal synthetic capability, not independent outside-lab validation. See `docs/caseproof-bounded-follow-up-retest.md`.
+
+Migration `031_caseproof_synthetic_trial_follow_up_retests.sql` and table `caseproof_synthetic_trial_follow_up_retests` are synthetic-only and production-forbidden. PHI, production, deployment, sending, uploads, public links, real exchange, real-case AI, VA/external sharing, and paid/vendor actions remain closed.

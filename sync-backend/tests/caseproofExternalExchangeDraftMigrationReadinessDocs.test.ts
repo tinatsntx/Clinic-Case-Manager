@@ -145,7 +145,8 @@ describe("CaseProof external exchange draft migration readiness docs", () => {
       "026_caseproof_synthetic_trial_invitations.sql",
       "027_caseproof_synthetic_trial_handoff_rehearsals.sql",
       "029_caseproof_synthetic_trial_evaluation_receipts.sql",
-      "030_caseproof_synthetic_trial_observations.sql"
+      "030_caseproof_synthetic_trial_observations.sql",
+      "031_caseproof_synthetic_trial_follow_up_retests.sql"
     ]);
     expect(caseProofMigrations).toContain(futureMigrationFilename);
     expect(sources).toMatch(/CREATE TABLE IF NOT EXISTS caseproof_external_exchange_drafts/iu);

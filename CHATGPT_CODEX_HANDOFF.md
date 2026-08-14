@@ -3,11 +3,11 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## Current Owner-Only Observation Milestone
+## Current Bounded Follow-Up Retest Milestone
 
-The current slice is the Internal Synthetic Observation Record. Use `docs/caseproof-internal-synthetic-observation-record.md` as the source of truth: fixed friction categories only; participant-controlled browser, visible guidance, synthetic data only; accepted separate participant and complete `Setup -> Review -> Report-Back -> Readout` plus evaluation receipt; `If-Match` report revision; immutable/idempotent exact retry; reset deletion; and no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. This is facilitated internal usability evidence only, never independent human proof, outside-lab validation, approval, production readiness, or PHI authority.
+The current slice is the bounded Internal Synthetic Follow-Up Retest. Use `docs/caseproof-bounded-follow-up-retest.md` as the source of truth: exactly one server-authoritative in-place retest after a non-empty initial fixed observation; the same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner sees only fixed `resolved`, `repeated`, or `new` comparisons; and server state enforces two attempts total with a server-only `completed_at` marker. Stale, duplicate, contradictory, incomplete, or cross-workspace state fails closed. No identity, actor ID, claim code, free text, screenshots, URLs, stable participant identifier, patient data, or PHI is retained.
 
-The hosted external-OIDC prerequisite `b61c3e72` is published and CI-green, but remains dormant and synthetic-only. Keep the master goal active. After this slice continue with a bounded synthetic follow-up/retest loop or actual human findings. Do not open production, PHI, sending, uploads, public links, real exchange, AI, deployment, or vendor actions.
+This is facilitated internal synthetic usability capability only, never independent human proof, outside-lab validation, approval, production readiness, or PHI authority. Record publication and exact-SHA CI only after verification. The hosted external-OIDC prerequisite `b61c3e72` remains dormant and synthetic-only. Keep the master goal active. After publication continue with secure provider-neutral hosted synthetic admission without provider configuration, deployment, live ingress, or paid services. Do not open production, PHI, sending, uploads, public links, real exchange, AI, deployment, or vendor actions.
 
 ## 2026-08-13 CURRENT MISSION: External OIDC Hosted Acceptance
 
@@ -3895,3 +3895,6 @@ Please give Codex the first implementation step.
 - The failing boundary test correctly caught one literal enabled lab-directory flag token in `.codex/mastermind-packet.md`, outside the excluded docs/test surfaces.
 - Slice 79 rewords only that coordination packet status line and records the failure/correction; focused guard/smoke tests, full backend tests/build, full web tests/build, compose config, hidden enabled-token scan, and `git diff --check` pass locally.
 - This correction does not change runtime source, tests, routes, stores, web code, config, migrations, production flags, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, or PHI behavior.
+## Current CaseProof Retest Contract
+
+Carry forward exactly one server-authoritative in-place follow-up retest after a non-empty initial fixed observation. The accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner compares fixed categories as `resolved`, `repeated`, or `new`; and the server enforces the two-attempt limit with a server-only `completed_at` marker. Label this as facilitated internal synthetic usability capability only. Never call it independent outside-lab validation. Migration 031/table are synthetic-only. Keep PHI, production/deployment, sending, uploads, public links, real exchange, real-case AI, VA/external sharing, and vendor/paid actions closed.

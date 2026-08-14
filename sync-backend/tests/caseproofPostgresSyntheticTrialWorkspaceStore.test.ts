@@ -435,6 +435,7 @@ function handoffRehearsalEventRow(
     from_state: "not_started",
     to_state: "rehearsal_prepared",
     follow_up_required: true,
+    attempt: 1,
     revision: 1,
     created_at: now,
     ...overrides
@@ -534,6 +535,35 @@ function observationRow(overrides: Record<string, unknown> = {}): Record<string,
   };
 }
 
+function followUpRetestRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    schema_version: 1,
+    retest_version: 1,
+    status: "prepared",
+    source_observation_version: 1,
+    source_report_back_revision: 2,
+    trial_entry_focus: true,
+    workspace_setup_focus: false,
+    packet_review_focus: false,
+    report_back_focus: false,
+    readout_next_action_focus: true,
+    attempt: 2,
+    attempt_limit: 2,
+    observation_scope: "facilitated_internal_synthetic",
+    independent_human_identity: "not_proven",
+    outside_lab_validation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded",
+    prepared_at: now,
+    completed_at: null,
+    ...overrides
+  };
+}
+
 function participantReportBackProjectionRow(
   reportBackOverrides: Record<string, unknown> = {},
   receiptOverrides: Record<string, unknown> = {},
@@ -572,6 +602,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "constructor",
       "createForActor",
       "createInvitationForOwnerActor",
+      "getFollowUpRetestForActor",
       "getForActor",
       "getInvitationForOwnerActor",
       "getLabRouteForActor",
@@ -582,6 +613,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "listCaseSummariesForActor",
       "listHandoffRehearsalsForActor",
       "listReviewProgressForActor",
+      "prepareFollowUpRetestForOwnerActor",
       "replacePendingInvitationForOwnerActor",
       "resetForActor",
       "revokeInvitationForOwnerActor",
@@ -1568,6 +1600,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [{ id: membershipId, user_id: actorId, role: "owner" }],
       [{ table_exists: false }],
       [{ table_exists: true }],
+      [],
       [{ workspace_id: workspaceId }],
       [{ table_exists: true }],
       [{ user_id: actorId }],
@@ -1585,6 +1618,9 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
+    const retestDeleteIndex = pool.queries.findIndex((query) =>
+      /DELETE FROM caseproof_synthetic_trial_follow_up_retests/iu.test(query.text)
+    );
     const observationDeleteIndex = pool.queries.findIndex((query) =>
       /DELETE FROM caseproof_synthetic_trial_observations/iu.test(query.text)
     );
@@ -1594,7 +1630,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     const reportBackDeleteIndex = pool.queries.findIndex((query) =>
       /DELETE FROM caseproof_synthetic_trial_report_back/iu.test(query.text)
     );
-    expect(observationDeleteIndex).toBeGreaterThan(0);
+    expect(retestDeleteIndex).toBeGreaterThan(0);
+    expect(observationDeleteIndex).toBeGreaterThan(retestDeleteIndex);
     expect(receiptDeleteIndex).toBeGreaterThan(observationDeleteIndex);
     expect(reportBackDeleteIndex).toBeGreaterThan(receiptDeleteIndex);
     expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
@@ -1807,8 +1844,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       status: "saved",
       progress: { workspaceId, completedStepIds: [onboardingSteps[0], onboardingSteps[3]], revision: 1 }
     });
-    expect(normalizedSql(insertPool.queries[1].text)).toBe("SELECT pg_advisory_xact_lock(hashtext($1::text))");
-    expect(insertPool.queries[1].values).toEqual([actorId]);
+    expect(normalizedSql(insertPool.queries[1].text)).toContain("pg_advisory_xact_lock");
+    expect(insertPool.queries[1].values).toEqual([[actorId, workspaceId].sort()]);
     const insert = normalizedSql(insertPool.queries[4].text);
     expect(insert).toContain("INSERT INTO caseproof_synthetic_trial_onboarding_progress");
     expect(insert).toContain("$1, 'demo', TRUE, $2, 1, 1, $3, $4, $5, $6");
@@ -2000,9 +2037,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
         revision: 1
       }
     });
-    expect(normalizedSql(insertPool.queries[1].text)).toBe(
-      "SELECT pg_advisory_xact_lock(hashtext($1::text))"
-    );
+    expect(normalizedSql(insertPool.queries[1].text)).toContain("pg_advisory_xact_lock");
+    expect(insertPool.queries[1].values).toEqual([[actorId, workspaceId].sort()]);
     expect(normalizedSql(insertPool.queries[4].text)).toContain(
       "INSERT INTO caseproof_synthetic_trial_review_progress"
     );
@@ -2301,6 +2337,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [reportBackHandoffPrerequisitesRow()],
       [participantReadout],
       [],
+      [],
       [savedObservation],
       []
     ]);
@@ -2341,11 +2378,12 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(savePool.queries[2].text)).toBe(
       "SELECT pg_advisory_xact_lock(hashtext($1::text))"
     );
-    expect(savePool.queries[2].values).toEqual([workspaceId]);
-    expect(normalizedSql(savePool.queries[9].text)).toContain(
+    expect(savePool.queries[1].values).toEqual([workspaceId]);
+    expect(savePool.queries[2].values).toEqual([actorId]);
+    expect(normalizedSql(savePool.queries[10].text)).toContain(
       "INSERT INTO caseproof_synthetic_trial_observations"
     );
-    expect(savePool.queries[9].values).toEqual([
+    expect(savePool.queries[10].values).toEqual([
       workspaceId,
       2,
       true,
@@ -2515,6 +2553,262 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     ).resolves.toEqual({ status: "ambiguous" });
   });
 
+  it("marks the bounded retest complete atomically with the second observation", async () => {
+    const acceptedInvitation = invitationRow({
+      invitation_status: "accepted",
+      accepted_by_user_id: participantActorId,
+      accepted_at: now
+    });
+    const memberships = [
+      insertedMembershipRow(membershipId, workspaceId),
+      insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
+    ];
+    const participantReadout = participantReportBackProjectionRow(
+      {
+        user_id: participantActorId,
+        revision: 2,
+        workflow_clarity: "clear",
+        packet_evidence_clarity: "clear",
+        missing_information_clarity: "clear",
+        route_owner_clarity: "clear",
+        trial_readout_clarity: "clear"
+      },
+      { user_id: participantActorId, source_report_back_revision: 2 }
+    );
+    const pool = new QueueingPool([
+      [],
+      [],
+      [],
+      [candidateRow()],
+      [acceptedInvitation],
+      memberships,
+      [reportBackHandoffPrerequisitesRow()],
+      [participantReadout],
+      [],
+      [followUpRetestRow()],
+      [observationRow({
+        source_report_back_revision: 2,
+        trial_entry_friction: false,
+        workspace_setup_friction: true,
+        readout_next_action_friction: true
+      })],
+      [{ workspace_id: workspaceId, completed_at: now }],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true,
+      evaluationReceiptEnabled: true,
+      observationEnabled: true
+    });
+
+    await expect(
+      store.saveObservationForOwnerActor(
+        actorId,
+        ["workspace_setup", "readout_next_action"],
+        {
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        },
+        workspaceId,
+        2
+      )
+    ).resolves.toMatchObject({ status: "saved" });
+    const completion = pool.queries.find((query) =>
+      /UPDATE\s+caseproof_synthetic_trial_follow_up_retests/iu.test(query.text)
+    );
+    expect(completion?.values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("returns one bounded follow-up retest without participant or actor identity", async () => {
+    const pool = new QueueingPool([[candidateRow()], [followUpRetestRow()]]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      observationEnabled: true
+    });
+
+    const result = await store.getFollowUpRetestForActor(actorId);
+
+    expect(result).toEqual({
+      status: "ready",
+      followUpRetest: {
+        workspaceId,
+        contractVersion: 1,
+        retestVersion: 1,
+        status: "prepared",
+        sourceReportBackRevision: 2,
+        focusCategories: ["trial_entry", "readout_next_action"],
+        preparedAt: now,
+        attempt: 2,
+        attemptLimit: 2,
+        observationScope: "facilitated_internal_synthetic",
+        independentHumanIdentity: "not_proven",
+        outsideLabValidation: "not_claimed",
+        approval: "not_granted",
+        production: "closed",
+        phi: "excluded"
+      }
+    });
+    expect(JSON.stringify(result)).not.toMatch(/actorId|participantId|claimCode/iu);
+
+    const absentStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([[candidateRow()], []]),
+      { observationEnabled: true }
+    );
+    await expect(absentStore.getFollowUpRetestForActor(actorId)).resolves.toEqual({
+      status: "ready",
+      followUpRetest: null
+    });
+
+    const malformedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new QueueingPool([[candidateRow()], [followUpRetestRow({ trial_entry_focus: false, readout_next_action_focus: false })]]),
+      { observationEnabled: true }
+    );
+    await expect(malformedStore.getFollowUpRetestForActor(actorId)).resolves.toEqual({
+      status: "ambiguous"
+    });
+  });
+
+  it("prepares exactly one participant-only follow-up retest after the initial observation", async () => {
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true,
+      evaluationReceiptEnabled: true,
+      observationEnabled: true
+    };
+    const acceptedInvitation = invitationRow({
+      invitation_status: "accepted",
+      accepted_by_user_id: participantActorId,
+      accepted_at: now
+    });
+    const memberships = [
+      insertedMembershipRow(membershipId, workspaceId),
+      insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
+    ];
+    const participantReadout = participantReportBackProjectionRow(
+      {
+        user_id: participantActorId,
+        revision: 2,
+        workflow_clarity: "clear",
+        packet_evidence_clarity: "needs_follow_up",
+        missing_information_clarity: "clear",
+        route_owner_clarity: "clear",
+        trial_readout_clarity: "clear"
+      },
+      { user_id: participantActorId, source_report_back_revision: 2 }
+    );
+    const participantRows = [{ user_id: participantActorId }];
+    const participantReviewRows = [1, 2, 3].map((displayOrder) => ({
+      user_id: participantActorId,
+      summary_id: caseSummaryRow(displayOrder).summary_id
+    }));
+    const participantHandoffRows = [1, 2, 3].map((displayOrder) => ({
+      user_id: participantActorId,
+      summary_id: caseSummaryRow(displayOrder).summary_id,
+      lab_directory_entry_id: syntheticLabId
+    }));
+    const pool = new QueueingPool([
+      [],
+      [],
+      [],
+      [candidateRow()],
+      [],
+      [observationRow()],
+      [acceptedInvitation],
+      memberships,
+      [reportBackHandoffPrerequisitesRow()],
+      [participantReadout],
+      [followUpRetestRow()],
+      [{ workspace_id: workspaceId }],
+      participantRows,
+      participantRows,
+      participantRows,
+      participantReviewRows,
+      participantHandoffRows,
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, options);
+
+    await expect(
+      store.prepareFollowUpRetestForOwnerActor(actorId, workspaceId, 2)
+    ).resolves.toMatchObject({
+      status: "prepared",
+      followUpRetest: {
+        workspaceId,
+        sourceReportBackRevision: 2,
+        focusCategories: ["trial_entry", "readout_next_action"],
+        attempt: 2,
+        attemptLimit: 2
+      }
+    });
+    expect(normalizedSql(pool.queries[2].text)).toContain("pg_advisory_xact_lock");
+    expect(pool.queries[1].values).toEqual([workspaceId]);
+    expect(pool.queries[2].values).toEqual([actorId]);
+    expect(normalizedSql(pool.queries[10].text)).toContain(
+      "INSERT INTO caseproof_synthetic_trial_follow_up_retests"
+    );
+    expect(pool.queries[10].values).toEqual([
+      workspaceId,
+      2,
+      true,
+      false,
+      false,
+      false,
+      true
+    ]);
+    for (const query of pool.queries.slice(12, 17)) {
+      expect(query.values).toEqual([workspaceId, participantActorId]);
+      expect(normalizedSql(query.text)).toContain("user_id = $2");
+    }
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("makes follow-up preparation idempotent for the initial revision and blocks a third cycle", async () => {
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true,
+      evaluationReceiptEnabled: true,
+      observationEnabled: true
+    };
+    const retryPool = new QueueingPool([
+      [],
+      [],
+      [],
+      [candidateRow()],
+      [followUpRetestRow()],
+      []
+    ]);
+    const retryStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(retryPool, options);
+    await expect(
+      retryStore.prepareFollowUpRetestForOwnerActor(actorId, workspaceId, 2)
+    ).resolves.toMatchObject({ status: "existing", followUpRetest: { attemptLimit: 2 } });
+    expect(retryPool.queries.some((query) => /^\s*DELETE\s/iu.test(query.text))).toBe(false);
+
+    const thirdCyclePool = new QueueingPool([
+      [],
+      [],
+      [],
+      [candidateRow()],
+      [followUpRetestRow({ completed_at: now })],
+      []
+    ]);
+    const thirdCycleStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      thirdCyclePool,
+      options
+    );
+    await expect(
+      thirdCycleStore.prepareFollowUpRetestForOwnerActor(actorId, workspaceId, 2)
+    ).resolves.toEqual({ status: "attempt_limit_reached" });
+    expect(normalizedSql(thirdCyclePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
   it("freezes participant report-back once an owner observation exists", async () => {
     const choices = {
       workflowClarity: "clear",
@@ -2547,7 +2841,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       store.saveReportBackForActor(participantActorId, choices, workspaceId, 2)
     ).resolves.toEqual({ status: "prerequisite_required" });
     expect(normalizedSql(pool.queries[2].text)).toContain("pg_advisory_xact_lock");
-    expect(pool.queries[2].values).toEqual([workspaceId]);
+    expect(pool.queries[1].values).toEqual([workspaceId]);
+    expect(pool.queries[2].values).toEqual([participantActorId]);
     expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
   });
 

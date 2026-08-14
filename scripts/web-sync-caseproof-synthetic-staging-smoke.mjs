@@ -24,7 +24,7 @@ export const ONBOARDING_STEPS = [
   "identify-next-safe-action"
 ];
 export const REVIEW_CHECKPOINTS = ["intake", "evidence", "missing", "route", "review"];
-export const SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT = 12;
+export const SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT = 18;
 
 const PRODUCTION_LIKE = /(?:\bprod(?:uction)?\b|render\.com|onrender\.com|cliniccasemanager\.app)/iu;
 const WORKSPACE_PATH = "/v1/caseproof/synthetic-trial-workspace";
@@ -40,6 +40,7 @@ const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
 const PARTICIPANT_REPORT_BACK_PATH = `${WORKSPACE_PATH}/participant-report-back`;
 const EVALUATION_RECEIPT_PATH = `${WORKSPACE_PATH}/evaluation-receipt`;
 const OBSERVATION_PATH = `${WORKSPACE_PATH}/internal-observation`;
+const FOLLOW_UP_RETEST_PATH = `${WORKSPACE_PATH}/follow-up-retest`;
 const SNAPSHOT_PATH = `${WORKSPACE_PATH}/snapshot`;
 const LAB_DIRECTORY_PATH = "/v1/caseproof/lab-directory";
 export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
@@ -54,6 +55,7 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `PUT ${REPORT_BACK_PATH}`,
   `PUT ${EVALUATION_RECEIPT_PATH}`,
   `PUT ${OBSERVATION_PATH}`,
+  `PUT ${FOLLOW_UP_RETEST_PATH}`,
   `POST ${INVITE_PREVIEW_PATH}`,
   `PUT ${INVITE_PREVIEW_PATH}`,
   `PATCH ${INVITE_PREVIEW_PATH}`,
@@ -115,6 +117,23 @@ const OBSERVATION_KEYS = [
   "production",
   "recordedAt",
   "sessionConditions",
+  "sourceReportBackRevision",
+  "status",
+  "workspaceId"
+];
+const FOLLOW_UP_RETEST_KEYS = [
+  "approval",
+  "attempt",
+  "attemptLimit",
+  "contractVersion",
+  "focusCategories",
+  "independentHumanIdentity",
+  "observationScope",
+  "outsideLabValidation",
+  "phi",
+  "preparedAt",
+  "production",
+  "retestVersion",
   "sourceReportBackRevision",
   "status",
   "workspaceId"
@@ -652,7 +671,11 @@ function assertEvaluationReceiptResponse(
 function assertObservation(
   observation,
   label,
-  { expectedWorkspaceId, expectedSourceReportBackRevision }
+  {
+    expectedWorkspaceId,
+    expectedSourceReportBackRevision,
+    expectedFrictionCategories = ["trial_entry", "readout_next_action"]
+  }
 ) {
   const recordedAt = observation?.recordedAt;
   requireCondition(
@@ -662,8 +685,7 @@ function assertObservation(
       observation.observationVersion === 1 &&
       observation.status === "recorded" &&
       observation.sourceReportBackRevision === expectedSourceReportBackRevision &&
-      JSON.stringify(observation.frictionCategories) ===
-        JSON.stringify(["trial_entry", "readout_next_action"]) &&
+      JSON.stringify(observation.frictionCategories) === JSON.stringify(expectedFrictionCategories) &&
       JSON.stringify(observation.sessionConditions) ===
         JSON.stringify({
           participantControlledBrowser: true,
@@ -691,7 +713,12 @@ function assertObservation(
 function assertObservationResponse(
   result,
   label,
-  { expectedStatus, expectedWorkspaceId, expectedSourceReportBackRevision }
+  {
+    expectedStatus,
+    expectedWorkspaceId,
+    expectedSourceReportBackRevision,
+    expectedFrictionCategories
+  }
 ) {
   expectStatus(result, expectedStatus, label);
   requireCondition(
@@ -699,6 +726,58 @@ function assertObservationResponse(
     `${label} returned an expanded response.`
   );
   return assertObservation(result.json.observation, label, {
+    expectedWorkspaceId,
+    expectedSourceReportBackRevision,
+    expectedFrictionCategories
+  });
+}
+
+function assertFollowUpRetest(
+  followUpRetest,
+  label,
+  { expectedWorkspaceId, expectedSourceReportBackRevision }
+) {
+  const preparedAt = followUpRetest?.preparedAt;
+  requireCondition(
+    Object.keys(followUpRetest ?? {}).sort().join(",") === FOLLOW_UP_RETEST_KEYS.join(",") &&
+      followUpRetest.workspaceId === expectedWorkspaceId &&
+      followUpRetest.contractVersion === 1 &&
+      followUpRetest.retestVersion === 1 &&
+      followUpRetest.status === "prepared" &&
+      followUpRetest.sourceReportBackRevision === expectedSourceReportBackRevision &&
+      JSON.stringify(followUpRetest.focusCategories) ===
+        JSON.stringify(["trial_entry", "readout_next_action"]) &&
+      typeof preparedAt === "string" &&
+      !Number.isNaN(Date.parse(preparedAt)) &&
+      new Date(preparedAt).toISOString() === preparedAt &&
+      followUpRetest.attempt === 2 &&
+      followUpRetest.attemptLimit === 2 &&
+      followUpRetest.observationScope === "facilitated_internal_synthetic" &&
+      followUpRetest.independentHumanIdentity === "not_proven" &&
+      followUpRetest.outsideLabValidation === "not_claimed" &&
+      followUpRetest.approval === "not_granted" &&
+      followUpRetest.production === "closed" &&
+      followUpRetest.phi === "excluded" &&
+      !hasForbiddenAuditKey(
+        followUpRetest,
+        new Set(["actorid", "userid", "participantid", "invitationid", "claimcode", "note", "freetext", "url"])
+      ),
+    `${label} did not return the exact minimized bounded follow-up retest.`
+  );
+  return followUpRetest;
+}
+
+function assertFollowUpRetestResponse(
+  result,
+  label,
+  { expectedStatus, expectedWorkspaceId, expectedSourceReportBackRevision }
+) {
+  expectStatus(result, expectedStatus, label);
+  requireCondition(
+    Object.keys(result.json ?? {}).join(",") === "followUpRetest",
+    `${label} returned an expanded response.`
+  );
+  return assertFollowUpRetest(result.json.followUpRetest, label, {
     expectedWorkspaceId,
     expectedSourceReportBackRevision
   });
@@ -2020,10 +2099,281 @@ export async function runSyntheticStagingSmoke(
     );
   });
 
+  await check("bounded follow-up retest full lifecycle and immutable two-attempt limit", async () => {
+    requireCondition(
+      Boolean(operatorToken && participantOperatorToken && workspaceId && ownerObservation),
+      "The completed initial observation was unavailable for follow-up retest proof."
+    );
+    const absent = await authenticatedRequest(fetchImpl, plan, operatorToken, FOLLOW_UP_RETEST_PATH);
+    expectStatus(absent, 200, "Follow-up retest initial read");
+    requireCondition(
+      Object.keys(absent.json ?? {}).join(",") === "followUpRetest" &&
+        absent.json.followUpRetest === null,
+      "Follow-up retest existed before the owner prepared it."
+    );
+
+    const preparedResult = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      FOLLOW_UP_RETEST_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` }
+      }
+    );
+    const preparedRetest = assertFollowUpRetestResponse(
+      preparedResult,
+      "Follow-up retest prepare",
+      {
+        expectedStatus: 201,
+        expectedWorkspaceId: workspaceId,
+        expectedSourceReportBackRevision: 1
+      }
+    );
+
+    const retry = await authenticatedRequest(fetchImpl, plan, operatorToken, FOLLOW_UP_RETEST_PATH, {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:1"` }
+    });
+    const retryRetest = assertFollowUpRetestResponse(retry, "Follow-up retest exact retry", {
+      expectedStatus: 200,
+      expectedWorkspaceId: workspaceId,
+      expectedSourceReportBackRevision: 1
+    });
+    requireCondition(
+      JSON.stringify(retryRetest) === JSON.stringify(preparedRetest),
+      "Follow-up retest exact retry changed the immutable bounded record."
+    );
+
+    const participantRead = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      FOLLOW_UP_RETEST_PATH
+    );
+    assertFollowUpRetestResponse(participantRead, "Participant follow-up retest read", {
+      expectedStatus: 200,
+      expectedWorkspaceId: workspaceId,
+      expectedSourceReportBackRevision: 1
+    });
+
+    const ownerProjectionAfterPrepare = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      PARTICIPANT_REPORT_BACK_PATH
+    );
+    expectStatus(ownerProjectionAfterPrepare, 200, "Owner projection after follow-up prepare");
+    requireCondition(
+      ownerProjectionAfterPrepare.json?.stage === "joined" &&
+        ownerProjectionAfterPrepare.json?.reportBack === null &&
+        ownerProjectionAfterPrepare.json?.evaluationReceipt === null &&
+        ownerProjectionAfterPrepare.json?.observation === null,
+      "Follow-up preparation did not reset the participant to one minimized joined stage."
+    );
+
+    const onboarding = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      ONBOARDING_PATH
+    );
+    expectStatus(onboarding, 200, "Follow-up onboarding reset read");
+    requireCondition(
+      onboarding.json?.progress?.workspaceId === workspaceId &&
+        onboarding.json?.progress?.revision === 0 &&
+        onboarding.json?.progress?.completedStepIds?.length === 0,
+      "Follow-up preparation did not reset participant onboarding only."
+    );
+    const savedOnboarding = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      ONBOARDING_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:0"` },
+        body: JSON.stringify({ completedStepIds: ONBOARDING_STEPS })
+      }
+    );
+    expectStatus(savedOnboarding, 200, "Follow-up onboarding save");
+    requireCondition(
+      savedOnboarding.json?.progress?.revision === 1 &&
+        savedOnboarding.json?.progress?.completedStepIds?.join(",") === ONBOARDING_STEPS.join(","),
+      "Follow-up onboarding did not persist the four fixed steps."
+    );
+
+    const review = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      REVIEW_PROGRESS_PATH
+    );
+    expectStatus(review, 200, "Follow-up review reset read");
+    requireCondition(
+      review.json?.progress?.length === 3 &&
+        review.json.progress.every(
+          (entry) => entry.revision === 0 && entry.completedCheckpointIds?.length === 0
+        ),
+      "Follow-up preparation did not reset all three participant review records."
+    );
+    for (const entry of review.json.progress) {
+      const saved = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        participantOperatorToken,
+        `${REVIEW_PROGRESS_PATH}/${entry.summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:0"` },
+          body: JSON.stringify({ completedCheckpointIds: REVIEW_CHECKPOINTS })
+        }
+      );
+      expectStatus(saved, 200, "Follow-up review save");
+    }
+
+    const handoffs = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      HANDOFF_REHEARSALS_PATH
+    );
+    const resetHandoffs = assertHandoffRehearsalCollection(
+      handoffs,
+      "Follow-up handoff rehearsal reset",
+      {
+        expectedWorkspaceId: workspaceId,
+        expectedLabDirectoryEntryId: operatorLabDirectoryEntryId,
+        expectedSummaryIds: operatorSummaryIds,
+        expectedStates: ["not_started", "not_started", "not_started"],
+        expectedFollowUp: [false, false, false],
+        expectedRevisions: [0, 0, 0]
+      }
+    );
+    for (const handoff of resetHandoffs) {
+      const prepared = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        participantOperatorToken,
+        `${HANDOFF_REHEARSALS_PATH}/${handoff.summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${handoff.summaryId}:0"` },
+          body: JSON.stringify({ state: "rehearsal_prepared", followUpRequired: false })
+        }
+      );
+      expectStatus(prepared, 200, "Follow-up handoff prepare");
+      successfulHandoffTransitions += 1;
+      const recorded = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        participantOperatorToken,
+        `${HANDOFF_REHEARSALS_PATH}/${handoff.summaryId}`,
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${workspaceId}:${handoff.summaryId}:1"` },
+          body: JSON.stringify({ state: "rehearsal_recorded", followUpRequired: false })
+        }
+      );
+      expectStatus(recorded, 200, "Follow-up handoff record");
+      successfulHandoffTransitions += 1;
+    }
+
+    const savedReportBack = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      REPORT_BACK_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:0"` },
+        body: JSON.stringify(PARTICIPANT_REPORT_BACK_CHOICES)
+      }
+    );
+    expectStatus(savedReportBack, 200, "Follow-up report-back save");
+    const savedReceipt = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      EVALUATION_RECEIPT_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` }
+      }
+    );
+    participantEvaluationReceipt = assertEvaluationReceiptResponse(
+      savedReceipt,
+      "Follow-up evaluation receipt save",
+      {
+      expectedWorkspaceId: workspaceId,
+      expectedSourceReportBackRevision: 1
+      }
+    );
+
+    const secondObservationBody = JSON.stringify({
+      frictionCategories: ["workspace_setup", "readout_next_action"],
+      sessionConditions: {
+        participantControlledBrowser: true,
+        visibleGuidanceOnly: true,
+        syntheticDataOnly: true
+      }
+    });
+    const secondObservationResult = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      OBSERVATION_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` },
+        body: secondObservationBody
+      }
+    );
+    assertObservationResponse(secondObservationResult, "Follow-up observation save", {
+      expectedStatus: 201,
+      expectedWorkspaceId: workspaceId,
+      expectedSourceReportBackRevision: 1,
+      expectedFrictionCategories: ["workspace_setup", "readout_next_action"]
+    });
+
+    const thirdAttempt = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      FOLLOW_UP_RETEST_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` }
+      }
+    );
+    expectStatus(thirdAttempt, 409, "Follow-up retest third-attempt denial");
+    requireCondition(
+      thirdAttempt.json?.error === "synthetic_trial_follow_up_retest_attempt_limit_reached",
+      "A third follow-up attempt did not fail closed at the two-attempt limit."
+    );
+    const preservedObservation = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      PARTICIPANT_REPORT_BACK_PATH
+    );
+    expectStatus(preservedObservation, 200, "Follow-up comparison projection");
+    assertObservation(
+      preservedObservation.json?.observation,
+      "Follow-up comparison observation",
+      {
+        expectedWorkspaceId: workspaceId,
+        expectedSourceReportBackRevision: 1,
+        expectedFrictionCategories: ["workspace_setup", "readout_next_action"]
+      }
+    );
+  });
+
   await check("exact API handoff transition event budget", async () => {
     requireCondition(
       successfulHandoffTransitions === SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT,
-      "API smoke did not produce exactly 12 event-backed handoff transitions across operator and participant actors."
+      "API smoke did not produce exactly 18 event-backed handoff transitions across the initial and follow-up actors."
     );
   });
 
@@ -2348,6 +2698,13 @@ export async function runSyntheticStagingSmoke(
       expectStatus(handoffsAfterReset, 404, "Operator handoff rehearsals after reset");
       const reportBackAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, REPORT_BACK_PATH);
       expectStatus(reportBackAfterReset, 404, "Operator report-back after reset");
+      const followUpRetestAfterReset = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        operatorToken,
+        FOLLOW_UP_RETEST_PATH
+      );
+      expectStatus(followUpRetestAfterReset, 404, "Operator follow-up retest after reset");
       const snapshotAfterReset = await authenticatedRequest(fetchImpl, plan, operatorToken, SNAPSHOT_PATH);
       expectStatus(snapshotAfterReset, 404, "Operator evaluation receipt snapshot after reset");
       const evaluationAfterReset = await authenticatedRequest(
@@ -2385,6 +2742,17 @@ export async function runSyntheticStagingSmoke(
           CASE_SUMMARIES_PATH
         );
         expectStatus(participantSummariesAfterReset, 404, "Participant summaries after owner reset");
+        const participantRetestAfterReset = await authenticatedRequest(
+          fetchImpl,
+          plan,
+          participantOperatorToken,
+          FOLLOW_UP_RETEST_PATH
+        );
+        expectStatus(
+          participantRetestAfterReset,
+          404,
+          "Participant follow-up retest after owner reset"
+        );
         const participantOnboardingAfterReset = await authenticatedRequest(
           fetchImpl,
           plan,

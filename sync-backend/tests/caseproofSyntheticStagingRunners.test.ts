@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT = 12;
+const EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT = 18;
 const EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6;
-const EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT = 2;
+const EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT = 3;
 const EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT =
   EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR * EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT;
-const EXPECTED_CONCURRENCY_HANDOFF_TRANSITION_EVENT_COUNT = 24;
+const EXPECTED_CONCURRENCY_HANDOFF_TRANSITION_EVENT_COUNT = 36;
 const EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT =
   EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT +
   EXPECTED_CONCURRENCY_HANDOFF_TRANSITION_EVENT_COUNT +
@@ -156,6 +156,25 @@ type SmokeObservation = {
   phi: "excluded";
 };
 const smokeObservations = new Map<string, SmokeObservation>();
+type SmokeFollowUpRetest = {
+  workspaceId: string;
+  contractVersion: 1;
+  retestVersion: 1;
+  status: "prepared";
+  sourceReportBackRevision: number;
+  focusCategories: string[];
+  preparedAt: string;
+  attempt: 2;
+  attemptLimit: 2;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+  completed: boolean;
+};
+const smokeFollowUpRetests = new Map<string, SmokeFollowUpRetest>();
 
 function smokeSummaryIds(role: SmokeRole) {
   const summaryPrefix = role === "admin" ? "0000000010" : "0000000000";
@@ -377,6 +396,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         createSmokeReportBack(identityRole);
         smokeEvaluationReceipts.delete(identityRole);
         smokeObservations.delete(smokeWorkspaceIds[identityRole]);
+        smokeFollowUpRetests.delete(smokeWorkspaceIds[identityRole]);
       }
       return Promise.resolve(role === "viewer"
         ? json({ error: "insufficient_role" }, { status: 403 })
@@ -409,6 +429,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       smokeReportBack.delete(identityRole);
       smokeEvaluationReceipts.delete(identityRole);
       smokeObservations.delete(ownWorkspaceId);
+      smokeFollowUpRetests.delete(ownWorkspaceId);
       if (identityRole === "operator") {
         smokeWorkspaceRoles.delete("viewer");
         smokeWorkspaceMembershipRoles.delete("viewer");
@@ -551,7 +572,8 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
           ? "ready_for_tester"
           : smokeEvaluationReceipts.has("viewer")
             ? "readout"
-            : smokeReportBack.has("viewer")
+            : smokeReportBack.has("viewer") &&
+                hasFullyAnsweredSmokeReportBack(smokeReportBack.get("viewer")!)
               ? "report_back"
               : "joined";
     return Promise.resolve(json({
@@ -566,6 +588,81 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
           ? (smokeObservations.get(smokeWorkspaceIds.operator) ?? null)
           : null
     }));
+  }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/follow-up-retest") {
+    if (!identityRole || !smokeWorkspaceRoles.has(identityRole)) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const workspaceId = smokeWorkspaceIds[identityRole];
+    const existing = smokeFollowUpRetests.get(workspaceId);
+    if (!init.method || init.method === "GET") {
+      if (!existing) return Promise.resolve(json({ followUpRetest: null }));
+      const { completed: _completed, ...followUpRetest } = existing;
+      return Promise.resolve(json({ followUpRetest }));
+    }
+    if (init.method !== "PUT") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (smokeWorkspaceMembershipRoles.get(identityRole) !== "owner") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (existing?.completed) {
+      return Promise.resolve(
+        json(
+          { error: "synthetic_trial_follow_up_retest_attempt_limit_reached" },
+          { status: 409 }
+        )
+      );
+    }
+    if (existing) {
+      const { completed: _completed, ...followUpRetest } = existing;
+      return Promise.resolve(json({ followUpRetest }));
+    }
+    const sourceObservation = smokeObservations.get(workspaceId);
+    const participantReportBack = smokeReportBack.get("viewer");
+    if (
+      !sourceObservation ||
+      !participantReportBack ||
+      new Headers(init.headers).get("if-match") !==
+        `"${workspaceId}:${participantReportBack.revision}"`
+    ) {
+      return Promise.resolve(
+        json(
+          { error: "synthetic_trial_follow_up_retest_prerequisite_required" },
+          { status: 409 }
+        )
+      );
+    }
+    const followUpRetest: SmokeFollowUpRetest = {
+      workspaceId,
+      contractVersion: 1,
+      retestVersion: 1,
+      status: "prepared",
+      sourceReportBackRevision: participantReportBack.revision,
+      focusCategories: [...sourceObservation.frictionCategories],
+      preparedAt: "2026-07-15T12:10:00.000Z",
+      attempt: 2,
+      attemptLimit: 2,
+      observationScope: "facilitated_internal_synthetic",
+      independentHumanIdentity: "not_proven",
+      outsideLabValidation: "not_claimed",
+      approval: "not_granted",
+      production: "closed",
+      phi: "excluded",
+      completed: false
+    };
+    smokeFollowUpRetests.set(workspaceId, followUpRetest);
+    smokeObservations.delete(workspaceId);
+    createSmokeOnboarding("viewer");
+    createSmokeReviewProgress("viewer");
+    createSmokeHandoffRehearsals("viewer");
+    smokeReportBack.delete("viewer");
+    smokeEvaluationReceipts.delete("viewer");
+    const { completed: _completed, ...responseRetest } = followUpRetest;
+    return Promise.resolve(json({ followUpRetest: responseRetest }, { status: 201 }));
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/internal-observation") {
     if (init.method !== "PUT") {
@@ -631,6 +728,8 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       phi: "excluded"
     };
     smokeObservations.set(ownerWorkspaceId, observation);
+    const retest = smokeFollowUpRetests.get(ownerWorkspaceId);
+    if (retest) retest.completed = true;
     return Promise.resolve(json({ observation }, { status: 201 }));
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/report-back") {
@@ -912,6 +1011,7 @@ describe("CaseProof synthetic staging runners", () => {
     const result = await runSyntheticStagingSmoke(buildSyntheticStagingSmokePlan(safeEnv()), smokeFetch);
     const report = formatSyntheticStagingSmokeResult(result);
 
+    expect(result.failures).toEqual([]);
     expect(result.ok).toBe(true);
     expect(report).toContain("OIDC PKCE viewer/operator/admin");
     expect(report).toContain("OIDC PKCE same-actor viewer identity override");
@@ -935,6 +1035,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("participant evaluation receipt exact PUT/readback");
     expect(report).toContain("owner-visible participant report-back and evaluation receipt");
     expect(report).toContain("owner fixed observation save, retry, isolation, and readback");
+    expect(report).toContain("bounded follow-up retest full lifecycle and immutable two-attempt limit");
     expect(report).toContain("exact API handoff transition event budget");
     expect(report).toContain("cross-actor packet/report-back/evaluation isolation and reset");
     expect(report).toContain("workspace reset");
@@ -948,6 +1049,9 @@ describe("CaseProof synthetic staging runners", () => {
     );
     expect(SYNTHETIC_STAGING_HOSTED_MUTATIONS).toContain(
       "PUT /v1/caseproof/synthetic-trial-workspace/internal-observation"
+    );
+    expect(SYNTHETIC_STAGING_HOSTED_MUTATIONS).toContain(
+      "PUT /v1/caseproof/synthetic-trial-workspace/follow-up-retest"
     );
   });
 
@@ -1080,9 +1184,11 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Record rehearsal");
     expect(runner).toContain("handoff-rehearsals/:summaryId");
     expect(runner).toContain("SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6");
-    expect(runner).toContain("SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 2");
+    expect(runner).toContain("SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 3");
     expect(runner).toContain("Participant browser journey did not add exactly six handoff transition events.");
-    expect(runner).toContain("Browser rehearsal did not add exactly 12 handoff transition events before rollback.");
+    expect(runner).toContain("Browser rehearsal did not add exactly 18 handoff transition events before rollback.");
+    expect(runner).toContain("runFollowUpEvaluatorJourney");
+    expect(runner).toContain("Follow-Up Retest Comparison");
     expect(runner).toContain("runUnfamiliarEvaluatorJourney");
     expect(runner).toContain("fresh_synthetic_participant");
     expect(runner).toContain("owner_provided_one_time_code");
@@ -1113,7 +1219,7 @@ describe("CaseProof synthetic staging runners", () => {
         EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT
     )
       .toBe(EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT);
-    expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 48");
+    expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 72");
     expect(runner).toContain('"Continue with Trial readout"');
     expect(runner).toContain("Primary saved-recovery continuation");
     expect(runner).toContain("expectedTrialHomeActionLabel");
@@ -1145,7 +1251,8 @@ describe("CaseProof synthetic staging runners", () => {
     );
     expect(runner).toContain("Reloaded server-authoritative evaluation receipt");
     expect(runner).toContain("Viewer recorded evaluation readout navigation");
-    expect(runner).toContain("Self-guided evaluation did not finish on the trial route.");
+    expect(runner).toContain("Self-guided evaluation did not finish on its originating trial route.");
+    expect(runner).toContain('const usesInternalTestRoute = evaluationPathname === "/caseproof/internal-test"');
     expect(runner).toContain("Self-guided evaluation changed browser history without changing routes.");
     expect(runner).toContain("Resume self-guided evaluation");
     expect(runner).toContain("Continue Trial Evaluation Scorecard");

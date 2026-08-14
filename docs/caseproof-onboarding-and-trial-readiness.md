@@ -1,11 +1,11 @@
 # CaseProof Onboarding And Trial Readiness
 
 Generated: 2026-07-07
-Updated: 2026-08-13
+Updated: 2026-08-14
 
 ## Current Milestone
 
-Trial readiness now includes the owner-only Internal Synthetic Observation Record as a bounded review artifact. It is available only after a separate accepted participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists. It records fixed friction categories under participant-controlled-browser, visible-guidance, synthetic-only conditions, is `If-Match` bound with immutable/idempotent exact retry, and is removed by reset. It does not establish independent human completion, outside-lab validation, approval, production readiness, or PHI authority. The hosted external-OIDC prerequisite `b61c3e72` is published and CI-green but remains dormant and synthetic-only.
+Trial readiness now includes exactly one bounded in-place follow-up retest after a non-empty initial fixed observation. The same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`, and the owner sees only fixed `resolved`, `repeated`, or `new` comparisons. Server state enforces two attempts total with a server-only `completed_at` marker; reset removes the retest and dependent participant progress atomically. This does not establish independent human completion, outside-lab validation, approval, production readiness, or PHI authority. The hosted external-OIDC prerequisite `b61c3e72` remains dormant and synthetic-only.
 
 ## Current Mission Evidence
 
@@ -265,7 +265,9 @@ Demo mode must not show:
 - AI runtime on real cases;
 - VA or external data sharing.
 
-## Production Path
+## Internal Retest Position
+
+After a non-empty initial fixed observation, the accepted synthetic participant may complete exactly one server-authoritative in-place retest through `Setup -> Review -> Report-Back -> Readout`. The owner sees only fixed-category comparison results: `resolved`, `repeated`, or `new`. The two-attempt limit and server-only `completed_at` marker are authoritative. This is facilitated internal synthetic usability capability, not independent outside-lab validation, and it does not move the product into production readiness.
 
 The product path is:
 

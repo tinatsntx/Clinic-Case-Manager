@@ -2,9 +2,9 @@
 
 ## Current Milestone Capsule (2026-08-14)
 
-The active CaseProof milestone is the owner-only Internal Synthetic Observation Record. It records fixed friction categories only after an accepted separate participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists, under participant-controlled-browser, visible-guidance, synthetic-only conditions. The write is `If-Match` bound, exact retries are immutable/idempotent, and reset deletes the record. No identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier is retained. This does not establish independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority.
+The active CaseProof milestone is the bounded Internal Synthetic Follow-Up Retest. After a non-empty initial fixed observation, the same accepted participant repeats `Setup -> Review -> Report-Back -> Readout` exactly once, while the owner sees only fixed `resolved`, `repeated`, or `new` comparisons. Server state enforces two attempts total with a server-only `completed_at` marker and fails closed on stale, duplicate, contradictory, incomplete, or cross-workspace state. Local API, real-Postgres concurrency, browser, migration, rollback, restore, responsive, reset, and privacy-log proofs pass.
 
-The `b61c3e72` hosted external-OIDC prerequisite is published and CI-green, but remains dormant and synthetic-only. The master goal stays active; the next loop is a bounded synthetic follow-up/retest or actual human findings. Production, PHI, send, upload, public-link, real-exchange, AI, deploy, and vendor actions remain closed.
+This remains facilitated internal synthetic usability capability only, not independent human completion, outside-lab validation, approval, production readiness, or PHI authority. Publication and exact-SHA CI are recorded only after verification. The `b61c3e72` hosted external-OIDC prerequisite remains dormant and synthetic-only. The master goal stays active; the next beta mission is secure provider-neutral hosted synthetic admission without provider configuration, deployment, live ingress, or paid services. Production, PHI, send, upload, public-link, real-exchange, AI, deploy, and vendor actions remain closed.
 
 ## 2026-08-13 External OIDC Hosted Acceptance Implementation
 
@@ -4564,3 +4564,6 @@ LOOP_STATUS: CONTINUE
 
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
+### Current CaseProof Documentation Milestone
+
+The implemented internal synthetic workflow now permits one server-authoritative in-place follow-up retest after a non-empty initial fixed observation. An accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner compares fixed categories as `resolved`, `repeated`, or `new`; and a server-only `completed_at` marker enforces the explicit two-attempt limit. Local API, real-Postgres concurrency, browser, migration, rollback, restore, responsive, and privacy-log proofs pass. This is facilitated internal synthetic usability capability only, not independent outside-lab validation. Migration 031/table and all production, PHI, deployment, sending, upload, public-link, real-exchange, real-case-AI, VA/external-sharing, and paid/vendor boundaries remain closed. Publication and exact-SHA CI are recorded separately only after verification.

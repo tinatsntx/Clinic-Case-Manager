@@ -1,5 +1,7 @@
 # CaseProof Lab Directory Migration Readiness
 
+The later synthetic-only migration `031_caseproof_synthetic_trial_follow_up_retests.sql` is outside this lab-directory slice. Its table is documented in `docs/caseproof-bounded-follow-up-retest.md`; it does not authorize lab-directory runtime, exchange, production, or PHI behavior.
+
 Generated: 2026-06-19
 
 Updated: 2026-06-20
@@ -161,4 +163,4 @@ It implements only the approved SQL migration and metadata-only restore-drill co
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the migration filename and table are concrete, the exact approval phrase is documented, the column/constraint/test checklist is present, the slice says no runtime behavior is added, and the migration folder contains only the approved CaseProof SQL files `018_caseproof_accounts.sql`, `019_caseproof_lab_directory.sql`, `020_caseproof_external_exchange_drafts.sql`, and local/test/dev-only `022_caseproof_synthetic_trial_onboarding_progress.sql`.
+`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the migration filename and table are concrete, the exact approval phrase is documented, the column/constraint/test checklist is present, and this slice says no runtime behavior is added. Later bounded synthetic migrations, including `031_caseproof_synthetic_trial_follow_up_retests.sql`, are separate contracts and do not alter the lab-directory boundary.

@@ -336,6 +336,42 @@ export type CaseProofSyntheticTrialObservationSaveResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export interface CaseProofSyntheticTrialFollowUpRetest {
+  workspaceId: string;
+  contractVersion: 1;
+  retestVersion: 1;
+  status: "prepared";
+  sourceReportBackRevision: number;
+  focusCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[];
+  preparedAt: string;
+  attempt: 2;
+  attemptLimit: 2;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+}
+
+export type CaseProofSyntheticTrialFollowUpRetestLookupResult =
+  | { status: "ready"; followUpRetest: CaseProofSyntheticTrialFollowUpRetest | null }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialFollowUpRetestPrepareResult =
+  | {
+      status: "prepared" | "existing";
+      followUpRetest: CaseProofSyntheticTrialFollowUpRetest;
+    }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "attempt_limit_reached" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export type CaseProofSyntheticTrialEvaluationReceiptSaveResult =
   | { status: "saved"; evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt }
   | { status: "not_found" }
@@ -502,6 +538,14 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedReportBackRevision: number
   ): Promise<CaseProofSyntheticTrialObservationSaveResult>;
+  getFollowUpRetestForActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialFollowUpRetestLookupResult>;
+  prepareFollowUpRetestForOwnerActor?(
+    actorId: string,
+    expectedWorkspaceId: string,
+    expectedReportBackRevision: number
+  ): Promise<CaseProofSyntheticTrialFollowUpRetestPrepareResult>;
 }
 
 export type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {

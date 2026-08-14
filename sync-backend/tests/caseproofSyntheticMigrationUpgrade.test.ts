@@ -20,7 +20,7 @@ function upgradeSqlSources(): string[] {
 }
 
 describe("CaseProof synthetic migration upgrade contract", () => {
-  it("requires migrations through the durable synthetic observation record", async () => {
+  it("requires migrations through the bounded follow-up retest record", async () => {
     const { buildSyntheticMigrationUpgradePlan } = await loadMigration();
     const plan = buildSyntheticMigrationUpgradePlan(migrationFiles());
     const withoutEvaluationReceipt = buildSyntheticMigrationUpgradePlan(
@@ -31,6 +31,11 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     const withoutObservation = buildSyntheticMigrationUpgradePlan(
       migrationFiles().filter(
         (fileName) => fileName !== "030_caseproof_synthetic_trial_observations.sql"
+      )
+    );
+    const withoutFollowUpRetest = buildSyntheticMigrationUpgradePlan(
+      migrationFiles().filter(
+        (fileName) => fileName !== "031_caseproof_synthetic_trial_follow_up_retests.sql"
       )
     );
 
@@ -54,10 +59,15 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(plan.migrations.upgrade).toContain(
       "030_caseproof_synthetic_trial_observations.sql"
     );
+    expect(plan.migrations.upgrade).toContain(
+      "031_caseproof_synthetic_trial_follow_up_retests.sql"
+    );
     expect(withoutEvaluationReceipt.ok).toBe(false);
     expect(withoutEvaluationReceipt.migrations.missing).toContain(29);
     expect(withoutObservation.ok).toBe(false);
     expect(withoutObservation.migrations.missing).toContain(30);
+    expect(withoutFollowUpRetest.ok).toBe(false);
+    expect(withoutFollowUpRetest.migrations.missing).toContain(31);
   });
 
   it("derives the review-progress columns, constraints, index, and summary foreign key", async () => {
@@ -167,6 +177,7 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         "caseproof_synthetic_trial_handoff_rehearsals.follow_up_required",
         "caseproof_synthetic_trial_handoff_rehearsal_events.from_state",
         "caseproof_synthetic_trial_handoff_rehearsal_events.to_state",
+        "caseproof_synthetic_trial_handoff_rehearsal_events.attempt",
         "caseproof_synthetic_trial_handoff_rehearsal_events.revision"
       ])
     );
@@ -174,6 +185,7 @@ describe("CaseProof synthetic migration upgrade contract", () => {
       expect.arrayContaining([
         "caseproof_synthetic_trial_handoff_rehearsals_state_revision",
         "caseproof_synthetic_trial_handoff_rehearsal_events_transition",
+        "caseproof_handoff_event_attempt_check",
         "caseproof_handoff_event_actor_packet_revision_unique"
       ])
     );
@@ -312,5 +324,70 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         (key) => key !== `${tableName}.observation_scope`
       )
     })).toThrow("caseproof_observation_schema_contract_changed");
+  });
+
+  it("fails closed on follow-up retest columns, workspace binding, focus checks, and index", async () => {
+    const {
+      assertFollowUpRetestSchemaContract,
+      caseProofSchemaContractFromMigrationSql
+    } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    const tableName = "caseproof_synthetic_trial_follow_up_retests";
+
+    expect(contract.tableNames).toContain(tableName);
+    expect(contract.columnKeys).toEqual(
+      expect.arrayContaining([
+        `${tableName}.workspace_id`,
+        `${tableName}.source_observation_version`,
+        `${tableName}.source_report_back_revision`,
+        `${tableName}.trial_entry_focus`,
+        `${tableName}.readout_next_action_focus`,
+        `${tableName}.attempt`,
+        `${tableName}.attempt_limit`,
+        `${tableName}.prepared_at`,
+        `${tableName}.completed_at`
+      ])
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_follow_up_retests_workspace_fk",
+        "caseproof_synthetic_trial_follow_up_retests_has_focus",
+        "caseproof_synthetic_trial_follow_up_retests_completion_order"
+      ])
+    );
+    expect(contract.indexNames).toContain(
+      "caseproof_synthetic_trial_follow_up_retests_workspace_revision_idx"
+    );
+    expect(() => assertFollowUpRetestSchemaContract(contract)).not.toThrow();
+    expect(() =>
+      assertFollowUpRetestSchemaContract({
+        ...contract,
+        columnKeys: contract.columnKeys.filter((key) => key !== `${tableName}.attempt_limit`)
+      })
+    ).toThrow("caseproof_follow_up_retest_schema_contract_changed");
+    expect(() =>
+      assertFollowUpRetestSchemaContract({
+        ...contract,
+        constraintNames: contract.constraintNames.filter(
+          (name) => name !== "caseproof_synthetic_trial_follow_up_retests_has_focus"
+        )
+      })
+    ).toThrow("caseproof_follow_up_retest_schema_contract_changed");
+    expect(() =>
+      assertFollowUpRetestSchemaContract({
+        ...contract,
+        indexNames: contract.indexNames.filter(
+          (name) => name !== "caseproof_synthetic_trial_follow_up_retests_workspace_revision_idx"
+        )
+      })
+    ).toThrow("caseproof_follow_up_retest_schema_contract_changed");
+    expect(() =>
+      assertFollowUpRetestSchemaContract({
+        ...contract,
+        checkConstraintColumnKeys: contract.checkConstraintColumnKeys.filter(
+          (key) => key !== `${tableName}.attempt_limit`
+        )
+      })
+    ).toThrow("caseproof_follow_up_retest_schema_contract_changed");
   });
 });

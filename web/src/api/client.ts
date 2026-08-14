@@ -17,6 +17,7 @@ import type {
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialEvaluationReceipt,
+  CaseProofSyntheticTrialFollowUpRetest,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
@@ -140,6 +141,13 @@ export interface ApiClient {
     frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[],
     expectedReportBack: CaseProofSyntheticTrialReportBack
   ): Promise<CaseProofSyntheticTrialObservation>;
+  getCaseProofSyntheticTrialFollowUpRetest?(): Promise<{
+    available: boolean;
+    followUpRetest: CaseProofSyntheticTrialFollowUpRetest | null;
+  }>;
+  prepareCaseProofSyntheticTrialFollowUpRetest?(
+    expectedReportBack: CaseProofSyntheticTrialReportBack
+  ): Promise<CaseProofSyntheticTrialFollowUpRetest>;
   getCaseProofSyntheticTrialReviewProgress?(): Promise<{
     available: boolean;
     workspaceId: string | null;
@@ -926,6 +934,89 @@ function parseCaseProofSyntheticTrialObservation(
       syntheticDataOnly: true
     }),
     recordedAt: source.recordedAt,
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded"
+  });
+}
+
+function parseCaseProofSyntheticTrialFollowUpRetest(
+  value: unknown
+): CaseProofSyntheticTrialFollowUpRetest {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial follow-up retest response");
+  }
+  const source = value as Record<string, unknown>;
+  const focusCategories = source.focusCategories;
+  const expectedKeys = [
+    "workspaceId",
+    "contractVersion",
+    "retestVersion",
+    "status",
+    "sourceReportBackRevision",
+    "focusCategories",
+    "preparedAt",
+    "attempt",
+    "attemptLimit",
+    "observationScope",
+    "independentHumanIdentity",
+    "outsideLabValidation",
+    "approval",
+    "production",
+    "phi"
+  ];
+  if (
+    !hasExactKeys(source, expectedKeys) ||
+    !isUuid(source.workspaceId) ||
+    source.contractVersion !== 1 ||
+    source.retestVersion !== 1 ||
+    source.status !== "prepared" ||
+    typeof source.sourceReportBackRevision !== "number" ||
+    !Number.isSafeInteger(source.sourceReportBackRevision) ||
+    source.sourceReportBackRevision < 1 ||
+    !Array.isArray(focusCategories) ||
+    focusCategories.length < 1 ||
+    focusCategories.length >
+      CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.length ||
+    focusCategories.some(
+      (category) =>
+        typeof category !== "string" ||
+        !CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.includes(
+          category as CaseProofSyntheticTrialObservationFrictionCategory
+        )
+    ) ||
+    new Set(focusCategories).size !== focusCategories.length ||
+    typeof source.preparedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T/iu.test(source.preparedAt) ||
+    Number.isNaN(Date.parse(source.preparedAt)) ||
+    source.attempt !== 2 ||
+    source.attemptLimit !== 2 ||
+    source.observationScope !== "facilitated_internal_synthetic" ||
+    source.independentHumanIdentity !== "not_proven" ||
+    source.outsideLabValidation !== "not_claimed" ||
+    source.approval !== "not_granted" ||
+    source.production !== "closed" ||
+    source.phi !== "excluded"
+  ) {
+    throw new Error("Malformed synthetic trial follow-up retest response");
+  }
+  return Object.freeze({
+    workspaceId: source.workspaceId,
+    contractVersion: 1,
+    retestVersion: 1,
+    status: "prepared",
+    sourceReportBackRevision: source.sourceReportBackRevision,
+    focusCategories: Object.freeze(
+      CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter((category) =>
+        focusCategories.includes(category)
+      )
+    ),
+    preparedAt: source.preparedAt,
+    attempt: 2,
+    attemptLimit: 2,
     observationScope: "facilitated_internal_synthetic",
     independentHumanIdentity: "not_proven",
     outsideLabValidation: "not_claimed",
@@ -2029,6 +2120,46 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         throw new Error("Malformed synthetic trial observation response");
       }
       return saved;
+    },
+    getCaseProofSyntheticTrialFollowUpRetest: async () => {
+      try {
+        const response = await request<{ followUpRetest: unknown }>(
+          "/v1/caseproof/synthetic-trial-workspace/follow-up-retest"
+        );
+        return {
+          available: true,
+          followUpRetest:
+            response.followUpRetest === null
+              ? null
+              : parseCaseProofSyntheticTrialFollowUpRetest(response.followUpRetest)
+        };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, followUpRetest: null };
+        }
+        throw error;
+      }
+    },
+    prepareCaseProofSyntheticTrialFollowUpRetest: async (expectedReportBack) => {
+      const expected = parseCaseProofSyntheticTrialReportBack(expectedReportBack);
+      if (expected.revision < 1) {
+        throw new Error("Invalid synthetic trial follow-up retest request");
+      }
+      const response = await request<{ followUpRetest: unknown }>(
+        "/v1/caseproof/synthetic-trial-workspace/follow-up-retest",
+        {
+          method: "PUT",
+          headers: { "If-Match": `"${expected.workspaceId}:${expected.revision}"` }
+        }
+      );
+      const prepared = parseCaseProofSyntheticTrialFollowUpRetest(response.followUpRetest);
+      if (
+        prepared.workspaceId !== expected.workspaceId ||
+        prepared.sourceReportBackRevision !== expected.revision
+      ) {
+        throw new Error("Malformed synthetic trial follow-up retest response");
+      }
+      return prepared;
     },
     getCaseProofSyntheticTrialReviewProgress: async () => {
       try {

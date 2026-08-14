@@ -2,9 +2,9 @@
 
 ## Current Milestone Capsule
 
-The owner-only Internal Synthetic Observation Record is the current milestone. It is a facilitated internal synthetic usability artifact with fixed friction categories and fixed participant-controlled-browser, visible-guidance, synthetic-only conditions. It requires an accepted separate participant, complete `Setup -> Review -> Report-Back -> Readout`, and an evaluation receipt; uses `If-Match`, immutable/idempotent exact retry, and reset deletion; and retains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It does not prove independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority.
+The bounded Internal Synthetic Follow-Up Retest is the current milestone. After a non-empty initial fixed observation, the same accepted participant may repeat `Setup -> Review -> Report-Back -> Readout` exactly once, and the owner sees only fixed `resolved`, `repeated`, or `new` comparisons. Server state enforces two attempts total with a server-only `completed_at` marker; stale, duplicate, contradictory, incomplete, or cross-workspace state fails closed. The capability retains no identity, actor ID, claim code, free text, screenshots, URLs, stable participant identifier, patient data, or PHI.
 
-Hosted external-OIDC prerequisite `b61c3e72` is published and CI-green, but remains dormant synthetic admission evidence. Keep the master goal active; next pursue a bounded synthetic follow-up/retest or actual human findings. Preserve all production, PHI, send, upload, public-link, real-exchange, AI, deploy, and vendor closures.
+This remains facilitated internal synthetic usability capability, never independent human completion, outside-lab validation, approval, production readiness, or PHI authority. Record publication and exact-SHA CI only after verification. Hosted external-OIDC prerequisite `b61c3e72` remains dormant synthetic admission evidence. Keep the master goal active; next pursue secure provider-neutral hosted synthetic admission without configuring a vendor, deploying, opening ingress, or spending money. Preserve all production, PHI, send, upload, public-link, real-exchange, AI, deploy, and vendor closures.
 
 ## Current Execution Direction - 2026-08-13
 
@@ -12,7 +12,7 @@ The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b60
 
 Provider-neutral OIDC and restricted-ingress admission are published at commit `5fdc354f`; exact-SHA CI run `31765896923` passed. The unpublished candidate implements `docs/web-sync/caseproof-hosted-external-oidc-handoff.md` and awaits complete local verification plus publication: hosted synthetic-IdP bootstrap is removed, only a protected short-lived JWT-bundle path enters the cage, `/v1/me` verifies actor/role facts, owner continuity and participant separation fail closed, and exact-local PKCE is preserved. Browser evidence remains post-login handoff rather than interactive-login or independent-human proof. No provider call, vendor configuration, paid service, deployment, DNS or ingress change, PHI, production, sending, uploads, public links, exchange, AI, or external sharing is allowed.
 
-Updated: 2026-08-13
+Updated: 2026-08-14
 
 ## 2026-07-23 Beta Improvement Loop
 
@@ -3035,3 +3035,6 @@ Completed exactly one highest-value safe slice: Executive Report CaseProof hando
 ### LOOP_CONTROL
 LOOP_STATUS: CONTINUE
 
+## Current Bounded Follow-Up Retest Contract
+
+The active CaseProof milestone is exactly one server-authoritative in-place retest after a non-empty initial fixed observation. The accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner compares `resolved`, `repeated`, or `new` fixed categories; and the server enforces two attempts with a server-only `completed_at` marker. This is facilitated internal synthetic usability capability, not independent outside-lab validation. Migration `031_caseproof_synthetic_trial_follow_up_retests.sql` and table `caseproof_synthetic_trial_follow_up_retests` remain production-forbidden. Keep PHI, production/deployment, sends, uploads, public links, real exchange, real-case AI, VA/external sharing, and paid/vendor actions closed.

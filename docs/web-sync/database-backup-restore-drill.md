@@ -263,6 +263,10 @@ Fill these before go-live:
 - Snapshot or backup ID:
 - Related deploy commit:
 
+## CaseProof Migration 031 Metadata
+
+The restore and rollback record must include the synthetic-only migration `031_caseproof_synthetic_trial_follow_up_retests.sql`, table `caseproof_synthetic_trial_follow_up_retests`, its row count, and its schema fingerprint. The record may include only metadata needed to prove the table is present or absent as expected; it must not include retest payloads, participant identity, claim codes, free text, patient identifiers, PHI, or request bodies. This metadata requirement does not approve a production migration or deployment.
+
 ## Owner Signoff
 
 - Owner name:

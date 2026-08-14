@@ -200,6 +200,24 @@ export interface CaseProofSyntheticTrialObservation {
   phi: "excluded";
 }
 
+export interface CaseProofSyntheticTrialFollowUpRetest {
+  workspaceId: string;
+  contractVersion: 1;
+  retestVersion: 1;
+  status: "prepared";
+  sourceReportBackRevision: number;
+  focusCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[];
+  preparedAt: string;
+  attempt: 2;
+  attemptLimit: 2;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+}
+
 export interface CaseProofSyntheticTrialParticipantReportBack {
   workspaceId: string;
   participantStatus: "not_invited" | "claim_pending" | "joined";

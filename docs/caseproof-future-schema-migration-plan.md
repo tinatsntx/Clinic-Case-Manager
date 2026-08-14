@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: implemented for local, test, development, and isolated synthetic staging behind production-forbidden gates; production execution remains unapproved. Phase 1 accounts SQL exists as `018_caseproof_accounts.sql`; the lab directory SQL exists as `019_caseproof_lab_directory.sql`; the external exchange draft SQL exists as `020_caseproof_external_exchange_drafts.sql`; `022_caseproof_synthetic_trial_onboarding_progress.sql` stores synthetic onboarding progress; and `023_caseproof_synthetic_trial_case_summaries.sql` stores minimized, per-workspace synthetic case summaries. Migration 023 is not approved for production execution or PHI.
+Status: implemented for local, test, development, and isolated synthetic staging behind production-forbidden gates; production execution remains unapproved. The bounded synthetic follow-up retest schema is `031_caseproof_synthetic_trial_follow_up_retests.sql`, with table `caseproof_synthetic_trial_follow_up_retests`; it records fixed retest metadata and a server-only `completed_at` marker. Migration 031 is not approved for production execution or PHI.
 
 ## Purpose
 
@@ -19,6 +19,7 @@ The CaseProof SQL migrations currently approved are:
 - `020_caseproof_external_exchange_drafts.sql`
 - `022_caseproof_synthetic_trial_onboarding_progress.sql`
 - `023_caseproof_synthetic_trial_case_summaries.sql`
+- `031_caseproof_synthetic_trial_follow_up_retests.sql` (local/test/dev/synthetic staging only)
 
 The CaseProof tables currently approved are:
 
@@ -28,12 +29,17 @@ The CaseProof tables currently approved are:
 - `caseproof_external_exchange_drafts`
 - `caseproof_synthetic_trial_onboarding_progress`
 - `caseproof_synthetic_trial_case_summaries`
+- `caseproof_synthetic_trial_follow_up_retests` (local/test/dev/synthetic staging only)
 
-The `022_caseproof_synthetic_trial_onboarding_progress.sql` and `023_caseproof_synthetic_trial_case_summaries.sql` tables are authorized local/test/dev/synthetic-staging capabilities under production-forbidden runtime gates. Their repository presence and restore-drill coverage do not record or authorize a production migration run.
+The `022_caseproof_synthetic_trial_onboarding_progress.sql`, `023_caseproof_synthetic_trial_case_summaries.sql`, and `031_caseproof_synthetic_trial_follow_up_retests.sql` tables are authorized local/test/dev/synthetic-staging capabilities under production-forbidden runtime gates. Their repository presence and restore-drill coverage do not record or authorize a production migration run.
 
 Each remains an authorized local/test/dev/synthetic-staging capability; none records or authorizes a production migration run.
 
 No additional CaseProof migration beyond these bounded files is approved by this plan.
+
+## Bounded Follow-Up Retest Schema Boundary
+
+Migration 031 supports exactly one server-authoritative in-place retest after a non-empty initial fixed observation. The accepted participant repeats `Setup -> Review -> Report-Back -> Readout`, and the owner compares only fixed categories as `resolved`, `repeated`, or `new`. The explicit two-attempt limit is represented by server state; `completed_at` is server-only metadata. The capability is synthetic-only and facilitated for internal usability, not independent outside-lab validation. It adds no PHI, patient identity, VA data, uploads, public links, exchange, AI, or production behavior.
 
 ## Lab Directory Readiness Package
 

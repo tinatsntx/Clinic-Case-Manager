@@ -53,6 +53,25 @@ describe("CaseProof internal synthetic test logging boundaries", () => {
     expect(record.safe).toBe("synthetic-only");
   });
 
+  it("redacts synthetic actor headers and workspace-bearing preconditions", () => {
+    const actor = "synthetic-participant-actor";
+    const precondition = '"11111111-1111-4111-8111-111111111111:1"';
+    const lines: string[] = [];
+    const logger = pino(
+      { level: "info", redact: [...APP_LOG_REDACTION_PATHS] },
+      { write: (chunk: string) => lines.push(chunk) }
+    );
+
+    logger.info({
+      req: { headers: { "x-dev-user": actor, "x-dev-role": "operator", "if-match": precondition } },
+      headers: { "x-dev-user": actor, "x-dev-role": "operator", "if-match": precondition }
+    });
+
+    const serialized = lines.join("");
+    expect(serialized).not.toContain(actor);
+    expect(serialized).not.toContain(precondition);
+  });
+
   it("does not echo raw browser errors in the synthetic smoke debug path", () => {
     const browserRunner = readFileSync(
       resolve(process.cwd(), "..", "web", "scripts", "caseproof-synthetic-staging-browser-smoke.mjs"),

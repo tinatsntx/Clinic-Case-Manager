@@ -1,10 +1,10 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Internal Synthetic Observation Record
+## Current Milestone: Bounded Internal Synthetic Follow-Up Retest
 
-The owner-only observation record is the current controlled internal usability milestone. It follows a complete synthetic `Setup -> Review -> Report-Back -> Readout` journey with an accepted separate participant and evaluation receipt, records only fixed friction categories under fixed participant-controlled-browser, visible-guidance, synthetic-only conditions, and uses `If-Match`, immutable/idempotent exact retry, and reset deletion. It contains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It is not independent human proof, outside-lab validation, approval, production readiness, or PHI authority.
+The visible trial ladder now permits exactly one server-authoritative in-place retest after a non-empty initial fixed observation. The same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner compares only fixed `resolved`, `repeated`, or `new` categories. Two attempts total are enforced by server state with a server-only `completed_at` marker, and stale, duplicate, contradictory, incomplete, or cross-workspace state fails closed. See `docs/caseproof-bounded-follow-up-retest.md`.
 
-The hosted external-OIDC prerequisite at `b61c3e72` is published and CI-green but remains dormant and synthetic-only. The next roadmap step is a bounded synthetic follow-up/retest loop or honest actual human findings. Production, PHI, sending, uploads, public links, real exchange, AI, deployment, and vendor actions remain closed.
+This is facilitated internal synthetic usability capability, not independent human proof, outside-lab validation, approval, production readiness, or PHI authority. Publication and exact-SHA CI are recorded only after verification. The next beta mission is secure provider-neutral hosted synthetic admission while provider configuration, deployment, live ingress, paid services, production, PHI, sending, uploads, public links, real exchange, AI, and external sharing remain closed.
 
 ## Current Hosted Acceptance Milestone
 
@@ -13,7 +13,7 @@ The Phase 2 Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b60
 Provider-neutral OIDC admission and restricted-ingress preflight are published at commit `5fdc354f`; exact-SHA Web Sync CI run `31765896923` passed. The active M3 ladder item is admission-compatible hosted acceptance: a protected short-lived external OIDC post-login handoff, backend-authoritative actor/role verification, no hosted `/synthetic-oidc` path, and unchanged exact-local PKCE proof. This does not count as interactive provider login, configured identity, live ingress, deployment, unfamiliar outside-lab validation, production readiness, or pilot evidence. Vendor configuration, paid services, PHI, production, sending, uploads, public links, exchange, AI, and external sharing remain closed. See `docs/web-sync/caseproof-hosted-external-oidc-handoff.md`.
 
 Generated: 2026-08-13
-Updated: 2026-08-13
+Updated: 2026-08-14
 Status: owner-approved capability-first implementation plan; M2 is published and closed, and M3 hosted-synthetic staging readiness is active, not complete.
 
 Current normative authority: Trial Report-Back may capture and persist only fixed-choice synthetic evaluator clarity/follow-up fields; schema-versioned and actor/workspace-scoped, with no free text, uploads, contact identity, or arbitrary labels. It must not represent or grant acceptance, approval, decision, signoff, routing, sending, exchange, staging/pilot execution, production enablement, AI/model output, public links, external sharing, PHI, real identifiers, or clinical/diagnostic behavior.
@@ -1126,3 +1126,6 @@ Double down if:
 - AI catches obvious missing packet items that staff would otherwise miss;
 - staff trust AI as a checklist assistant rather than a black-box decision maker;
 - at least one lab and one office agree to a paid or serious pilot for the connected loop.
+## Bounded Follow-Up Retest Milestone
+
+The visible CaseProof trial ladder now includes one bounded follow-up retest: after a non-empty initial fixed observation, the accepted participant repeats `Setup -> Review -> Report-Back -> Readout`, and the owner compares fixed categories as `resolved`, `repeated`, or `new`. The server enforces exactly two attempts and stores only a server-side `completed_at` marker for the second attempt. This is a facilitated internal synthetic capability and must not be counted as independent outside-lab validation. Migration 031/table remain local/test/development/synthetic-staging only. All production, PHI, deployment, send, upload, public-link, real-exchange, real-case-AI, VA/external-sharing, and paid/vendor gates remain closed.

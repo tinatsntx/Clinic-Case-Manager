@@ -1,14 +1,14 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-08-13. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-08-14. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## Active Milestone: Internal Synthetic Observation Record
+## Active Milestone: Bounded Internal Synthetic Follow-Up Retest
 
-The current cohesive slice is the owner-only, fixed-field Internal Synthetic Observation Record. Use `docs/caseproof-internal-synthetic-observation-record.md` as the canonical contract. It is permitted only after an accepted separate participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists. Record only the five fixed friction categories under participant-controlled-browser, visible-guidance, synthetic-only conditions; bind the write with `If-Match`; make exact retries immutable/idempotent; and ensure reset deletes the record. Never retain identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifiers.
+The current cohesive slice adds exactly one server-authoritative in-place follow-up retest after a non-empty owner observation. Use `docs/caseproof-bounded-follow-up-retest.md` as the canonical contract. The same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner sees only fixed `resolved`, `repeated`, or `new` comparisons; and server state enforces two attempts total with a server-only `completed_at` marker. Stale, duplicate, contradictory, incomplete, or cross-workspace state must fail closed. Never retain identity, actor ID, claim code, free text, screenshots, URLs, stable participant identifiers, patient data, or PHI.
 
-This milestone is controlled internal usability capability only. It does not prove independent human identity or completion, outside-lab validation, approval, production readiness, or PHI authority. The published `b61c3e72` hosted external-OIDC prerequisite remains synthetic-only and dormant. Keep the master goal active and continue next with a bounded synthetic follow-up/retest loop or actual human findings. Preserve the closed production, PHI, send, upload, public-link, real-exchange, AI, deployment, and vendor boundaries.
+This milestone is controlled internal synthetic usability capability only. It does not prove independent human identity or completion, outside-lab validation, approval, production readiness, or PHI authority. Record publication and exact-SHA CI only after verification. The published `b61c3e72` hosted external-OIDC prerequisite remains synthetic-only and dormant. Keep the master goal active and continue next with secure provider-neutral hosted synthetic admission without provider configuration, deployment, live ingress, or paid services. Preserve the closed production, PHI, send, upload, public-link, real-exchange, AI, deployment, and vendor boundaries.
 
 ## Current Mission State
 
@@ -1391,3 +1391,6 @@ CURRENT PRIORITY OVERRIDE addendum as of 2026-07-04 Settings CaseProof proof-map
 
 /goal Run the autonomous loop from MASTER_GOAL_PROMPT.md on origin/main. Continue from the next unmet CaseProof platform roadmap slice.
 ```
+## Current Bounded Follow-Up Retest Requirement
+
+The active goal must treat the bounded follow-up retest as a controlled internal synthetic milestone: exactly one server-authoritative in-place retest follows a non-empty initial fixed observation; the accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; and the owner compares `resolved`, `repeated`, or `new` fixed categories. Enforce a two-attempt limit with a server-only `completed_at` marker. This is facilitated internal usability capability, never independent outside-lab validation. Migration 031 and its table remain synthetic-only and production-forbidden. Keep PHI, production, deployment, sending, uploads, public links, real exchange, real-case AI, VA/external sharing, and vendor/paid actions closed.

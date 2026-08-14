@@ -85,7 +85,11 @@ export function CaseProofTrialHome({
         <h2>{entry.title}</h2>
         <p>{entry.detail}</p>
       </div>
-      <div className="caseproof-demo-entry-action" aria-live="polite">
+      <div
+        className="caseproof-demo-entry-action"
+        aria-label="CaseProof trial primary action"
+        aria-live="polite"
+      >
         <StatusPill tone={entry.tone}>{entry.progressLabel}</StatusPill>
         {!showJoinClaimEntry ? (
           <>

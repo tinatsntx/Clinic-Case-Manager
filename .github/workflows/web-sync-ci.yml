@@ -198,6 +198,12 @@ jobs:
               "OIDC token field": re.compile(r"\b(?:access_token|id_token|refresh_token)\b", re.IGNORECASE),
               "JWT-looking value": re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
               "database URL": re.compile(r"\bpostgres(?:ql)?://", re.IGNORECASE),
+              "claim code": re.compile(r"\bCPTRIAL-[A-Z2-9]{24}\b"),
+              "synthetic actor identifier": re.compile(r"\bsynthetic[-_:](?:operator|viewer|admin|participant)[-_:a-z0-9]*\b", re.IGNORECASE),
+              "dev identity header": re.compile(r"\bx-dev-(?:user|role)\b", re.IGNORECASE),
+              "precondition header": re.compile(r"\bif-match\b", re.IGNORECASE),
+              "workspace identity field": re.compile(r'"workspaceId"\s*:\s*"[0-9a-f-]{36}"', re.IGNORECASE),
+              "email-like value": re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
               "patient identifier field": re.compile(r"\bpatient_?identifier\b", re.IGNORECASE),
               "raw record payload": re.compile(r'"record"\s*:', re.IGNORECASE),
           }
@@ -205,7 +211,7 @@ jobs:
           if findings:
               print("Sensitive log patterns found: " + ", ".join(findings))
               sys.exit(1)
-          print("Synthetic staging logs contain no token, database URL, identifier, or raw-record patterns.")
+          print("Synthetic staging logs contain no token, claim-code, actor, workspace, email, database URL, patient identifier, or raw-record patterns.")
           PY
 
       - name: Tear down isolated CaseProof synthetic staging

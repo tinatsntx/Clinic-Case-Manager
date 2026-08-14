@@ -44,6 +44,10 @@ The launcher prepares the local loopback-only synthetic stack, uses visible UI t
 4. The observer records at most the top five confusions: the visible step, what the participant attempted, and the observed outcome. Use neutral, de-identified wording; do not record claim codes, URLs, screenshots, credentials, or free-form patient information.
 5. End at the visible terminal state, at the one-hour limit, or earlier on any abort condition.
 
+## Relationship To The Bounded Retest
+
+The bounded follow-up retest is a separate facilitated internal synthetic capability. It permits exactly one server-authoritative in-place retest after a non-empty initial fixed observation, with the accepted participant repeating `Setup -> Review -> Report-Back -> Readout` and the owner comparing fixed `resolved`, `repeated`, or `new` categories. It is not independent outside-lab validation and must not be used to claim completion of this first-human protocol. The server-only `completed_at` marker and two-attempt limit remain authoritative.
+
 ## Abort and cleanup
 
 Abort immediately for suspected PHI/real-identifier exposure, unexpected external request, production/non-loopback posture, participant discomfort, browser or guard failure, coaching pressure, or time limit expiration. Close or interrupt the participant session; the launcher is designed to stop the browser process tree and run scoped owner cleanup. Do not resume the same handoff after an abort.

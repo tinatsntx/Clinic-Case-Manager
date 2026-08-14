@@ -22,6 +22,7 @@ const reportBackEndpoint = `${endpoint}/report-back`;
 const participantReportBackEndpoint = `${endpoint}/participant-report-back`;
 const evaluationReceiptEndpoint = `${endpoint}/evaluation-receipt`;
 const observationEndpoint = `${endpoint}/internal-observation`;
+const followUpRetestEndpoint = `${endpoint}/follow-up-retest`;
 const snapshotEndpoint = `${endpoint}/snapshot`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
@@ -170,6 +171,24 @@ const observationRecord = (extra: Record<string, unknown> = {}) => ({
     syntheticDataOnly: true as const
   },
   recordedAt: "2026-07-15T12:05:00.000Z",
+  observationScope: "facilitated_internal_synthetic" as const,
+  independentHumanIdentity: "not_proven" as const,
+  outsideLabValidation: "not_claimed" as const,
+  approval: "not_granted" as const,
+  production: "closed" as const,
+  phi: "excluded" as const,
+  ...extra
+});
+const followUpRetestRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  contractVersion: 1 as const,
+  retestVersion: 1 as const,
+  status: "prepared" as const,
+  sourceReportBackRevision: 2,
+  focusCategories: ["trial_entry", "readout_next_action"] as const,
+  preparedAt: "2026-07-15T12:10:00.000Z",
+  attempt: 2 as const,
+  attemptLimit: 2 as const,
   observationScope: "facilitated_internal_synthetic" as const,
   independentHumanIdentity: "not_proven" as const,
   outsideLabValidation: "not_claimed" as const,
@@ -345,6 +364,20 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
       >
     >
   > = { status: "saved", observation: observationRecord() };
+  followUpRetestLookupResult: NonNullable<
+    Awaited<
+      ReturnType<
+        NonNullable<CaseProofSyntheticTrialWorkspaceStore["getFollowUpRetestForActor"]>
+      >
+    >
+  > = { status: "ready", followUpRetest: null };
+  followUpRetestPrepareResult: NonNullable<
+    Awaited<
+      ReturnType<
+        NonNullable<CaseProofSyntheticTrialWorkspaceStore["prepareFollowUpRetestForOwnerActor"]>
+      >
+    >
+  > = { status: "prepared", followUpRetest: followUpRetestRecord() };
 
   async getSnapshotForActor(actorId: string) {
     this.calls.push({ method: "get-snapshot", actorId });
@@ -534,6 +567,25 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
       expectedRevision
     });
     return this.observationSaveResult;
+  }
+
+  async getFollowUpRetestForActor(actorId: string) {
+    this.calls.push({ method: "get-follow-up-retest", actorId });
+    return this.followUpRetestLookupResult;
+  }
+
+  async prepareFollowUpRetestForOwnerActor(
+    actorId: string,
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({
+      method: "prepare-follow-up-retest",
+      actorId,
+      expectedWorkspaceId,
+      expectedRevision
+    });
+    return this.followUpRetestPrepareResult;
   }
 }
 
@@ -1157,6 +1209,147 @@ describe("CaseProof synthetic trial workspace routes", () => {
           "if-match": `"${workspaceId}:2"`
         },
         payload: validPayload
+      });
+      expect(response.statusCode).toBe(statusCode);
+      expect(response.json()).toEqual(body);
+    }
+  });
+
+  it("reads and prepares one minimized bodyless follow-up retest", async () => {
+    const store = new FakeStore();
+    store.followUpRetestLookupResult = {
+      status: "ready",
+      followUpRetest: followUpRetestRecord({
+        participantId: "hidden-participant",
+        actorId: "hidden-owner",
+        claimCode: "hidden-code",
+        note: "hidden"
+      }) as never
+    };
+    store.followUpRetestPrepareResult = {
+      status: "prepared",
+      followUpRetest: followUpRetestRecord({ actorId: "hidden-owner" }) as never
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const read = await app.inject({
+      method: "GET",
+      url: followUpRetestEndpoint,
+      headers: authHeaders("viewer")
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual({ followUpRetest: followUpRetestRecord() });
+    expect(JSON.stringify(read.json())).not.toMatch(/participantId|actorId|claimCode|note/iu);
+    expect(read.headers["cache-control"]).toBe("no-store, private");
+
+    const prepared = await app.inject({
+      method: "PUT",
+      url: followUpRetestEndpoint,
+      headers: { ...authHeaders("operator"), "if-match": `"${workspaceId}:2"` }
+    });
+    expect(prepared.statusCode).toBe(201);
+    expect(prepared.json()).toEqual({ followUpRetest: followUpRetestRecord() });
+    expect(prepared.headers.etag).toBe(`"${workspaceId}:2:1"`);
+    expect(store.calls).toEqual([
+      { method: "get-follow-up-retest", actorId },
+      {
+        method: "prepare-follow-up-retest",
+        actorId,
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 2
+      }
+    ]);
+
+    store.calls.length = 0;
+    store.followUpRetestPrepareResult = {
+      status: "existing",
+      followUpRetest: followUpRetestRecord()
+    };
+    const retry = await app.inject({
+      method: "PUT",
+      url: followUpRetestEndpoint,
+      headers: { ...authHeaders("admin"), "if-match": `"${workspaceId}:2"` }
+    });
+    expect(retry.statusCode).toBe(200);
+  });
+
+  it("rejects follow-up retest input and maps fail-closed outcomes", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+
+    const viewer = await app.inject({
+      method: "PUT",
+      url: followUpRetestEndpoint,
+      headers: { ...authHeaders("viewer"), "if-match": `"${workspaceId}:2"` }
+    });
+    expect(viewer.statusCode).toBe(403);
+
+    const missingPrecondition = await app.inject({
+      method: "PUT",
+      url: followUpRetestEndpoint,
+      headers: authHeaders("operator")
+    });
+    expect(missingPrecondition.statusCode).toBe(428);
+
+    for (const request of [
+      { method: "GET" as const, url: `${followUpRetestEndpoint}?workspaceId=${workspaceId}` },
+      {
+        method: "GET" as const,
+        url: followUpRetestEndpoint,
+        headers: { "content-type": "application/json" },
+        payload: { actorId: "spoofed" }
+      },
+      {
+        method: "PUT" as const,
+        url: followUpRetestEndpoint,
+        headers: { "content-type": "application/json", "if-match": `"${workspaceId}:2"` },
+        payload: {}
+      },
+      {
+        method: "PUT" as const,
+        url: followUpRetestEndpoint,
+        headers: { "if-match": "malformed" }
+      }
+    ]) {
+      const invalid = await app.inject({
+        method: request.method,
+        url: request.url,
+        headers: { ...authHeaders("operator"), ...request.headers },
+        payload: request.payload
+      });
+      expect(invalid.statusCode).toBe(400);
+    }
+
+    for (const [result, statusCode, body] of [
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [
+        { status: "prerequisite_required" },
+        409,
+        { error: "synthetic_trial_follow_up_retest_prerequisite_required" }
+      ],
+      [
+        { status: "attempt_limit_reached" },
+        409,
+        { error: "synthetic_trial_follow_up_retest_attempt_limit_reached" }
+      ],
+      [{ status: "stale" }, 412, { error: "precondition_failed" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [
+        { status: "unavailable" },
+        503,
+        { error: "synthetic_trial_follow_up_retest_store_unavailable" }
+      ]
+    ] as const) {
+      const outcomeStore = new FakeStore();
+      outcomeStore.followUpRetestPrepareResult = result;
+      const outcomeApp = buildRouteApp(outcomeStore);
+      apps.push(outcomeApp);
+      const response = await outcomeApp.inject({
+        method: "PUT",
+        url: followUpRetestEndpoint,
+        headers: { ...authHeaders("operator"), "if-match": `"${workspaceId}:2"` }
       });
       expect(response.statusCode).toBe(statusCode);
       expect(response.json()).toEqual(body);

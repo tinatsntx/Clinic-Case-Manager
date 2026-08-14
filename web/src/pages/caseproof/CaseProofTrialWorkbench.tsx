@@ -134,6 +134,7 @@ import type {
   CaseProofLabDirectoryEntry,
   CaseProofSyntheticTrialInvitation,
   CaseProofSyntheticTrialCaseSummary,
+  CaseProofSyntheticTrialFollowUpRetest,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
@@ -199,6 +200,17 @@ type CaseProofParticipantReportBackRuntimeState =
       scopeKey: string;
     };
 
+type CaseProofFollowUpRetestRuntimeState =
+  | {
+      status: "disabled" | "unavailable" | "loading" | "no_workspace" | "error";
+      followUpRetest: null;
+    }
+  | {
+      status: "ready";
+      followUpRetest: CaseProofSyntheticTrialFollowUpRetest | null;
+      scopeKey: string;
+    };
+
 type CaseProofTrialReportBackDraftState = {
   client: CaseProofTrialWorkspaceClient;
   actorKey: string | null;
@@ -249,6 +261,7 @@ type CaseProofPrimaryTrialEntry = {
     | "copy_claim_code"
     | "refresh_owner_handoff"
     | "open_owner_readout"
+    | "prepare_follow_up_retest"
     | "replace_hidden_code"
     | "open_local_demo"
     | "blocked";
@@ -904,6 +917,14 @@ export function CaseProofPage({
     useState(false);
   const [observationBusy, setObservationBusy] = useState(false);
   const [observationFeedback, setObservationFeedback] = useState<string | null>(null);
+  const [followUpRetestRuntime, setFollowUpRetestRuntime] =
+    useState<CaseProofFollowUpRetestRuntimeState>(() =>
+      trialWorkspaceClient?.getCaseProofSyntheticTrialFollowUpRetest
+        ? { status: "loading", followUpRetest: null }
+        : { status: "disabled", followUpRetest: null }
+    );
+  const [followUpRetestBusy, setFollowUpRetestBusy] = useState(false);
+  const [followUpRetestFeedback, setFollowUpRetestFeedback] = useState<string | null>(null);
   const [ownerHandoffRefreshCount, setOwnerHandoffRefreshCount] = useState(0);
   const [createdInvitationClaimCode, setCreatedInvitationClaimCode] = useState<{
     invitationId: string;
@@ -939,7 +960,7 @@ export function CaseProofPage({
   const [trialHandoffFollowUpDraft, setTrialHandoffFollowUpDraft] =
     useState<CaseProofTrialHandoffFollowUpDraft | null>(null);
   const trialWorkspaceLifecycleBusy =
-    trialWorkspaceRuntimeBusy || joinClaimBusy || trialHandoffRehearsalBusy;
+    trialWorkspaceRuntimeBusy || joinClaimBusy || trialHandoffRehearsalBusy || followUpRetestBusy;
   const [syntheticInvitePreview, setSyntheticInvitePreview] =
     useState<CaseProofSyntheticTrialInvitePreview | null>(null);
   const [syntheticInvitePreviewBusy, setSyntheticInvitePreviewBusy] = useState(false);
@@ -1539,6 +1560,8 @@ export function CaseProofPage({
     setObservationConditionsConfirmed(false);
     setObservationBusy(false);
     setObservationFeedback(null);
+    setFollowUpRetestBusy(false);
+    setFollowUpRetestFeedback(null);
   }, [ownerInvitationScopeKey]);
   const joinClaimScopeKey = `${trialWorkspaceActorKey ?? "anonymous"}:${currentTrialWorkspaceRuntime.status}:${
     activeTrialWorkspaceId ?? "no-workspace"
@@ -1786,6 +1809,58 @@ export function CaseProofPage({
     lastTrialSnapshotMismatchRef.current = null;
   }, [activeTrialWorkspaceId, trialWorkspaceActorKey, trialWorkspaceClient]);
   useEffect(() => {
+    const loadFollowUpRetest = trialWorkspaceClient?.getCaseProofSyntheticTrialFollowUpRetest;
+    const workspaceId = activeTrialWorkspaceId;
+    const scopeKey = `${trialWorkspaceActorKey ?? "anonymous"}:${workspaceId ?? "no-workspace"}`;
+    if (!trialWorkspaceClient || !loadFollowUpRetest) {
+      setFollowUpRetestRuntime({ status: "disabled", followUpRetest: null });
+      return;
+    }
+    if (!workspaceId) {
+      setFollowUpRetestRuntime({ status: "no_workspace", followUpRetest: null });
+      return;
+    }
+
+    let cancelled = false;
+    setFollowUpRetestRuntime({ status: "loading", followUpRetest: null });
+    void loadFollowUpRetest()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available) {
+          setFollowUpRetestRuntime({ status: "unavailable", followUpRetest: null });
+          return;
+        }
+        if (
+          result.followUpRetest !== null &&
+          result.followUpRetest.workspaceId !== workspaceId
+        ) {
+          setFollowUpRetestRuntime({ status: "error", followUpRetest: null });
+          return;
+        }
+        setFollowUpRetestRuntime({
+          status: "ready",
+          followUpRetest: result.followUpRetest,
+          scopeKey
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFollowUpRetestRuntime({ status: "error", followUpRetest: null });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTrialWorkspaceId,
+    trialStateRefreshCount,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
+  useEffect(() => {
     if (
       !trialWorkspaceSnapshotRequired ||
       currentTrialWorkspaceSnapshotRuntime.status !== "ready" ||
@@ -1824,6 +1899,20 @@ export function CaseProofPage({
                 activeTrialWorkspace.workspaceId)
           ? { status: "loading", participantReportBack: null }
           : participantReportBackRuntime;
+  const followUpRetestScopeKey = `${trialWorkspaceActorKey ?? "anonymous"}:${
+    activeTrialWorkspaceId ?? "no-workspace"
+  }`;
+  const currentFollowUpRetest =
+    followUpRetestRuntime.status === "ready" &&
+    followUpRetestRuntime.scopeKey === followUpRetestScopeKey &&
+    (followUpRetestRuntime.followUpRetest === null ||
+      followUpRetestRuntime.followUpRetest.workspaceId === activeTrialWorkspaceId)
+      ? followUpRetestRuntime.followUpRetest
+      : null;
+  const followUpRetestStateVerified =
+    followUpRetestRuntime.status === "disabled" ||
+    (followUpRetestRuntime.status === "ready" &&
+      followUpRetestRuntime.scopeKey === followUpRetestScopeKey);
   const guidedReviewSteps = getSyntheticCaseProofGuidedReviewSteps(
     selectedSyntheticPacketPresentation
   );
@@ -1987,6 +2076,20 @@ export function CaseProofPage({
   const participantObservation =
     currentParticipantReportBackRuntime.status === "ready"
       ? currentParticipantReportBackRuntime.participantReportBack.observation
+      : null;
+  const followUpRetestComparison =
+    currentFollowUpRetest && participantObservation
+      ? {
+          resolved: currentFollowUpRetest.focusCategories.filter(
+            (category) => !participantObservation.frictionCategories.includes(category)
+          ),
+          repeated: currentFollowUpRetest.focusCategories.filter((category) =>
+            participantObservation.frictionCategories.includes(category)
+          ),
+          newFriction: participantObservation.frictionCategories.filter(
+            (category) => !currentFollowUpRetest.focusCategories.includes(category)
+          )
+        }
       : null;
   const participantReportBackSummary: CaseProofSignal =
     currentParticipantReportBackRuntime.status === "ready"
@@ -3113,6 +3216,22 @@ export function CaseProofPage({
     detail: string;
     tone: CaseProofTone;
   } | null = (() => {
+    if (
+      activeTrialWorkspaceId !== null &&
+      trialWorkspaceClient?.getCaseProofSyntheticTrialFollowUpRetest &&
+      !followUpRetestStateVerified
+    ) {
+      const checkingFollowUpRetest = followUpRetestRuntime.status === "loading";
+      return {
+        label: checkingFollowUpRetest
+          ? "Checking follow-up trial state"
+          : "Follow-up trial state unavailable",
+        detail: checkingFollowUpRetest
+          ? "The active synthetic workspace remains closed while its bounded retest state is checked."
+          : "The bounded retest read failed closed, so no owner or participant trial action can continue.",
+        tone: checkingFollowUpRetest ? "neutral" : "danger"
+      };
+    }
     if (!trialWorkspaceSnapshotRequired) {
       return null;
     }
@@ -7026,6 +7145,97 @@ export function CaseProofPage({
       }
     }
   };
+  const prepareFollowUpRetest = async () => {
+    const prepareRetest =
+      trialWorkspaceClient?.prepareCaseProofSyntheticTrialFollowUpRetest;
+    if (
+      !prepareRetest ||
+      !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
+      !followUpRetestStateVerified ||
+      currentFollowUpRetest !== null ||
+      followUpRetestBusy ||
+      currentParticipantReportBackRuntime.status !== "ready" ||
+      currentParticipantReportBackRuntime.participantReportBack.stage !== "readout" ||
+      currentParticipantReportBackRuntime.participantReportBack.reportBack === null ||
+      participantObservation === null ||
+      participantObservation.frictionCategories.length === 0
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedScopeKey = ownerInvitationScopeKey;
+    const expectedReportBack =
+      currentParticipantReportBackRuntime.participantReportBack.reportBack;
+    setFollowUpRetestBusy(true);
+    setFollowUpRetestFeedback(null);
+    try {
+      const prepared = await prepareRetest(expectedReportBack);
+      if (
+        !isCurrentTrialWorkspaceOperation(operationClient, operationActorKey) ||
+        ownerInvitationScopeKeyRef.current !== expectedScopeKey ||
+        prepared.workspaceId !== expectedReportBack.workspaceId ||
+        prepared.sourceReportBackRevision !== expectedReportBack.revision
+      ) {
+        return;
+      }
+      setFollowUpRetestRuntime({
+        status: "ready",
+        followUpRetest: prepared,
+        scopeKey: followUpRetestScopeKey
+      });
+      setParticipantReportBackRuntime((current) =>
+        current.status === "ready" && current.scopeKey === expectedScopeKey
+          ? {
+              ...current,
+              participantReportBack: {
+                workspaceId: prepared.workspaceId,
+                participantStatus: "joined",
+                stage: "joined",
+                reportBack: null,
+                evaluationReceipt: null,
+                observation: null
+              }
+            }
+          : current
+      );
+      setObservationFrictionCategories([]);
+      setObservationConditionsConfirmed(false);
+      setObservationFeedback(null);
+      setSyntheticTrialEvaluationRun(null);
+      setTrialFollowUpRecovery(null);
+      setReportBackDraft(null);
+      setActiveModulePhase("start");
+      openTrialModuleSection("caseproof-getting-started");
+      setFollowUpRetestFeedback(
+        "Follow-up retest prepared. The accepted tester remains joined and starts again at Setup; prior fixed friction is retained only for the bounded comparison."
+      );
+      setParticipantReportBackFeedback(
+        "Follow-up retest prepared. Attempt 2 of 2 is waiting for the joined tester to repeat Setup through Readout."
+      );
+      setTrialStateRefreshCount((count) => count + 1);
+      setOwnerHandoffRefreshCount((count) => count + 1);
+      try {
+        await onRefreshReadiness?.({ preserveAuthorization: true });
+      } catch {
+        // The retest is committed; the actor-scoped reads will retry independently.
+      }
+    } catch {
+      if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setFollowUpRetestFeedback(
+          "The follow-up retest was not prepared. Refresh the completed readout before retrying; the current synthetic result remains unchanged."
+        );
+        setTrialStateRefreshCount((count) => count + 1);
+        setOwnerHandoffRefreshCount((count) => count + 1);
+      }
+    } finally {
+      if (isCurrentTrialWorkspaceOperation(operationClient, operationActorKey)) {
+        setFollowUpRetestBusy(false);
+      }
+    }
+  };
   const refreshOwnerHandoff = () => {
     if (
       activeTrialWorkspaceMembershipRole !== "owner" ||
@@ -7157,6 +7367,24 @@ export function CaseProofPage({
 
     switch (workspaceContinuation.kind) {
       case "open_onboarding":
+        if (
+          currentFollowUpRetest &&
+          syntheticTrialEvaluationCheckpointScope?.workspaceId === currentFollowUpRetest.workspaceId
+        ) {
+          clearCaseProofSyntheticTrialEvaluationRun(syntheticTrialEvaluationCheckpointScope, {
+            enabled: syntheticTrialEvaluationPersistenceAllowed,
+            storage: syntheticDraftStorage
+          });
+          clearCaseProofSyntheticTrialFollowUpRecovery(syntheticTrialEvaluationCheckpointScope, {
+            enabled: syntheticTrialEvaluationPersistenceAllowed,
+            storage: syntheticFollowUpRecoveryStorage
+          });
+          setSyntheticTrialEvaluationRun(null);
+          setSyntheticTrialEvaluationRunPersistence(
+            syntheticTrialEvaluationPersistenceAllowed ? { status: "empty" } : { status: "disabled" }
+          );
+          setTrialFollowUpRecovery(null);
+        }
         setActiveModulePhase("start");
         openTrialModuleSection("caseproof-getting-started");
         return;
@@ -7261,6 +7489,8 @@ export function CaseProofPage({
       participantReportBackGenerationRef.current += 1;
       setParticipantReportBackRuntime({ status: "no_workspace", participantReportBack: null });
       setParticipantReportBackFeedback(null);
+      setFollowUpRetestRuntime({ status: "no_workspace", followUpRetest: null });
+      setFollowUpRetestFeedback(null);
       setCreatedInvitationClaimCode(null);
       setClaimCodeCopyFeedback(null);
       setTrialReviewProgressRuntime({ status: "no_workspace", workspaceId: null, progress: [] });
@@ -7296,6 +7526,7 @@ export function CaseProofPage({
           if (!refreshed.workspace) {
             resetTrialWorkspaceFlow();
             setActiveTrialSectionTarget(null);
+            setFollowUpRetestRuntime({ status: "no_workspace", followUpRetest: null });
           }
           setTrialWorkspaceRuntime(
             refreshed.workspace
@@ -8482,17 +8713,71 @@ export function CaseProofPage({
               disabled: true
             };
           }
+          if (
+            ownerParticipantStage === "readout" &&
+            participantObservation !== null &&
+            trialWorkspaceClient?.getCaseProofSyntheticTrialFollowUpRetest &&
+            !followUpRetestStateVerified
+          ) {
+            return {
+              action: "blocked",
+              eyebrowLabel: "Internal Synthetic Test",
+              title: "Checking follow-up eligibility",
+              detail:
+                "The bounded retest state must be verified before the owner can act on the recorded observation.",
+              progressLabel: "Checking retest",
+              actionLabel: "Checking retest",
+              contextLabel: "Tester stage",
+              contextValue: "Readout",
+              boundaryLabel:
+                "No progress is cleared and no follow-up is prepared until one exact actor/workspace state is verified.",
+              tone: "neutral",
+              disabled: true
+            };
+          }
+          if (
+            ownerParticipantStage === "readout" &&
+            participantObservation !== null &&
+            participantObservation.frictionCategories.length > 0 &&
+            currentFollowUpRetest === null &&
+            trialWorkspaceClient?.prepareCaseProofSyntheticTrialFollowUpRetest
+          ) {
+            return {
+              action: "prepare_follow_up_retest",
+              eyebrowLabel: "Internal Synthetic Test",
+              title: "Prepare one follow-up retest",
+              detail:
+                "Keep the accepted tester in this isolated workspace and restart the synthetic Setup-to-Readout path against the recorded fixed friction.",
+              progressLabel: followUpRetestBusy ? "Preparing retest" : "Follow-up available",
+              actionLabel: followUpRetestBusy ? "Preparing retest" : "Prepare follow-up retest",
+              contextLabel: "Attempt",
+              contextValue: "1 of 2 complete",
+              boundaryLabel:
+                "Only the five fixed friction categories carry forward. No identity, free text, delivery, approval, production, PHI, send, upload, exchange, or AI state is added.",
+              tone: "warn",
+              disabled: followUpRetestBusy
+            };
+          }
           if (ownerParticipantStage === "readout") {
             return {
               action: "open_owner_readout",
               eyebrowLabel: "Internal Synthetic Test",
-              title: "Tester reached Readout",
+              title: currentFollowUpRetest
+                ? participantObservation
+                  ? "Follow-up retest complete"
+                  : "Follow-up tester reached Readout"
+                : "Tester reached Readout",
               detail:
-                "Open the bounded participant result and evaluation receipt for this synthetic workspace.",
+                currentFollowUpRetest && participantObservation
+                  ? "Review the fixed initial-versus-retest friction comparison and the second evaluation receipt."
+                  : "Open the bounded participant result and evaluation receipt for this synthetic workspace.",
               progressLabel: "Readout ready",
-              actionLabel: "Review tester readout",
-              contextLabel: "Tester stage",
-              contextValue: "Readout",
+              actionLabel:
+                currentFollowUpRetest && participantObservation
+                  ? "Review retest result"
+                  : "Review tester readout",
+              contextLabel: currentFollowUpRetest ? "Attempt" : "Tester stage",
+              contextValue: currentFollowUpRetest ? "2 of 2" : "Readout",
               boundaryLabel:
                 "This result is identity-free and does not prove independent-human completion, approval, hosted admission, or production readiness.",
               tone: "good",
@@ -8513,15 +8798,16 @@ export function CaseProofPage({
             action: "refresh_owner_handoff",
             eyebrowLabel: "Internal Synthetic Test",
             title: ownerParticipantStage
-              ? `Tester is in ${ownerStageLabel}`
+              ? `${currentFollowUpRetest ? "Follow-up tester" : "Tester"} is in ${ownerStageLabel}`
               : "Tester status needs verification",
             detail:
               "Refresh the minimized tester stage. The tester continues independently in the joined workspace.",
             progressLabel: ownerStageLabel,
             actionLabel: "Refresh tester status",
-            contextLabel: "Tester stage",
-            contextValue: ownerStageLabel,
+            contextLabel: currentFollowUpRetest ? "Attempt" : "Tester stage",
+            contextValue: currentFollowUpRetest ? `2 of 2 | ${ownerStageLabel}` : ownerStageLabel,
             boundaryLabel:
+              followUpRetestFeedback ??
               "Only the bounded stage and fixed report-back are visible; participant identity and detailed activity remain hidden.",
             tone: ownerParticipantStage ? "good" : "warn",
             disabled: false
@@ -8531,14 +8817,22 @@ export function CaseProofPage({
           switch (workspaceContinuation.kind) {
             case "open_onboarding":
               return {
-                title: "Continue Getting Started",
-                detail: "Resume this workspace's setup checklist before reviewing the three sample packets.",
+                title: currentFollowUpRetest
+                  ? "Continue Follow-Up Retest Setup"
+                  : "Continue Getting Started",
+                detail: currentFollowUpRetest
+                  ? "Repeat the fixed setup checklist for attempt 2 before reviewing the three sample packets again."
+                  : "Resume this workspace's setup checklist before reviewing the three sample packets.",
                 tone: "good"
               };
             case "continue_packet_review":
               return {
-                title: "Continue packet review",
-                detail: "Open the first unrecorded fixed checkpoint in the persisted three-packet review.",
+                title: currentFollowUpRetest
+                  ? "Continue follow-up packet review"
+                  : "Continue packet review",
+                detail: currentFollowUpRetest
+                  ? "Open the first unrecorded fixed checkpoint in the second and final synthetic attempt."
+                  : "Open the first unrecorded fixed checkpoint in the persisted three-packet review.",
                 tone: "good"
               };
             case "open_report_back":
@@ -8690,7 +8984,9 @@ export function CaseProofPage({
             : "Not available";
   const trialHomeContextLabel = trialWorkspaceClient ? "Handoff" : primaryTrialEntry.contextLabel;
   const trialHomeContextValue = trialWorkspaceClient
-    ? trialHomeHandoffLabel
+    ? currentFollowUpRetest
+      ? `Follow-up retest | ${trialHomeHandoffLabel}`
+      : trialHomeHandoffLabel
     : primaryTrialEntry.contextValue;
   const trialHomeOnboardingComplete =
     currentTrialWorkspaceRuntime.status === "ready" &&
@@ -8822,6 +9118,9 @@ export function CaseProofPage({
         return;
       case "open_owner_readout":
         openInternalInvitePreview();
+        return;
+      case "prepare_follow_up_retest":
+        void prepareFollowUpRetest();
         return;
       case "replace_hidden_code":
         void replaceHiddenInternalClaimCode();
@@ -10977,6 +11276,74 @@ export function CaseProofPage({
                                 .map((item) => <li key={item.value}>{item.label}</li>)}
                             </ul>
                           ) : null}
+                          {followUpRetestComparison ? (
+                            <div
+                              className="caseproof-retest-comparison"
+                              role="region"
+                              aria-label="Follow-up retest comparison"
+                            >
+                              <div className="caseproof-report-back-readout-heading">
+                                <div>
+                                  <span>Attempt 2 of 2</span>
+                                  <h4>Follow-Up Retest Comparison</h4>
+                                  <p>Fixed categories only, compared with the initial observation.</p>
+                                </div>
+                                <StatusPill
+                                  tone={
+                                    followUpRetestComparison.repeated.length === 0 &&
+                                    followUpRetestComparison.newFriction.length === 0
+                                      ? "good"
+                                      : "warn"
+                                  }
+                                >
+                                  Retest recorded
+                                </StatusPill>
+                              </div>
+                              <div
+                                className="caseproof-observation-facts"
+                                aria-label="Follow-up retest category totals"
+                              >
+                                <div>
+                                  <span>Resolved</span>
+                                  <strong>{followUpRetestComparison.resolved.length}</strong>
+                                </div>
+                                <div>
+                                  <span>Repeated</span>
+                                  <strong>{followUpRetestComparison.repeated.length}</strong>
+                                </div>
+                                <div>
+                                  <span>New</span>
+                                  <strong>{followUpRetestComparison.newFriction.length}</strong>
+                                </div>
+                              </div>
+                              <div className="caseproof-retest-comparison-groups">
+                                {[
+                                  ["Resolved from attempt 1", followUpRetestComparison.resolved],
+                                  ["Repeated in attempt 2", followUpRetestComparison.repeated],
+                                  ["New in attempt 2", followUpRetestComparison.newFriction]
+                                ].map(([label, categories]) => (
+                                  <div key={label as string}>
+                                    <strong>{label as string}</strong>
+                                    <span>
+                                      {(categories as readonly CaseProofSyntheticTrialObservationFrictionCategory[])
+                                        .map(
+                                          (category) =>
+                                            caseProofObservationFrictionLabels.find(
+                                              (item) => item.value === category
+                                            )?.label
+                                        )
+                                        .filter(Boolean)
+                                        .join(", ") || "None"}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                              <small>
+                                This is a facilitated internal synthetic comparison, not outside-lab validation,
+                                approval, production readiness, or PHI authority.
+                              </small>
+                            </div>
+                          ) : null}
                         </>
                       ) : canManageOwnerTrialWorkspace ? (
                         <>
@@ -11029,6 +11396,7 @@ export function CaseProofPage({
                       )}
                       <span role="status" aria-live="polite">
                         {observationFeedback ??
+                          followUpRetestFeedback ??
                           (participantObservation
                             ? "The record contains no identity, claim code, free text, screenshot, URL, or approval."
                             : "No participant identity or free text is collected.")}

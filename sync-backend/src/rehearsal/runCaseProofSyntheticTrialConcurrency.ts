@@ -60,7 +60,10 @@ async function readWorkspaceInvariants(pool: Pool, workspaceId: string) {
          WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS evaluation_receipt_count,
        (SELECT COUNT(*)::integer
           FROM caseproof_synthetic_trial_observations
-         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS observation_count`,
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS observation_count,
+       (SELECT COUNT(*)::integer
+          FROM caseproof_synthetic_trial_follow_up_retests
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS follow_up_retest_count`,
     [workspaceId]
   );
   if (result.rows.length !== 1) {
@@ -96,7 +99,8 @@ async function requireResetTerminal(pool: Pool, workspaceId: string): Promise<vo
     state.review_count !== 0 ||
     state.report_back_count !== 0 ||
     state.evaluation_receipt_count !== 0 ||
-    state.observation_count !== 0
+    state.observation_count !== 0 ||
+    state.follow_up_retest_count !== 0
   ) {
     throw new Error("reset_terminal_invariant_failed");
   }
@@ -459,6 +463,98 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
     requireStatus(observationReset.status, ["reset"], "observation_reset");
     await requireResetTerminal(pool, observationResetRace.workspaceId);
 
+    const concurrentRetest = await prepareCompletedTrial("retest-identical");
+    requireStatus(
+      (
+        await store.saveObservationForOwnerActor(
+          concurrentRetest.owner,
+          ["trial_entry"],
+          {
+            participantControlledBrowser: true,
+            visibleGuidanceOnly: true,
+            syntheticDataOnly: true
+          },
+          concurrentRetest.workspaceId,
+          1
+        )
+      ).status,
+      ["saved"],
+      "retest_identical_observation"
+    );
+    const concurrentRetestResults = await Promise.all([
+      store.prepareFollowUpRetestForOwnerActor(
+        concurrentRetest.owner,
+        concurrentRetest.workspaceId,
+        1
+      ),
+      store.prepareFollowUpRetestForOwnerActor(
+        concurrentRetest.owner,
+        concurrentRetest.workspaceId,
+        1
+      )
+    ]);
+    const concurrentRetestStatuses = concurrentRetestResults.map((result) => result.status);
+    if (
+      concurrentRetestStatuses.filter((status) => status === "prepared").length !== 1 ||
+      concurrentRetestStatuses.filter((status) => status === "existing").length !== 1
+    ) {
+      throw new Error("concurrent_retest_prepare_terminal_failed");
+    }
+    const concurrentRetestState = await readWorkspaceInvariants(
+      pool,
+      concurrentRetest.workspaceId
+    );
+    if (
+      concurrentRetestState.follow_up_retest_count !== 1 ||
+      concurrentRetestState.onboarding_count !== 0 ||
+      concurrentRetestState.review_count !== 0 ||
+      concurrentRetestState.report_back_count !== 0 ||
+      concurrentRetestState.evaluation_receipt_count !== 0 ||
+      concurrentRetestState.observation_count !== 0
+    ) {
+      throw new Error("concurrent_retest_prepare_cardinality_failed");
+    }
+    requireStatus(
+      (await store.resetForActor(concurrentRetest.owner, concurrentRetest.workspaceId)).status,
+      ["reset"],
+      "concurrent_retest_cleanup"
+    );
+    await requireResetTerminal(pool, concurrentRetest.workspaceId);
+
+    const retestResetRace = await prepareCompletedTrial("retest-reset");
+    requireStatus(
+      (
+        await store.saveObservationForOwnerActor(
+          retestResetRace.owner,
+          ["packet_review"],
+          {
+            participantControlledBrowser: true,
+            visibleGuidanceOnly: true,
+            syntheticDataOnly: true
+          },
+          retestResetRace.workspaceId,
+          1
+        )
+      ).status,
+      ["saved"],
+      "retest_reset_observation"
+    );
+    const [retestPrepareRaceResult, retestResetResult] = await Promise.all([
+      store.prepareFollowUpRetestForOwnerActor(
+        retestResetRace.owner,
+        retestResetRace.workspaceId,
+        1
+      ),
+      store.resetForActor(retestResetRace.owner, retestResetRace.workspaceId)
+    ]);
+    requireStatus(
+      retestPrepareRaceResult.status,
+      ["prepared", "not_found", "stale"],
+      "retest_reset_prepare"
+    );
+    requireStatus(retestResetResult.status, ["reset"], "retest_reset");
+    await requireResetTerminal(pool, retestResetRace.workspaceId);
+
     return Object.freeze([
       "concurrent claims serialize to one participant",
       "claim versus reset ends reset with no reusable code",
@@ -467,6 +563,8 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       "conflicting observation saves fail closed with one record",
       "observation versus report-back update preserves one valid revision state",
       "observation versus reset ends reset without residue",
+      "concurrent follow-up prepares create exactly one bounded retest",
+      "follow-up prepare versus reset ends reset without participant or retest residue",
       "all rehearsal workspaces reset without active membership or progress residue"
     ]);
   } finally {

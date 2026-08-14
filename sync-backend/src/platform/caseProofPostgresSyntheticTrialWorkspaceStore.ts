@@ -19,6 +19,9 @@ import type {
   CaseProofSyntheticTrialCaseSummaryLookupResult,
   CaseProofSyntheticTrialEvaluationReceipt,
   CaseProofSyntheticTrialEvaluationReceiptSaveResult,
+  CaseProofSyntheticTrialFollowUpRetest,
+  CaseProofSyntheticTrialFollowUpRetestLookupResult,
+  CaseProofSyntheticTrialFollowUpRetestPrepareResult,
   CaseProofSyntheticTrialHandoffRehearsal,
   CaseProofSyntheticTrialHandoffRehearsalLookupResult,
   CaseProofSyntheticTrialHandoffRehearsalSaveResult,
@@ -87,6 +90,7 @@ const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
 const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
 const EVALUATION_RECEIPT_TABLE = "caseproof_synthetic_trial_evaluation_receipts";
 const OBSERVATION_TABLE = "caseproof_synthetic_trial_observations";
+const FOLLOW_UP_RETEST_TABLE = "caseproof_synthetic_trial_follow_up_retests";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const INVITATION_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
 const INVITATION_CLAIM_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789";
@@ -229,6 +233,32 @@ const OBSERVATION_COLUMN_NAMES = [
   "recorded_at"
 ];
 const OBSERVATION_COLUMNS = OBSERVATION_COLUMN_NAMES.join(", ");
+const FOLLOW_UP_RETEST_COLUMN_NAMES = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "schema_version",
+  "retest_version",
+  "status",
+  "source_observation_version",
+  "source_report_back_revision",
+  "trial_entry_focus",
+  "workspace_setup_focus",
+  "packet_review_focus",
+  "report_back_focus",
+  "readout_next_action_focus",
+  "attempt",
+  "attempt_limit",
+  "observation_scope",
+  "independent_human_identity",
+  "outside_lab_validation",
+  "approval",
+  "production",
+  "phi",
+  "prepared_at",
+  "completed_at"
+];
+const FOLLOW_UP_RETEST_COLUMNS = FOLLOW_UP_RETEST_COLUMN_NAMES.join(", ");
 const INVITATION_COLUMNS = [
   "id",
   "workspace_id",
@@ -594,11 +624,14 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
       if (this.options.observationEnabled) {
-        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+        await acquireActorWorkspaceLocksSequentially(
+          transactionClient,
+          actorId,
           expectedWorkspaceId
-        ]);
+        );
+      } else {
+        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
       }
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
@@ -699,6 +732,22 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
 
       if (this.options.evaluationReceiptEnabled) {
         if (this.options.observationEnabled) {
+          const removedFollowUpRetests = await transactionClient.query(
+            `DELETE FROM caseproof_synthetic_trial_follow_up_retests
+             WHERE workspace_id = $1
+               AND account_kind = 'demo'
+               AND synthetic = TRUE
+             RETURNING workspace_id`,
+            [ownerAccess.workspace.workspaceId]
+          );
+          if (
+            removedFollowUpRetests.rows.length > 1 ||
+            removedFollowUpRetests.rows.some(
+              (row) => row.workspace_id !== ownerAccess.workspace.workspaceId
+            )
+          ) {
+            return rollbackTransaction(resetResult("ambiguous"));
+          }
           const removedObservations = await transactionClient.query(
             `DELETE FROM caseproof_synthetic_trial_observations
              WHERE workspace_id = $1
@@ -1277,7 +1326,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+      await acquireActorWorkspaceLocks(transactionClient, actorId, expectedWorkspaceId);
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const lookup = lookupForActorFromRows(candidates.rows, actorId);
@@ -1408,7 +1457,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+      await acquireActorWorkspaceLocks(transactionClient, actorId, expectedWorkspaceId);
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const lookup = lookupForActorFromRows(candidates.rows, actorId);
@@ -1543,7 +1592,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+      await acquireActorWorkspaceLocks(transactionClient, actorId, expectedWorkspaceId);
 
       const scope = await loadHandoffRehearsalScope(transactionClient, actorId, true);
       if (scope.status !== "ready") {
@@ -1993,11 +2042,14 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
       if (this.options.observationEnabled) {
-        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+        await acquireActorWorkspaceLocksSequentially(
+          transactionClient,
+          actorId,
           expectedWorkspaceId
-        ]);
+        );
+      } else {
+        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
       }
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
@@ -2101,11 +2153,14 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
       if (this.options.observationEnabled) {
-        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+        await acquireActorWorkspaceLocksSequentially(
+          transactionClient,
+          actorId,
           expectedWorkspaceId
-        ]);
+        );
+      } else {
+        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
       }
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
@@ -2260,10 +2315,11 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     }
 
     return withTransaction(this.client, async (transactionClient) => {
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
-      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+      await acquireActorWorkspaceLocksSequentially(
+        transactionClient,
+        actorId,
         expectedWorkspaceId
-      ]);
+      );
 
       const candidates = await transactionClient.query(
         activeDemoWorkspaceCandidatesSql(true),
@@ -2389,6 +2445,19 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
           : rollbackTransaction(observationSaveResult("ambiguous"));
       }
 
+      const followUpRetestState = mapFollowUpRetestRows(
+        (
+          await transactionClient.query(followUpRetestSelectSql(true), [expectedWorkspaceId])
+        ).rows,
+        expectedWorkspaceId
+      );
+      if (
+        followUpRetestState.status === "ambiguous" ||
+        (followUpRetestState.status === "ready" && followUpRetestState.completedAt !== null)
+      ) {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+
       const selected = new Set(canonicalCategories);
       const saved = mapObservationRows(
         (
@@ -2402,10 +2471,334 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         ).rows,
         expectedWorkspaceId
       );
-      return saved.status === "ready"
-        ? commitTransaction(observationSaveResult("saved", saved.observation))
-        : rollbackTransaction(observationSaveResult("ambiguous"));
+      if (saved.status !== "ready") {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+      if (followUpRetestState.status === "ready") {
+        const completed = await transactionClient.query(
+          followUpRetestCompleteSql(),
+          [expectedWorkspaceId]
+        );
+        if (
+          completed.rows.length !== 1 ||
+          completed.rows[0]?.workspace_id !== expectedWorkspaceId ||
+          timestampString(completed.rows[0]?.completed_at) === null
+        ) {
+          return rollbackTransaction(observationSaveResult("ambiguous"));
+        }
+      }
+      return commitTransaction(observationSaveResult("saved", saved.observation));
     }, observationSaveResult("unavailable"));
+  }
+
+  async getFollowUpRetestForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialFollowUpRetestLookupResult> {
+    if (!this.options.observationEnabled) {
+      return followUpRetestLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return followUpRetestLookupResult("ambiguous");
+    }
+
+    const read = async (queryClient: CaseProofSyntheticTrialWorkspaceStoreQueryClient) => {
+      const candidates = await queryClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const lookup = lookupForActorFromRows(candidates.rows, actorId);
+      if (lookup.status !== "ready") {
+        return commitTransaction(followUpRetestLookupResult(lookup.status));
+      }
+      const mapped = mapFollowUpRetestRows(
+        (
+          await queryClient.query(followUpRetestSelectSql(), [lookup.workspace.workspaceId])
+        ).rows,
+        lookup.workspace.workspaceId
+      );
+      return commitTransaction(
+        mapped.status === "ambiguous"
+          ? followUpRetestLookupResult("ambiguous")
+          : followUpRetestLookupResult(
+              "ready",
+              mapped.status === "ready" ? mapped.followUpRetest : null
+            )
+      );
+    };
+    if (hasConnectionProvider(this.client)) {
+      return withRepeatableReadOnlyTransaction(
+        this.client,
+        read,
+        followUpRetestLookupResult("unavailable")
+      );
+    }
+    try {
+      return (await read(this.client)).result;
+    } catch {
+      return followUpRetestLookupResult("unavailable");
+    }
+  }
+
+  async prepareFollowUpRetestForOwnerActor(
+    actorId: string,
+    expectedWorkspaceId: string,
+    expectedReportBackRevision: number
+  ): Promise<CaseProofSyntheticTrialFollowUpRetestPrepareResult> {
+    if (
+      !this.options.caseSummariesEnabled ||
+      !this.options.reviewProgressEnabled ||
+      !this.options.syntheticLabRouteEnabled ||
+      !this.options.handoffRehearsalEnabled ||
+      !this.options.evaluationReceiptEnabled ||
+      !this.options.observationEnabled
+    ) {
+      return followUpRetestPrepareResult("not_found");
+    }
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isStoredRevision(expectedReportBackRevision)
+    ) {
+      return followUpRetestPrepareResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await acquireActorWorkspaceLocksSequentially(
+        transactionClient,
+        actorId,
+        expectedWorkspaceId
+      );
+
+      const candidates = await transactionClient.query(
+        activeDemoWorkspaceCandidatesSql(true),
+        [actorId]
+      );
+      const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
+      if (ownerAccess.kind === "ambiguous") {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+      if (ownerAccess.kind === "none" || ownerAccess.kind === "role_mismatch") {
+        return rollbackTransaction(followUpRetestPrepareResult("not_found"));
+      }
+      if (ownerAccess.workspace.workspaceId !== expectedWorkspaceId) {
+        return rollbackTransaction(followUpRetestPrepareResult("stale"));
+      }
+
+      const existing = mapFollowUpRetestRows(
+        (
+          await transactionClient.query(followUpRetestSelectSql(true), [expectedWorkspaceId])
+        ).rows,
+        expectedWorkspaceId
+      );
+      if (existing.status === "ambiguous") {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+      if (existing.status === "ready") {
+        if (existing.completedAt !== null) {
+          return rollbackTransaction(followUpRetestPrepareResult("attempt_limit_reached"));
+        }
+        return existing.followUpRetest.sourceReportBackRevision === expectedReportBackRevision
+          ? commitTransaction(
+              followUpRetestPrepareResult("existing", existing.followUpRetest)
+            )
+          : rollbackTransaction(followUpRetestPrepareResult("stale"));
+      }
+
+      const sourceObservation = mapObservationRows(
+        (
+          await transactionClient.query(observationSelectSql(true), [expectedWorkspaceId])
+        ).rows,
+        expectedWorkspaceId
+      );
+      if (sourceObservation.status === "ambiguous") {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+      if (
+        sourceObservation.status !== "ready" ||
+        sourceObservation.observation.frictionCategories.length === 0
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("prerequisite_required"));
+      }
+      if (
+        sourceObservation.observation.sourceReportBackRevision !== expectedReportBackRevision
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("stale"));
+      }
+
+      const invitationRows = (
+        await transactionClient.query(ownerInvitationSelectSql(), [expectedWorkspaceId])
+      ).rows;
+      const currentInvitation = mapOwnerInvitationRows(invitationRows, expectedWorkspaceId);
+      const membershipSet = mapWorkspaceResetMembershipRows(
+        (
+          await transactionClient.query(workspaceActiveSyntheticMembershipsSql(), [
+            expectedWorkspaceId
+          ])
+        ).rows,
+        expectedWorkspaceId
+      );
+      if (
+        currentInvitation === "ambiguous" ||
+        currentInvitation === null ||
+        currentInvitation.status !== "accepted" ||
+        membershipSet === null
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("prerequisite_required"));
+      }
+      const memberships = [...membershipSet.byId.values()];
+      const owners = memberships.filter((membership) => membership.role === "owner");
+      const participants = memberships.filter((membership) => membership.role === "operator");
+      const invitationRow = invitationRows[0];
+      const participantActorId = invitationRow?.accepted_by_user_id;
+      if (
+        owners.length !== 1 ||
+        owners[0]?.userId !== actorId ||
+        participants.length !== 1 ||
+        typeof participantActorId !== "string" ||
+        !isSafeActorId(participantActorId) ||
+        participantActorId === actorId ||
+        participants[0]?.userId !== participantActorId ||
+        invitationRow?.created_by_user_id !== actorId
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+
+      const prerequisites = mapReportBackPrerequisitesRows(
+        (
+          await transactionClient.query(reportBackPrerequisitesSql(true), [
+            expectedWorkspaceId,
+            participantActorId
+          ])
+        ).rows,
+        true
+      );
+      const participantRows = (
+        await transactionClient.query(participantReportBackSelectSql(true, false), [
+          expectedWorkspaceId,
+          participantActorId
+        ])
+      ).rows;
+      const currentReportBack = mapReportBackRows(
+        participantRows,
+        expectedWorkspaceId,
+        participantActorId
+      );
+      const currentReceipt = mapParticipantEvaluationReceiptRows(
+        participantRows,
+        expectedWorkspaceId,
+        participantActorId
+      );
+      if (
+        prerequisites === null ||
+        currentReportBack === null ||
+        currentReceipt.status === "ambiguous"
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+      if (
+        !prerequisites ||
+        !reportBackIsFullyAnswered(currentReportBack) ||
+        currentReceipt.status !== "ready"
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("prerequisite_required"));
+      }
+      if (
+        currentReportBack.revision !== expectedReportBackRevision ||
+        currentReceipt.evaluationReceipt.sourceReportBackRevision !==
+          expectedReportBackRevision
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("stale"));
+      }
+
+      const selected = new Set(sourceObservation.observation.frictionCategories);
+      const inserted = mapFollowUpRetestRows(
+        (
+          await transactionClient.query(followUpRetestInsertSql(), [
+            expectedWorkspaceId,
+            expectedReportBackRevision,
+            ...CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.map((category) =>
+              selected.has(category)
+            )
+          ])
+        ).rows,
+        expectedWorkspaceId
+      );
+      if (inserted.status !== "ready") {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+
+      const removedObservation = await transactionClient.query(
+        `DELETE FROM ${OBSERVATION_TABLE}
+         WHERE workspace_id = $1
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+         RETURNING workspace_id`,
+        [expectedWorkspaceId]
+      );
+      if (
+        removedObservation.rows.length !== 1 ||
+        removedObservation.rows[0]?.workspace_id !== expectedWorkspaceId
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+
+      const removedReceipts = await transactionClient.query(
+        `DELETE FROM ${EVALUATION_RECEIPT_TABLE}
+         WHERE workspace_id = $1
+           AND user_id = $2
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+         RETURNING user_id`,
+        [expectedWorkspaceId, participantActorId]
+      );
+      const removedReportBack = await transactionClient.query(
+        `DELETE FROM ${REPORT_BACK_TABLE}
+         WHERE workspace_id = $1
+           AND user_id = $2
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+         RETURNING user_id`,
+        [expectedWorkspaceId, participantActorId]
+      );
+      const removedOnboarding = await transactionClient.query(
+        `DELETE FROM caseproof_synthetic_trial_onboarding_progress
+         WHERE workspace_id = $1
+           AND user_id = $2
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+         RETURNING user_id`,
+        [expectedWorkspaceId, participantActorId]
+      );
+      const removedReviewProgress = await transactionClient.query(
+        `DELETE FROM ${REVIEW_PROGRESS_TABLE}
+         WHERE workspace_id = $1
+           AND user_id = $2
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+         RETURNING user_id, summary_id`,
+        [expectedWorkspaceId, participantActorId]
+      );
+      const removedHandoffRehearsals = await transactionClient.query(
+        `DELETE FROM ${HANDOFF_REHEARSAL_TABLE}
+         WHERE workspace_id = $1
+           AND user_id = $2
+           AND account_kind = 'demo'
+           AND synthetic = TRUE
+         RETURNING user_id, summary_id, lab_directory_entry_id`,
+        [expectedWorkspaceId, participantActorId]
+      );
+      const participantIds = new Set([participantActorId]);
+      if (
+        !matchesWorkspaceScopedUserRows(removedReceipts.rows, participantIds) ||
+        !matchesWorkspaceScopedUserRows(removedReportBack.rows, participantIds) ||
+        !matchesWorkspaceScopedUserRows(removedOnboarding.rows, participantIds) ||
+        !matchesWorkspaceScopedReviewRows(removedReviewProgress.rows, participantIds) ||
+        !matchesWorkspaceScopedHandoffRows(removedHandoffRehearsals.rows, participantIds)
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+
+      return commitTransaction(
+        followUpRetestPrepareResult("prepared", inserted.followUpRetest)
+      );
+    }, followUpRetestPrepareResult("unavailable"));
   }
 }
 
@@ -2989,13 +3382,24 @@ function handoffRehearsalEventInsertSql(): string {
             summary_id,
             lab_directory_entry_id,
             from_state,
-            to_state,
-            follow_up_required,
-            revision,
-            created_at
-          ) VALUES (
-            $1, 'demo', TRUE, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP
-          )
+             to_state,
+             follow_up_required,
+             attempt,
+             revision,
+             created_at
+          ) SELECT
+            $1, 'demo', TRUE, $2, $3, $4, $5, $6, $7,
+            CASE WHEN EXISTS (
+              SELECT 1
+              FROM ${FOLLOW_UP_RETEST_TABLE} retest
+              WHERE retest.workspace_id = $1
+                AND retest.account_kind = 'demo'
+                AND retest.synthetic = TRUE
+                AND retest.attempt = 2
+                AND retest.attempt_limit = 2
+                AND retest.completed_at IS NULL
+            ) THEN 2 ELSE 1 END,
+            $8, CURRENT_TIMESTAMP
           RETURNING workspace_id,
                     account_kind,
                     synthetic,
@@ -3005,6 +3409,7 @@ function handoffRehearsalEventInsertSql(): string {
                     from_state,
                     to_state,
                     follow_up_required,
+                    attempt,
                     revision,
                     created_at`;
 }
@@ -3406,6 +3811,59 @@ function observationInsertSql(): string {
             'not_granted', 'closed', 'excluded', CURRENT_TIMESTAMP
           )
           RETURNING ${OBSERVATION_COLUMNS}`;
+}
+
+function followUpRetestSelectSql(forUpdate = false): string {
+  return `SELECT ${FOLLOW_UP_RETEST_COLUMNS}
+          FROM ${FOLLOW_UP_RETEST_TABLE}
+          WHERE workspace_id = $1
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY workspace_id ASC${forUpdate ? " FOR UPDATE" : ""}`;
+}
+
+function followUpRetestInsertSql(): string {
+  return `INSERT INTO ${FOLLOW_UP_RETEST_TABLE} (
+            workspace_id,
+            account_kind,
+            synthetic,
+            schema_version,
+            retest_version,
+            status,
+            source_observation_version,
+            source_report_back_revision,
+            trial_entry_focus,
+            workspace_setup_focus,
+            packet_review_focus,
+            report_back_focus,
+            readout_next_action_focus,
+            attempt,
+            attempt_limit,
+            observation_scope,
+            independent_human_identity,
+            outside_lab_validation,
+            approval,
+            production,
+            phi,
+            prepared_at,
+            completed_at
+          ) VALUES (
+            $1, 'demo', TRUE, 1, 1, 'prepared', 1, $2,
+            $3, $4, $5, $6, $7, 2, 2,
+            'facilitated_internal_synthetic', 'not_proven', 'not_claimed',
+            'not_granted', 'closed', 'excluded', CURRENT_TIMESTAMP, NULL
+          )
+          RETURNING ${FOLLOW_UP_RETEST_COLUMNS}`;
+}
+
+function followUpRetestCompleteSql(): string {
+  return `UPDATE ${FOLLOW_UP_RETEST_TABLE}
+          SET completed_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+            AND completed_at IS NULL
+          RETURNING workspace_id, completed_at`;
 }
 
 function reviewProgressInsertSql(): string {
@@ -3879,6 +4337,7 @@ function isExactHandoffRehearsalEventRow(
     row.from_state === fromState &&
     row.to_state === toState &&
     row.follow_up_required === followUpRequired &&
+    (row.attempt === 1 || row.attempt === 2) &&
     row.revision === revision &&
     isTimestamp(row.created_at)
   );
@@ -4583,6 +5042,79 @@ function mapObservationRows(
   });
 }
 
+type FollowUpRetestRowsResult =
+  | { status: "absent" }
+  | {
+      status: "ready";
+      followUpRetest: CaseProofSyntheticTrialFollowUpRetest;
+      completedAt: string | null;
+    }
+  | { status: "ambiguous" };
+
+function mapFollowUpRetestRows(
+  rows: readonly QueryRow[],
+  workspaceId: string
+): FollowUpRetestRowsResult {
+  if (rows.length === 0) {
+    return Object.freeze({ status: "absent" });
+  }
+  if (rows.length !== 1) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const row = rows[0];
+  const preparedAt = timestampString(row.prepared_at);
+  const completedAt = row.completed_at === null ? null : timestampString(row.completed_at);
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.schema_version !== 1 ||
+    row.retest_version !== 1 ||
+    row.status !== "prepared" ||
+    row.source_observation_version !== 1 ||
+    !isStoredRevision(row.source_report_back_revision) ||
+    row.attempt !== 2 ||
+    row.attempt_limit !== 2 ||
+    row.observation_scope !== "facilitated_internal_synthetic" ||
+    row.independent_human_identity !== "not_proven" ||
+    row.outside_lab_validation !== "not_claimed" ||
+    row.approval !== "not_granted" ||
+    row.production !== "closed" ||
+    row.phi !== "excluded" ||
+    preparedAt === null ||
+    (row.completed_at !== null && completedAt === null) ||
+    (completedAt !== null && Date.parse(completedAt) < Date.parse(preparedAt))
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const focusColumns = [
+    row.trial_entry_focus,
+    row.workspace_setup_focus,
+    row.packet_review_focus,
+    row.report_back_focus,
+    row.readout_next_action_focus
+  ];
+  if (
+    !focusColumns.every((value) => typeof value === "boolean") ||
+    !focusColumns.some((value) => value === true)
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const focusCategories = CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
+    (_category, index) => focusColumns[index] === true
+  );
+  return Object.freeze({
+    status: "ready",
+    followUpRetest: followUpRetest(
+      workspaceId,
+      row.source_report_back_revision,
+      focusCategories,
+      preparedAt
+    ),
+    completedAt
+  });
+}
+
 function canonicalObservationFrictionCategories(
   categories: readonly string[]
 ): readonly CaseProofSyntheticTrialObservationFrictionCategory[] | null {
@@ -4749,6 +5281,31 @@ function observation(
       syntheticDataOnly: true
     }),
     recordedAt,
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded"
+  });
+}
+
+function followUpRetest(
+  workspaceId: string,
+  sourceReportBackRevision: number,
+  focusCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[],
+  preparedAt: string
+): CaseProofSyntheticTrialFollowUpRetest {
+  return Object.freeze({
+    workspaceId,
+    contractVersion: 1,
+    retestVersion: 1,
+    status: "prepared",
+    sourceReportBackRevision,
+    focusCategories: Object.freeze([...focusCategories]),
+    preparedAt,
+    attempt: 2,
+    attemptLimit: 2,
     observationScope: "facilitated_internal_synthetic",
     independentHumanIdentity: "not_proven",
     outsideLabValidation: "not_claimed",
@@ -6028,6 +6585,45 @@ function observationSaveResult(
       });
 }
 
+function followUpRetestLookupResult(
+  status: CaseProofSyntheticTrialFollowUpRetestLookupResult["status"],
+  currentFollowUpRetest?: CaseProofSyntheticTrialFollowUpRetest | null
+): CaseProofSyntheticTrialFollowUpRetestLookupResult {
+  return status === "ready" && currentFollowUpRetest !== undefined
+    ? Object.freeze({
+        status,
+        followUpRetest:
+          currentFollowUpRetest === null
+            ? null
+            : followUpRetest(
+                currentFollowUpRetest.workspaceId,
+                currentFollowUpRetest.sourceReportBackRevision,
+                currentFollowUpRetest.focusCategories,
+                currentFollowUpRetest.preparedAt
+              )
+      })
+    : Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function followUpRetestPrepareResult(
+  status: CaseProofSyntheticTrialFollowUpRetestPrepareResult["status"],
+  currentFollowUpRetest?: CaseProofSyntheticTrialFollowUpRetest
+): CaseProofSyntheticTrialFollowUpRetestPrepareResult {
+  return (status === "prepared" || status === "existing") && currentFollowUpRetest
+    ? Object.freeze({
+        status,
+        followUpRetest: followUpRetest(
+          currentFollowUpRetest.workspaceId,
+          currentFollowUpRetest.sourceReportBackRevision,
+          currentFollowUpRetest.focusCategories,
+          currentFollowUpRetest.preparedAt
+        )
+      })
+    : Object.freeze({
+        status: status === "prepared" || status === "existing" ? "ambiguous" : status
+      });
+}
+
 type TransactionDecision<T> = Readonly<{
   action: "commit" | "rollback";
   result: T;
@@ -6045,6 +6641,31 @@ function hasConnectionProvider(
   client: CaseProofSyntheticTrialWorkspaceStoreClient
 ): client is CaseProofSyntheticTrialWorkspaceStoreConnectionProvider {
   return typeof (client as { connect?: unknown }).connect === "function";
+}
+
+async function acquireActorWorkspaceLocks(
+  client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
+  actorId: string,
+  workspaceId: string
+): Promise<void> {
+  await client.query(
+    `SELECT pg_advisory_xact_lock(hashtext(lock_key::text))
+       FROM (
+         SELECT unnest($1::text[]) AS lock_key
+         ORDER BY lock_key
+       ) AS ordered_locks`,
+    [[actorId, workspaceId].sort()]
+  );
+}
+
+async function acquireActorWorkspaceLocksSequentially(
+  client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
+  actorId: string,
+  workspaceId: string
+): Promise<void> {
+  for (const lockKey of [actorId, workspaceId].sort()) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [lockKey]);
+  }
 }
 
 async function withTransaction<T>(

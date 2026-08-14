@@ -1,5 +1,7 @@
 # CaseProof External Exchange Draft Migration Readiness
 
+The later synthetic-only migration `031_caseproof_synthetic_trial_follow_up_retests.sql` is outside this exchange-draft slice. Its table is documented in `docs/caseproof-bounded-follow-up-retest.md`; real exchange, sending, production, uploads, public links, AI, and PHI behavior remain closed.
+
 Generated: 2026-06-21
 
 Status: schema-only migration implemented. This document defines the schema-only migration boundary for external exchange draft rows. It adds only `sync-backend/src/db/migrations/020_caseproof_external_exchange_drafts.sql` plus static SQL and restore-drill count coverage. It does not add Postgres store methods, route consumers, API clients, UI, runtime reads, runtime writes, dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, production migration execution, or PHI behavior.

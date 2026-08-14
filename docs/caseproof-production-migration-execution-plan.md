@@ -19,6 +19,7 @@ The CaseProof SQL migrations currently present are:
 - `020_caseproof_external_exchange_drafts.sql`
 - `022_caseproof_synthetic_trial_onboarding_progress.sql`
 - `023_caseproof_synthetic_trial_case_summaries.sql`
+- `031_caseproof_synthetic_trial_follow_up_retests.sql`
 
 The CaseProof tables currently approved are:
 
@@ -28,8 +29,11 @@ The CaseProof tables currently approved are:
 - `caseproof_external_exchange_drafts`
 - `caseproof_synthetic_trial_onboarding_progress`
 - `caseproof_synthetic_trial_case_summaries`
+- `caseproof_synthetic_trial_follow_up_retests`
 
-`022_caseproof_synthetic_trial_onboarding_progress.sql` and `023_caseproof_synthetic_trial_case_summaries.sql` are authorized only as local/test/dev/synthetic-staging capabilities under production-forbidden runtime gates. This plan does not assert that either has run in production and does not approve running either or any later CaseProof migration in production.
+`022_caseproof_synthetic_trial_onboarding_progress.sql`, `023_caseproof_synthetic_trial_case_summaries.sql`, and `031_caseproof_synthetic_trial_follow_up_retests.sql` are authorized only as local/test/dev/synthetic-staging capabilities under production-forbidden runtime gates. This plan does not assert that any has run in production and does not approve running any of them or any later CaseProof migration in production.
+
+Migration 031 supports exactly one server-authoritative in-place retest after a non-empty initial fixed observation. The accepted participant repeats `Setup -> Review -> Report-Back -> Readout`, the owner compares `resolved`, `repeated`, or `new` fixed categories, and a server-only `completed_at` marker enforces the two-attempt limit. It is facilitated internal synthetic usability capability, not independent outside-lab validation.
 
 For the avoidance of doubt, this plan does not approve running it or any later CaseProof migration in production.
 

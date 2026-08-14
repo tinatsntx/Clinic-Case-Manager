@@ -16,7 +16,7 @@ import {
 const currentFile = fileURLToPath(import.meta.url);
 const ACTION_TIMEOUT_MS = 20_000;
 export const SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6;
-export const SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 2;
+export const SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 3;
 export const SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT =
   SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR *
   SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT;
@@ -55,6 +55,10 @@ const SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_PATH =
   "/v1/caseproof/synthetic-trial-workspace/internal-observation";
 const SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_MUTATION =
   `PUT ${SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_PATH}`;
+const SYNTHETIC_TRIAL_FOLLOW_UP_RETEST_PATH =
+  "/v1/caseproof/synthetic-trial-workspace/follow-up-retest";
+const SYNTHETIC_TRIAL_FOLLOW_UP_RETEST_MUTATION =
+  `PUT ${SYNTHETIC_TRIAL_FOLLOW_UP_RETEST_PATH}`;
 const SYNTHETIC_TRIAL_WORKSPACE_SNAPSHOT_PATH =
   "/v1/caseproof/synthetic-trial-workspace/snapshot";
 export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
@@ -198,6 +202,7 @@ const ALLOWED_BROWSER_MUTATIONS = new Set([
   "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
   SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION,
   SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_MUTATION,
+  SYNTHETIC_TRIAL_FOLLOW_UP_RETEST_MUTATION,
   "POST /v1/caseproof/synthetic-trial-workspace/invitation",
   "PUT /v1/caseproof/synthetic-trial-workspace/invitation",
   "DELETE /v1/caseproof/synthetic-trial-workspace/invitation",
@@ -530,6 +535,9 @@ export function buildCaseProofBrowserSmokePlan(
       "scripted unfamiliar-evaluator proxy completes the visible invite-to-readout journey at 320px",
       "participant owner-control boundary at 320px",
       "owner fixed observation record at 1440px, 390px, and 320px",
+      "owner prepares one bounded follow-up retest from Trial Home",
+      "participant repeats Setup to Readout at 320px without owner controls",
+      "owner compares fixed attempt-one and attempt-two friction at 1440px, 390px, and 320px",
       "same-actor viewer follow-up-preserving recorded readout at 320px",
       "same-actor viewer read-only handoff rehearsal state",
       "evaluation checkpoint isolation, reload resume, server-authoritative receipt, and viewer navigation-only proof",
@@ -761,6 +769,7 @@ async function recordAllSyntheticManualHandoffRehearsals(
     name: "Guided synthetic packet review",
     exact: true
   });
+  const rehearsalPathname = new URL(page.url()).pathname;
   page.on("request", recordMutation);
   try {
     for (const packetLabel of packetLabels) {
@@ -778,7 +787,7 @@ async function recordAllSyntheticManualHandoffRehearsals(
         trialEntry.getByRole("button", { name: `Prepare ${packetLabel} rehearsal`, exact: true }),
         terminalReadout,
         `${packetLabel} handoff rehearsal continuation`,
-        { expectedPathname: "/caseproof/trial" }
+        { expectedPathname: rehearsalPathname }
       );
       await waitForVisible(rehearsal);
       await waitForVisible(
@@ -980,6 +989,8 @@ async function runSelfGuidedEvaluation(
     }
   };
   const locationBeforeRun = page.url();
+  const evaluationPathname = new URL(locationBeforeRun).pathname;
+  const usesInternalTestRoute = evaluationPathname === "/caseproof/internal-test";
   const historyStateBeforeRun = await page.evaluate(() => window.history.state);
   const storageBeforeRun = await page.evaluate(() => ({
     localStorage: Object.fromEntries(Object.entries(localStorage)),
@@ -1081,7 +1092,7 @@ async function runSelfGuidedEvaluation(
         trialEntry.getByRole("button", { name: `Continue ${activeStepLabel}`, exact: true }),
         activeTarget,
         `Resume ${activeStepLabel} ${viewportLabel}`,
-        { expectedPathname: "/caseproof/trial" }
+        { expectedPathname: new URL(page.url()).pathname }
       );
       stage.value = `self-guided evaluation step ${step} continuation surface ${viewportLabel}`;
       const stepContinuation = page.getByRole("region", { name: continuationLabel, exact: true });
@@ -1149,12 +1160,33 @@ async function runSelfGuidedEvaluation(
       if (step === 2) {
         stage.value = `self-guided evaluation reload resume ${viewportLabel}`;
         await page.reload({ waitUntil: "domcontentloaded" });
+        stage.value = `self-guided evaluation checkpoint after reload ${viewportLabel}`;
+        await assertCheckpoint("evaluation_scorecard");
         await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
-        await openCaseProof(page, stage);
+        if (usesInternalTestRoute) {
+          await openInternalSyntheticTest(page, stage);
+        } else {
+          await openCaseProof(page, stage);
+        }
         const reloadedTrialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
-        await waitForVisible(
-          reloadedTrialEntry.getByRole("heading", { name: "Resume self-guided evaluation", exact: true })
-        );
+        stage.value = `self-guided evaluation reload resume heading ${viewportLabel}`;
+        const resumeHeading = reloadedTrialEntry.getByRole("heading", {
+          name: "Resume self-guided evaluation",
+          exact: true
+        });
+        try {
+          await waitForVisible(resumeHeading);
+        } catch (error) {
+          if (
+            await reloadedTrialEntry
+              .getByRole("button", { name: "Start self-guided evaluation", exact: true })
+              .isVisible()
+          ) {
+            stage.value = `self-guided evaluation reload showed fresh start ${viewportLabel}`;
+          }
+          throw error;
+        }
+        stage.value = `self-guided evaluation reload resume action ${viewportLabel}`;
         await waitForVisible(
           reloadedTrialEntry.getByRole("button", {
             name: "Continue Trial Evaluation Scorecard",
@@ -1205,7 +1237,11 @@ async function runSelfGuidedEvaluation(
     });
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
-    await openCaseProof(page, stage);
+    if (usesInternalTestRoute) {
+      await openInternalSyntheticTest(page, stage);
+    } else {
+      await openCaseProof(page, stage);
+    }
     const reloadedSnapshotResponse = await reloadedSnapshotResponsePromise;
     assert.equal(reloadedSnapshotResponse.status(), 200, `Reloaded workspace snapshot failed ${viewportLabel}.`);
     const reloadedSnapshot = await reloadedSnapshotResponse.json();
@@ -1233,7 +1269,7 @@ async function runSelfGuidedEvaluation(
       reloadedTrialEntry.getByRole("button", { name: "Open Trial Readout", exact: true }),
       reloadedReadout,
       `Open completed Trial Readout ${viewportLabel}`,
-      { expectedPathname: "/caseproof/trial" }
+      { expectedPathname: new URL(page.url()).pathname }
     );
     await waitForVisible(
       reloadedReadout.getByText(
@@ -1257,10 +1293,10 @@ async function runSelfGuidedEvaluation(
   );
   assert.equal(
     page.url(),
-    new URL("/caseproof/trial", locationBeforeRun).href,
-    "Self-guided evaluation did not finish on the trial route."
+    new URL(evaluationPathname, locationBeforeRun).href,
+    "Self-guided evaluation did not finish on its originating trial route."
   );
-  if (locationBeforeRun.endsWith("/caseproof/trial")) {
+  if (new URL(locationBeforeRun).pathname === evaluationPathname) {
     assert.deepEqual(
       await page.evaluate(() => window.history.state),
       historyStateBeforeRun,
@@ -1334,9 +1370,10 @@ async function assertCaseProofReferenceReadiness(page, stage) {
 }
 
 async function openInternalSyntheticTest(page, stage, useHomeEntry = false) {
+  const stagePrefix = stage?.value ?? "CaseProof Internal Synthetic Test";
   const destination = new URL("/caseproof/internal-test", activeWebOrigin);
   if (useHomeEntry) {
-    if (stage) stage.value = "CaseProof Internal Synthetic Test home entry";
+    if (stage) stage.value = `${stagePrefix}: home entry`;
     await page.goto(new URL("/caseproof", activeWebOrigin).href, {
       waitUntil: "domcontentloaded"
     });
@@ -1344,17 +1381,29 @@ async function openInternalSyntheticTest(page, stage, useHomeEntry = false) {
       page.getByRole("button", { name: "Run Internal Synthetic Test", exact: true })
     )).click();
   } else {
-    if (stage) stage.value = "CaseProof Internal Synthetic Test route";
+    if (stage) stage.value = `${stagePrefix}: route`;
     await page.goto(destination.href, { waitUntil: "domcontentloaded" });
   }
   await page.waitForURL(
     (url) => url.origin === destination.origin && url.pathname === destination.pathname,
     { timeout: ACTION_TIMEOUT_MS }
   );
+  if (stage) stage.value = `${stagePrefix}: page heading`;
   await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
-  return waitForVisible(
-    page.getByRole("region", { name: "CaseProof Trial Home", exact: true })
-  );
+  if (stage) stage.value = `${stagePrefix}: Trial Home`;
+  const trialHome = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  try {
+    return await waitForVisible(trialHome);
+  } catch {
+    if (stage) stage.value = `${stagePrefix}: Trial Home reload resume`;
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(
+      (url) => url.origin === destination.origin && url.pathname === destination.pathname,
+      { timeout: ACTION_TIMEOUT_MS }
+    );
+    await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
+    return waitForVisible(trialHome);
+  }
 }
 
 async function assertSyntheticLabDirectoryProof(page, stage) {
@@ -1562,6 +1611,18 @@ async function assertCaseProofTrialHome(page, { accessLabel, currentStage }) {
   }
   await assertNoHorizontalOverflow(page, trialEntry);
   return trialEntry;
+}
+
+async function assertSingleTrialHomeAction(trialEntry, actionName) {
+  const actionRegion = trialEntry.getByLabel("CaseProof trial primary action", { exact: true });
+  const action = actionRegion.getByRole("button", { name: actionName, exact: true });
+  await waitForVisible(action);
+  assert.equal(
+    await actionRegion.getByRole("button").count(),
+    1,
+    `Trial Home exposed a competing action while ${actionName} was authoritative.`
+  );
+  return action;
 }
 
 async function assertTrialHomeStageState(trialEntry, stageLabel, expectedState) {
@@ -3643,7 +3704,7 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   };
 }
 
-async function runOwnerResetJourney(page, stage) {
+async function runOwnerRetestPrepareJourney(page, stage) {
   stage.value = "owner reload after participant claim";
   await signIn(page, "operator");
   await openInternalSyntheticTest(page, stage);
@@ -3801,7 +3862,291 @@ async function runOwnerResetJourney(page, stage) {
     await assertNoHorizontalOverflow(page, observationRegion);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  stage.value = "owner reset after participant claim";
+  stage.value = "owner prepares bounded follow-up retest";
+  await waitForVisible(
+    ownerTrialHome.getByRole("heading", { name: "Prepare one follow-up retest", exact: true })
+  );
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 320, height: 740 }
+  ]) {
+    stage.value = `owner follow-up preparation responsive proof at ${viewport.width}px`;
+    await page.setViewportSize(viewport);
+    await assertSingleTrialHomeAction(ownerTrialHome, "Prepare follow-up retest");
+    await assertNoHorizontalOverflow(page, ownerTrialHome);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const prepareResponsePromise = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "PUT" &&
+      url.pathname === SYNTHETIC_TRIAL_FOLLOW_UP_RETEST_PATH
+    );
+  });
+  await (await assertSingleTrialHomeAction(ownerTrialHome, "Prepare follow-up retest")).click();
+  const prepareResponse = await prepareResponsePromise;
+  assert.equal(prepareResponse.status(), 201, "Owner follow-up retest preparation failed.");
+  await waitForVisible(
+    ownerTrialHome.getByRole("heading", { name: "Follow-up tester is in Joined", exact: true })
+  );
+  await waitForVisible(
+    ownerTrialHome.getByText(
+      "Follow-up retest prepared. The accepted tester remains joined and starts again at Setup; prior fixed friction is retained only for the bounded comparison.",
+      { exact: true }
+    )
+  );
+  assert.equal(
+    await ownerTrialHome.getByRole("button", { name: "Prepare follow-up retest", exact: true }).count(),
+    0,
+    "Owner Trial Home exposed a second follow-up preparation action."
+  );
+  await assertNoHorizontalOverflow(page, ownerTrialHome);
+}
+
+async function runFollowUpEvaluatorJourney(page, stage) {
+  stage.value = "follow-up participant sign-in at 320px";
+  await signIn(page, "operator", "viewer");
+  await openInternalSyntheticTest(page, stage);
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  stage.value = "follow-up participant active workspace at 320px";
+  await waitForVisible(workspaceRuntimeStatus(workspace, "Workspace active"));
+  stage.value = "follow-up participant Setup stage at 320px";
+  await assertCaseProofTrialHome(page, {
+    accessLabel: "Trial participant",
+    currentStage: "Setup"
+  });
+  stage.value = "follow-up participant Setup continuation at 320px";
+  await waitForVisible(
+    trialEntry.getByRole("heading", { name: "Continue Follow-Up Retest Setup", exact: true })
+  );
+  stage.value = "follow-up participant minimized handoff at 320px";
+  await waitForVisible(
+    trialEntry.getByText("Follow-up retest | Tester joined", { exact: true })
+  );
+  await assertSingleTrialHomeAction(trialEntry, "Continue onboarding");
+  assert.equal(
+    await trialEntry.getByRole("button", { name: "Prepare follow-up retest", exact: true }).count(),
+    0,
+    "Participant follow-up view exposed the owner preparation action."
+  );
+  assert.equal(
+    await page.getByRole("region", { name: "Owner participant report-back", exact: true }).count(),
+    0,
+    "Participant follow-up view exposed the owner report-back surface."
+  );
+
+  stage.value = "follow-up participant completes Setup at 320px";
+  await trialEntry.getByRole("button", { name: "Continue onboarding", exact: true }).click();
+  const onboarding = page.getByLabel("Synthetic workspace onboarding progress");
+  await waitForVisible(onboarding.getByText("0 of 4 complete", { exact: true }));
+  for (let index = 0; index < ONBOARDING_LABELS.length; index += 1) {
+    const checkbox = onboarding.getByRole("checkbox", {
+      name: ONBOARDING_LABELS[index],
+      exact: true
+    });
+    await waitForEnabled(checkbox);
+    await checkbox.click();
+    await waitForVisible(onboarding.getByText(`${index + 1} of 4 complete`, { exact: true }));
+  }
+  await assertTrialHomeStageState(trialEntry, "Setup", "complete");
+  await assertCaseProofTrialHome(page, {
+    accessLabel: "Trial participant",
+    currentStage: "Review"
+  });
+  await assertSingleTrialHomeAction(trialEntry, "Continue packet review");
+
+  stage.value = "follow-up participant completes packet Review at 320px";
+  const guidedReview = page.getByRole("region", {
+    name: "Guided synthetic packet review",
+    exact: true
+  });
+  await runNavigationOnlyAction(
+    page,
+    trialEntry.getByRole("button", { name: "Continue packet review", exact: true }),
+    guidedReview.getByRole("heading", {
+      name: "Confirm the synthetic clinic, lab, case type, and intake stage.",
+      exact: true
+    }),
+    "Follow-up participant packet review",
+    { expectedPathname: "/caseproof/internal-test" }
+  );
+  const reviewQueue = page.getByRole("region", {
+    name: "Synthetic workspace packet review progress",
+    exact: true
+  });
+  for (const [index, packetLabel] of ["SYN-TRIAL-001", "SYN-TRIAL-002", "SYN-TRIAL-003"].entries()) {
+    stage.value = `follow-up participant completes ${packetLabel} review at 320px`;
+    await recordAllSelectedPacketCheckpoints(page, stage, packetLabel);
+    await waitForVisible(reviewQueue.getByText(`${(index + 1) * 5} of 15 recorded`, { exact: true }));
+    const nextPacketLabel = ["SYN-TRIAL-002", "SYN-TRIAL-003"][index];
+    if (nextPacketLabel) {
+      await reviewQueue
+        .getByRole("button", { name: `Continue ${nextPacketLabel}`, exact: true })
+        .click();
+      await waitForVisible(guidedReview.getByText(/Step 1 of 5 \| 0 of 5 recorded/u));
+    }
+  }
+
+  stage.value = "follow-up participant completes handoff rehearsals at 320px";
+  await page
+    .getByRole("group", { name: "CaseProof view", exact: true })
+    .getByRole("button", { name: "Trial", exact: true })
+    .click();
+  const handoffMutations = await recordAllSyntheticManualHandoffRehearsals(page, stage, {
+    viewportLabel: "follow-up participant 320px"
+  });
+  assert.equal(
+    handoffMutations.length,
+    SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
+    "Follow-up participant did not add exactly six handoff transition events."
+  );
+  await assertTrialHomeStageState(trialEntry, "Review", "complete");
+  await assertCaseProofTrialHome(page, {
+    accessLabel: "Trial participant",
+    currentStage: "Report-Back"
+  });
+  assert.equal(
+    await trialEntry.getByRole("button").count(),
+    1,
+    "Trial Home exposed a competing follow-up Report-Back action."
+  );
+
+  stage.value = "follow-up participant completes Report-Back at 320px";
+  const reportBack = page.getByRole("region", {
+    name: "CaseProof trial report-back checklist",
+    exact: true
+  });
+  await runNavigationOnlyAction(
+    page,
+    trialEntry.getByRole("button", { name: /^(?:Continue report-back|Review report-back status)$/u }),
+    reportBack,
+    "Follow-up participant report-back",
+    { expectedPathname: "/caseproof/internal-test" }
+  );
+  await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
+  for (const prompt of REPORT_BACK_PROMPT_LABELS) {
+    await reportBack
+      .getByRole("group", { name: prompt, exact: true })
+      .getByRole("radio", { name: "Clear", exact: true })
+      .click();
+  }
+  await (await waitForEnabled(
+    reportBack.getByRole("button", { name: "Save report-back", exact: true })
+  )).click();
+  await waitForVisible(reportBack.getByText(/Synthetic report-back choices were saved\./u));
+  await assertTrialHomeStageState(trialEntry, "Report-Back", "complete");
+  await assertCaseProofTrialHome(page, {
+    accessLabel: "Trial participant",
+    currentStage: "Readout"
+  });
+  assert.equal(
+    await trialEntry.getByRole("button").count(),
+    1,
+    "Trial Home exposed a competing follow-up Readout action."
+  );
+
+  stage.value = "follow-up participant reaches Readout at 320px";
+  await runSelfGuidedEvaluation(page, stage, "during the bounded follow-up retest at 320px");
+  const terminalReadout = page.getByRole("region", {
+    name: "CaseProof trial readout section",
+    exact: true
+  });
+  await waitForVisible(terminalReadout.getByText("Evaluation recorded", { exact: true }));
+  await waitForVisible(
+    trialEntry.getByRole("heading", { name: "Open your Trial Readout", exact: true })
+  );
+  assert.equal(
+    await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(),
+    0,
+    "Follow-up participant view exposed owner reset."
+  );
+  assert.equal(await page.getByText(/^CPTRIAL-/u).count(), 0);
+  await assertNoHorizontalOverflow(page);
+  await assertNoHorizontalOverflow(page, trialEntry);
+  return { handoffTransitionEventCount: handoffMutations.length };
+}
+
+async function runOwnerRetestReadoutAndResetJourney(page, stage) {
+  stage.value = "owner opens completed follow-up readout";
+  await signIn(page, "operator");
+  await openInternalSyntheticTest(page, stage);
+  const workspace = page.getByLabel("Synthetic workspace runtime");
+  const trialHome = await assertCaseProofTrialHome(page, { accessLabel: "Workspace owner" });
+  await waitForVisible(
+    trialHome.getByRole("heading", { name: "Follow-up tester reached Readout", exact: true })
+  );
+  await (await assertSingleTrialHomeAction(trialHome, "Review tester readout")).click();
+  const claimHandoff = page.getByRole("region", {
+    name: "Internal synthetic claim handoff",
+    exact: true
+  });
+  const participantReportBack = claimHandoff.getByRole("region", {
+    name: "Owner participant report-back",
+    exact: true
+  });
+  await waitForVisible(participantReportBack.getByText("Evaluation recorded", { exact: true }));
+  const observationRegion = participantReportBack.getByRole("region", {
+    name: "Internal synthetic observation record",
+    exact: true
+  });
+  const observationButton = observationRegion.getByRole("button", {
+    name: "Record internal observation",
+    exact: true
+  });
+  await observationRegion.getByRole("checkbox", { name: "Workspace setup", exact: true }).check();
+  await observationRegion
+    .getByRole("checkbox", { name: "Readout next action", exact: true })
+    .check();
+  await observationRegion
+    .getByRole("checkbox", {
+      name: "I observed a participant-controlled browser using visible guidance and synthetic data only.",
+      exact: true
+    })
+    .check();
+  const observationResponsePromise = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "PUT" &&
+      url.pathname === SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_PATH
+    );
+  });
+  await (await waitForEnabled(observationButton)).click();
+  assert.equal(
+    (await observationResponsePromise).status(),
+    201,
+    "Owner follow-up observation save failed."
+  );
+
+  stage.value = "owner verifies fixed follow-up comparison";
+  const comparison = observationRegion.getByRole("region", {
+    name: "Follow-up retest comparison",
+    exact: true
+  });
+  await waitForVisible(comparison.getByRole("heading", { name: "Follow-Up Retest Comparison", exact: true }));
+  await waitForVisible(comparison.getByText("Resolved from attempt 1", { exact: true }));
+  await waitForVisible(comparison.getByText("Repeated in attempt 2", { exact: true }));
+  await waitForVisible(comparison.getByText("New in attempt 2", { exact: true }));
+  await waitForVisible(comparison.getByText("Finding the trial entry", { exact: true }));
+  await waitForVisible(comparison.getByText("Readout next action", { exact: true }));
+  await waitForVisible(comparison.getByText("Workspace setup", { exact: true }));
+  assert.equal(
+    await trialHome.getByRole("button", { name: "Prepare follow-up retest", exact: true }).count(),
+    0,
+    "Completed follow-up readout exposed a third-attempt action."
+  );
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 320, height: 740 }
+  ]) {
+    stage.value = `owner follow-up comparison responsive proof at ${viewport.width}px`;
+    await page.setViewportSize(viewport);
+    await waitForVisible(comparison);
+    await assertNoHorizontalOverflow(page, comparison);
+    await assertNoHorizontalOverflow(page, workspace);
+  }
+
+  stage.value = "owner resets completed follow-up workspace at 320px";
   await workspace.getByRole("button", { name: "Reset workspace", exact: true }).click();
   await waitForVisible(workspace.getByText(/^Ready to create(?: or join)?$/u));
   await assertNoHorizontalOverflow(page, workspace);
@@ -4124,13 +4469,37 @@ export async function runCaseProofBrowserSmoke(
       ownerEvidence.workspaceId,
       "Replacement claim code joined a different synthetic workspace than its owner handoff."
     );
-    assert.equal(
-      ownerEvidence.handoffTransitionEventCount + participantEvidence.handoffTransitionEventCount,
-      SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT,
-      "Browser rehearsal did not add exactly 12 handoff transition events before rollback."
-    );
     await runGuardedJourney(browser, { width: 320, height: 740 }, runViewerJourney, stage);
-    await runGuardedJourney(browser, { width: 1440, height: 900 }, runOwnerResetJourney, stage);
+    await runGuardedJourney(
+      browser,
+      { width: 1440, height: 900 },
+      runOwnerRetestPrepareJourney,
+      stage
+    );
+    const followUpEvidence = await runGuardedJourney(
+      browser,
+      { width: 320, height: 740 },
+      runFollowUpEvaluatorJourney,
+      stage
+    );
+    assert.equal(
+      followUpEvidence.handoffTransitionEventCount,
+      SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR,
+      "Follow-up participant browser journey did not add exactly six handoff transition events."
+    );
+    assert.equal(
+      ownerEvidence.handoffTransitionEventCount +
+        participantEvidence.handoffTransitionEventCount +
+        followUpEvidence.handoffTransitionEventCount,
+      SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT,
+      "Browser rehearsal did not add exactly 18 handoff transition events before rollback."
+    );
+    await runGuardedJourney(
+      browser,
+      { width: 1440, height: 900 },
+      runOwnerRetestReadoutAndResetJourney,
+      stage
+    );
     await runGuardedJourney(browser, { width: 320, height: 740 }, runParticipantResetProof, stage);
     await runGuardedJourney(
       browser,

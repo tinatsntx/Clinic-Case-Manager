@@ -16,6 +16,7 @@ import type {
   CaseProofSyntheticTrialInvitePreviewContract,
   CaseProofRuntimePosture,
   CaseProofSyntheticTrialHandoffRehearsal,
+  CaseProofSyntheticTrialFollowUpRetest,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialReportBack,
@@ -43,9 +44,11 @@ type TrialWorkspaceClient = Pick<
       | "getCaseProofSyntheticTrialOnboardingProgress"
       | "saveCaseProofSyntheticTrialOnboardingProgress"
       | "getCaseProofSyntheticTrialParticipantReportBack"
+      | "getCaseProofSyntheticTrialFollowUpRetest"
       | "getCaseProofSyntheticTrialReportBack"
       | "saveCaseProofSyntheticTrialEvaluationReceipt"
       | "saveCaseProofSyntheticTrialObservation"
+      | "prepareCaseProofSyntheticTrialFollowUpRetest"
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
@@ -79,6 +82,24 @@ const acceptedTrialInvitation: CaseProofSyntheticTrialInvitation = {
   ...pendingTrialInvitation,
   status: "accepted",
   acceptedAt: "2026-07-13T16:05:00.000Z"
+};
+
+const followUpRetestRecord: CaseProofSyntheticTrialFollowUpRetest = {
+  workspaceId: activeWorkspace.workspaceId,
+  contractVersion: 1,
+  retestVersion: 1,
+  status: "prepared",
+  sourceReportBackRevision: 2,
+  focusCategories: ["trial_entry", "readout_next_action"],
+  preparedAt: "2026-07-15T05:10:00.000Z",
+  attempt: 2,
+  attemptLimit: 2,
+  observationScope: "facilitated_internal_synthetic",
+  independentHumanIdentity: "not_proven",
+  outsideLabValidation: "not_claimed",
+  approval: "not_granted",
+  production: "closed",
+  phi: "excluded"
 };
 
 const activeWorkspaceCaseSummaries: readonly CaseProofSyntheticTrialCaseSummary[] = [
@@ -505,13 +526,17 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       await within(trialHome).findByRole("heading", { name: "Review the tester setup" })
     ).toBeInTheDocument();
-    expect(within(trialHome).getAllByRole("button")).toHaveLength(1);
+    expect(
+      within(within(trialHome).getByLabelText("CaseProof trial primary action")).getAllByRole("button")
+    ).toHaveLength(1);
 
     fireEvent.click(within(trialHome).getByRole("button", { name: "Review tester setup" }));
     expect(
       await within(trialHome).findByRole("button", { name: "Mark setup reviewed" })
     ).toBeInTheDocument();
-    expect(within(trialHome).getAllByRole("button")).toHaveLength(1);
+    expect(
+      within(within(trialHome).getByLabelText("CaseProof trial primary action")).getAllByRole("button")
+    ).toHaveLength(1);
 
     fireEvent.click(within(trialHome).getByRole("button", { name: "Mark setup reviewed" }));
     expect(
@@ -522,7 +547,9 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       await within(trialHome).findByRole("button", { name: "Copy tester code" })
     ).toBeInTheDocument();
-    expect(within(trialHome).getAllByRole("button")).toHaveLength(1);
+    expect(
+      within(within(trialHome).getByLabelText("CaseProof trial primary action")).getAllByRole("button")
+    ).toHaveLength(1);
     fireEvent.click(within(trialHome).getByRole("button", { name: "Copy tester code" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(claimCode));
   });
@@ -2353,6 +2380,326 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(observationRegion).getByText("Not claimed")).toBeInTheDocument();
     expect(within(observationRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(observationRegion).queryByText(/participantId|claimCode|actorId/iu)).not.toBeInTheDocument();
+  });
+
+  it("gives the owner one primary action to prepare the bounded follow-up retest", async () => {
+    const participantReport = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "needs_follow_up",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "clear",
+        trialReadoutClarity: "clear"
+      },
+      2
+    );
+    const evaluationReceipt = {
+      workspaceId: activeWorkspace.workspaceId,
+      contractVersion: 1 as const,
+      receiptType: "synthetic_trial_evaluation" as const,
+      status: "recorded" as const,
+      evaluationVersion: 1 as const,
+      synthetic: true as const,
+      sourceReportBackRevision: 2,
+      recordedAt: "2026-07-15T05:00:00.000Z",
+      approval: "not_granted" as const,
+      humanVerification: "not_proven" as const,
+      staging: "not_started" as const,
+      production: "closed" as const,
+      phi: "excluded" as const
+    };
+    const observation = {
+      workspaceId: activeWorkspace.workspaceId,
+      contractVersion: 1 as const,
+      observationVersion: 1 as const,
+      status: "recorded" as const,
+      sourceReportBackRevision: 2,
+      frictionCategories: ["trial_entry", "readout_next_action"] as const,
+      sessionConditions: {
+        participantControlledBrowser: true as const,
+        visibleGuidanceOnly: true as const,
+        syntheticDataOnly: true as const
+      },
+      recordedAt: "2026-07-15T05:05:00.000Z",
+      observationScope: "facilitated_internal_synthetic" as const,
+      independentHumanIdentity: "not_proven" as const,
+      outsideLabValidation: "not_claimed" as const,
+      approval: "not_granted" as const,
+      production: "closed" as const,
+      phi: "excluded" as const
+    };
+    const getRetest = vi
+      .fn()
+      .mockResolvedValueOnce({ available: true, followUpRetest: null })
+      .mockResolvedValue({ available: true, followUpRetest: followUpRetestRecord });
+    const getParticipantReportBack = vi
+      .fn()
+      .mockResolvedValueOnce({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          stage: "readout",
+          reportBack: participantReport,
+          evaluationReceipt,
+          observation
+        }
+      })
+      .mockResolvedValue({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          stage: "joined",
+          reportBack: null,
+          evaluationReceipt: null,
+          observation: null
+        }
+      });
+    const prepareRetest = vi.fn().mockResolvedValue(followUpRetestRecord);
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: mockCompletedOnboardingProgressRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: acceptedTrialInvitation
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: getParticipantReportBack,
+      getCaseProofSyntheticTrialFollowUpRetest: getRetest,
+      prepareCaseProofSyntheticTrialFollowUpRetest: prepareRetest
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      internalSyntheticTestMode: true,
+      referenceView: false
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Prepare one follow-up retest" })
+    ).toBeInTheDocument();
+    expect(
+      within(within(trialHome).getByLabelText("CaseProof trial primary action")).getAllByRole("button")
+    ).toHaveLength(1);
+    fireEvent.click(
+      within(trialHome).getByRole("button", { name: "Prepare follow-up retest" })
+    );
+
+    await waitFor(() => expect(prepareRetest).toHaveBeenCalledWith(participantReport));
+    expect(
+      await screen.findByText(
+        "Follow-up retest prepared. The accepted tester remains joined and starts again at Setup; prior fixed friction is retained only for the bounded comparison."
+      )
+    ).toBeInTheDocument();
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Follow-up tester is in Joined" })
+    ).toBeInTheDocument();
+    expect(within(trialHome).queryByRole("button", { name: "Prepare follow-up retest" })).not.toBeInTheDocument();
+  });
+
+  it("shows the owner a fixed initial-versus-retest friction comparison", async () => {
+    const secondReport = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "clear",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "needs_follow_up",
+        trialReadoutClarity: "clear"
+      },
+      1
+    );
+    const secondObservation = {
+      workspaceId: activeWorkspace.workspaceId,
+      contractVersion: 1 as const,
+      observationVersion: 1 as const,
+      status: "recorded" as const,
+      sourceReportBackRevision: 1,
+      frictionCategories: ["workspace_setup", "readout_next_action"] as const,
+      sessionConditions: {
+        participantControlledBrowser: true as const,
+        visibleGuidanceOnly: true as const,
+        syntheticDataOnly: true as const
+      },
+      recordedAt: "2026-07-16T05:05:00.000Z",
+      observationScope: "facilitated_internal_synthetic" as const,
+      independentHumanIdentity: "not_proven" as const,
+      outsideLabValidation: "not_claimed" as const,
+      approval: "not_granted" as const,
+      production: "closed" as const,
+      phi: "excluded" as const
+    };
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: acceptedTrialInvitation
+      }),
+      getCaseProofSyntheticTrialFollowUpRetest: vi.fn().mockResolvedValue({
+        available: true,
+        followUpRetest: followUpRetestRecord
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          stage: "readout",
+          reportBack: secondReport,
+          evaluationReceipt: {
+            workspaceId: activeWorkspace.workspaceId,
+            contractVersion: 1,
+            receiptType: "synthetic_trial_evaluation",
+            status: "recorded",
+            evaluationVersion: 1,
+            synthetic: true,
+            sourceReportBackRevision: 1,
+            recordedAt: "2026-07-16T05:00:00.000Z",
+            approval: "not_granted",
+            humanVerification: "not_proven",
+            staging: "not_started",
+            production: "closed",
+            phi: "excluded"
+          },
+          observation: secondObservation
+        }
+      })
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const comparison = await screen.findByRole("region", {
+      name: "Follow-up retest comparison"
+    });
+    expect(within(comparison).getByText("Follow-Up Retest Comparison")).toBeInTheDocument();
+    expect(within(comparison).getByText("Resolved from attempt 1").parentElement).toHaveTextContent(
+      /Finding the trial entry/iu
+    );
+    expect(within(comparison).getByText("Repeated in attempt 2").parentElement).toHaveTextContent(
+      /Readout next action/iu
+    );
+    expect(within(comparison).getByText("New in attempt 2").parentElement).toHaveTextContent(
+      /Workspace setup/iu
+    );
+    expect(screen.queryByRole("button", { name: "Prepare follow-up retest" })).not.toBeInTheDocument();
+  });
+
+  it("returns the joined participant to Follow-Up Retest Setup without owner actions", async () => {
+    const participantWorkspace: CaseProofSyntheticTrialWorkspace = {
+      ...activeWorkspace,
+      membershipRole: "operator"
+    };
+    const checkpointScope = {
+      actorKey: "synthetic-operator",
+      workspaceId: activeWorkspace.workspaceId
+    };
+    expect(
+      saveCaseProofSyntheticTrialEvaluationRun(
+        {
+          scope: checkpointScope,
+          status: "complete",
+          activeStepId: null
+        },
+        checkpointScope,
+        { enabled: true, storage: window.localStorage }
+      ).status
+    ).toBe("saved");
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress()
+      }),
+      getCaseProofSyntheticTrialFollowUpRetest: vi.fn().mockResolvedValue({
+        available: true,
+        followUpRetest: followUpRetestRecord
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: false,
+      internalSyntheticTestMode: true,
+      persistenceEnabled: true,
+      runtimePosture: handoffEnabledRuntimePosture,
+      referenceView: false
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Continue Follow-Up Retest Setup" })
+    ).toBeInTheDocument();
+    expect(
+      within(within(trialHome).getByLabelText("CaseProof trial primary action")).getAllByRole("button")
+    ).toHaveLength(1);
+    expect(within(trialHome).getByText("Follow-up retest | Participant joined")).toBeInTheDocument();
+    expect(within(trialHome).queryByRole("button", { name: "Prepare follow-up retest" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Owner participant report-back" })).not.toBeInTheDocument();
+    expect(
+      Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
+        .filter((key) => key?.startsWith(CASEPROOF_SYNTHETIC_TRIAL_EVALUATION_RUN_STORAGE_KEY_PREFIX))
+    ).toHaveLength(1);
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Continue onboarding" }));
+    expect(
+      Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
+        .filter((key) => key?.startsWith(CASEPROOF_SYNTHETIC_TRIAL_EVALUATION_RUN_STORAGE_KEY_PREFIX))
+    ).toHaveLength(0);
+  });
+
+  it("fails participant continuation closed when the bounded follow-up read fails", async () => {
+    const participantWorkspace: CaseProofSyntheticTrialWorkspace = {
+      ...activeWorkspace,
+      membershipRole: "operator"
+    };
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress()
+      }),
+      getCaseProofSyntheticTrialFollowUpRetest: vi.fn().mockRejectedValue(new Error("unavailable")),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: false,
+      internalSyntheticTestMode: true,
+      referenceView: false
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Follow-up trial state unavailable" })
+    ).toBeInTheDocument();
+    expect(
+      within(trialHome).getByRole("button", { name: "Follow-up trial state unavailable" })
+    ).toBeDisabled();
+    expect(within(trialHome).queryByRole("button", { name: "Continue onboarding" })).not.toBeInTheDocument();
+    expect(within(trialHome).queryByRole("button", { name: "Prepare follow-up retest" })).not.toBeInTheDocument();
   });
 
   it("keeps observation write controls hidden without owner-management permission", async () => {
@@ -6199,7 +6546,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(screen.queryByText(/retry this final step/u)).not.toBeInTheDocument();
   });
 
-  it("resumes the scoped self-guided evaluation after reload and clears it with workspace reset", async () => {
+  it("resumes a scoped follow-up evaluation after reload and clears it with workspace reset", async () => {
     const trialWorkspaceClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
         available: true,
@@ -6245,6 +6592,10 @@ describe("CaseProof synthetic trial workbench page", () => {
           },
           1
         )
+      }),
+      getCaseProofSyntheticTrialFollowUpRetest: vi.fn().mockResolvedValue({
+        available: true,
+        followUpRetest: followUpRetestRecord
       }),
       saveCaseProofSyntheticTrialEvaluationReceipt: vi.fn().mockResolvedValue({
         workspaceId: activeWorkspace.workspaceId,

@@ -26,4 +26,6 @@ PHI, real patient or VA information, production enablement or deployment, sendin
 
 ## Next loop
 
+The next bounded step is exactly one server-authoritative in-place retest after a non-empty initial fixed observation. The accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner compares fixed categories as `resolved`, `repeated`, or `new`; and the server-only `completed_at` marker closes the explicit two-attempt limit. This remains facilitated internal synthetic usability capability, not independent outside-lab validation.
+
 After this milestone, the active goal continues with a bounded synthetic follow-up/retest loop unless actual human observations are available. Any actual human findings must be recorded as factual observations and must not be fabricated, inferred from automation, or treated as independent outside-lab validation.

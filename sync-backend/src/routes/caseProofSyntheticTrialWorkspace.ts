@@ -24,6 +24,7 @@ const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 const PARTICIPANT_REPORT_BACK_ROUTE = `${ROUTE}/participant-report-back`;
 const EVALUATION_RECEIPT_ROUTE = `${ROUTE}/evaluation-receipt`;
 const OBSERVATION_ROUTE = `${ROUTE}/internal-observation`;
+const FOLLOW_UP_RETEST_ROUTE = `${ROUTE}/follow-up-retest`;
 const SNAPSHOT_ROUTE = `${ROUTE}/snapshot`;
 
 const INVITE_PREVIEW = {
@@ -159,6 +160,26 @@ export type MinimizedSyntheticTrialObservation = {
     syntheticDataOnly: true;
   };
   recordedAt: string;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+};
+
+export type MinimizedSyntheticTrialFollowUpRetest = {
+  workspaceId: string;
+  contractVersion: 1;
+  retestVersion: 1;
+  status: "prepared";
+  sourceReportBackRevision: number;
+  focusCategories: Array<
+    (typeof CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES)[number]
+  >;
+  preparedAt: string;
+  attempt: 2;
+  attemptLimit: 2;
   observationScope: "facilitated_internal_synthetic";
   independentHumanIdentity: "not_proven";
   outsideLabValidation: "not_claimed";
@@ -721,6 +742,72 @@ function minimizeObservation(
   };
 }
 
+function minimizeFollowUpRetest(
+  followUpRetest: unknown
+): MinimizedSyntheticTrialFollowUpRetest | null {
+  if (
+    typeof followUpRetest !== "object" ||
+    followUpRetest === null ||
+    Array.isArray(followUpRetest)
+  ) {
+    return null;
+  }
+  const candidate = followUpRetest as Record<string, unknown>;
+  const focusCategories = candidate.focusCategories;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    candidate.contractVersion !== 1 ||
+    candidate.retestVersion !== 1 ||
+    candidate.status !== "prepared" ||
+    typeof candidate.sourceReportBackRevision !== "number" ||
+    !Number.isSafeInteger(candidate.sourceReportBackRevision) ||
+    candidate.sourceReportBackRevision < 1 ||
+    !Array.isArray(focusCategories) ||
+    focusCategories.length < 1 ||
+    focusCategories.length >
+      CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.length ||
+    focusCategories.some(
+      (category) =>
+        typeof category !== "string" || !OBSERVATION_FRICTION_CATEGORIES.has(category)
+    ) ||
+    new Set(focusCategories).size !== focusCategories.length ||
+    typeof candidate.preparedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T/iu.test(candidate.preparedAt) ||
+    Number.isNaN(Date.parse(candidate.preparedAt)) ||
+    candidate.attempt !== 2 ||
+    candidate.attemptLimit !== 2 ||
+    candidate.observationScope !== "facilitated_internal_synthetic" ||
+    candidate.independentHumanIdentity !== "not_proven" ||
+    candidate.outsideLabValidation !== "not_claimed" ||
+    candidate.approval !== "not_granted" ||
+    candidate.production !== "closed" ||
+    candidate.phi !== "excluded"
+  ) {
+    return null;
+  }
+  const categories = CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
+    (category) => focusCategories.includes(category)
+  );
+  return {
+    workspaceId: candidate.workspaceId,
+    contractVersion: 1,
+    retestVersion: 1,
+    status: "prepared",
+    sourceReportBackRevision: candidate.sourceReportBackRevision,
+    focusCategories: categories,
+    preparedAt: candidate.preparedAt,
+    attempt: 2,
+    attemptLimit: 2,
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded"
+  };
+}
+
 function minimizeParticipantReportBack(
   participantReportBack: unknown
 ): MinimizedSyntheticTrialParticipantReportBack | null {
@@ -1230,6 +1317,71 @@ function sendObservationSaveResult(
   return observation === null
     ? reply.code(409).send({ error: "conflict" })
     : reply.code(result.status === "saved" ? 201 : 200).send({ observation });
+}
+
+function sendFollowUpRetestLookupResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<CaseProofSyntheticTrialWorkspaceStore["getFollowUpRetestForActor"]>
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_follow_up_retest_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const followUpRetest =
+    result.followUpRetest === null
+      ? null
+      : minimizeFollowUpRetest(result.followUpRetest);
+  return (result.followUpRetest === null) === (followUpRetest === null)
+    ? reply.send({ followUpRetest })
+    : reply.code(409).send({ error: "conflict" });
+}
+
+function sendFollowUpRetestPrepareResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<CaseProofSyntheticTrialWorkspaceStore["prepareFollowUpRetestForOwnerActor"]>
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "synthetic_trial_follow_up_retest_prerequisite_required" });
+  }
+  if (result.status === "attempt_limit_reached") {
+    return reply.code(409).send({ error: "synthetic_trial_follow_up_retest_attempt_limit_reached" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_follow_up_retest_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const followUpRetest = minimizeFollowUpRetest(result.followUpRetest);
+  if (followUpRetest === null) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header(
+    "ETag",
+    `"${followUpRetest.workspaceId}:${followUpRetest.sourceReportBackRevision}:${followUpRetest.retestVersion}"`
+  );
+  return reply
+    .code(result.status === "prepared" ? 201 : 200)
+    .send({ followUpRetest });
 }
 
 function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>) {
@@ -1997,6 +2149,83 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
           request.actor!.id,
           input.frictionCategories,
           input.sessionConditions,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
+  app.get(
+    FOLLOW_UP_RETEST_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialHandoffRehearsalEnabled ||
+          !config.caseProofLabDirectoryEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      if (!store?.getFollowUpRetestForActor) {
+        return reply
+          .code(503)
+          .send({ error: "synthetic_trial_follow_up_retest_store_unavailable" });
+      }
+      return sendFollowUpRetestLookupResult(
+        reply,
+        await store.getFollowUpRetestForActor(request.actor!.id)
+      );
+    }
+  );
+
+  app.put(
+    FOLLOW_UP_RETEST_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialHandoffRehearsalEnabled ||
+          !config.caseProofLabDirectoryEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const expected = expectedReportBackVersion(request);
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (!store?.prepareFollowUpRetestForOwnerActor) {
+        return reply
+          .code(503)
+          .send({ error: "synthetic_trial_follow_up_retest_store_unavailable" });
+      }
+      return sendFollowUpRetestPrepareResult(
+        reply,
+        await store.prepareFollowUpRetestForOwnerActor(
+          request.actor!.id,
           expected.workspaceId,
           expected.revision
         )

@@ -3094,6 +3094,35 @@ label {
   padding-left: 20px;
 }
 
+.caseproof-retest-comparison {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ccm-divider);
+}
+
+.caseproof-retest-comparison-groups {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.caseproof-retest-comparison-groups > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.caseproof-retest-comparison-groups span,
+.caseproof-retest-comparison small {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .caseproof-invite-code-value strong {
   min-width: 0;
   flex: 1 1 160px;
@@ -5689,7 +5718,8 @@ textarea {
   .caseproof-invite-simulation-facts,
   .caseproof-guided-review-evidence,
   .caseproof-observation-facts,
-  .caseproof-observation-options {
+  .caseproof-observation-options,
+  .caseproof-retest-comparison-groups {
     grid-template-columns: 1fr;
   }
 

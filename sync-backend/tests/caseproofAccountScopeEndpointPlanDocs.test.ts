@@ -221,7 +221,7 @@ describe("CaseProof account-scope endpoint planning docs", () => {
       Array.from(new Set(matches.filter((entry) => entry.startsWith("web/")).map((entry) => entry.split(" matched ")[0]))).sort()
     ).toEqual(["web/src/App.tsx", "web/src/api/client.ts"]);
     expect(readRepoFile("web/src/routes/routes.ts")).toContain(
-      '| { name: "caseproof"; view?: "home" | "trial" | "reference" }'
+      '| { name: "caseproof"; view?: "home" | "internal-test" | "trial" | "reference" }'
     );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
   });

@@ -46,7 +46,7 @@ function nextSteps() {
     `  1. Open ${SYNTHETIC_STAGING_WEB_URL}`,
     '  2. Click "Sign in", then "Sign in as operator"',
     "  3. Clinic view:  open CDL Cases -> any case -> Packet Readiness",
-    '  4. Sample trial: open CaseProof -> "Trial" -> "Create synthetic workspace"',
+    '  4. Internal test: open CaseProof -> "Run Internal Synthetic Test" -> "Prepare test"',
     "",
     "  Stop it with: npm run caseproof:demo:stop  (from sync-backend/)",
     ""

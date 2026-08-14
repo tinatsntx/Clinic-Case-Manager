@@ -8,7 +8,7 @@ import type {
 } from "../../types";
 
 export type CaseProofModuleView = "guided" | "reference";
-export type CaseProofModuleRouteView = "home" | "trial" | "reference";
+export type CaseProofModuleRouteView = "home" | "internal-test" | "trial" | "reference";
 export type CaseProofModuleNavigate = (
   view: CaseProofModuleRouteView,
   options?: { replace?: boolean }
@@ -71,6 +71,7 @@ export interface CaseProofPageProps {
   initialView?: CaseProofModuleView;
   onViewChange?: (view: CaseProofModuleView) => void;
   onOpenReference?: () => void;
+  internalSyntheticTestMode?: boolean;
 }
 
 export interface CaseProofModulePageProps extends CaseProofPageProps {

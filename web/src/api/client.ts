@@ -841,14 +841,33 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
     throw new Error("Malformed synthetic trial participant report-back response");
   }
   const source = value as Record<string, unknown>;
-  const expectedKeys = ["workspaceId", "participantStatus", "reportBack", "evaluationReceipt"];
+  const expectedKeys = [
+    "workspaceId",
+    "participantStatus",
+    "stage",
+    "reportBack",
+    "evaluationReceipt"
+  ];
   if (
     Object.keys(source).length !== expectedKeys.length ||
     !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(source, key)) ||
     !isUuid(source.workspaceId) ||
     !["not_invited", "claim_pending", "joined"].includes(
       String(source.participantStatus)
-    )
+    ) ||
+    ![
+      "not_prepared",
+      "ready_for_tester",
+      "joined",
+      "setup",
+      "review",
+      "report_back",
+      "readout"
+    ].includes(String(source.stage)) ||
+    (source.participantStatus === "not_invited" && source.stage !== "not_prepared") ||
+    (source.participantStatus === "claim_pending" && source.stage !== "ready_for_tester") ||
+    (source.participantStatus === "joined" &&
+      !["joined", "setup", "review", "report_back", "readout"].includes(String(source.stage)))
   ) {
     throw new Error("Malformed synthetic trial participant report-back response");
   }
@@ -863,6 +882,9 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
   if (
     (source.participantStatus !== "joined" && reportBack !== null) ||
     (source.participantStatus !== "joined" && evaluationReceipt !== null) ||
+    (!["report_back", "readout"].includes(String(source.stage)) && reportBack !== null) ||
+    (source.stage === "readout" && evaluationReceipt === null) ||
+    (source.stage !== "readout" && evaluationReceipt !== null) ||
     (reportBack !== null && reportBack.workspaceId !== source.workspaceId) ||
     (evaluationReceipt !== null &&
       (reportBack === null ||
@@ -882,6 +904,7 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
     workspaceId: source.workspaceId,
     participantStatus:
       source.participantStatus as CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
+    stage: source.stage as CaseProofSyntheticTrialParticipantReportBack["stage"],
     reportBack,
     evaluationReceipt
   };

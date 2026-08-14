@@ -26,6 +26,7 @@ interface CaseProofTrialHomeStage {
 interface CaseProofTrialHomeProps {
   entry: CaseProofTrialHomeEntry;
   onActivateEntry: () => void;
+  singlePrimaryAction?: boolean;
   secondaryActionLabel?: string;
   onSecondaryAction?: () => void;
   ownerActionLabel?: string;
@@ -53,6 +54,7 @@ interface CaseProofTrialHomeProps {
 export function CaseProofTrialHome({
   entry,
   onActivateEntry,
+  singlePrimaryAction = false,
   secondaryActionLabel,
   onSecondaryAction,
   ownerActionLabel,
@@ -83,7 +85,7 @@ export function CaseProofTrialHome({
         <h2>{entry.title}</h2>
         <p>{entry.detail}</p>
       </div>
-      <div className="caseproof-demo-entry-action">
+      <div className="caseproof-demo-entry-action" aria-live="polite">
         <StatusPill tone={entry.tone}>{entry.progressLabel}</StatusPill>
         {!showJoinClaimEntry ? (
           <>
@@ -91,17 +93,17 @@ export function CaseProofTrialHome({
               <Play size={17} />
               {entry.actionLabel}
             </button>
-            {secondaryActionLabel && onSecondaryAction ? (
+            {!singlePrimaryAction && secondaryActionLabel && onSecondaryAction ? (
               <button type="button" onClick={onSecondaryAction}>
                 {secondaryActionLabel}
               </button>
             ) : null}
-            {ownerActionLabel && onOwnerAction ? (
+            {!singlePrimaryAction && ownerActionLabel && onOwnerAction ? (
               <button type="button" onClick={onOwnerAction}>
                 {ownerActionLabel}
               </button>
             ) : null}
-            {workspaceActionLabel && onWorkspaceAction ? (
+            {!singlePrimaryAction && workspaceActionLabel && onWorkspaceAction ? (
               <button type="button" onClick={onWorkspaceAction}>
                 {workspaceActionLabel}
               </button>
@@ -178,7 +180,7 @@ export function CaseProofTrialHome({
             <input
               ref={joinClaimCodeInputRef}
               id="caseproof-join-claim-code"
-              type="text"
+              type="password"
               inputMode="text"
               autoCapitalize="characters"
               autoCorrect="off"

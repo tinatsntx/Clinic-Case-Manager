@@ -134,6 +134,9 @@ jobs:
       - name: Smoke persisted CaseProof trial with OIDC and MFA
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
 
+      - name: Prove CaseProof trial concurrency against Postgres
+        run: node scripts/web-sync-caseproof-synthetic-staging.mjs concurrency
+
       - name: Install locked web dependencies
         working-directory: web
         run: npm ci

@@ -673,8 +673,9 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(pool.queries[1].text)).toBe("SELECT pg_advisory_xact_lock(hashtext($1::text))");
     expect(pool.queries[1].values).toEqual([actorId]);
     expect(normalizedSql(pool.queries[2].text)).toContain(
-      "FROM caseproof_account_memberships membership LEFT JOIN caseproof_accounts account ON membership.account_id = account.id WHERE membership.user_id = $1"
+      "FROM caseproof_account_memberships membership JOIN caseproof_accounts account ON membership.account_id = account.id WHERE membership.user_id = $1"
     );
+    expect(normalizedSql(pool.queries[2].text)).toContain("FOR UPDATE OF membership, account");
     expect(normalizedSql(pool.queries[3].text)).toContain("INSERT INTO caseproof_accounts");
     expect(normalizedSql(pool.queries[3].text)).toContain("'demo', $2, 'demo', TRUE, 'active'");
     expect(pool.queries[3].values?.[1]).toBe("CaseProof Trial Workspace");
@@ -1220,6 +1221,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
     expect(acceptPool.queries.flatMap((query) => query.values ?? [])).not.toContain(claimCode);
     expect(String(acceptPool.queries[3].values?.[0] ?? "")).toMatch(/^[0-9a-f]{64}$/iu);
+    expect(normalizedSql(acceptPool.queries[3].text)).toContain("FOR UPDATE OF account");
+    expect(normalizedSql(acceptPool.queries[3].text)).not.toContain("FOR UPDATE OF invitation");
     expect(normalizedSql(acceptPool.queries[4].text)).toContain(
       "$1, $2, 'demo', TRUE, $3, 'operator', 'active'"
     );
@@ -2235,7 +2238,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     const ownerMembership = insertedMembershipRow(membershipId, workspaceId);
 
     const notInvitedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
-      new QueueingPool([[candidateRow()], [], [ownerMembership]]),
+      new ConnectedQueueingPool([[], [candidateRow()], [], [ownerMembership], []]),
       options
     );
     await expect(notInvitedStore.getParticipantReportBackForOwnerActor(actorId)).resolves.toEqual({
@@ -2243,13 +2246,14 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       participantReportBack: {
         workspaceId,
         participantStatus: "not_invited",
+        stage: "not_prepared",
         reportBack: null,
         evaluationReceipt: null
       }
     });
 
     const pendingStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
-      new QueueingPool([[candidateRow()], [invitationRow()], [ownerMembership]]),
+      new ConnectedQueueingPool([[], [candidateRow()], [invitationRow()], [ownerMembership], []]),
       options
     );
     await expect(pendingStore.getParticipantReportBackForOwnerActor(actorId)).resolves.toEqual({
@@ -2257,6 +2261,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       participantReportBack: {
         workspaceId,
         participantStatus: "claim_pending",
+        stage: "ready_for_tester",
         reportBack: null,
         evaluationReceipt: null
       }
@@ -2271,7 +2276,15 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       ownerMembership,
       insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
     ];
-    const joinedPool = new QueueingPool([[candidateRow()], [acceptedInvitation], memberships, []]);
+    const joinedPool = new ConnectedQueueingPool([
+      [],
+      [candidateRow()],
+      [acceptedInvitation],
+      memberships,
+      [reportBackPrerequisitesRow({ onboarding_count: 0, onboarding_complete: false, review_count: 0, review_summary_count: 0, review_complete: false })],
+      [],
+      []
+    ]);
     const joinedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(joinedPool, options);
     const joined = await joinedStore.getParticipantReportBackForOwnerActor(actorId);
     expect(joined).toEqual({
@@ -2279,12 +2292,13 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       participantReportBack: {
         workspaceId,
         participantStatus: "joined",
+        stage: "joined",
         reportBack: null,
         evaluationReceipt: null
       }
     });
     expect(JSON.stringify(joined)).not.toContain(participantActorId);
-    expect(joinedPool.queries[3].values).toEqual([workspaceId, participantActorId]);
+    expect(joinedPool.transactionClient.queries[4].values).toEqual([workspaceId, participantActorId]);
   });
 
   it("returns only the accepted participant's bounded report-back to the workspace owner", async () => {
@@ -2298,11 +2312,14 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       insertedMembershipRow(membershipId, workspaceId),
       insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
     ];
-    const pool = new QueueingPool([
+    const pool = new ConnectedQueueingPool([
+      [],
       [candidateRow()],
       [acceptedInvitation],
       memberships,
-      [reportBackRow({ user_id: participantActorId })]
+      [reportBackPrerequisitesRow()],
+      [reportBackRow({ user_id: participantActorId })],
+      []
     ]);
     const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, options);
 
@@ -2312,6 +2329,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       participantReportBack: {
         workspaceId,
         participantStatus: "joined",
+        stage: "report_back",
         reportBack: {
           workspaceId,
           workflowClarity: "clear",
@@ -2325,10 +2343,86 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       }
     });
     expect(JSON.stringify(result)).not.toContain(participantActorId);
-    expect(normalizedSql(pool.queries[3].text)).toContain(
+    expect(normalizedSql(pool.transactionClient.queries[5].text)).toContain(
       "FROM caseproof_synthetic_trial_report_back"
     );
-    expect(pool.queries[3].values).toEqual([workspaceId, participantActorId]);
+    expect(pool.transactionClient.queries[5].values).toEqual([workspaceId, participantActorId]);
+  });
+
+  it("derives setup and review stages and rejects out-of-order participant progress", async () => {
+    const options = { caseSummariesEnabled: true, reviewProgressEnabled: true };
+    const acceptedInvitation = invitationRow({
+      invitation_status: "accepted",
+      accepted_by_user_id: participantActorId,
+      accepted_at: now
+    });
+    const memberships = [
+      insertedMembershipRow(membershipId, workspaceId),
+      insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
+    ];
+    const stageStore = (prerequisites: Record<string, unknown>) =>
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(
+        new ConnectedQueueingPool([
+          [],
+          [candidateRow()],
+          [acceptedInvitation],
+          memberships,
+          [prerequisites],
+          [],
+          []
+        ]),
+        options
+      );
+
+    await expect(
+      stageStore(
+        reportBackPrerequisitesRow({
+          onboarding_complete: false,
+          review_count: 0,
+          review_summary_count: 0,
+          review_complete: false
+        })
+      ).getParticipantReportBackForOwnerActor(actorId)
+    ).resolves.toMatchObject({
+      status: "ready",
+      participantReportBack: { stage: "setup", reportBack: null, evaluationReceipt: null }
+    });
+
+    await expect(
+      stageStore(
+        reportBackPrerequisitesRow({
+          review_count: 2,
+          review_summary_count: 2,
+          review_complete: false
+        })
+      ).getParticipantReportBackForOwnerActor(actorId)
+    ).resolves.toMatchObject({
+      status: "ready",
+      participantReportBack: { stage: "review", reportBack: null, evaluationReceipt: null }
+    });
+
+    const contradictoryStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
+      new ConnectedQueueingPool([
+        [],
+        [candidateRow()],
+        [acceptedInvitation],
+        memberships,
+        [
+          reportBackPrerequisitesRow({
+            onboarding_count: 0,
+            onboarding_complete: false,
+            review_count: 1,
+            review_summary_count: 1,
+            review_complete: false
+          })
+        ],
+        []
+      ]),
+      options
+    );
+    await expect(
+      contradictoryStore.getParticipantReportBackForOwnerActor(actorId)
+    ).resolves.toEqual({ status: "ambiguous" });
   });
 
   it("returns only the accepted participant's current identity-free evaluation receipt", async () => {
@@ -2353,11 +2447,14 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       user_id: participantActorId,
       source_report_back_revision: 2
     });
-    const pool = new QueueingPool([
+    const pool = new ConnectedQueueingPool([
+      [],
       [candidateRow()],
       [acceptedInvitation],
       memberships,
-      [participantProjection]
+      [reportBackPrerequisitesRow()],
+      [participantProjection],
+      []
     ]);
     const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
       caseSummariesEnabled: true,
@@ -2371,6 +2468,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       participantReportBack: {
         workspaceId,
         participantStatus: "joined",
+        stage: "readout",
         evaluationReceipt: {
           status: "recorded",
           sourceReportBackRevision: 2,
@@ -2380,7 +2478,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       }
     });
     expect(JSON.stringify(result)).not.toContain(participantActorId);
-    expect(normalizedSql(pool.queries[3].text)).toContain(
+    expect(normalizedSql(pool.transactionClient.queries[5].text)).toContain(
       "LEFT JOIN caseproof_synthetic_trial_evaluation_receipts evaluation_receipt"
     );
   });
@@ -2388,14 +2486,16 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
   it("fails participant report-back closed for non-owners and contradictory active state", async () => {
     const options = { caseSummariesEnabled: true, reviewProgressEnabled: true };
     const operatorStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
-      new QueueingPool([
+      new ConnectedQueueingPool([
+        [],
         [
           candidateRow({}, {
             membership_id: participantMembershipId,
             membership_user_id: participantActorId,
             membership_role: "operator"
           })
-        ]
+        ],
+        []
       ]),
       options
     );
@@ -2409,7 +2509,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       accepted_at: now
     });
     const duplicateMembershipStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
-      new QueueingPool([
+      new ConnectedQueueingPool([
+        [],
         [candidateRow()],
         [acceptedInvitation],
         [
@@ -2421,7 +2522,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
             "synthetic_actor_03",
             "operator"
           )
-        ]
+        ],
+        []
       ]),
       options
     );
@@ -2430,14 +2532,17 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     ).resolves.toEqual({ status: "ambiguous" });
 
     const malformedReportStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
-      new QueueingPool([
+      new ConnectedQueueingPool([
+        [],
         [candidateRow()],
         [acceptedInvitation],
         [
           insertedMembershipRow(membershipId, workspaceId),
           insertedMembershipRow(participantMembershipId, workspaceId, participantActorId, "operator")
         ],
-        [reportBackRow({ user_id: actorId })]
+        [reportBackPrerequisitesRow()],
+        [reportBackRow({ user_id: actorId })],
+        []
       ]),
       options
     );

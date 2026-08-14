@@ -308,9 +308,23 @@ export const CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STATUSES = [
 export type CaseProofSyntheticTrialParticipantStatus =
   (typeof CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STATUSES)[number];
 
+export const CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES = [
+  "not_prepared",
+  "ready_for_tester",
+  "joined",
+  "setup",
+  "review",
+  "report_back",
+  "readout"
+] as const;
+
+export type CaseProofSyntheticTrialParticipantStage =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES)[number];
+
 export interface CaseProofSyntheticTrialParticipantReportBack {
   workspaceId: string;
   participantStatus: CaseProofSyntheticTrialParticipantStatus;
+  stage: CaseProofSyntheticTrialParticipantStage;
   reportBack: CaseProofSyntheticTrialReportBack | null;
   evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
 }

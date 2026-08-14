@@ -4,6 +4,7 @@ import type { AppConfig } from "../config";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   type CaseProofSyntheticTrialWorkspaceStore
@@ -135,6 +136,7 @@ export type MinimizedSyntheticTrialReportBack = {
 export type MinimizedSyntheticTrialParticipantReportBack = {
   workspaceId: string;
   participantStatus: "not_invited" | "claim_pending" | "joined";
+  stage: (typeof CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES)[number];
   reportBack: MinimizedSyntheticTrialReportBack | null;
   evaluationReceipt: MinimizedSyntheticTrialEvaluationReceipt | null;
 };
@@ -640,10 +642,23 @@ function minimizeParticipantReportBack(
     !["not_invited", "claim_pending", "joined"].includes(
       String(candidate.participantStatus)
     ) ||
+    !CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES.includes(
+      candidate.stage as (typeof CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES)[number]
+    ) ||
+    (candidate.participantStatus === "not_invited" && candidate.stage !== "not_prepared") ||
+    (candidate.participantStatus === "claim_pending" && candidate.stage !== "ready_for_tester") ||
+    (candidate.participantStatus === "joined" &&
+      !["joined", "setup", "review", "report_back", "readout"].includes(
+        String(candidate.stage)
+      )) ||
     (candidate.reportBack === null) !== (minimizedReportBack === null) ||
     (candidate.evaluationReceipt === null) !== (minimizedEvaluationReceipt === null) ||
     (candidate.participantStatus !== "joined" && minimizedReportBack !== null) ||
     (candidate.participantStatus !== "joined" && minimizedEvaluationReceipt !== null) ||
+    (!["report_back", "readout"].includes(String(candidate.stage)) &&
+      minimizedReportBack !== null) ||
+    (candidate.stage === "readout" && minimizedEvaluationReceipt === null) ||
+    (candidate.stage !== "readout" && minimizedEvaluationReceipt !== null) ||
     (minimizedReportBack !== null &&
       minimizedReportBack.workspaceId !== candidate.workspaceId) ||
     (minimizedEvaluationReceipt !== null &&
@@ -658,6 +673,7 @@ function minimizeParticipantReportBack(
     workspaceId: candidate.workspaceId,
     participantStatus:
       candidate.participantStatus as MinimizedSyntheticTrialParticipantReportBack["participantStatus"],
+    stage: candidate.stage as MinimizedSyntheticTrialParticipantReportBack["stage"],
     reportBack: minimizedReportBack,
     evaluationReceipt: minimizedEvaluationReceipt
   };

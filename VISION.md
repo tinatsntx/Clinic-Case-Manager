@@ -1,10 +1,14 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-07-15
+Updated: 2026-08-13
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
+
+Current Internal Synthetic Test implementation candidate: CaseProof now has one visible `/caseproof/internal-test` entry for Tina to prepare an internal usability session without terminal use. The owner receives exactly one state-derived action at a time; the tester remains in a separate authenticated participant experience; and the owner-only projection adds the minimized server-derived stage `not_prepared | ready_for_tester | joined | setup | review | report_back | readout` without identity, actor IDs, claim codes, detailed checkpoints, or free text. Stage derivation uses one repeatable-read, read-only transaction and fails closed on duplicate, contradictory, cross-workspace, non-monotonic, or incomplete state. Real-Postgres races cover concurrent claim, claim-versus-reset, and replacement-versus-claim terminal invariants. This is controlled internal synthetic usability capability only, never outside-lab validation or independent-human proof. The contract is in `docs/caseproof-internal-synthetic-test.md`; exact-SHA CI remains the publication gate, and the overall goal remains active.
+
+After publication, prioritize dormant provider-neutral OIDC admission and supported restricted-ingress preflight for hosted synthetic use. Do not configure a vendor, deploy, change ingress, spend money, or open PHI, production, sending, uploads, public links, real exchange, AI, or external-data behavior in that continuation.
 
 The published M2 baseline is commit `f11cf5fc4ebef5d6e8ee34621c1abc6f4c970b39`; exact-SHA Web Sync CI run `29264196685` passed all six jobs. It proves the distinct claimed synthetic participant independently completes onboarding `4/4`, all three packets and `15/15` review checkpoints, five fixed clear Report-Back choices, persisted reload, and the six-step session-only evaluation ending at `Trial Readout` at 320px, with the exact mutation ledger and no owner-only control. M2 is closed. M3 and Active Goal V2 remain active.
 

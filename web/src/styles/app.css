@@ -5543,6 +5543,10 @@ textarea {
     display: grid;
   }
 
+  .caseproof-demo-entry-join-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .caseproof-workbench-evidence-handoff {
     align-items: stretch;
     flex-direction: column;

@@ -781,7 +781,7 @@ describe("CaseProof runtime gate planning docs", () => {
       "/v1/internal/caseproof/runtime-posture"
     );
     expect(readRepoFile("web/src/routes/routes.ts")).toContain(
-      '| { name: "caseproof"; view?: "home" | "trial" | "reference" }'
+      '| { name: "caseproof"; view?: "home" | "internal-test" | "trial" | "reference" }'
     );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
   });

@@ -471,7 +471,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const access = actorWorkspaceAccessFromRows(candidates.rows, actorId, ["owner", "operator"]);
       if (access.kind === "ambiguous" || access.kind === "role_mismatch") {
         return rollbackTransaction(createResult("ambiguous"));
@@ -852,7 +852,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
       if (ownerAccess.kind === "ambiguous") {
         return rollbackTransaction(invitationCreateResult("ambiguous"));
@@ -909,7 +909,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
       if (ownerAccess.kind === "ambiguous") {
         return rollbackTransaction(invitationRevokeResult("ambiguous"));
@@ -966,7 +966,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
       if (ownerAccess.kind === "ambiguous") {
         return rollbackTransaction(invitationReplaceResult("ambiguous"));
@@ -1225,7 +1225,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const lookup = lookupForActorFromRows(candidates.rows, actorId);
       if (lookup.status === "ambiguous") {
         return rollbackTransaction(onboardingSaveResult("ambiguous"));
@@ -1356,7 +1356,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const lookup = lookupForActorFromRows(candidates.rows, actorId);
       if (lookup.status === "ambiguous") {
         return rollbackTransaction(reviewProgressSaveResult("ambiguous"));
@@ -1491,7 +1491,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const scope = await loadHandoffRehearsalScope(transactionClient, actorId);
+      const scope = await loadHandoffRehearsalScope(transactionClient, actorId, true);
       if (scope.status !== "ready") {
         return rollbackTransaction(handoffRehearsalSaveResult(scope.status));
       }
@@ -1679,38 +1679,43 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     if (!isSafeActorId(actorId)) {
       return participantReportBackLookupResult("ambiguous");
     }
+    if (!hasConnectionProvider(this.client)) {
+      return participantReportBackLookupResult("unavailable");
+    }
 
-    try {
-      const candidates = await this.client.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+    return withRepeatableReadOnlyTransaction(
+      this.client,
+      async (transactionClient) => {
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
       const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
       if (ownerAccess.kind === "ambiguous") {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
       if (ownerAccess.kind === "none" || ownerAccess.kind === "role_mismatch") {
-        return participantReportBackLookupResult("not_found");
+        return rollbackTransaction(participantReportBackLookupResult("not_found"));
       }
 
       const invitationRows = (
-        await this.client.query(ownerInvitationSelectSql(), [ownerAccess.workspace.workspaceId])
+        await transactionClient.query(ownerInvitationSelectSql(), [ownerAccess.workspace.workspaceId])
       ).rows;
       const currentInvitation = mapOwnerInvitationRows(
         invitationRows,
         ownerAccess.workspace.workspaceId
       );
       if (currentInvitation === "ambiguous") {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
 
       const membershipSet = mapWorkspaceResetMembershipRows(
         (
-          await this.client.query(workspaceActiveSyntheticMembershipsSql(), [
+          await transactionClient.query(workspaceActiveSyntheticMembershipsSql(), [
             ownerAccess.workspace.workspaceId
           ])
         ).rows,
         ownerAccess.workspace.workspaceId
       );
       if (membershipSet === null) {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
       const memberships = [...membershipSet.byId.values()];
       const ownerMemberships = memberships.filter((membership) => membership.role === "owner");
@@ -1718,32 +1723,48 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         (membership) => membership.role === "operator"
       );
       if (ownerMemberships.length !== 1 || ownerMemberships[0]?.userId !== actorId) {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
 
       if (currentInvitation === null) {
         return participantMemberships.length === 0
-          ? participantReportBackLookupResult(
-              "ready",
-              participantReportBack(ownerAccess.workspace.workspaceId, "not_invited", null, null)
+          ? commitTransaction(
+              participantReportBackLookupResult(
+                "ready",
+                participantReportBack(
+                  ownerAccess.workspace.workspaceId,
+                  "not_invited",
+                  "not_prepared",
+                  null,
+                  null
+                )
+              )
             )
-          : participantReportBackLookupResult("ambiguous");
+          : rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
 
       const invitationRow = invitationRows[0];
       if (invitationRow?.created_by_user_id !== actorId) {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
       if (currentInvitation.status === "pending") {
         return participantMemberships.length === 0
-          ? participantReportBackLookupResult(
-              "ready",
-              participantReportBack(ownerAccess.workspace.workspaceId, "claim_pending", null, null)
+          ? commitTransaction(
+              participantReportBackLookupResult(
+                "ready",
+                participantReportBack(
+                  ownerAccess.workspace.workspaceId,
+                  "claim_pending",
+                  "ready_for_tester",
+                  null,
+                  null
+                )
+              )
             )
-          : participantReportBackLookupResult("ambiguous");
+          : rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
       if (currentInvitation.status !== "accepted" || participantMemberships.length !== 1) {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
 
       const participantActorId = invitationRow?.accepted_by_user_id;
@@ -1752,10 +1773,23 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         !isSafeActorId(participantActorId) ||
         participantMemberships[0]?.userId !== participantActorId
       ) {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
+      }
+      const participantStageRows = (
+        await transactionClient.query(
+          reportBackPrerequisitesSql(Boolean(this.options.handoffRehearsalEnabled)),
+          [ownerAccess.workspace.workspaceId, participantActorId]
+        )
+      ).rows;
+      const participantStage = mapParticipantStageRows(
+        participantStageRows,
+        Boolean(this.options.handoffRehearsalEnabled)
+      );
+      if (participantStage === null) {
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
       const participantReportRows = (
-        await this.client.query(participantReportBackSelectSql(this.options.evaluationReceiptEnabled === true), [
+        await transactionClient.query(participantReportBackSelectSql(this.options.evaluationReceiptEnabled === true), [
           ownerAccess.workspace.workspaceId,
           participantActorId
         ])
@@ -1768,15 +1802,40 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
           )
         : ({ status: "absent" } as const);
       if (participantReceiptRows.status === "ambiguous") {
-        return participantReportBackLookupResult("ambiguous");
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
+      }
+      if (participantStage !== "report_back") {
+        if (participantReportRows.length !== 0 || participantReceiptRows.status === "ready") {
+          return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
+        }
+        return commitTransaction(
+          participantReportBackLookupResult(
+            "ready",
+            participantReportBack(
+              ownerAccess.workspace.workspaceId,
+              "joined",
+              participantStage,
+              null,
+              null
+            )
+          )
+        );
       }
       if (participantReportRows.length === 0) {
         if (participantReceiptRows.status === "ready") {
-          return participantReportBackLookupResult("ambiguous");
+          return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
         }
-        return participantReportBackLookupResult(
-          "ready",
-          participantReportBack(ownerAccess.workspace.workspaceId, "joined", null, null)
+        return commitTransaction(
+          participantReportBackLookupResult(
+            "ready",
+            participantReportBack(
+              ownerAccess.workspace.workspaceId,
+              "joined",
+              "report_back",
+              null,
+              null
+            )
+          )
         );
       }
       const participantReport = mapReportBackRows(
@@ -1785,30 +1844,37 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         participantActorId
       );
       return participantReport === null
-        ? participantReportBackLookupResult("ambiguous")
+        ? rollbackTransaction(participantReportBackLookupResult("ambiguous"))
         : participantReceiptRows.status === "ready" &&
             (participantReceiptRows.evaluationReceipt.sourceReportBackRevision >
               participantReport.revision ||
               (participantReceiptRows.evaluationReceipt.sourceReportBackRevision ===
                 participantReport.revision &&
                 !reportBackIsFullyAnswered(participantReport)))
-          ? participantReportBackLookupResult("ambiguous")
-        : participantReportBackLookupResult(
-            "ready",
-            participantReportBack(
-              ownerAccess.workspace.workspaceId,
-              "joined",
-              participantReport,
-              participantReceiptRows.status === "ready" &&
-                participantReceiptRows.evaluationReceipt.sourceReportBackRevision ===
-                  participantReport.revision
-                ? participantReceiptRows.evaluationReceipt
-                : null
+          ? rollbackTransaction(participantReportBackLookupResult("ambiguous"))
+        : commitTransaction(
+            participantReportBackLookupResult(
+              "ready",
+              participantReportBack(
+                ownerAccess.workspace.workspaceId,
+                "joined",
+                participantReceiptRows.status === "ready" &&
+                  participantReceiptRows.evaluationReceipt.sourceReportBackRevision ===
+                    participantReport.revision
+                  ? "readout"
+                  : "report_back",
+                participantReport,
+                participantReceiptRows.status === "ready" &&
+                  participantReceiptRows.evaluationReceipt.sourceReportBackRevision ===
+                    participantReport.revision
+                  ? participantReceiptRows.evaluationReceipt
+                  : null
+              )
             )
           );
-    } catch {
-      return participantReportBackLookupResult("unavailable");
-    }
+      },
+      participantReportBackLookupResult("unavailable")
+    );
   }
 
   async saveReportBackForActor(
@@ -1841,7 +1907,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
 
-      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+      const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const lookup = lookupForActorFromRows(candidates.rows, actorId);
       if (lookup.status !== "ready") {
         return rollbackTransaction(reportBackSaveResult(lookup.status));
@@ -2055,9 +2121,10 @@ type HandoffRehearsalScopeResult =
 
 async function loadHandoffRehearsalScope(
   client: CaseProofSyntheticTrialWorkspaceStoreQueryClient,
-  actorId: string
+  actorId: string,
+  forUpdate = false
 ): Promise<HandoffRehearsalScopeResult> {
-  const candidates = await client.query(activeDemoWorkspaceCandidatesSql(), [actorId]);
+  const candidates = await client.query(activeDemoWorkspaceCandidatesSql(forUpdate), [actorId]);
   const lookup = lookupForActorFromRows(candidates.rows, actorId);
   if (lookup.status !== "ready") {
     return Object.freeze({ status: lookup.status });
@@ -2755,7 +2822,8 @@ function pendingInvitationClaimLookupSql(): string {
             AND membership.role = 'owner'
             AND membership.status = 'active'
             AND membership.deleted_at IS NULL
-          ORDER BY invitation.id ASC, membership.id ASC`;
+          ORDER BY invitation.id ASC, membership.id ASC
+          FOR UPDATE OF account`;
 }
 
 function invitationConflictByHashSql(): string {
@@ -3919,6 +3987,66 @@ function mapReportBackPrerequisitesRows(
   );
 }
 
+function mapParticipantStageRows(
+  rows: readonly QueryRow[],
+  handoffRehearsalEnabled: boolean
+): "joined" | "setup" | "review" | "report_back" | null {
+  const prerequisitesComplete = mapReportBackPrerequisitesRows(rows, handoffRehearsalEnabled);
+  if (prerequisitesComplete === null || rows.length !== 1) {
+    return null;
+  }
+  const row = rows[0];
+  if (
+    row.summary_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    row.summary_order_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    row.minimum_display_order !== 1 ||
+    row.maximum_display_order !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT
+  ) {
+    return null;
+  }
+  const reviewHasProgress = row.review_count !== 0 || row.review_summary_count !== 0;
+  const handoffHasProgress =
+    handoffRehearsalEnabled &&
+    (row.actor_handoff_count !== 0 ||
+      row.actor_handoff_summary_count !== 0 ||
+      row.handoff_count !== 0 ||
+      row.handoff_summary_count !== 0 ||
+      row.handoff_bound_lab_count !== 0 ||
+      row.handoff_recorded !== false);
+  if (row.onboarding_count === 0) {
+    return reviewHasProgress || handoffHasProgress ? null : "joined";
+  }
+  if (row.onboarding_count !== 1) {
+    return null;
+  }
+  if (row.onboarding_complete !== true) {
+    return reviewHasProgress || handoffHasProgress ? null : "setup";
+  }
+  if (
+    row.review_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    row.review_summary_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+    row.review_complete !== true
+  ) {
+    return handoffHasProgress ? null : "review";
+  }
+  if (handoffRehearsalEnabled) {
+    if (row.handoff_lab_count !== 1 || row.handoff_lab_exact !== true) {
+      return null;
+    }
+    if (
+      row.actor_handoff_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+      row.actor_handoff_summary_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+      row.handoff_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+      row.handoff_summary_count !== CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT ||
+      row.handoff_bound_lab_count !== 1 ||
+      row.handoff_recorded !== true
+    ) {
+      return "review";
+    }
+  }
+  return prerequisitesComplete ? "report_back" : null;
+}
+
 function mapReportBackRows(
   rows: readonly QueryRow[],
   workspaceId: string,
@@ -4144,12 +4272,14 @@ function evaluationReceipt(
 function participantReportBack(
   workspaceId: string,
   participantStatus: CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
+  stage: CaseProofSyntheticTrialParticipantReportBack["stage"],
   currentReportBack: CaseProofSyntheticTrialReportBack | null,
   currentEvaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null
 ): CaseProofSyntheticTrialParticipantReportBack {
   return Object.freeze({
     workspaceId,
     participantStatus,
+    stage,
     reportBack:
       currentReportBack === null
         ? null
@@ -5297,9 +5427,23 @@ function participantReportBackLookupResult(
   }
   if (
     !currentParticipantReportBack ||
+    (currentParticipantReportBack.participantStatus === "not_invited" &&
+      currentParticipantReportBack.stage !== "not_prepared") ||
+    (currentParticipantReportBack.participantStatus === "claim_pending" &&
+      currentParticipantReportBack.stage !== "ready_for_tester") ||
+    (currentParticipantReportBack.participantStatus === "joined" &&
+      !["joined", "setup", "review", "report_back", "readout"].includes(
+        currentParticipantReportBack.stage
+      )) ||
     (currentParticipantReportBack.participantStatus !== "joined" &&
       (currentParticipantReportBack.reportBack !== null ||
         currentParticipantReportBack.evaluationReceipt !== null)) ||
+    (!["report_back", "readout"].includes(currentParticipantReportBack.stage) &&
+      currentParticipantReportBack.reportBack !== null) ||
+    (currentParticipantReportBack.stage === "readout" &&
+      currentParticipantReportBack.evaluationReceipt === null) ||
+    (currentParticipantReportBack.stage !== "readout" &&
+      currentParticipantReportBack.evaluationReceipt !== null) ||
     (currentParticipantReportBack.reportBack !== null &&
       currentParticipantReportBack.reportBack.workspaceId !==
         currentParticipantReportBack.workspaceId) ||
@@ -5317,6 +5461,7 @@ function participantReportBackLookupResult(
     participantReportBack: participantReportBack(
       currentParticipantReportBack.workspaceId,
       currentParticipantReportBack.participantStatus,
+      currentParticipantReportBack.stage,
       currentParticipantReportBack.reportBack,
       currentParticipantReportBack.evaluationReceipt
     )

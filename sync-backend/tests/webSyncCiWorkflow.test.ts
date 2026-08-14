@@ -51,6 +51,9 @@ describe("web sync CI synthetic staging log privacy gate", () => {
     expect(controlledPilotBlock).not.toContain("continue-on-error");
     expect(controlledPilotBlock).not.toContain("if: always()");
     expect(initialSmokeBlock).not.toContain("if: always()");
+    expect(workflow).toContain(
+      "run: node scripts/web-sync-caseproof-synthetic-staging.mjs concurrency"
+    );
     for (const step of killGuardedSteps) {
       const nextStep = workflow.indexOf("\n      - name:", step + 1);
       const stepBlock = workflow.slice(step, nextStep === -1 ? workflow.length : nextStep);

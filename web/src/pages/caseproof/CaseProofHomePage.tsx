@@ -38,8 +38,8 @@ export function CaseProofHomePage({
         </div>
         <div className="caseproof-value-actions">
           {showTrial ? (
-            <button type="button" className="primary-button" onClick={() => onNavigate("trial")}>
-              See a sample case <ArrowRight size={17} />
+            <button type="button" className="primary-button" onClick={() => onNavigate("internal-test")}>
+              Run Internal Synthetic Test <ArrowRight size={17} />
             </button>
           ) : null}
           <button type="button" onClick={() => onNavigate("reference")}>

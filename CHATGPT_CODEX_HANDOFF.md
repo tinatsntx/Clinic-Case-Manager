@@ -3,6 +3,12 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## 2026-08-13 CURRENT MISSION: Internal Synthetic Test
+
+Implement and publish `docs/caseproof-internal-synthetic-test.md` as one cohesive visible product mission. The dedicated CaseProof route must guide one owner and one separate tester through existing synthetic workspace, manual-code, Setup, Review, Report-Back, Readout, and reset contracts. Owner status is identity-free and stage-only until the existing bounded fixed-choice result; ambiguous state fails closed. Validate production-store races against real Postgres and complete responsive browser/privacy/reset/rollback proof. Record this only as internal synthetic usability capability, never outside-lab or independent-human evidence.
+
+After exact-SHA CI, continue the active master loop with dormant provider-neutral OIDC admission and supported restricted-ingress preflight. Do not configure vendors, deploy, alter ingress, spend money, or enable PHI, production, sends, uploads, public links, real exchange, AI, or external sharing.
+
 ## 2026-07-29 OWNER DIRECTIVE (priority): Fair Doctor Production Counting In The Executive Report
 
 Owner request (Tina, relayed from Dr. Knight): the executive report's doctor production numbers must be fair and un-gameable. Today a doctor's count inflates when a remake/redo is entered as a new case, when one patient's work is split across several case rows, or when the same case is entered twice. Dr. Knight's framing: "she has 23 cases, but how many patients did they work on?" The report must show, per doctor, distinct patients treated alongside case/RX counts, and break out rework so redone work cannot pad production unnoticed. Design below is complete; implement as specified. Scope is the laboratory production view (CDL + in-house lab) only.

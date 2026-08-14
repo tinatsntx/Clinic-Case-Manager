@@ -141,6 +141,7 @@ const reportBack = {
 const participantReportBack = {
   workspaceId: workspace.workspaceId,
   participantStatus: "joined",
+  stage: "report_back",
   reportBack,
   evaluationReceipt: null
 } as const;
@@ -805,6 +806,7 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
         response(200, {
           workspaceId: workspace.workspaceId,
           participantStatus: "joined",
+          stage: "joined",
           reportBack: null,
           evaluationReceipt: null
         })
@@ -826,6 +828,7 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       participantReportBack: {
         workspaceId: workspace.workspaceId,
         participantStatus: "joined",
+        stage: "joined",
         reportBack: null,
         evaluationReceipt: null
       }

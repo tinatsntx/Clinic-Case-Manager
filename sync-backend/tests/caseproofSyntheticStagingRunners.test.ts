@@ -518,9 +518,20 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         : smokeInvitation.status === "pending"
           ? "claim_pending"
           : "not_invited";
+    const stage =
+      participantStatus === "not_invited"
+        ? "not_prepared"
+        : participantStatus === "claim_pending"
+          ? "ready_for_tester"
+          : smokeEvaluationReceipts.has("viewer")
+            ? "readout"
+            : smokeReportBack.has("viewer")
+              ? "report_back"
+              : "joined";
     return Promise.resolve(json({
       workspaceId: smokeWorkspaceIds.operator,
       participantStatus,
+      stage,
       reportBack: participantStatus === "joined" ? (smokeReportBack.get("viewer") ?? null) : null,
       evaluationReceipt:
         participantStatus === "joined" ? (smokeEvaluationReceipts.get("viewer") ?? null) : null
@@ -849,6 +860,7 @@ describe("CaseProof synthetic staging runners", () => {
     const down = buildComposeArgs("down");
     const reset = buildLifecycleCommandPlan("reset");
     const rollback = buildLifecycleCommandPlan("rollback");
+    const concurrency = buildLifecycleCommandPlan("concurrency");
 
     expect(down).toEqual(expect.arrayContaining(["--project-name", "ccm-caseproof-synthetic-staging", "--volumes", "--remove-orphans"]));
     expect(reset[0]).toMatchObject({ executable: "docker" });
@@ -858,6 +870,18 @@ describe("CaseProof synthetic staging runners", () => {
     expect(rollback[0].executable).toBe(process.execPath);
     expect(rollback[0].args).toEqual([
       expect.stringContaining("web-sync-caseproof-synthetic-staging-rollback.mjs")
+    ]);
+    expect(concurrency).toEqual([
+      {
+        executable: "docker",
+        args: expect.arrayContaining([
+          "exec",
+          "-T",
+          "caseproof-synthetic-staging-backend",
+          "node",
+          "dist/rehearsal/runCaseProofSyntheticTrialConcurrency.js"
+        ])
+      }
     ]);
     expect(LIFECYCLE_COMMAND_TIMEOUT_MS).toBe(10 * 60 * 1000);
     expect(LIFECYCLE_HEALTH_REQUEST_TIMEOUT_MS).toBe(5_000);

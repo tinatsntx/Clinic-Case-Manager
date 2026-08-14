@@ -159,6 +159,7 @@ const evaluationReceiptRecord = (extra: Record<string, unknown> = {}) => ({
 const participantReportBackRecord = (extra: Record<string, unknown> = {}) => ({
   workspaceId,
   participantStatus: "joined" as const,
+  stage: "report_back" as const,
   reportBack: reportBackRecord(),
   evaluationReceipt: null,
   ...extra
@@ -976,6 +977,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
       status: "ready",
       participantReportBack: participantReportBackRecord({
         reportBack: answeredReportBack,
+        stage: "readout",
         evaluationReceipt: evaluationReceiptRecord({ participantId: "hidden" })
       }) as never
     };
@@ -991,6 +993,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(response.json()).toEqual(
       participantReportBackRecord({
         reportBack: answeredReportBack,
+        stage: "readout",
         evaluationReceipt: evaluationReceiptRecord()
       })
     );
@@ -1003,6 +1006,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
       status: "ready",
       participantReportBack: participantReportBackRecord({
         participantStatus: "claim_pending",
+        stage: "ready_for_tester",
         reportBack: null
       }) as never
     };
@@ -1017,6 +1021,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(pending.json()).toEqual({
       workspaceId,
       participantStatus: "claim_pending",
+      stage: "ready_for_tester",
       reportBack: null,
       evaluationReceipt: null
     });
@@ -1024,7 +1029,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     const joinedPendingStore = new FakeStore();
     joinedPendingStore.participantReportBackLookupResult = {
       status: "ready",
-      participantReportBack: participantReportBackRecord({ reportBack: null }) as never
+      participantReportBack: participantReportBackRecord({ stage: "joined", reportBack: null }) as never
     };
     const joinedPendingApp = buildRouteApp(joinedPendingStore);
     apps.push(joinedPendingApp);
@@ -1037,6 +1042,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     expect(joinedPending.json()).toEqual({
       workspaceId,
       participantStatus: "joined",
+      stage: "joined",
       reportBack: null,
       evaluationReceipt: null
     });

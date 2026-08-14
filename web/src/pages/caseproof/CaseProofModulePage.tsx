@@ -68,7 +68,7 @@ export function CaseProofModulePage({
     if (
       clinicAudience &&
       trialAccess === "denied" &&
-      (view === "trial" || (view === "home" && !readinessAvailable))
+      (view === "trial" || view === "internal-test" || (view === "home" && !readinessAvailable))
     ) {
       onNavigate(readinessAvailable ? "home" : "reference", { replace: true });
     }
@@ -106,7 +106,7 @@ export function CaseProofModulePage({
     );
   }
 
-  if (clinicAudience && view === "trial") {
+  if (clinicAudience && (view === "trial" || view === "internal-test")) {
     if (!readinessAvailable) {
       return <CaseProofReferencePage onNavigate={onNavigate} showTrial={false} />;
     }
@@ -137,7 +137,7 @@ export function CaseProofModulePage({
     return <CaseProofReferencePage onNavigate={onNavigate} showTrial={false} />;
   }
 
-  if (view === "trial") {
+  if (view === "trial" || view === "internal-test") {
     if (!trialAvailable) {
       return (
         <CaseProofStateCard
@@ -156,6 +156,7 @@ export function CaseProofModulePage({
         onOpenSettings={onOpenSettings}
         onRefreshReadiness={onRefreshReadiness}
         onNavigate={onNavigate}
+        internalSyntheticTestMode={view === "internal-test"}
       />
     );
   }

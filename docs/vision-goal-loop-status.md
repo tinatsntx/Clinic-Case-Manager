@@ -1,5 +1,14 @@
 # Vision Goal Loop Status
 
+## 2026-08-13 Internal Synthetic Test Candidate
+
+- **Visible capability:** CaseProof home -> **Run Internal Synthetic Test** -> one authoritative owner/tester action at a time through preparation, join, Setup, Review, Report-Back, Readout, and reset.
+- **Backend truth:** the owner projection retains `participantStatus` and adds one minimized server-derived stage from a repeatable-read, read-only transaction; ambiguous or non-monotonic state fails closed.
+- **Proof scope:** focused tests/builds are local evidence until the complete lifecycle and exact-SHA CI pass. Real-Postgres concurrency, responsive browser proof, privacy-log review, reset, rollback/restore, and teardown are required before publication.
+- **Evidence label:** controlled internal synthetic usability only, not outside-lab validation or independent-human completion.
+- **Next beta blocker:** dormant provider-neutral OIDC admission and supported restricted-ingress preflight, with no vendor configuration, paid service, deployment, or ingress change.
+- **Goal status:** active; this milestone never completes the CaseProof/CCM master goal.
+
 Generated: 2026-07-12
 Updated: 2026-07-23
 

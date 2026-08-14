@@ -235,7 +235,7 @@ describe("CaseProof web account-scope display boundary", () => {
       "web/src/routes/routes.ts"
     ]);
     expect(readRepoFile("web/src/routes/routes.ts")).toContain(
-      '| { name: "caseproof"; view?: "home" | "trial" | "reference" }'
+      '| { name: "caseproof"; view?: "home" | "internal-test" | "trial" | "reference" }'
     );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain('ariaLabel="Open CaseProof module"');

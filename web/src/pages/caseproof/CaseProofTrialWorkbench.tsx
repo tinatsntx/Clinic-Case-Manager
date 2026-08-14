@@ -241,6 +241,12 @@ type CaseProofPrimaryTrialEntry = {
   action:
     | "create_workspace"
     | "continue_workspace"
+    | "prepare_owner_review"
+    | "mark_owner_reviewed"
+    | "create_claim_code"
+    | "copy_claim_code"
+    | "refresh_owner_handoff"
+    | "open_owner_readout"
     | "replace_hidden_code"
     | "open_local_demo"
     | "blocked";
@@ -754,7 +760,8 @@ export function CaseProofPage({
   syntheticFollowUpRecoveryStorage,
   initialView = "guided",
   onViewChange,
-  onOpenReference
+  onOpenReference,
+  internalSyntheticTestMode = false
 }: CaseProofPageProps) {
   const syntheticDraftPersistenceAllowed =
     import.meta.env.DEV && syntheticDraftPersistenceEnabled;
@@ -6729,6 +6736,7 @@ export function CaseProofPage({
         participantReportBack: {
           workspaceId: expectedWorkspaceId,
           participantStatus: "claim_pending",
+          stage: "ready_for_tester",
           reportBack: null,
           evaluationReceipt: null
         },
@@ -6795,6 +6803,7 @@ export function CaseProofPage({
         participantReportBack: {
           workspaceId: expectedWorkspaceId,
           participantStatus: "not_invited",
+          stage: "not_prepared",
           reportBack: null,
           evaluationReceipt: null
         },
@@ -6866,6 +6875,7 @@ export function CaseProofPage({
         participantReportBack: {
           workspaceId: expectedWorkspaceId,
           participantStatus: "claim_pending",
+          stage: "ready_for_tester",
           reportBack: null,
           evaluationReceipt: null
         },
@@ -6890,17 +6900,28 @@ export function CaseProofPage({
     }
   };
   const copyInternalClaimCode = async () => {
-    if (!activeTrialWorkspaceStateVerifiedRef.current || !currentCreatedInvitationClaimCode) {
+    if (!currentCreatedInvitationClaimCode) {
       return;
     }
+    let timeoutId: number | undefined;
+    setClaimCodeCopyFeedback("Copy requested. Waiting for browser clipboard access.");
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error("clipboard unavailable");
       }
-      await navigator.clipboard.writeText(currentCreatedInvitationClaimCode.claimCode);
+      await Promise.race([
+        navigator.clipboard.writeText(currentCreatedInvitationClaimCode.claimCode),
+        new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => reject(new Error("clipboard timed out")), 2_000);
+        })
+      ]);
       setClaimCodeCopyFeedback("Claim code copied.");
     } catch {
       setClaimCodeCopyFeedback("Copy unavailable. Select and copy the claim code manually.");
+    } finally {
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
     }
   };
   const refreshOwnerHandoff = () => {
@@ -8104,6 +8125,11 @@ export function CaseProofPage({
   const joinTrialWorkspacePathActive = canChooseTrialWorkspacePath && trialWorkspacePath === "join";
   const trialHomeOwnerInvitationUnverified =
     activeTrialWorkspaceMembershipRole === "owner" && currentTrialInvitationRuntime.status !== "ready";
+  const ownerParticipantStage =
+    activeTrialWorkspaceMembershipRole === "owner" &&
+    currentParticipantReportBackRuntime.status === "ready"
+      ? currentParticipantReportBackRuntime.participantReportBack.stage
+      : null;
   useEffect(() => {
     if (joinTrialWorkspacePathActive) {
       joinClaimCodeInputRef.current?.focus();
@@ -8114,7 +8140,7 @@ export function CaseProofPage({
       case "loading":
         return {
           action: "blocked",
-          eyebrowLabel: "Your trial",
+          eyebrowLabel: "Internal Synthetic Test",
           title: "Checking your synthetic workspace",
           detail: "The signed-in actor and workspace scope must be verified before a trial action is available.",
           progressLabel: "Checking workspace",
@@ -8128,7 +8154,7 @@ export function CaseProofPage({
       case "error":
         return {
           action: "blocked",
-          eyebrowLabel: "Your trial",
+          eyebrowLabel: "Internal Synthetic Test",
           title: "Trial workspace unavailable",
           detail: "The backend did not return a safe workspace state, so the trial cannot advance.",
           progressLabel: "Verification failed",
@@ -8143,7 +8169,7 @@ export function CaseProofPage({
         if (!canManageTrialWorkspace) {
           return {
             action: "blocked",
-            eyebrowLabel: "Your trial",
+            eyebrowLabel: "Internal Synthetic Test",
             title: "Trial workspace setup required",
             detail: "An operator must create the isolated synthetic workspace before this role can review it.",
             progressLabel: "Workspace not created",
@@ -8158,8 +8184,10 @@ export function CaseProofPage({
         if (joinTrialWorkspacePathActive) {
           return {
             action: "blocked",
-            eyebrowLabel: "Your trial",
-            title: "Join a synthetic trial workspace",
+            eyebrowLabel: "Internal Synthetic Test",
+            title: internalSyntheticTestMode
+              ? "Join an Internal Synthetic Test"
+              : "Join a synthetic trial workspace",
             detail:
               "Enter the one-time manual code from a trial owner to join the same isolated synthetic workspace.",
             progressLabel: joinClaimBusy ? "Checking code" : "Code required",
@@ -8174,25 +8202,33 @@ export function CaseProofPage({
         }
         return {
           action: "create_workspace",
-          eyebrowLabel: "Your trial",
-          title: "Create your synthetic trial workspace",
+          eyebrowLabel: "Internal Synthetic Test",
+          title: internalSyntheticTestMode
+            ? "Prepare an Internal Synthetic Test"
+            : "Create your synthetic trial workspace",
           detail:
             "Start one isolated demo workspace, or join an existing one with a manual internal claim code, then continue through onboarding, packet review, report-back, and readout.",
           progressLabel: "Workspace not created",
-          actionLabel: trialWorkspaceRuntimeBusy ? "Creating workspace" : "Create synthetic workspace",
+          actionLabel: trialWorkspaceRuntimeBusy
+            ? internalSyntheticTestMode
+              ? "Preparing test"
+              : "Creating workspace"
+            : internalSyntheticTestMode
+              ? "Prepare test"
+              : "Create synthetic workspace",
           contextLabel: "Workspace",
           contextValue: trialWorkspaceRuntimeSummary.status,
           boundaryLabel:
             trialWorkspaceRuntimeFeedback ??
             "Synthetic data only. Join is manual-code-only with no public link or delivery path, and no clinic case, upload, routing decision, approval, or send state is created.",
           tone: "warn",
-          disabled: trialWorkspaceLifecycleBusy
+          disabled: trialWorkspaceLifecycleBusy || !trialWorkspaceRuntimeMatchesCurrentScope
         };
       case "ready": {
         if (trialWorkspaceSnapshotBlock) {
           return {
             action: "blocked",
-            eyebrowLabel: "Verified trial state",
+            eyebrowLabel: "Internal Synthetic Test",
             title: trialWorkspaceSnapshotBlock.label,
             detail: trialWorkspaceSnapshotBlock.detail,
             progressLabel: trialWorkspaceSnapshotBlock.label,
@@ -8209,7 +8245,7 @@ export function CaseProofPage({
           const checkingHandoff = currentTrialInvitationRuntime.status === "loading";
           return {
             action: "blocked",
-            eyebrowLabel: "Owner handoff",
+            eyebrowLabel: "Internal Synthetic Test",
             title: checkingHandoff ? "Checking the trial handoff" : "Trial handoff unavailable",
             detail: checkingHandoff
               ? "The active workspace is visible while its pending or accepted participant handoff is verified."
@@ -8225,13 +8261,69 @@ export function CaseProofPage({
           };
         }
         if (
+          internalSyntheticTestMode &&
+          canManageOwnerTrialWorkspace &&
+          currentTrialInvitationRuntime.status === "ready" &&
+          currentTrialInvitation === null
+        ) {
+          if (!currentSyntheticInvitePreview) {
+            return {
+              action: "prepare_owner_review",
+              eyebrowLabel: "Internal Synthetic Test",
+              title: "Review the tester setup",
+              detail:
+                "Load the fixed synthetic workspace, sample packet, manual-code delivery, and closed-boundary facts before creating tester access.",
+              progressLabel: syntheticInvitePreviewBusy ? "Preparing review" : "Owner review required",
+              actionLabel: syntheticInvitePreviewBusy ? "Preparing review" : "Review tester setup",
+              contextLabel: "Tester stage",
+              contextValue: "Not prepared",
+              boundaryLabel:
+                "This review creates no participant, public link, delivery, external exchange, or approval.",
+              tone: "warn",
+              disabled: syntheticInvitePreviewBusy || !syntheticWorkbenchReady
+            };
+          }
+          if (currentSyntheticInvitePreview.phase === "preview_open") {
+            return {
+              action: "mark_owner_reviewed",
+              eyebrowLabel: "Internal Synthetic Test",
+              title: "Confirm the synthetic setup",
+              detail:
+                "The fixed owner preview is open. Confirm that this browser session reviewed the synthetic-only handoff before creating a tester code.",
+              progressLabel: "Preview ready",
+              actionLabel: "Mark setup reviewed",
+              contextLabel: "Tester stage",
+              contextValue: "Owner review",
+              boundaryLabel:
+                "This session marker is not approval, authorization, provisioning, delivery, or independent-human evidence.",
+              tone: "warn",
+              disabled: syntheticInvitePreviewBusy
+            };
+          }
+          return {
+            action: "create_claim_code",
+            eyebrowLabel: "Internal Synthetic Test",
+            title: "Create the tester code",
+            detail:
+              "Create one manual claim code for a tester using a separate browser or device. The code is displayed only in this browser session.",
+            progressLabel: trialInvitationBusy ? "Creating code" : "Setup reviewed",
+            actionLabel: trialInvitationBusy ? "Creating tester code" : "Create tester code",
+            contextLabel: "Tester stage",
+            contextValue: "Ready for code",
+            boundaryLabel:
+              "No email, public link, recipient identity, upload, sending, exchange, production, or PHI behavior is enabled.",
+            tone: "good",
+            disabled: trialInvitationBusy
+          };
+        }
+        if (
           canManageOwnerTrialWorkspace &&
           pendingTrialInvitation &&
           currentCreatedInvitationClaimCode === null
         ) {
           return {
             action: "replace_hidden_code",
-            eyebrowLabel: "Owner handoff",
+            eyebrowLabel: "Internal Synthetic Test",
             title: "Restore the one-time claim handoff",
             detail:
               "The pending code is intentionally hidden after reload. Replace it before asking a participant to join.",
@@ -8243,6 +8335,94 @@ export function CaseProofPage({
               "The old code remains active unless one atomic replacement succeeds. The new code is shown once in memory only, with no email, public link, or recipient identity.",
             tone: "warn",
             disabled: trialInvitationBusy
+          };
+        }
+        if (
+          internalSyntheticTestMode &&
+          canManageOwnerTrialWorkspace &&
+          pendingTrialInvitation &&
+          currentCreatedInvitationClaimCode !== null
+        ) {
+          return {
+            action: "copy_claim_code",
+            eyebrowLabel: "Internal Synthetic Test",
+            title: "Tester code ready",
+            detail:
+              "Copy the one-time code and give it directly to the tester for entry in a separate browser or device.",
+            progressLabel:
+              claimCodeCopyFeedback === "Claim code copied."
+                ? "Code copied"
+                : claimCodeCopyFeedback
+                  ? "Copy attempted"
+                  : "Code visible once",
+            actionLabel: claimCodeCopyFeedback ? "Copy tester code again" : "Copy tester code",
+            contextLabel: "Tester stage",
+            contextValue: "Ready for tester",
+            boundaryLabel:
+              "The code stays in memory only and is hidden after reload. Do not capture it in screenshots, logs, recordings, or shared notes.",
+            tone: "good",
+            disabled: false
+          };
+        }
+        if (internalSyntheticTestMode && canManageOwnerTrialWorkspace && acceptedTrialInvitation) {
+          if (currentParticipantReportBackRuntime.status === "loading") {
+            return {
+              action: "blocked",
+              eyebrowLabel: "Internal Synthetic Test",
+              title: "Checking tester progress",
+              detail: "Loading the identity-free stage for the accepted tester.",
+              progressLabel: "Refreshing",
+              actionLabel: "Checking tester status",
+              contextLabel: "Tester stage",
+              contextValue: "Checking",
+              boundaryLabel: "No participant identity or detailed checkpoint history is exposed to the owner.",
+              tone: "neutral",
+              disabled: true
+            };
+          }
+          if (ownerParticipantStage === "readout") {
+            return {
+              action: "open_owner_readout",
+              eyebrowLabel: "Internal Synthetic Test",
+              title: "Tester reached Readout",
+              detail:
+                "Open the bounded participant result and evaluation receipt for this synthetic workspace.",
+              progressLabel: "Readout ready",
+              actionLabel: "Review tester readout",
+              contextLabel: "Tester stage",
+              contextValue: "Readout",
+              boundaryLabel:
+                "This result is identity-free and does not prove independent-human completion, approval, hosted admission, or production readiness.",
+              tone: "good",
+              disabled: false
+            };
+          }
+          const ownerStageLabel = ownerParticipantStage
+            ? {
+                not_prepared: "Not prepared",
+                ready_for_tester: "Ready for tester",
+                joined: "Joined",
+                setup: "Setup",
+                review: "Review",
+                report_back: "Report-Back"
+              }[ownerParticipantStage] ?? "Unavailable"
+            : "Unavailable";
+          return {
+            action: "refresh_owner_handoff",
+            eyebrowLabel: "Internal Synthetic Test",
+            title: ownerParticipantStage
+              ? `Tester is in ${ownerStageLabel}`
+              : "Tester status needs verification",
+            detail:
+              "Refresh the minimized tester stage. The tester continues independently in the joined workspace.",
+            progressLabel: ownerStageLabel,
+            actionLabel: "Refresh tester status",
+            contextLabel: "Tester stage",
+            contextValue: ownerStageLabel,
+            boundaryLabel:
+              "Only the bounded stage and fixed report-back are visible; participant identity and detailed activity remain hidden.",
+            tone: ownerParticipantStage ? "good" : "warn",
+            disabled: false
           };
         }
         const continuationCopy: { title: string; detail: string; tone: CaseProofTone } = (() => {
@@ -8310,7 +8490,7 @@ export function CaseProofPage({
         })();
         return {
           action: workspaceContinuation.kind === "blocked" ? "blocked" : "continue_workspace",
-          eyebrowLabel: "Your trial",
+          eyebrowLabel: "Internal Synthetic Test",
           title: continuationCopy.title,
           detail: continuationCopy.detail,
           progressLabel: workspaceContinuation.label,
@@ -8328,7 +8508,7 @@ export function CaseProofPage({
         if (!trialWorkspaceClient) {
           return {
             action: "open_local_demo",
-            eyebrowLabel: "First visit",
+            eyebrowLabel: "Internal Synthetic Test",
             title: demoEntry.title,
             detail: demoEntry.detail,
             progressLabel: demoEntry.progressLabel,
@@ -8342,7 +8522,7 @@ export function CaseProofPage({
         }
         return {
           action: "blocked",
-          eyebrowLabel: "Your trial",
+          eyebrowLabel: "Internal Synthetic Test",
           title: "Trial workspace unavailable",
           detail: "The signed-in workspace setup flow is unavailable, so no local trial fallback is opened.",
           progressLabel: "Runtime unavailable",
@@ -8373,8 +8553,18 @@ export function CaseProofPage({
         ? "Not created"
         : trialWorkspaceRuntimeSummary.status;
   const trialHomeHandoffLabel =
-    verifiedTrialWorkspaceSnapshot?.participantStatus === "joined"
-      ? "Participant joined"
+    ownerParticipantStage === "readout"
+      ? "Tester at Readout"
+      : ownerParticipantStage === "report_back"
+        ? "Tester at Report-Back"
+        : ownerParticipantStage === "review"
+          ? "Tester reviewing"
+          : ownerParticipantStage === "setup"
+            ? "Tester in Setup"
+            : ownerParticipantStage === "joined"
+              ? "Tester joined"
+    : verifiedTrialWorkspaceSnapshot?.participantStatus === "joined"
+      ? "Tester joined"
       : verifiedTrialWorkspaceSnapshot?.participantStatus === "claim_pending"
         ? currentCreatedInvitationClaimCode
           ? "Code visible once"
@@ -8452,8 +8642,20 @@ export function CaseProofPage({
         verifiedTrialWorkspaceSnapshot.reportBack.trialReadoutClarity
       ].some((choice) => choice === "needs_follow_up")
     : (persistedReportBackReadout?.needsFollowUpCount ?? 0) > 0;
+  const ownerParticipantStageIndex = ownerParticipantStage && ownerParticipantStage !== "not_prepared"
+    ? {
+        ready_for_tester: 0,
+        joined: 1,
+        setup: 1,
+        review: 2,
+        report_back: 3,
+        readout: 4
+      }[ownerParticipantStage]
+    : null;
   const trialHomeCurrentStageIndex =
-    trialWorkspaceSnapshotBlock !== null ||
+    ownerParticipantStageIndex !== null
+      ? ownerParticipantStageIndex
+      : trialWorkspaceSnapshotBlock !== null ||
     primaryTrialEntry.action === "replace_hidden_code" ||
     trialHomeOwnerInvitationUnverified ||
     currentTrialWorkspaceRuntime.status !== "ready"
@@ -8500,6 +8702,24 @@ export function CaseProofPage({
         return;
       case "continue_workspace":
         continueSyntheticTrialWorkspace();
+        return;
+      case "prepare_owner_review":
+        void prepareInternalInvitePreview();
+        return;
+      case "mark_owner_reviewed":
+        markInternalInvitePreviewReviewed();
+        return;
+      case "create_claim_code":
+        void createInternalClaimCode();
+        return;
+      case "copy_claim_code":
+        void copyInternalClaimCode();
+        return;
+      case "refresh_owner_handoff":
+        refreshOwnerHandoff();
+        return;
+      case "open_owner_readout":
+        openInternalInvitePreview();
         return;
       case "replace_hidden_code":
         void replaceHiddenInternalClaimCode();
@@ -8668,6 +8888,7 @@ export function CaseProofPage({
       <CaseProofTrialHome
         entry={primaryTrialEntry}
         onActivateEntry={activatePrimaryTrialEntry}
+        singlePrimaryAction={internalSyntheticTestMode}
         secondaryActionLabel={
           persistedReportBackReadout?.persisted ? "Review Trial Readout" : undefined
         }

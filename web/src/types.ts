@@ -171,6 +171,14 @@ export interface CaseProofSyntheticTrialEvaluationReceipt {
 export interface CaseProofSyntheticTrialParticipantReportBack {
   workspaceId: string;
   participantStatus: "not_invited" | "claim_pending" | "joined";
+  stage:
+    | "not_prepared"
+    | "ready_for_tester"
+    | "joined"
+    | "setup"
+    | "review"
+    | "report_back"
+    | "readout";
   reportBack: CaseProofSyntheticTrialReportBack | null;
   evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
 }

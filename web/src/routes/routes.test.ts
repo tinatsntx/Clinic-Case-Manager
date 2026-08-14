@@ -10,6 +10,7 @@ describe("URL routes", () => {
     ["/cases/case-123/edit", "", { name: "edit", id: "case-123" }],
     ["/caseproof", "", { name: "caseproof", view: "home" }],
     ["/caseproof/trial", "", { name: "caseproof", view: "trial" }],
+    ["/caseproof/internal-test", "", { name: "caseproof", view: "internal-test" }],
     ["/caseproof/reference", "", { name: "caseproof", view: "reference" }],
     ["/privacy", "", { name: "privacy" }]
   ])("parses %s", (pathname, search, expected) => {
@@ -26,5 +27,8 @@ describe("URL routes", () => {
       "/patients?patient=patient%2F1"
     );
     expect(pathForRoute({ name: "caseproof", view: "reference" })).toBe("/caseproof/reference");
+    expect(pathForRoute({ name: "caseproof", view: "internal-test" })).toBe(
+      "/caseproof/internal-test"
+    );
   });
 });

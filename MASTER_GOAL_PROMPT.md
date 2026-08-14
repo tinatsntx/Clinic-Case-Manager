@@ -1,12 +1,16 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-07-23. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-08-13. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
 ## Current Mission State
 
 ### Beta Improvement Loop
+
+Immediate cohesive mission: publish the visible Internal Synthetic Test described in `docs/caseproof-internal-synthetic-test.md`. It must enter from the CaseProof home, guide an owner and separate tester through the existing synthetic workspace/code and Setup -> Review -> Report-Back -> Readout contracts, expose only a minimized server-derived tester stage, prove claim/reset/replacement races against real Postgres, reset cleanly, and remain internal synthetic evidence only. Do not mark the master goal complete when this mission passes. Immediately continue to dormant provider-neutral OIDC admission and supported restricted-ingress preflight for hosted synthetic use, stopping before vendor configuration, paid services, deployment, or ingress changes.
+
+This paragraph supersedes any older "next slice" wording below. Prefer visible runnable workflows and factual beta blockers over additional passive panels or docs-only guard loops unless a guard is failing. Preserve account isolation, human review, ETags, raw-code memory-only handling, fail-closed ambiguity, and all production/PHI/send/upload/public-link/exchange/AI/external-sharing boundaries.
 
 The current outcome is one real outside-lab synthetic beta, not another passive readiness surface. Work in the fewest cohesive batches: select the highest-value beta blocker from current evidence, reproduce it, implement runnable capability, attack-test and usability-test it, obtain independent review, run the full relevant local gates, push one batch to `main`, verify exact-SHA CI, update the evidence, and immediately repeat. The current candidate closes the local observed-trial evidence gap after the published cage hardening: one fresh first-attempt-only hosted mission now requires a distinct fixed-choice observer window, durable synthetic evaluation receipt, exact operations-window/run binding, trusted cleanup and post-monitor, and a separate protected GitHub review whose exact fixed approval must come from a user account different from the dispatch actor. The review recomputes the run digest from the current commit/run plus receipt and operations hashes and still states that real-world identity is not proven. After publication, move directly to factual hosted synthetic admission, named operations ownership, and the actual unfamiliar-lab trial. Do not spend a mission on labels, panels, docs-only refreshes, or guard-only expansion unless a failing gate requires it. Keep PHI, production enablement, external sending, uploads/storage expansion, public links, real exchange, real-case AI/clinical behavior, VA sharing, and paid/destructive/vendor actions outside this loop until separately authorized at the action boundary.
 

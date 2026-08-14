@@ -273,6 +273,17 @@ export function buildComposeArgs(command, extraArgs = []) {
   if (command === "config") return [...base, "config"];
   if (command === "up") return [...base, "up", "--build", "--detach", "--wait"];
   if (command === "down") return [...base, "down", "--volumes", "--remove-orphans"];
+  if (command === "concurrency") {
+    return [
+      ...base,
+      "exec",
+      "-T",
+      "caseproof-synthetic-staging-backend",
+      "node",
+      "dist/rehearsal/runCaseProofSyntheticTrialConcurrency.js",
+      ...extraArgs
+    ];
+  }
   throw new Error(`Unsupported lifecycle command: ${command}`);
 }
 
@@ -280,6 +291,9 @@ export function buildLifecycleCommandPlan(command) {
   if (command === "config") return [{ executable: "docker", args: buildComposeArgs("config") }];
   if (command === "up") return [{ executable: "docker", args: buildComposeArgs("up") }];
   if (command === "down") return [{ executable: "docker", args: buildComposeArgs("down") }];
+  if (command === "concurrency") {
+    return [{ executable: "docker", args: buildComposeArgs("concurrency") }];
+  }
   if (command === "smoke") return [{ executable: process.execPath, args: [resolve(REPO_ROOT, "scripts/web-sync-caseproof-synthetic-staging-smoke.mjs")] }];
   if (command === "rollback") {
     return [{ executable: process.execPath, args: [resolve(REPO_ROOT, "scripts/web-sync-caseproof-synthetic-staging-rollback.mjs")] }];
@@ -447,12 +461,15 @@ export async function waitForSyntheticHealth(
 }
 
 function usage() {
-  return `Usage: node scripts/web-sync-caseproof-synthetic-staging.mjs <config|up|smoke|rollback|reset|down>\nRequires CASEPROOF_SYNTHETIC_STAGING_LABEL=${SYNTHETIC_STAGING_LABEL}.`;
+  return `Usage: node scripts/web-sync-caseproof-synthetic-staging.mjs <config|up|smoke|concurrency|rollback|reset|down>\nRequires CASEPROOF_SYNTHETIC_STAGING_LABEL=${SYNTHETIC_STAGING_LABEL}.`;
 }
 
 export async function main(argv = process.argv.slice(2), baseEnv = process.env, run = runProcess, fetchImpl = globalThis.fetch) {
   const command = argv[0];
-  if (argv.length !== 1 || !["config", "up", "smoke", "rollback", "reset", "down"].includes(command)) {
+  if (
+    argv.length !== 1 ||
+    !["config", "up", "smoke", "concurrency", "rollback", "reset", "down"].includes(command)
+  ) {
     process.stderr.write(`${usage()}\n`);
     return 2;
   }

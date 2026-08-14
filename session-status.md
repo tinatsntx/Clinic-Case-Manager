@@ -1,5 +1,11 @@
 # Session Status
 
+## 2026-08-13 Active Implementation
+
+Current batch: visible CaseProof Internal Synthetic Test. The prerequisite launch/readiness cleanup is committed locally; the implementation batch adds `/caseproof/internal-test`, one owner/tester action per authoritative state, minimized server-derived participant stage, claim-code log suppression, production-store workspace serialization, and real-Postgres concurrency rehearsal. Full lifecycle verification, one direct-main push, remote SHA, and exact-SHA CI remain required before publication. Preserve untracked `tmp/` artifacts and do not stage them.
+
+This remains internal synthetic usability capability only. The master goal stays active. After publication, continue to dormant provider-neutral OIDC admission and supported restricted-ingress preflight without vendor configuration, paid services, deployment, ingress changes, PHI, production, sending, uploads, public links, real exchange, AI, or external sharing.
+
 Updated: 2026-07-23
 
 ## Active Goal V2 Mission Capsule

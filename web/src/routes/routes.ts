@@ -7,7 +7,7 @@ export type AppRoute =
   | { name: "doctors" }
   | { name: "executive-report" }
   | { name: "reports" }
-  | { name: "caseproof"; view?: "home" | "trial" | "reference" }
+  | { name: "caseproof"; view?: "home" | "internal-test" | "trial" | "reference" }
   | { name: "detail"; id: string }
   | { name: "new" }
   | { name: "edit"; id: string }
@@ -62,6 +62,8 @@ export function routeFromLocation(pathname: string, search = ""): AppRoute {
       return { name: "caseproof", view: "home" };
     case "/caseproof/trial":
       return { name: "caseproof", view: "trial" };
+    case "/caseproof/internal-test":
+      return { name: "caseproof", view: "internal-test" };
     case "/caseproof/reference":
       return { name: "caseproof", view: "reference" };
     case "/import":
@@ -112,7 +114,9 @@ export function pathForRoute(route: AppRoute): string {
     case "reports":
       return "/reports";
     case "caseproof":
-      return route.view === "trial"
+      return route.view === "internal-test"
+        ? "/caseproof/internal-test"
+        : route.view === "trial"
         ? "/caseproof/trial"
         : route.view === "reference"
           ? "/caseproof/reference"

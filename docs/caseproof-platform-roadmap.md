@@ -1,5 +1,11 @@
 # CaseProof Platform Roadmap
 
+## Current Internal Synthetic Test Milestone
+
+The current Phase 2 implementation candidate adds one visible CaseProof home entry and a dedicated guided internal-test route. Owners prepare the fixed tester setup, create/copy a one-time memory-only code, monitor only the minimized stage, inspect the bounded Readout, and reset. Participants join separately and continue Setup -> Review -> Report-Back -> Readout without owner controls. Real-Postgres concurrency rehearsal covers two claimants, claim versus reset, and replacement versus claim. See `docs/caseproof-internal-synthetic-test.md`.
+
+This milestone is internal synthetic usability capability only. It does not count as an unfamiliar outside-lab trial, independent-human validation, hosted admission, production readiness, or pilot evidence. After exact-SHA publication, the next ladder item is dormant provider-neutral OIDC admission plus supported restricted-ingress preflight; deployment, vendor configuration, paid services, PHI, production, sending, uploads, public links, exchange, AI, and external sharing remain closed.
+
 Generated: 2026-06-18
 Updated: 2026-07-14
 Status: owner-approved capability-first implementation plan; M2 is published and closed, and M3 hosted-synthetic staging readiness is active, not complete.

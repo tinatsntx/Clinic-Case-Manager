@@ -186,6 +186,26 @@ describe("CaseProof module states", () => {
     expect(client?.getCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
   });
 
+  it("opens the dedicated Internal Synthetic Test from the CaseProof home", async () => {
+    const onNavigate = vi.fn();
+    renderModule({
+      actorRole: "admin",
+      onNavigate,
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      trialWorkspaceActorKey: "admin-user",
+      trialWorkspaceAccess: { actorKey: "admin-user", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Run Internal Synthetic Test" })
+    );
+    expect(onNavigate).toHaveBeenCalledWith("internal-test");
+  });
+
   it("keeps Trial available to an account owner", () => {
     renderModule({
       accountScopesActorKey: "owner-user",

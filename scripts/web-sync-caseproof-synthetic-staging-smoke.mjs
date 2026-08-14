@@ -1789,9 +1789,10 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
     );
     requireCondition(
       Object.keys(ownerProjection.json ?? {}).sort().join(",") ===
-        ["evaluationReceipt", "participantStatus", "reportBack", "workspaceId"].sort().join(",") &&
+        ["evaluationReceipt", "participantStatus", "reportBack", "stage", "workspaceId"].sort().join(",") &&
         ownerProjection.json?.workspaceId === workspaceId &&
         ownerProjection.json?.participantStatus === "joined" &&
+        ownerProjection.json?.stage === "readout" &&
         JSON.stringify(ownerProjection.json?.reportBack) ===
           JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }) &&
         JSON.stringify(projectedEvaluationReceipt) === JSON.stringify(participantEvaluationReceipt) &&

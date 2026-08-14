@@ -2,6 +2,8 @@
 
 ## Status and boundary
 
+The visible **Run Internal Synthetic Test** workflow may now be used to prepare this session from CaseProof without terminal use. That preparation, browser automation, or a Tina-assisted rehearsal is still not evidence that an unfamiliar human completed the trial. Human observations begin only when the participant actually controls the separate authenticated browser, and the owner must keep any resulting notes de-identified and factual.
+
 This is preparation for the first human trial, not a record that one occurred. Do not create a findings document, completion record, or claim of human completion until an actual session has been observed and the owner has made the required post-session attestation.
 
 Run exactly one participant for no more than one hour. Use the local CaseProof synthetic staging profile only. No PHI, real patient identifiers, production accounts, uploads, sending, external sharing, or real clinical work are permitted.

@@ -1,5 +1,9 @@
 # Mastermind Packet
 
+## Current Execution Direction - 2026-08-13
+
+The immediate product milestone is the visible Internal Synthetic Test contract in `docs/caseproof-internal-synthetic-test.md`. Treat it as runnable internal preparation, not a readiness panel: one home entry, one authoritative action per state, separate owner/tester experiences, identity-free stage reporting, real-Postgres race proof, and clean reset. It is never independent outside-lab validation. Once published and exact-SHA CI is green, continue to dormant provider-neutral OIDC admission and supported restricted-ingress preflight, with vendor configuration, paid services, deployment, ingress changes, PHI, production, sending, uploads, public links, exchange, AI, and external sharing still closed.
+
 Updated: 2026-07-23
 
 ## 2026-07-23 Beta Improvement Loop

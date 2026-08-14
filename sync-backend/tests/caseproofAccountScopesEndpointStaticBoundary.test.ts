@@ -145,7 +145,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/types.ts"
     ]);
     expect(readRepoFile("web/src/routes/routes.ts")).toContain(
-      '{ name: "caseproof"; view?: "home" | "trial" | "reference" }'
+      '{ name: "caseproof"; view?: "home" | "internal-test" | "trial" | "reference" }'
     );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/api/client.ts")).toContain('"/v1/caseproof/account-scopes"');

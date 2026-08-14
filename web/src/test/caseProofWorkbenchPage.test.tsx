@@ -372,6 +372,7 @@ const labDirectoryEntries = [
 
 type RenderCaseProofPageOptions = {
   referenceView?: boolean;
+  internalSyntheticTestMode?: boolean;
   persistenceEnabled?: boolean;
   storage?: Storage | null;
   recoveryStorage?: Storage | null;
@@ -404,6 +405,7 @@ function withDefaultInvitationRead(client: TrialWorkspaceClient) {
 }
 
 function caseProofPage({
+  internalSyntheticTestMode = false,
   persistenceEnabled = false,
   storage = window.localStorage,
   recoveryStorage = window.sessionStorage,
@@ -439,6 +441,7 @@ function caseProofPage({
       trialWorkspaceClient={resolvedTrialWorkspaceClient}
       trialWorkspaceActorKey={trialWorkspaceActorKey}
       canManageTrialWorkspace={canManageTrialWorkspace}
+      internalSyntheticTestMode={internalSyntheticTestMode}
       syntheticDraftPersistenceEnabled={persistenceEnabled}
       syntheticDraftStorage={storage}
       syntheticFollowUpRecoveryStorage={recoveryStorage}
@@ -462,6 +465,67 @@ afterEach(() => {
 });
 
 describe("CaseProof synthetic trial workbench page", () => {
+  it("guides an owner through one primary Internal Synthetic Test preparation action at a time", async () => {
+    const claimCode = `CPTRIAL-${"I".repeat(24)}`;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: null
+      }),
+      getCaseProofSyntheticTrialInvitePreview: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        preview: invitePreviewContract
+      }),
+      createCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        invitation: pendingTrialInvitation,
+        claimCode
+      })
+    };
+
+    renderCaseProofPage({
+      referenceView: false,
+      internalSyntheticTestMode: true,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      runtimePosture: handoffEnabledRuntimePosture
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Review the tester setup" })
+    ).toBeInTheDocument();
+    expect(within(trialHome).getAllByRole("button")).toHaveLength(1);
+
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Review tester setup" }));
+    expect(
+      await within(trialHome).findByRole("button", { name: "Mark setup reviewed" })
+    ).toBeInTheDocument();
+    expect(within(trialHome).getAllByRole("button")).toHaveLength(1);
+
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Mark setup reviewed" }));
+    expect(
+      await within(trialHome).findByRole("button", { name: "Create tester code" })
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Create tester code" }));
+    expect(
+      await within(trialHome).findByRole("button", { name: "Copy tester code" })
+    ).toBeInTheDocument();
+    expect(within(trialHome).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Copy tester code" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(claimCode));
+  });
+
   it("creates, continues, and resets one actor-scoped synthetic workspace", async () => {
     const workspace: CaseProofSyntheticTrialWorkspace = {
       workspaceId: "11111111-1111-4111-8111-111111111111",
@@ -521,7 +585,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       "true"
     );
     const joinEntry = within(trialEntry).getByRole("group", { name: "Join synthetic trial code" });
-    expect(within(joinEntry).getByRole("textbox", { name: "Synthetic trial code" })).toHaveFocus();
+    expect(within(joinEntry).getByLabelText("Synthetic trial code")).toHaveFocus();
     expect(within(trialEntry).queryByRole("button", { name: "Create synthetic workspace" })).not.toBeInTheDocument();
 
     fireEvent.click(within(workspacePath).getByRole("button", { name: "Create workspace" }));
@@ -1717,6 +1781,7 @@ describe("CaseProof synthetic trial workbench page", () => {
         participantReportBack: {
           workspaceId: activeWorkspace.workspaceId,
           participantStatus: "not_invited",
+          stage: "not_prepared",
           reportBack: null,
           evaluationReceipt: null
         }
@@ -2266,6 +2331,7 @@ describe("CaseProof synthetic trial workbench page", () => {
         participantReportBack: {
           workspaceId: nextWorkspace.workspaceId,
           participantStatus: "claim_pending",
+          stage: "ready_for_tester",
           reportBack: null,
           evaluationReceipt: null
         }
@@ -2314,7 +2380,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       within(workspacePath).getByRole("button", { name: "Join with code" })
     );
     const claimEntry = within(trialEntry).getByRole("group", { name: "Join synthetic trial code" });
-    fireEvent.change(within(claimEntry).getByRole("textbox", { name: "Synthetic trial code" }), {
+    fireEvent.change(within(claimEntry).getByLabelText("Synthetic trial code"), {
       target: { value: `  cptrial - ${"c ".repeat(24)} ` }
     });
     fireEvent.click(within(claimEntry).getByRole("button", { name: "Join workspace" }));
@@ -2372,7 +2438,7 @@ describe("CaseProof synthetic trial workbench page", () => {
       })
     );
     const claimEntry = within(trialEntry).getByRole("group", { name: "Join synthetic trial code" });
-    const input = within(claimEntry).getByRole("textbox", { name: "Synthetic trial code" });
+    const input = within(claimEntry).getByLabelText("Synthetic trial code");
     fireEvent.change(input, { target: { value: "not-a-claim-code" } });
     fireEvent.click(within(claimEntry).getByRole("button", { name: "Join workspace" }));
     expect(
@@ -2437,7 +2503,7 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     fireEvent.click(within(workspacePath).getByRole("button", { name: "Join with code" }));
     const joinEntry = within(trialEntry).getByRole("group", { name: "Join synthetic trial code" });
-    fireEvent.change(within(joinEntry).getByRole("textbox", { name: "Synthetic trial code" }), {
+    fireEvent.change(within(joinEntry).getByLabelText("Synthetic trial code"), {
       target: { value: `CPTRIAL-${"E".repeat(24)}` }
     });
     fireEvent.click(within(joinEntry).getByRole("button", { name: "Join workspace" }));

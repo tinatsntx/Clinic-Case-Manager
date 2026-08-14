@@ -1,0 +1,28 @@
+{
+  "contractVersion": 1,
+  "status": "dormant",
+  "dataBoundary": "synthetic_only",
+  "auth": {
+    "mode": "oidc",
+    "devAuthEnabled": false,
+    "syntheticIdpEnabled": false,
+    "issuerSha256": null,
+    "audienceSha256": null,
+    "jwksUrlSha256": null,
+    "webAuthoritySha256": null,
+    "clientIdSha256": null,
+    "redirectUriSha256": null,
+    "subjectClaim": "sub",
+    "emailClaim": "email",
+    "roleClaim": "ccm_role",
+    "roleShape": "exactly_one_scalar",
+    "allowedRoles": [
+      "viewer",
+      "operator",
+      "admin"
+    ],
+    "mfaClaim": "amr",
+    "mfaRequiredValueSha256": null,
+    "configurationEvidenceSha256": null
+  }
+}

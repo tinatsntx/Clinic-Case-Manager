@@ -1,16 +1,16 @@
 # Vision Goal Loop Status
 
-## 2026-08-13 Internal Synthetic Test Candidate
+## 2026-08-13 Provider-Neutral Hosted Admission Candidate
 
-- **Visible capability:** CaseProof home -> **Run Internal Synthetic Test** -> one authoritative owner/tester action at a time through preparation, join, Setup, Review, Report-Back, Readout, and reset.
-- **Backend truth:** the owner projection retains `participantStatus` and adds one minimized server-derived stage from a repeatable-read, read-only transaction; ambiguous or non-monotonic state fails closed.
-- **Proof scope:** focused tests/builds are local evidence until the complete lifecycle and exact-SHA CI pass. Real-Postgres concurrency, responsive browser proof, privacy-log review, reset, rollback/restore, and teardown are required before publication.
-- **Evidence label:** controlled internal synthetic usability only, not outside-lab validation or independent-human completion.
-- **Next beta blocker:** dormant provider-neutral OIDC admission and supported restricted-ingress preflight, with no vendor configuration, paid service, deployment, or ingress change.
+- **Published visible baseline:** Internal Synthetic Test exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs.
+- **Current capability:** a separate dormant OIDC evidence contract requires external HTTPS identity, exact audience and claims, one scalar role, exact token-carried MFA, and no hosted synthetic role selector.
+- **Ingress posture:** admitted evidence additionally binds an owner-reviewed restricted-ingress capability hash and exact CIDRs; that is not live provider proof or rule application.
+- **Proof scope:** local preflights are read-only and provider-neutral. They make no provider, network, DNS, deployment, or ingress mutation.
+- **Next beta blocker after publication:** factual provider configuration and hosted synthetic admission, which remains outside this safe local mission and requires a separate action-boundary decision.
 - **Goal status:** active; this milestone never completes the CaseProof/CCM master goal.
 
 Generated: 2026-07-12
-Updated: 2026-07-23
+Updated: 2026-08-13
 
 This is the live scoreboard for `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, and the legacy CCM parity backlog. Update it after every pushed slice before choosing the next unmet goal.
 

@@ -22,10 +22,25 @@ const providerIds = {
 };
 const configurationEvidenceSha256 = sha256("owner-held-render-configuration-evidence-v1");
 const supportEvidenceSha256 = sha256("owner-held-support-evidence-v1");
+const ingressCapabilityEvidenceSha256 = sha256(
+  "owner-held-render-scale-ip-allowlist-capability-evidence-v1"
+);
 const ownerHeldEvidenceLabel = "caseproof-synthetic-ops-evidence-v1";
+const oidcInput = {
+  issuer: "https://identity.example.invalid/tenant/v2.0",
+  audience: "ccm-caseproof-synthetic-staging-api",
+  jwksUrl: "https://identity.example.invalid/tenant/discovery/keys",
+  webAuthority: "https://identity.example.invalid/tenant/v2.0",
+  clientId: "caseproof-synthetic-staging-web",
+  redirectUri: `${webOrigin}/auth/callback`,
+  mfaRequiredValue: "mfa",
+  configurationEvidenceSha256: sha256("owner-held-external-oidc-configuration-v1")
+};
 const evidenceBindings = {
   CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256: configurationEvidenceSha256,
   CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256: supportEvidenceSha256,
+  CASEPROOF_HOSTED_INGRESS_CAPABILITY_EVIDENCE_SHA256:
+    ingressCapabilityEvidenceSha256,
   CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL: ownerHeldEvidenceLabel
 };
 
@@ -73,18 +88,14 @@ function blueprint(options: {
     DEV_AUTH_ENABLED: "false",
     AUTH_MODE: "oidc",
     CORS_ORIGIN: currentWeb,
-    OIDC_ISSUER: `${currentBackend}/synthetic-oidc`,
     OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
-    OIDC_JWKS_URL: `${currentBackend}/synthetic-oidc/jwks`,
     OIDC_USER_ID_CLAIM: "sub",
     OIDC_EMAIL_CLAIM: "email",
     OIDC_ROLE_CLAIM: "ccm_role",
     OIDC_MFA_CLAIM: "amr",
     OIDC_REQUIRED_MFA_VALUE: "mfa",
     OIDC_AUTH_DIAGNOSTICS_ENABLED: "false",
-    SYNTHETIC_OIDC_IDP_ENABLED: "true",
-    SYNTHETIC_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
-    SYNTHETIC_OIDC_REDIRECT_URI: `${currentWeb}/auth/callback`,
+    SYNTHETIC_OIDC_IDP_ENABLED: "false",
     CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
     CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "true",
     CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED: "true",
@@ -122,6 +133,9 @@ function blueprint(options: {
   const backendEnv = Object.entries(backendValues)
     .map(([key, value]) => `      - key: ${key}\n        value: ${value}`)
     .join("\n");
+  const backendExternalEnv = ["OIDC_ISSUER", "OIDC_JWKS_URL"]
+    .map((key) => `      - key: ${key}\n        sync: false`)
+    .join("\n");
   const autoDeployTrigger = options.autoDeployTrigger
     ? `\n    autoDeployTrigger: ${options.autoDeployTrigger}`
     : "";
@@ -150,6 +164,7 @@ ${ipAllowList(cidrs)}
           name: ${options.databaseBindingName ?? "caseproof-synthetic-staging-postgres"}
           property: connectionString
 ${backendEnv}
+${backendExternalEnv}
 
   - type: web
     name: caseproof-synthetic-staging-web
@@ -173,9 +188,9 @@ ${ipAllowList(cidrs)}
       - key: VITE_AUTH_MODE
         value: oidc
       - key: VITE_OIDC_AUTHORITY
-        value: ${currentBackend}/synthetic-oidc
+        sync: false
       - key: VITE_OIDC_CLIENT_ID
-        value: ccm-caseproof-synthetic-staging-web
+        sync: false
       - key: VITE_OIDC_REDIRECT_URI
         value: ${currentWeb}/auth/callback
       - key: VITE_OIDC_SCOPE
@@ -228,9 +243,13 @@ function reviewedEvidence(blueprintSource = blueprint({ cidrs: safeCidrs })) {
       }
     },
     ingress: {
+      control: "cidr_allowlist",
+      defaultDeny: true,
+      scope: "database_backend_web",
       rulesSupported: true,
       rulesApplied: true,
-      operatorCidrs: [...safeCidrs]
+      operatorCidrs: [...safeCidrs],
+      capabilityEvidenceSha256: ingressCapabilityEvidenceSha256
     },
     operations: {
       monitorOwnerRole: "synthetic-monitor-owner",
@@ -242,6 +261,33 @@ function reviewedEvidence(blueprintSource = blueprint({ cidrs: safeCidrs })) {
       supportEvidenceSha256
     },
     reviewedAt: today
+  };
+}
+
+function reviewedOidcEvidence() {
+  return {
+    contractVersion: 1,
+    status: "reviewed",
+    dataBoundary: "synthetic_only",
+    auth: {
+      mode: "oidc",
+      devAuthEnabled: false,
+      syntheticIdpEnabled: false,
+      issuerSha256: sha256(oidcInput.issuer),
+      audienceSha256: sha256(oidcInput.audience),
+      jwksUrlSha256: sha256(oidcInput.jwksUrl),
+      webAuthoritySha256: sha256(oidcInput.webAuthority),
+      clientIdSha256: sha256(oidcInput.clientId),
+      redirectUriSha256: sha256(oidcInput.redirectUri),
+      subjectClaim: "sub",
+      emailClaim: "email",
+      roleClaim: "ccm_role",
+      roleShape: "exactly_one_scalar",
+      allowedRoles: ["viewer", "operator", "admin"],
+      mfaClaim: "amr",
+      mfaRequiredValueSha256: sha256(oidcInput.mfaRequiredValue),
+      configurationEvidenceSha256: oidcInput.configurationEvidenceSha256
+    }
   };
 }
 
@@ -258,6 +304,7 @@ function admittedInput(overrides: Record<string, unknown> = {}) {
       ),
       ...evidenceBindings
     },
+    oidc: { ...oidcInput },
     ...overrides
   };
 }
@@ -269,6 +316,7 @@ function admittedCandidate(overrides: Record<string, unknown> = {}) {
     approvedTargets: approvedTargets(),
     blueprintSource: blueprint({ cidrs: safeCidrs }),
     evidence: reviewedEvidence(),
+    oidcEvidence: reviewedOidcEvidence(),
     now: new Date(`${today}T12:00:00.000Z`),
     ...overrides
   };
@@ -291,6 +339,9 @@ describe("CaseProof hosted admission preflight", () => {
       ),
       evidence: JSON.parse(
         readFileSync(resolve(repoRoot, "deploy/caseproof-hosted-admission-evidence.json"), "utf8")
+      ),
+      oidcEvidence: JSON.parse(
+        readFileSync(resolve(repoRoot, "deploy/caseproof-oidc-admission-evidence.json"), "utf8")
       )
     });
 
@@ -363,6 +414,11 @@ describe("CaseProof hosted admission preflight", () => {
       })(),
       (() => {
         const evidence = reviewedEvidence();
+        evidence.ingress.capabilityEvidenceSha256 = null as unknown as string;
+        return evidence;
+      })(),
+      (() => {
+        const evidence = reviewedEvidence();
         evidence.operations.supportOwnerRole = "unassigned";
         return evidence;
       })(),
@@ -409,6 +465,7 @@ describe("CaseProof hosted admission preflight", () => {
       CASEPROOF_HOSTED_BLUEPRINT_SHA256: "0".repeat(64),
       CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256: "1".repeat(64),
       CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256: "2".repeat(64),
+      CASEPROOF_HOSTED_INGRESS_CAPABILITY_EVIDENCE_SHA256: "3".repeat(64),
       CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL: "wrong-label"
     };
 
@@ -554,7 +611,8 @@ describe("CaseProof hosted admission preflight", () => {
     const files = new Map([
       ["targets", JSON.stringify(approvedTargets())],
       ["blueprint", blueprint({ cidrs: safeCidrs })],
-      ["evidence", JSON.stringify(reviewedEvidence())]
+      ["evidence", JSON.stringify(reviewedEvidence())],
+      ["oidc-evidence", JSON.stringify(reviewedOidcEvidence())]
     ]);
     const code = await main(
       ["--require-admitted"],
@@ -567,12 +625,22 @@ describe("CaseProof hosted admission preflight", () => {
         CASEPROOF_HOSTED_BLUEPRINT_SHA256: sha256(
           blueprint({ cidrs: safeCidrs }).replace(/\r\n/gu, "\n")
         ),
+        CASEPROOF_HOSTED_OIDC_ISSUER: oidcInput.issuer,
+        CASEPROOF_HOSTED_OIDC_AUDIENCE: oidcInput.audience,
+        CASEPROOF_HOSTED_OIDC_JWKS_URL: oidcInput.jwksUrl,
+        CASEPROOF_HOSTED_OIDC_WEB_AUTHORITY: oidcInput.webAuthority,
+        CASEPROOF_HOSTED_OIDC_CLIENT_ID: oidcInput.clientId,
+        CASEPROOF_HOSTED_OIDC_REDIRECT_URI: oidcInput.redirectUri,
+        CASEPROOF_HOSTED_OIDC_MFA_REQUIRED_VALUE: oidcInput.mfaRequiredValue,
+        CASEPROOF_HOSTED_OIDC_CONFIGURATION_EVIDENCE_SHA256:
+          oidcInput.configurationEvidenceSha256,
         ...evidenceBindings
       },
       {
         targetsPath: "targets",
         blueprintPath: "blueprint",
         evidencePath: "evidence",
+        oidcEvidencePath: "oidc-evidence",
         now: new Date(`${today}T12:00:00.000Z`),
         readFile: async (path: string) => files.get(path) ?? "",
         write: (line: string) => output.push(line)

@@ -1,13 +1,13 @@
 # CaseProof Platform Roadmap
 
-## Current Internal Synthetic Test Milestone
+## Current Hosted Admission Milestone
 
-The current Phase 2 implementation candidate adds one visible CaseProof home entry and a dedicated guided internal-test route. Owners prepare the fixed tester setup, create/copy a one-time memory-only code, monitor only the minimized stage, inspect the bounded Readout, and reset. Participants join separately and continue Setup -> Review -> Report-Back -> Readout without owner controls. Real-Postgres concurrency rehearsal covers two claimants, claim versus reset, and replacement versus claim. See `docs/caseproof-internal-synthetic-test.md`.
+The Phase 2 Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. Owners prepare the fixed tester setup, create/copy a one-time memory-only code, monitor only the minimized stage, inspect the bounded Readout, and reset. Participants join separately and continue Setup -> Review -> Report-Back -> Readout without owner controls. See `docs/caseproof-internal-synthetic-test.md`.
 
-This milestone is internal synthetic usability capability only. It does not count as an unfamiliar outside-lab trial, independent-human validation, hosted admission, production readiness, or pilot evidence. After exact-SHA publication, the next ladder item is dormant provider-neutral OIDC admission plus supported restricted-ingress preflight; deployment, vendor configuration, paid services, PHI, production, sending, uploads, public links, exchange, AI, and external sharing remain closed.
+The active M3 ladder item is dormant provider-neutral OIDC admission plus supported restricted-ingress preflight. Hosted synthetic mode must use external HTTPS OIDC with one scalar role and exact MFA while the built-in role-selector IdP remains off. Raw identity and ingress capability facts stay protected and hash-bound; the committed contracts remain dormant. This does not count as configured identity, live ingress proof, deployment, hosted acceptance, unfamiliar outside-lab validation, production readiness, or pilot evidence. Vendor configuration, paid services, PHI, production, sending, uploads, public links, exchange, AI, and external sharing remain closed. See `docs/web-sync/caseproof-provider-neutral-oidc-admission.md`.
 
 Generated: 2026-06-18
-Updated: 2026-07-14
+Updated: 2026-08-13
 Status: owner-approved capability-first implementation plan; M2 is published and closed, and M3 hosted-synthetic staging readiness is active, not complete.
 
 Current normative authority: Trial Report-Back may capture and persist only fixed-choice synthetic evaluator clarity/follow-up fields; schema-versioned and actor/workspace-scoped, with no free text, uploads, contact identity, or arbitrary labels. It must not represent or grant acceptance, approval, decision, signoff, routing, sending, exchange, staging/pilot execution, production enablement, AI/model output, public links, external sharing, PHI, real identifiers, or clinical/diagnostic behavior.

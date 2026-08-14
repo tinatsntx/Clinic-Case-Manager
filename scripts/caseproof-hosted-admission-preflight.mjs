@@ -9,6 +9,11 @@ import {
   isPublicCaseProofAddress,
   validateApprovedHostedSyntheticTarget
 } from "./caseproof-hosted-synthetic-target.mjs";
+import {
+  CASEPROOF_OIDC_ADMISSION_ENV_KEYS,
+  CASEPROOF_OIDC_ADMISSION_EVIDENCE_PATH,
+  validateProviderNeutralOidcAdmission
+} from "./caseproof-oidc-admission-preflight.mjs";
 
 const DORMANT_ENVIRONMENT_LABEL = "caseproof-synthetic-staging";
 const DORMANT_WEB_ORIGIN = "https://caseproof-synthetic-staging-web.onrender.com";
@@ -78,7 +83,7 @@ const REQUIRED_BACKEND_VALUES = Object.freeze({
   DEV_AUTH_ENABLED: "false",
   AUTH_MODE: "oidc",
   OIDC_AUTH_DIAGNOSTICS_ENABLED: "false",
-  SYNTHETIC_OIDC_IDP_ENABLED: "true",
+  SYNTHETIC_OIDC_IDP_ENABLED: "false",
   CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
   CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "true",
   CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED: "true",
@@ -119,15 +124,13 @@ const REQUIRED_BACKEND_AUTH_VALUES = Object.freeze({
   OIDC_EMAIL_CLAIM: "email",
   OIDC_ROLE_CLAIM: "ccm_role",
   OIDC_MFA_CLAIM: "amr",
-  OIDC_REQUIRED_MFA_VALUE: "mfa",
-  SYNTHETIC_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web"
+  OIDC_REQUIRED_MFA_VALUE: "mfa"
 });
 
 const REQUIRED_WEB_AUTH_VALUES = Object.freeze({
   NODE_VERSION: "20",
   VITE_DEV_AUTH_ENABLED: "false",
   VITE_AUTH_MODE: "oidc",
-  VITE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
   VITE_OIDC_SCOPE: "openid profile email",
   VITE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api"
 });
@@ -144,7 +147,8 @@ const EVIDENCE_BINDING_ENV_KEYS = Object.freeze({
   blueprintSha256: "CASEPROOF_HOSTED_BLUEPRINT_SHA256",
   configurationEvidenceSha256: "CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256",
   ownerHeldEvidenceLabel: "CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL",
-  supportEvidenceSha256: "CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256"
+  supportEvidenceSha256: "CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256",
+  ingressCapabilityEvidenceSha256: "CASEPROOF_HOSTED_INGRESS_CAPABILITY_EVIDENCE_SHA256"
 });
 
 function defaultBlueprintPath() {
@@ -299,9 +303,10 @@ function ipAllowList(block) {
 
 function envProjection(block) {
   const values = new Map();
+  const externalKeys = new Set();
   const seenKeys = new Set();
   let valid = true;
-  if (!block) return { values, keys: seenKeys, valid: false };
+  if (!block) return { values, externalKeys, keys: seenKeys, valid: false };
   const lines = block.split(/\r?\n/u);
   let currentKey;
   for (const line of lines) {
@@ -317,9 +322,16 @@ function envProjection(block) {
     if (valueMatch) {
       values.set(currentKey, unquote(valueMatch[1]));
       currentKey = undefined;
+      continue;
+    }
+    const syncMatch = line.match(/^        sync:\s*(.+)$/u);
+    if (syncMatch) {
+      if (unquote(syncMatch[1]) !== "false") valid = false;
+      externalKeys.add(currentKey);
+      currentKey = undefined;
     }
   }
-  return { values, keys: seenKeys, valid };
+  return { values, externalKeys, keys: seenKeys, valid };
 }
 
 function fromDatabaseBinding(block, key) {
@@ -340,6 +352,12 @@ function fromDatabaseBinding(block, key) {
 function exactEnvKeys(projection, expectedValues, extraKeys = []) {
   const expected = [...Object.keys(expectedValues), ...extraKeys].sort();
   const actual = [...projection.keys].sort();
+  return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
+}
+
+function exactExternalKeys(projection, expectedKeys) {
+  const actual = [...projection.externalKeys].sort();
+  const expected = [...expectedKeys].sort();
   return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
 }
 
@@ -424,7 +442,15 @@ function evidenceShapeIsExact(evidence) {
     ["database", "backend", "web"].every((key) =>
       exactKeys(evidence?.resources?.[key], ["name", "plan", "resourceIdSha256"])
     ) &&
-    exactKeys(evidence?.ingress, ["rulesSupported", "rulesApplied", "operatorCidrs"]) &&
+    exactKeys(evidence?.ingress, [
+      "control",
+      "defaultDeny",
+      "scope",
+      "rulesSupported",
+      "rulesApplied",
+      "operatorCidrs",
+      "capabilityEvidenceSha256"
+    ]) &&
     exactKeys(evidence?.operations, [
       "monitorOwnerRole",
       "supportOwnerRole",
@@ -461,7 +487,11 @@ function dormantEvidenceIsExact(evidence) {
     evidence.resources.web.resourceIdSha256 === null &&
     evidence.ingress.rulesSupported === false &&
     evidence.ingress.rulesApplied === false &&
+    evidence.ingress.control === "cidr_allowlist" &&
+    evidence.ingress.defaultDeny === true &&
+    evidence.ingress.scope === "database_backend_web" &&
     sameOrderedValues(evidence.ingress.operatorCidrs, []) &&
+    evidence.ingress.capabilityEvidenceSha256 === null &&
     Object.entries(REQUIRED_OPERATION_ROLE_LABELS).every(
       ([key]) => evidence.operations[key] === "unassigned"
     ) &&
@@ -500,7 +530,9 @@ function admittedEvidenceFailures(evidence, input, now) {
     trim(input.evidenceBindings?.[EVIDENCE_BINDING_ENV_KEYS.ownerHeldEvidenceLabel]) ===
       evidence.operations.ownerHeldEvidenceLabel &&
     trim(input.evidenceBindings?.[EVIDENCE_BINDING_ENV_KEYS.supportEvidenceSha256]) ===
-      evidence.operations.supportEvidenceSha256;
+      evidence.operations.supportEvidenceSha256 &&
+    trim(input.evidenceBindings?.[EVIDENCE_BINDING_ENV_KEYS.ingressCapabilityEvidenceSha256]) ===
+      evidence.ingress.capabilityEvidenceSha256;
   const coreValid =
     evidence.contractVersion === 1 &&
     evidence.status === "reviewed" &&
@@ -522,6 +554,10 @@ function admittedEvidenceFailures(evidence, input, now) {
     SUPPORTED_RENDER_SERVICE_PLANS.has(evidence.resources.web.plan) &&
     evidence.ingress.rulesSupported === true &&
     evidence.ingress.rulesApplied === true &&
+    evidence.ingress.control === "cidr_allowlist" &&
+    evidence.ingress.defaultDeny === true &&
+    evidence.ingress.scope === "database_backend_web" &&
+    validSha256(evidence.ingress.capabilityEvidenceSha256) &&
     operatorCidrsAreSafe(evidence.ingress.operatorCidrs) &&
     Object.entries(REQUIRED_OPERATION_ROLE_LABELS).every(
       ([key, value]) => evidence.operations[key] === value
@@ -603,25 +639,25 @@ function blueprintFailures(source, expected) {
 
   const backendProjection = envProjection(backend);
   const webProjection = envProjection(web);
+  const externalBackendKeys = ["OIDC_ISSUER", "OIDC_JWKS_URL"];
+  const externalWebKeys = ["VITE_OIDC_AUTHORITY", "VITE_OIDC_CLIENT_ID"];
   const expectedBackendValues = {
     ...REQUIRED_BACKEND_VALUES,
     ...REQUIRED_BACKEND_AUTH_VALUES,
-    CORS_ORIGIN: expected.webOrigin,
-    OIDC_ISSUER: `${expected.backendOrigin}/synthetic-oidc`,
-    OIDC_JWKS_URL: `${expected.backendOrigin}/synthetic-oidc/jwks`,
-    SYNTHETIC_OIDC_REDIRECT_URI: `${expected.webOrigin}/auth/callback`
+    CORS_ORIGIN: expected.webOrigin
   };
   const expectedWebValues = {
     ...REQUIRED_WEB_AUTH_VALUES,
     VITE_API_BASE_URL: expected.backendOrigin,
-    VITE_OIDC_AUTHORITY: `${expected.backendOrigin}/synthetic-oidc`,
     VITE_OIDC_REDIRECT_URI: `${expected.webOrigin}/auth/callback`
   };
   if (
     !backendProjection.valid ||
     !webProjection.valid ||
-    !exactEnvKeys(backendProjection, expectedBackendValues, ["DATABASE_URL"]) ||
-    !exactEnvKeys(webProjection, expectedWebValues)
+    !exactEnvKeys(backendProjection, expectedBackendValues, ["DATABASE_URL", ...externalBackendKeys]) ||
+    !exactEnvKeys(webProjection, expectedWebValues, externalWebKeys) ||
+    !exactExternalKeys(backendProjection, externalBackendKeys) ||
+    !exactExternalKeys(webProjection, externalWebKeys)
   ) {
     failures.push("BLUEPRINT_ENV");
   }
@@ -629,12 +665,7 @@ function blueprintFailures(source, expected) {
   const webEnv = webProjection.values;
   const originsMatch =
     backendEnv.get("CORS_ORIGIN") === expectedBackendValues.CORS_ORIGIN &&
-    backendEnv.get("OIDC_ISSUER") === expectedBackendValues.OIDC_ISSUER &&
-    backendEnv.get("OIDC_JWKS_URL") === expectedBackendValues.OIDC_JWKS_URL &&
-    backendEnv.get("SYNTHETIC_OIDC_REDIRECT_URI") ===
-      expectedBackendValues.SYNTHETIC_OIDC_REDIRECT_URI &&
     webEnv.get("VITE_API_BASE_URL") === expectedWebValues.VITE_API_BASE_URL &&
-    webEnv.get("VITE_OIDC_AUTHORITY") === expectedWebValues.VITE_OIDC_AUTHORITY &&
     webEnv.get("VITE_OIDC_REDIRECT_URI") === expectedWebValues.VITE_OIDC_REDIRECT_URI &&
     web.includes(`connect-src 'self' ${expected.backendOrigin}`);
   if (!originsMatch) failures.push("BLUEPRINT_ORIGINS");
@@ -673,6 +704,7 @@ export function validateHostedSyntheticAdmission({
   approvedTargets,
   blueprintSource,
   evidence,
+  oidcEvidence,
   now = new Date()
 }) {
   const failures = [];
@@ -681,6 +713,11 @@ export function validateHostedSyntheticAdmission({
   }
 
   if (mode === "dormant") {
+    const oidcResult = validateProviderNeutralOidcAdmission({
+      mode: "dormant",
+      evidence: oidcEvidence
+    });
+    failures.push(...oidcResult.failures);
     addFailure(failures, !approvedTargetsAreExact(approvedTargets, 0), "APPROVED_TARGETS");
     addFailure(failures, input.hostedApproved === true, "HOSTED_APPROVED");
     addFailure(failures, !dormantEvidenceIsExact(evidence), "ADMISSION_EVIDENCE");
@@ -698,6 +735,13 @@ export function validateHostedSyntheticAdmission({
   }
 
   addFailure(failures, !approvedTargetsAreExact(approvedTargets, 1), "APPROVED_TARGETS");
+  const oidcResult = validateProviderNeutralOidcAdmission({
+    mode: "admitted",
+    evidence: oidcEvidence,
+    input: input.oidc,
+    expectedWebOrigin: input.webOrigin
+  });
+  failures.push(...oidcResult.failures);
   failures.push(...admittedEvidenceFailures(evidence, input, now));
 
   const targetResult = validateApprovedHostedSyntheticTarget(input, approvedTargets, {
@@ -758,14 +802,17 @@ export async function main(
   let approvedTargets;
   let blueprintSource;
   let evidence;
+  let oidcEvidence;
   try {
     const read = options.readFile ?? readFile;
     const targetsPath = options.targetsPath ?? CASEPROOF_HOSTED_TARGETS_PATH;
     const blueprintPath = options.blueprintPath ?? CASEPROOF_HOSTED_BLUEPRINT_PATH;
     const evidencePath = options.evidencePath ?? CASEPROOF_HOSTED_ADMISSION_EVIDENCE_PATH;
+    const oidcEvidencePath = options.oidcEvidencePath ?? CASEPROOF_OIDC_ADMISSION_EVIDENCE_PATH;
     approvedTargets = JSON.parse(await read(targetsPath, "utf8"));
     blueprintSource = await read(blueprintPath, "utf8");
     evidence = JSON.parse(await read(evidencePath, "utf8"));
+    oidcEvidence = JSON.parse(await read(oidcEvidencePath, "utf8"));
   } catch {
     for (const line of fixedOutput({ ok: false, mode: "invalid", failures: ["PREFLIGHT_INPUT"] })) {
       write(line);
@@ -786,11 +833,15 @@ export async function main(
       ),
       evidenceBindings: Object.fromEntries(
         Object.values(EVIDENCE_BINDING_ENV_KEYS).map((key) => [key, trim(env[key])])
+      ),
+      oidc: Object.fromEntries(
+        Object.entries(CASEPROOF_OIDC_ADMISSION_ENV_KEYS).map(([key, envKey]) => [key, trim(env[envKey])])
       )
     },
     approvedTargets,
     blueprintSource,
     evidence,
+    oidcEvidence,
     now: options.now ?? new Date()
   });
   for (const line of fixedOutput(result)) write(line);

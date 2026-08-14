@@ -61,6 +61,10 @@ function expectValue(entries: Map<string, EnvEntry>, key: string, value: string)
   expect(entries.get(key)?.value, key).toBe(value);
 }
 
+function expectProtectedInput(entries: Map<string, EnvEntry>, key: string): void {
+  expect(entries.get(key), key).toEqual({ key, sync: "false" });
+}
+
 describe("dormant hosted CaseProof synthetic Render Blueprint", () => {
   it("keeps the Blueprint synthetic-only, dormant, and independently named", () => {
     const source = readBlueprint();
@@ -101,8 +105,9 @@ describe("dormant hosted CaseProof synthetic Render Blueprint", () => {
     expectValue(backend, "PORT", '"8788"');
     expectValue(backend, "DEV_AUTH_ENABLED", '"false"');
     expectValue(backend, "AUTH_MODE", "oidc");
-    expectValue(backend, "SYNTHETIC_OIDC_IDP_ENABLED", '"true"');
-    expectValue(backend, "SYNTHETIC_OIDC_CLIENT_ID", "ccm-caseproof-synthetic-staging-web");
+    expectValue(backend, "SYNTHETIC_OIDC_IDP_ENABLED", '"false"');
+    expect(backend.has("SYNTHETIC_OIDC_CLIENT_ID")).toBe(false);
+    expect(backend.has("SYNTHETIC_OIDC_REDIRECT_URI")).toBe(false);
     expectValue(backend, "OIDC_AUDIENCE", "ccm-caseproof-synthetic-staging-api");
     expectValue(backend, "OIDC_MFA_CLAIM", "amr");
     expectValue(backend, "OIDC_REQUIRED_MFA_VALUE", "mfa");
@@ -129,31 +134,14 @@ describe("dormant hosted CaseProof synthetic Render Blueprint", () => {
     const web = envEntries(webBlock);
 
     expectValue(backend, "CORS_ORIGIN", "https://caseproof-synthetic-staging-web.onrender.com");
-    expectValue(
-      backend,
-      "OIDC_ISSUER",
-      "https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc"
-    );
-    expectValue(
-      backend,
-      "OIDC_JWKS_URL",
-      "https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc/jwks"
-    );
-    expectValue(
-      backend,
-      "SYNTHETIC_OIDC_REDIRECT_URI",
-      "https://caseproof-synthetic-staging-web.onrender.com/auth/callback"
-    );
+    expectProtectedInput(backend, "OIDC_ISSUER");
+    expectProtectedInput(backend, "OIDC_JWKS_URL");
     expectValue(
       web,
       "VITE_API_BASE_URL",
       "https://caseproof-synthetic-staging-backend.onrender.com"
     );
-    expectValue(
-      web,
-      "VITE_OIDC_AUTHORITY",
-      "https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc"
-    );
+    expectProtectedInput(web, "VITE_OIDC_AUTHORITY");
     expectValue(
       web,
       "VITE_OIDC_REDIRECT_URI",
@@ -201,7 +189,7 @@ describe("dormant hosted CaseProof synthetic Render Blueprint", () => {
 
     expectValue(web, "VITE_DEV_AUTH_ENABLED", '"false"');
     expectValue(web, "VITE_AUTH_MODE", "oidc");
-    expectValue(web, "VITE_OIDC_CLIENT_ID", "ccm-caseproof-synthetic-staging-web");
+    expectProtectedInput(web, "VITE_OIDC_CLIENT_ID");
     expectValue(web, "VITE_OIDC_AUDIENCE", "ccm-caseproof-synthetic-staging-api");
     for (const unsupportedClientGate of [
       "VITE_CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED",

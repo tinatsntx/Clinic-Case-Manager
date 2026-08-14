@@ -103,9 +103,13 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
       return { actor: null, reason: "oidc_mfa_required" };
     }
     const id = stringClaim(claims[config.oidcUserIdClaim]);
-    const role = highestRecognizedRole(claims[config.oidcRoleClaim]);
+    const roleClaim = claims[config.oidcRoleClaim];
+    const role =
+      config.caseProofSyntheticStagingProfile === "hosted_synthetic"
+        ? normalizeRole(roleClaim)
+        : highestRecognizedRole(roleClaim);
     if (!id || !role) {
-      return { actor: null, reason: !id ? "oidc_missing_subject" : roleFailureReason(claims[config.oidcRoleClaim]) };
+      return { actor: null, reason: !id ? "oidc_missing_subject" : roleFailureReason(roleClaim) };
     }
     const email = stringClaim(claims[config.oidcEmailClaim]) ?? undefined;
     return {

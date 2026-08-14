@@ -3,11 +3,11 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## 2026-08-13 CURRENT MISSION: Internal Synthetic Test
+## 2026-08-13 CURRENT MISSION: Provider-Neutral Hosted Admission
 
-Implement and publish `docs/caseproof-internal-synthetic-test.md` as one cohesive visible product mission. The dedicated CaseProof route must guide one owner and one separate tester through existing synthetic workspace, manual-code, Setup, Review, Report-Back, Readout, and reset contracts. Owner status is identity-free and stage-only until the existing bounded fixed-choice result; ambiguous state fails closed. Validate production-store races against real Postgres and complete responsive browser/privacy/reset/rollback proof. Record this only as internal synthetic usability capability, never outside-lab or independent-human evidence.
+The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. Preserve it as controlled internal synthetic usability capability, never outside-lab or independent-human evidence.
 
-After exact-SHA CI, continue the active master loop with dormant provider-neutral OIDC admission and supported restricted-ingress preflight. Do not configure vendors, deploy, alter ingress, spend money, or enable PHI, production, sends, uploads, public links, real exchange, AI, or external sharing.
+Implement and publish `docs/web-sync/caseproof-provider-neutral-oidc-admission.md`. Hosted synthetic mode must disable the built-in role-selector IdP, require external HTTPS OIDC with one exact scalar role and exact token-carried MFA, and bind raw provider facts through protected inputs plus repository hashes. Extend admitted ingress evidence with a protected capability binding while stating clearly that it is not live provider proof. Keep both evidence contracts dormant and make no provider call, vendor configuration, paid-service action, deployment, DNS change, or ingress change. PHI, production, sends, uploads, public links, real exchange, AI, and external sharing remain closed.
 
 ## 2026-07-29 OWNER DIRECTIVE (priority): Fair Doctor Production Counting In The Executive Report
 

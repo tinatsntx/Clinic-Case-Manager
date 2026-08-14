@@ -2,9 +2,11 @@
 
 ## Current Execution Direction - 2026-08-13
 
-The immediate product milestone is the visible Internal Synthetic Test contract in `docs/caseproof-internal-synthetic-test.md`. Treat it as runnable internal preparation, not a readiness panel: one home entry, one authoritative action per state, separate owner/tester experiences, identity-free stage reporting, real-Postgres race proof, and clean reset. It is never independent outside-lab validation. Once published and exact-SHA CI is green, continue to dormant provider-neutral OIDC admission and supported restricted-ingress preflight, with vendor configuration, paid services, deployment, ingress changes, PHI, production, sending, uploads, public links, exchange, AI, and external sharing still closed.
+The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. It remains controlled internal synthetic usability capability and never independent outside-lab validation.
 
-Updated: 2026-07-23
+The immediate mission is the dormant provider-neutral OIDC and restricted-ingress admission contract in `docs/web-sync/caseproof-provider-neutral-oidc-admission.md`. Hosted synthetic mode must disable the built-in role selector, require external HTTPS OIDC with one scalar role and exact MFA, keep raw provider facts protected and hash-bound, and require protected ingress-capability evidence without claiming live proof. No provider call, vendor configuration, paid service, deployment, DNS or ingress change, PHI, production, sending, uploads, public links, exchange, AI, or external sharing is allowed.
+
+Updated: 2026-08-13
 
 ## 2026-07-23 Beta Improvement Loop
 

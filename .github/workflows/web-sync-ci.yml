@@ -218,7 +218,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Validate dormant CaseProof hosted admission
-        run: node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
+        run: |
+          node scripts/caseproof-oidc-admission-preflight.mjs --expect-dormant
+          node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
 
       - name: Validate Web Sync Compose configuration
         run: |

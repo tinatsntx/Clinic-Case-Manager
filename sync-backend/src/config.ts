@@ -304,31 +304,54 @@ function requireHostedSyntheticStagingIdentity(input: {
   oidcIssuer?: string;
   oidcAudience?: string;
   oidcJwksUrl?: string;
-  syntheticOidcClientId: string;
+  oidcUserIdClaim: string;
+  oidcEmailClaim: string;
+  oidcRoleClaim: string;
+  oidcMfaClaim?: string;
+  oidcRequiredMfaValue?: string;
+  syntheticOidcIdpEnabled: boolean;
+  syntheticOidcClientConfigured: boolean;
   syntheticOidcRedirectUri?: string;
 }): void {
   const webOrigin = hostedOrigin(input.corsOrigin);
-  const issuerUrl = (() => {
+  const externalOidcUrl = (value: string | undefined) => {
     try {
-      return new URL(input.oidcIssuer ?? "");
+      const url = new URL(value ?? "");
+      return url.protocol === "https:" &&
+        url.username === "" &&
+        url.password === "" &&
+        url.search === "" &&
+        url.hash === "" &&
+        !isLoopbackOrLocalHostname(url.hostname) &&
+        isSafeHostedSyntheticHostname(url.hostname) &&
+        !url.pathname.toLowerCase().includes("/synthetic-oidc")
+        ? url
+        : undefined;
     } catch {
       return undefined;
     }
-  })();
-  const backendOrigin = issuerUrl && hostedOrigin(issuerUrl.origin);
+  };
+  const issuerUrl = externalOidcUrl(input.oidcIssuer);
+  const jwksUrl = externalOidcUrl(input.oidcJwksUrl);
   const matches =
     webOrigin !== undefined &&
-    backendOrigin !== undefined &&
-    backendOrigin.hostname !== webOrigin.hostname &&
+    issuerUrl !== undefined &&
+    jwksUrl !== undefined &&
+    issuerUrl.origin === jwksUrl.origin &&
+    issuerUrl.origin !== webOrigin.origin &&
     input.corsOrigin === webOrigin.origin &&
-    input.oidcIssuer === `${backendOrigin.origin}/synthetic-oidc` &&
     input.oidcAudience === syntheticStagingIdentity.oidcAudience &&
-    input.oidcJwksUrl === `${backendOrigin.origin}/synthetic-oidc/jwks` &&
-    input.syntheticOidcClientId === syntheticStagingIdentity.oidcClientId &&
-    input.syntheticOidcRedirectUri === `${webOrigin.origin}/auth/callback`;
+    input.oidcUserIdClaim === "sub" &&
+    input.oidcEmailClaim === "email" &&
+    input.oidcRoleClaim === "ccm_role" &&
+    input.oidcMfaClaim === "amr" &&
+    input.oidcRequiredMfaValue === "mfa" &&
+    input.syntheticOidcIdpEnabled === false &&
+    input.syntheticOidcClientConfigured === false &&
+    input.syntheticOidcRedirectUri === undefined;
   if (!matches) {
     throw new Error(
-      "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires isolated hosted synthetic staging OIDC and web identity."
+      "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires external authenticated OIDC with exact role/MFA claims and no synthetic IdP."
     );
   }
 }
@@ -468,9 +491,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (authMode !== "oidc") {
       throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires AUTH_MODE=oidc.");
     }
-    if (!syntheticOidcIdpEnabled) {
-      throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires SYNTHETIC_OIDC_IDP_ENABLED=true.");
-    }
     if (!oidcMfaClaim || !oidcRequiredMfaValue) {
       throw new Error(
         "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires OIDC_MFA_CLAIM and OIDC_REQUIRED_MFA_VALUE."
@@ -508,6 +528,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED requires SEED_SYNTHETIC_DATA=true.");
     }
     if (caseProofSyntheticStagingProfile === "hosted_synthetic") {
+      if (syntheticOidcIdpEnabled) {
+        throw new Error(
+          "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires SYNTHETIC_OIDC_IDP_ENABLED=false."
+        );
+      }
       if (!boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED, false)) {
         throw new Error(
           "CASEPROOF_SYNTHETIC_STAGING_PROFILE=hosted_synthetic requires CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED=true."
@@ -524,10 +549,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         oidcIssuer,
         oidcAudience,
         oidcJwksUrl,
-        syntheticOidcClientId,
+        oidcUserIdClaim,
+        oidcEmailClaim,
+        oidcRoleClaim,
+        oidcMfaClaim,
+        oidcRequiredMfaValue,
+        syntheticOidcIdpEnabled,
+        syntheticOidcClientConfigured: Boolean(env.SYNTHETIC_OIDC_CLIENT_ID?.trim()),
         syntheticOidcRedirectUri
       });
     } else {
+      if (!syntheticOidcIdpEnabled) {
+        throw new Error(
+          "CASEPROOF_SYNTHETIC_STAGING_PROFILE=exact_local requires SYNTHETIC_OIDC_IDP_ENABLED=true."
+        );
+      }
       requireIsolatedSyntheticStagingDatabase(databaseUrl);
       requireLocalSyntheticStagingIdentity({
         corsOrigin,

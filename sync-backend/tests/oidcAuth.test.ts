@@ -171,6 +171,25 @@ describe("OIDC auth", () => {
     await app.close();
   });
 
+  it("requires exactly one scalar provider-managed role in hosted synthetic staging", async () => {
+    const app = oidcApp({ caseProofSyntheticStagingProfile: "hosted_synthetic" });
+    const scalarRole = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders("operator")
+    });
+    const arrayRole = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: ["viewer", "admin"] })
+    });
+
+    expect(scalarRole.statusCode).toBe(200);
+    expect(scalarRole.json().role).toBe("operator");
+    expect(arrayRole.statusCode).toBe(401);
+    await app.close();
+  });
+
   it("rejects forged browser role and user headers", async () => {
     const app = oidcApp();
     const response = await app.inject({

@@ -1,7 +1,8 @@
 # Dormant Render Blueprint for the CaseProof synthetic-only hosted staging trial stack.
 # Synthetic-only: no PHI, no production, no sending, no uploads, no public sharing, no AI.
 # This file makes no deployment or vendor calls. Deployment requires an explicit protected action.
-# All non-secret API, OIDC, redirect, CORS, and CSP values are pinned to the fixed service-name origins.
+# API, redirect, CORS, and CSP values are pinned to the fixed service-name origins. External OIDC
+# authority, JWKS, and client values remain unconfigured protected inputs until separately reviewed.
 # If Render cannot assign those names, revise and re-review every origin plus the empty target allowlist
 # as one unit before deployment; a partial or mismatched configuration must fail closed.
 # The reviewed web/backend origin pair remains absent from the committed runtime allowlist until then.
@@ -42,11 +43,11 @@ services:
       - key: CORS_ORIGIN
         value: https://caseproof-synthetic-staging-web.onrender.com
       - key: OIDC_ISSUER
-        value: https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc
+        sync: false
       - key: OIDC_AUDIENCE
         value: ccm-caseproof-synthetic-staging-api
       - key: OIDC_JWKS_URL
-        value: https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc/jwks
+        sync: false
       - key: OIDC_USER_ID_CLAIM
         value: sub
       - key: OIDC_EMAIL_CLAIM
@@ -60,11 +61,7 @@ services:
       - key: OIDC_AUTH_DIAGNOSTICS_ENABLED
         value: "false"
       - key: SYNTHETIC_OIDC_IDP_ENABLED
-        value: "true"
-      - key: SYNTHETIC_OIDC_CLIENT_ID
-        value: ccm-caseproof-synthetic-staging-web
-      - key: SYNTHETIC_OIDC_REDIRECT_URI
-        value: https://caseproof-synthetic-staging-web.onrender.com/auth/callback
+        value: "false"
       - key: CASEPROOF_SYNTHETIC_STAGING_PROFILE
         value: hosted_synthetic
       - key: CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED
@@ -186,9 +183,9 @@ services:
       - key: VITE_AUTH_MODE
         value: oidc
       - key: VITE_OIDC_AUTHORITY
-        value: https://caseproof-synthetic-staging-backend.onrender.com/synthetic-oidc
+        sync: false
       - key: VITE_OIDC_CLIENT_ID
-        value: ccm-caseproof-synthetic-staging-web
+        sync: false
       - key: VITE_OIDC_REDIRECT_URI
         value: https://caseproof-synthetic-staging-web.onrender.com/auth/callback
       - key: VITE_OIDC_SCOPE

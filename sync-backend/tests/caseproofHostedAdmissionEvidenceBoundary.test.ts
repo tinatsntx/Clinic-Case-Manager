@@ -21,9 +21,13 @@ describe("CaseProof hosted admission evidence boundary", () => {
       blueprintSha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
       workspacePlan: "unverified",
       ingress: {
+        control: "cidr_allowlist",
+        defaultDeny: true,
+        scope: "database_backend_web",
         rulesSupported: false,
         rulesApplied: false,
-        operatorCidrs: []
+        operatorCidrs: [],
+        capabilityEvidenceSha256: null
       },
       reviewedAt: null
     });
@@ -47,6 +51,15 @@ describe("CaseProof hosted admission evidence boundary", () => {
     const expectedSecrets = [
       "CASEPROOF_HOSTED_BLUEPRINT_SHA256",
       "CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256",
+      "CASEPROOF_HOSTED_INGRESS_CAPABILITY_EVIDENCE_SHA256",
+      "CASEPROOF_HOSTED_OIDC_AUDIENCE",
+      "CASEPROOF_HOSTED_OIDC_CLIENT_ID",
+      "CASEPROOF_HOSTED_OIDC_CONFIGURATION_EVIDENCE_SHA256",
+      "CASEPROOF_HOSTED_OIDC_ISSUER",
+      "CASEPROOF_HOSTED_OIDC_JWKS_URL",
+      "CASEPROOF_HOSTED_OIDC_MFA_REQUIRED_VALUE",
+      "CASEPROOF_HOSTED_OIDC_REDIRECT_URI",
+      "CASEPROOF_HOSTED_OIDC_WEB_AUTHORITY",
       "CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL",
       "CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID",
       "CASEPROOF_HOSTED_PROVIDER_DATABASE_RESOURCE_ID",

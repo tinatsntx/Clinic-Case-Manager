@@ -1,8 +1,8 @@
 # CaseProof Hosted Admission Contract
 
-Updated: 2026-07-14
+Updated: 2026-08-13
 
-Status: executable repository admission gate for a future isolated synthetic-only target. It does not deploy, create, change, inspect, or approve a provider resource.
+Status: executable repository admission gate for a future isolated synthetic-only target. Render is the current hosting adapter; provider-neutral identity admission is defined separately in `caseproof-provider-neutral-oidc-admission.md`. Neither contract deploys, creates, changes, inspects, or approves a provider resource.
 
 ## Purpose
 
@@ -18,17 +18,20 @@ Status: executable repository admission gate for a future isolated synthetic-onl
 - hashes of owner-held provider-configuration and support evidence;
 - a review date no more than 31 days old.
 
-The committed contract remains `dormant`. Provider identity hashes, owner-held evidence hashes, operator CIDRs, owner-role assignments, and review status remain unpopulated. The reviewed-target registry remains empty and all three Blueprint ingress lists remain deny-all.
+`deploy/caseproof-oidc-admission-evidence.json` separately binds the external OIDC issuer, JWKS URL, web authority, client, redirect, exact audience, exact scalar role contract, and exact MFA value through protected SHA-256 evidence. The Blueprint holds those provider-specific values as `sync: false` inputs and keeps `SYNTHETIC_OIDC_IDP_ENABLED=false`; the built-in role selector is never a hosted identity authority.
+
+Both committed contracts remain `dormant`. Provider identity hashes, owner-held evidence hashes, OIDC hashes, ingress-capability evidence, operator CIDRs, owner-role assignments, and review status remain unpopulated. The reviewed-target registry remains empty and all three Blueprint ingress lists remain deny-all.
 
 ## Dormant Gate
 
 Web Sync CI runs:
 
 ```powershell
+node scripts/caseproof-oidc-admission-preflight.mjs --expect-dormant
 node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
 ```
 
-The command requires the exact dormant evidence shape, a matching complete-Blueprint fingerprint, empty target registry, deny-all database/backend/web ingress, explicit database identity and backend binding, exact safe runtime variables, and disabled auto-deploy. It reads committed local files only and emits fixed metadata.
+The commands require the exact dormant evidence shapes, a matching complete-Blueprint fingerprint, empty target registry, deny-all database/backend/web ingress, explicit database identity and backend binding, external OIDC inputs left uncommitted, the hosted synthetic role selector off, exact safe runtime variables, and disabled auto-deploy. They read committed local files only and emit fixed metadata.
 
 ## Reviewed Admission Gate
 
@@ -36,13 +39,14 @@ Before changing the evidence status to `reviewed`:
 
 1. Confirm the provider workspace tier is `scale` or `enterprise` and supports inbound rules for both web and static resources.
 2. Confirm the exact region, resource instance plans, resource identities, origins, database binding, and applied ingress.
-3. SHA-256 hash the complete reviewed Blueprint after normalizing CRLF to LF. Commit the digest as `blueprintSha256` and store the same digest in the protected environment.
-4. SHA-256 hash the exact provider workspace, project, environment, database, backend, and web resource identifiers. Commit only the lowercase hashes.
-5. Keep the raw identifiers in the protected `caseproof-synthetic-staging-admission` GitHub environment secrets. If hosted data-plane acceptance is separately authorized, repeat the exact same protected values in `caseproof-synthetic-staging-acceptance`; its fresh GitHub-hosted admission job may receive them only for preflight, while the dependent self-hosted data-plane job receives only the admitted commit SHA receipt and no raw provider/evidence secrets.
-6. Commit the same sorted canonical public IPv4 CIDRs to the evidence contract and all three Blueprint resources.
-7. Record only the fixed owner-role labels in the repository. Keep names and contact details in owner-held configuration/support artifacts, then commit only the bounded label and SHA-256 digests. Store the same label and digests in the protected environment.
-8. Set `rulesSupported` and `rulesApplied` true only after owner-held provider evidence supports both claims, and set a real current calendar date in `reviewedAt`.
-9. Add exactly one matching target to `deploy/caseproof-runtime-monitor-approved-targets.json`.
+3. Configure one external HTTPS OIDC client with the exact audience, scalar role claim, MFA claim/value, and redirect contract in `caseproof-provider-neutral-oidc-admission.md`. Keep raw values protected; commit only reviewed hashes.
+4. SHA-256 hash the complete reviewed Blueprint after normalizing CRLF to LF. Commit the digest as `blueprintSha256` and store the same digest in the protected environment.
+5. SHA-256 hash the exact provider workspace, project, environment, database, backend, and web resource identifiers. Commit only the lowercase hashes.
+6. Keep the raw identifiers and OIDC facts in the protected `caseproof-synthetic-staging-admission` GitHub environment secrets. If hosted data-plane acceptance is separately authorized, repeat the exact same protected values in `caseproof-synthetic-staging-acceptance`; its fresh GitHub-hosted admission job may receive them only for preflight, while the dependent self-hosted data-plane job receives only the admitted commit SHA receipt and no raw provider/evidence secrets.
+7. Commit the same sorted canonical public IPv4 CIDRs to the evidence contract and all three Blueprint resources.
+8. Record only the fixed owner-role labels in the repository. Keep names and contact details in owner-held configuration/support artifacts, then commit only the bounded label and SHA-256 digests. Store the same label and digests in the protected environment.
+9. Set `rulesSupported` and `rulesApplied` true only after owner-held provider evidence supports both claims. Bind that capability artifact through `capabilityEvidenceSha256`, and set a real current calendar date in `reviewedAt`. This hash is reviewed evidence, not a live provider query or applied-rule proof.
+10. Add exactly one matching target to `deploy/caseproof-runtime-monitor-approved-targets.json`.
 
 The protected manual workflow then runs:
 
@@ -50,7 +54,9 @@ The protected manual workflow then runs:
 node scripts/caseproof-hosted-admission-preflight.mjs --require-admitted
 ```
 
-The manual workflow runs only from `refs/heads/main`, checks out that dispatch SHA without persisted credentials, and opens the protected environment only for that job. The raw provider IDs, Blueprint fingerprint, owner-held evidence label, and evidence digests supplied by protected secrets must match the committed values. Missing, mismatched, short, duplicate, zero, stale, impossible-date, unreviewed, unsupported, ambiguous, structurally expanded, or fingerprint-mismatched evidence fails closed.
+The combined hosted command invokes the provider-neutral OIDC admitted validator. The standalone OIDC command remains available for focused contract review, but the protected workflow uses the combined command so identity, target, Blueprint, ingress, and operations evidence produce one fail-closed decision.
+
+The manual workflow runs only from `refs/heads/main`, checks out that dispatch SHA without persisted credentials, and opens the protected environment only for that job. The raw provider IDs, protected OIDC facts, Blueprint fingerprint, owner-held evidence label, ingress capability binding, and evidence digests supplied by protected secrets must match the committed values. Missing, mismatched, short, duplicate, zero, stale, impossible-date, unreviewed, unsupported, ambiguous, structurally expanded, or fingerprint-mismatched evidence fails closed.
 
 ## Separate Hosted Acceptance Gate
 
@@ -69,7 +75,8 @@ Admitted mode requires:
 - database name, database user, plan, region, ingress, and backend `DATABASE_URL.fromDatabase` reference;
 - backend and web resource names, runtimes, root directories, plans, region where applicable, health/static paths, and `autoDeploy: false` with no overriding `autoDeployTrigger`;
 - an exact allowlist of reviewed backend and web environment keys;
-- OIDC issuer, JWKS, audience, role, MFA, redirect, CORS, and CSP origin agreement;
+- external `sync: false` OIDC issuer, JWKS, browser authority, and client inputs plus exact audience, scalar role, MFA, redirect, CORS, and CSP origin agreement;
+- the built-in synthetic role-selector IdP disabled for hosted synthetic mode;
 - authentication diagnostics off;
 - synthetic migration/seed/account/workspace/summary/review/handoff/lab gates on;
 - production-adjacent imports, sync, export, external exchange, and AI gates off.

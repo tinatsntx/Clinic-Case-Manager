@@ -1,12 +1,14 @@
 # Session Status
 
-## 2026-08-13 Active Implementation
+## 2026-08-13 Provider-Neutral Admission Implementation
 
-Current batch: visible CaseProof Internal Synthetic Test. The prerequisite launch/readiness cleanup is committed locally; the implementation batch adds `/caseproof/internal-test`, one owner/tester action per authoritative state, minimized server-derived participant stage, claim-code log suppression, production-store workspace serialization, and real-Postgres concurrency rehearsal. Full lifecycle verification, one direct-main push, remote SHA, and exact-SHA CI remain required before publication. Preserve untracked `tmp/` artifacts and do not stage them.
+Published baseline: visible CaseProof Internal Synthetic Test at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. The owner/tester journey, real-Postgres concurrency proof, responsive browser checks, rollback/restore, privacy review, reset, and teardown are complete.
 
-This remains internal synthetic usability capability only. The master goal stays active. After publication, continue to dormant provider-neutral OIDC admission and supported restricted-ingress preflight without vendor configuration, paid services, deployment, ingress changes, PHI, production, sending, uploads, public links, real exchange, AI, or external sharing.
+Current batch: dormant provider-neutral OIDC admission and supported restricted-ingress preflight. Hosted synthetic mode rejects the built-in role selector, requires external HTTPS OIDC with one scalar role and exact token-carried MFA, and binds identity plus ingress capability evidence without provider calls. The contracts remain dormant. Preserve untracked `tmp/` artifacts and do not stage them.
 
-Updated: 2026-07-23
+The master goal stays active. Vendor configuration, paid services, deployment, DNS or ingress changes, PHI, production, sending, uploads, public links, real exchange, AI, and external sharing remain closed.
+
+Updated: 2026-08-13
 
 ## Active Goal V2 Mission Capsule
 

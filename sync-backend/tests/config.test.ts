@@ -44,10 +44,16 @@ function hostedSyntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
   return syntheticStagingEnv({
     DATABASE_URL: hostedDatabaseUrl(),
     CORS_ORIGIN: "https://caseproof-synthetic-staging-web.example.invalid",
-    OIDC_ISSUER: "https://caseproof-synthetic-staging-api.example.invalid/synthetic-oidc",
-    OIDC_JWKS_URL: "https://caseproof-synthetic-staging-api.example.invalid/synthetic-oidc/jwks",
-    SYNTHETIC_OIDC_REDIRECT_URI:
-      "https://caseproof-synthetic-staging-web.example.invalid/auth/callback",
+    OIDC_ISSUER: "https://identity.example.invalid/tenant/v2.0",
+    OIDC_JWKS_URL: "https://identity.example.invalid/tenant/discovery/keys",
+    OIDC_USER_ID_CLAIM: "sub",
+    OIDC_EMAIL_CLAIM: "email",
+    OIDC_ROLE_CLAIM: "ccm_role",
+    OIDC_MFA_CLAIM: "amr",
+    OIDC_REQUIRED_MFA_VALUE: "mfa",
+    SYNTHETIC_OIDC_IDP_ENABLED: "false",
+    SYNTHETIC_OIDC_CLIENT_ID: undefined,
+    SYNTHETIC_OIDC_REDIRECT_URI: undefined,
     CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic",
     CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED: "true",
     CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED: "true",
@@ -285,6 +291,7 @@ describe("app config", () => {
 
     expect(config.caseProofSyntheticStagingProfile).toBe("hosted_synthetic");
     expect(config.databaseUrl).toContain("caseproof_synthetic_staging");
+    expect(config.syntheticOidcIdpEnabled).toBe(false);
   });
 
   it("permits the hosted human-trial session window only in approved hosted synthetic staging", () => {
@@ -359,16 +366,22 @@ describe("app config", () => {
 
   it.each([
     ["a non-HTTPS web origin", { CORS_ORIGIN: "http://caseproof-synthetic-staging-web.example.invalid" }],
-    ["matching backend and web hosts", { CORS_ORIGIN: "https://caseproof-synthetic-staging-api.example.invalid" }],
-    ["a production-looking backend host", { OIDC_ISSUER: "https://caseproof-prod-api.example.invalid/synthetic-oidc" }],
+    ["an issuer matching the web origin", { OIDC_ISSUER: "https://caseproof-synthetic-staging-web.example.invalid/tenant/v2.0", OIDC_JWKS_URL: "https://caseproof-synthetic-staging-web.example.invalid/tenant/keys" }],
+    ["a production-looking identity host", { OIDC_ISSUER: "https://identity-prod.example.invalid/tenant/v2.0", OIDC_JWKS_URL: "https://identity-prod.example.invalid/tenant/keys" }],
     ["a known production web host", { CORS_ORIGIN: "https://www.cliniccasemanager.app" }],
     ["a local web host", { CORS_ORIGIN: "https://caseproof-synthetic-staging-web.local" }],
     ["a web host without staging", { CORS_ORIGIN: "https://caseproof-synthetic-web.example.invalid" }],
-    ["an issuer query", { OIDC_ISSUER: "https://caseproof-synthetic-staging-api.example.invalid/synthetic-oidc?next=1" }],
-    ["a redirect mismatch", { SYNTHETIC_OIDC_REDIRECT_URI: "https://caseproof-synthetic-staging-web.example.invalid/other" }]
+    ["an issuer query", { OIDC_ISSUER: "https://identity.example.invalid/tenant/v2.0?next=1" }],
+    ["a synthetic issuer path", { OIDC_ISSUER: "https://identity.example.invalid/synthetic-oidc" }],
+    ["a cross-origin JWKS URL", { OIDC_JWKS_URL: "https://keys.example.invalid/tenant/keys" }],
+    ["the synthetic role selector", { SYNTHETIC_OIDC_IDP_ENABLED: "true" }],
+    ["a stale synthetic client", { SYNTHETIC_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web" }],
+    ["a stale synthetic redirect", { SYNTHETIC_OIDC_REDIRECT_URI: "https://caseproof-synthetic-staging-web.example.invalid/auth/callback" }],
+    ["a non-provider role claim", { OIDC_ROLE_CLAIM: "role" }],
+    ["a missing MFA claim", { OIDC_MFA_CLAIM: "" }]
   ])("rejects hosted synthetic staging with %s", (_label, overrides) => {
     expect(() => loadConfig(hostedSyntheticStagingEnv(overrides))).toThrow(
-      /isolated hosted synthetic staging OIDC and web identity/i
+      /external authenticated OIDC|SYNTHETIC_OIDC_IDP_ENABLED=false|OIDC_MFA_CLAIM/i
     );
   });
 

@@ -5,7 +5,7 @@
   "environmentLabel": "caseproof-synthetic-staging",
   "webOrigin": "https://caseproof-synthetic-staging-web.onrender.com",
   "backendOrigin": "https://caseproof-synthetic-staging-backend.onrender.com",
-  "blueprintSha256": "2c1bf9ec9c7a2f56f6b6dbb42a01fadb33afefd4a5ad577355dd5ea0041cbf12",
+  "blueprintSha256": "0bb1dd7c83b885c00203e17ef2cbc1f4840292ed667c694671301716c815ebb0",
   "workspacePlan": "unverified",
   "region": "oregon",
   "providerIdentity": {
@@ -32,9 +32,13 @@
     }
   },
   "ingress": {
+    "control": "cidr_allowlist",
+    "defaultDeny": true,
+    "scope": "database_backend_web",
     "rulesSupported": false,
     "rulesApplied": false,
-    "operatorCidrs": []
+    "operatorCidrs": [],
+    "capabilityEvidenceSha256": null
   },
   "operations": {
     "monitorOwnerRole": "unassigned",

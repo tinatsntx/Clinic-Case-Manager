@@ -85,6 +85,17 @@ const acceptedTrialInvitation: CaseProofSyntheticTrialInvitation = {
   acceptedAt: "2026-07-13T16:05:00.000Z"
 };
 
+function expectedTesterHandoff(claimCode: string): string {
+  return [
+    "CaseProof Internal Synthetic Test",
+    "Open /caseproof/internal-test on this CaseProof site in a separate browser or device.",
+    "Sign in as a distinct operator test user.",
+    'Choose "Join with code".',
+    `One-time code: ${claimCode}`,
+    "Use synthetic data only. Do not enter patient information."
+  ].join("\n");
+}
+
 const followUpRetestRecord: CaseProofSyntheticTrialFollowUpRetest = {
   workspaceId: activeWorkspace.workspaceId,
   contractVersion: 1,
@@ -573,13 +584,28 @@ describe("CaseProof synthetic trial workbench page", () => {
 
     fireEvent.click(within(trialHome).getByRole("button", { name: "Create tester code" }));
     expect(
-      await within(trialHome).findByRole("button", { name: "Copy tester code" })
+      await within(trialHome).findByRole("button", { name: "Copy tester handoff" })
     ).toBeInTheDocument();
     expect(
       within(within(trialHome).getByLabelText("CaseProof trial primary action")).getAllByRole("button")
     ).toHaveLength(1);
-    fireEvent.click(within(trialHome).getByRole("button", { name: "Copy tester code" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(claimCode));
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Copy tester handoff" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText).toHaveBeenCalledWith(expectedTesterHandoff(claimCode));
+
+    writeText.mockRejectedValueOnce(new Error("clipboard denied"));
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Copy tester handoff again" }));
+    expect(
+      await screen.findByText(
+        'Copy unavailable. Manually share /caseproof/internal-test, a distinct operator test user, "Join with code", the visible one-time code, and synthetic data only.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(trialHome).getByLabelText("CaseProof trial primary action")
+    ).toHaveAttribute("aria-live", "polite");
+    expect(
+      within(trialHome).getByLabelText("CaseProof trial primary action")
+    ).toHaveTextContent("Copy unavailable");
   });
 
   it("creates, continues, and resets one actor-scoped synthetic workspace", async () => {
@@ -889,7 +915,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reference" }));
     const claimManagement = screen.getByLabelText("Internal claim code management");
     expect(await within(claimManagement).findByText(replacementClaimCode)).toBeInTheDocument();
-    expect(within(claimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
+    expect(within(claimManagement).getByRole("button", { name: "Copy tester handoff" })).toBeInTheDocument();
 
     const gettingStarted = screen.getByRole("region", { name: "CaseProof getting started checklist" });
     fireEvent.click(
@@ -898,7 +924,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     await waitFor(() => expect(saveOnboarding).toHaveBeenCalled());
     await waitFor(() => expect(getSnapshot.mock.calls.length).toBeGreaterThan(1));
     await waitFor(() => expect(within(claimManagement).queryByText(replacementClaimCode)).not.toBeInTheDocument());
-    expect(within(claimManagement).queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
+    expect(within(claimManagement).queryByRole("button", { name: "Copy tester handoff" })).not.toBeInTheDocument();
     expect(writeText).not.toHaveBeenCalled();
   });
 
@@ -963,7 +989,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     expect(screen.queryByText(replacementClaimCode)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy tester handoff" })).not.toBeInTheDocument();
   });
 
   it("ignores a stale snapshot response after the signed-in actor changes", async () => {
@@ -1715,11 +1741,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.createCaseProofSyntheticTrialInvitation).toHaveBeenCalledWith(activeWorkspace.workspaceId);
     expect(within(claimManagement).getByText("Pending handoff")).toBeInTheDocument();
     expect(within(claimManagement).getByText("7 days from creation")).toBeInTheDocument();
-    expect(within(claimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
+    expect(within(claimManagement).getByRole("button", { name: "Copy tester handoff" })).toBeInTheDocument();
 
-    fireEvent.click(within(claimManagement).getByRole("button", { name: "Copy claim code" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(claimCode));
-    expect(await within(simulation).findByText("Claim code copied.")).toBeInTheDocument();
+    fireEvent.click(within(claimManagement).getByRole("button", { name: "Copy tester handoff" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expectedTesterHandoff(claimCode)));
+    expect(await within(simulation).findByText("Tester handoff copied.")).toBeInTheDocument();
 
     fireEvent.click(within(claimManagement).getByRole("button", { name: "Revoke pending code" }));
     await waitFor(() =>
@@ -1780,7 +1806,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     await waitFor(() => expect(getInvitation).toHaveBeenCalledTimes(2));
     expect(await within(claimManagement).findByText("Hidden after reload")).toBeInTheDocument();
     expect(within(claimManagement).queryByText(claimCode)).not.toBeInTheDocument();
-    expect(within(claimManagement).queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
+    expect(within(claimManagement).queryByRole("button", { name: "Copy tester handoff" })).not.toBeInTheDocument();
     expect(within(claimManagement).queryByRole("button", { name: "Revoke pending code" })).not.toBeInTheDocument();
     expect(within(claimManagement).getByRole("button", { name: "Replace hidden code" })).toBeInTheDocument();
   });
@@ -1923,7 +1949,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(reloadedClaimManagement).getByText("Pending handoff")).toBeInTheDocument();
     expect(within(reloadedClaimManagement).getByText("Hidden after reload")).toBeInTheDocument();
     expect(within(reloadedClaimManagement).queryByText(claimCode)).not.toBeInTheDocument();
-    expect(within(reloadedClaimManagement).queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
+    expect(within(reloadedClaimManagement).queryByRole("button", { name: "Copy tester handoff" })).not.toBeInTheDocument();
     expect(within(reloadedClaimManagement).queryByRole("button", { name: "Revoke pending code" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Trial" }));
     fireEvent.click(within(reloadedTrialHome).getByRole("button", { name: "Replace hidden code" }));
@@ -1933,7 +1959,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     const replacedClaimManagement = await screen.findByLabelText("Internal claim code management");
     expect(await within(replacedClaimManagement).findByText(replacementClaimCode)).toBeInTheDocument();
     expect(within(replacedClaimManagement).queryByText(claimCode)).not.toBeInTheDocument();
-    expect(within(replacedClaimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
+    expect(within(replacedClaimManagement).getByRole("button", { name: "Copy tester handoff" })).toBeInTheDocument();
     expect(within(replacedClaimManagement).getByRole("button", { name: "Revoke pending code" })).toBeInTheDocument();
     expect(within(replacedClaimManagement).queryByRole("button", { name: "Replace hidden code" })).not.toBeInTheDocument();
     expect(revokeInvitation).not.toHaveBeenCalled();
@@ -2116,7 +2142,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     });
 
     expect(await within(claimManagement).findByText(replacementClaimCode)).toBeInTheDocument();
-    expect(within(claimManagement).getByRole("button", { name: "Copy claim code" })).toBeInTheDocument();
+    expect(within(claimManagement).getByRole("button", { name: "Copy tester handoff" })).toBeInTheDocument();
   });
 
   it("fails closed when atomic replacement returns a mismatched workspace", async () => {
@@ -2208,7 +2234,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(claimManagement).getAllByText("Accepted")).toHaveLength(3);
     expect(within(claimManagement).getByText("Hidden")).toBeInTheDocument();
     expect(within(claimManagement).queryByText(/^CPTRIAL-/)).not.toBeInTheDocument();
-    expect(within(claimManagement).queryByRole("button", { name: "Copy claim code" })).not.toBeInTheDocument();
+    expect(within(claimManagement).queryByRole("button", { name: "Copy tester handoff" })).not.toBeInTheDocument();
     expect(within(claimManagement).queryByRole("button", { name: "Create claim code" })).not.toBeInTheDocument();
     expect(within(claimManagement).queryByRole("button", { name: "Revoke pending code" })).not.toBeInTheDocument();
     expect(within(claimManagement).queryByRole("button", { name: "Replace hidden code" })).not.toBeInTheDocument();

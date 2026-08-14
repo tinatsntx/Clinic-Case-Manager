@@ -1510,9 +1510,16 @@ async function readSyntheticTrialClaimCode(claimHandoff) {
   throw new Error("Manual claim code was not visible in the owner handoff.");
 }
 
-function requireMatchingSyntheticTrialClaimCode(actual, expected, message) {
-  requireSyntheticTrialClaimCode(actual, message);
-  if (actual !== expected) {
+function requireSyntheticTrialHandoff(actual, expectedClaimCode, message) {
+  if (
+    typeof actual !== "string" ||
+    !actual.includes("/caseproof/internal-test") ||
+    !actual.includes("separate browser or device") ||
+    !actual.includes("distinct operator test user") ||
+    !actual.includes('Choose "Join with code".') ||
+    !actual.includes("Use synthetic data only") ||
+    !actual.includes(expectedClaimCode)
+  ) {
     throw new Error(message);
   }
 }
@@ -2889,13 +2896,13 @@ async function runOperatorJourney(page, stage) {
     requireSyntheticTrialClaimCode(originalClaimCode, "Manual claim-code creation did not return one valid code.");
     stage.value = "owner manual claim code visible";
     await (await waitForVisible(
-      trialEntry.getByRole("button", { name: "Copy tester code", exact: true })
+      trialEntry.getByRole("button", { name: "Copy tester handoff", exact: true })
     )).click();
-    stage.value = "owner manual claim code copy proof";
-    requireMatchingSyntheticTrialClaimCode(
+    stage.value = "owner manual tester handoff copy proof";
+    requireSyntheticTrialHandoff(
       await page.evaluate(() => navigator.clipboard.readText()),
       originalClaimCode,
-      "Manual claim code copy did not reach the browser clipboard."
+      "Manual tester handoff did not reach the browser clipboard with the bounded route and join steps."
     );
 
     stage.value = "owner manual claim code packet-switch persistence";
@@ -2904,7 +2911,7 @@ async function runOperatorJourney(page, stage) {
       .getByRole("button", { name: "Open SYN-TRIAL-001", exact: true })
       .click();
     await waitForVisible(
-      trialEntry.getByRole("button", { name: /^Copy tester code(?: again)?$/u })
+      trialEntry.getByRole("button", { name: /^Copy tester handoff(?: again)?$/u })
     );
     await assertNoHorizontalOverflow(page, trialEntry);
 
@@ -2962,7 +2969,7 @@ async function runOperatorJourney(page, stage) {
     stage.value = "owner replacement code visibility";
     assert.notEqual(claimCode, originalClaimCode, "Claim-code replacement returned the revoked code.");
     await waitForVisible(
-      trialEntry.getByRole("button", { name: "Copy tester code", exact: true })
+      trialEntry.getByRole("button", { name: "Copy tester handoff", exact: true })
     );
     stage.value = "owner replacement mutation order";
     assert.deepEqual(

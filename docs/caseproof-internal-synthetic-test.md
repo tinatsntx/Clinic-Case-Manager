@@ -13,7 +13,7 @@ The Internal Synthetic Test lets Tina prepare a bounded CaseProof usability sess
 ## Visible Workflow
 
 1. Open CaseProof and choose **Run Internal Synthetic Test**.
-2. The owner follows exactly one primary action at a time: prepare or resume the workspace, review the fixed tester setup, create and copy the one-time code, wait for or refresh the tester stage, review the bounded Readout, or recover stale state.
+2. The owner follows exactly one primary action at a time: prepare or resume the workspace, review the fixed tester setup, create the one-time code, copy the bounded tester handoff, wait for or refresh the tester stage, review the bounded Readout, or recover stale state. The handoff contains only the internal-test route, separate-browser instruction, distinct operator-test-user instruction, join choice, current one-time code, and synthetic-only warning.
 3. The tester joins from a separate authenticated browser with the manual code and follows **Setup -> Review -> Report-Back -> Readout**.
 4. The owner sees only the minimized stage and bounded fixed-choice result. Participant identity, actor IDs, detailed checkpoint activity, claim codes, and free text are not returned by the owner status API.
 5. The owner resets the workspace after the session. Reset retires access and invalidates the code.
@@ -22,7 +22,7 @@ The server derives `not_prepared`, `ready_for_tester`, `joined`, `setup`, `revie
 
 ## Privacy And Concurrency Contract
 
-- Raw codes are memory-only and disappear on reload, identity change, reset, or replacement. Only a hash is stored.
+- Raw codes are memory-only and disappear on reload, identity change, reset, or replacement. Only a hash is stored. The bounded tester handoff reaches the browser clipboard only after an owner gesture and is never persisted, automatically delivered by the app, or converted into a public link.
 - Pino redacts direct and nested `claimCode` request/response shapes. Browser debug output never prints raw errors, URLs, tokens, or codes.
 - Production-store Postgres rehearsal covers concurrent claims, claim versus reset, and replacement versus claim. Each race must end in one valid terminal state with no dangling active membership, reusable code, or progress residue.
 - Browser proof uses owner and participant contexts at desktop, 390px, and 320px without retained screenshots, traces, videos, HAR files, or code-bearing logs.

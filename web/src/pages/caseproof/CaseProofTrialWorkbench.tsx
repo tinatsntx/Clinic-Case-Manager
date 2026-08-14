@@ -259,7 +259,7 @@ type CaseProofPrimaryTrialEntry = {
     | "prepare_owner_review"
     | "mark_owner_reviewed"
     | "create_claim_code"
-    | "copy_claim_code"
+    | "copy_tester_handoff"
     | "refresh_owner_handoff"
     | "open_owner_readout"
     | "prepare_follow_up_retest"
@@ -4339,7 +4339,7 @@ export function CaseProofPage({
               status: currentCreatedInvitationClaimCode ? "Code ready to copy" : "Pending claim code",
               tone: "good",
               detail: currentCreatedInvitationClaimCode
-                ? "A one-time manual claim code is ready. Copy it now; reloading preserves only the pending status."
+                ? "A one-time manual claim code is ready. Copy the tester handoff now; reloading preserves only the pending status."
                 : "A one-time manual claim code is pending for this workspace. The raw code is not recovered on reload."
             }
           : acceptedTrialInvitation
@@ -6932,7 +6932,7 @@ export function CaseProofPage({
         scopeKey: ownerInvitationScopeKey
       });
       setTrialInvitationFeedback(
-        "One-time internal claim code created. Copy it now; a reload keeps only the pending status."
+        "One-time internal claim code created. Copy the tester handoff now; a reload keeps only the pending status."
       );
     } catch {
       if (!isCurrentOwnerInvitationOperation(operationClient, operationActorKey, expectedWorkspaceId, operationGeneration)) {
@@ -7090,10 +7090,7 @@ export function CaseProofPage({
       }
     }
   };
-  const copyInternalClaimCode = async () => {
-    if (!currentCreatedInvitationClaimCode) {
-      return;
-    }
+  const copyInternalClaimText = async (value: string, successMessage: string) => {
     let timeoutId: number | undefined;
     setClaimCodeCopyFeedback("Copy requested. Waiting for browser clipboard access.");
     try {
@@ -7101,19 +7098,37 @@ export function CaseProofPage({
         throw new Error("clipboard unavailable");
       }
       await Promise.race([
-        navigator.clipboard.writeText(currentCreatedInvitationClaimCode.claimCode),
+        navigator.clipboard.writeText(value),
         new Promise<never>((_, reject) => {
           timeoutId = window.setTimeout(() => reject(new Error("clipboard timed out")), 2_000);
         })
       ]);
-      setClaimCodeCopyFeedback("Claim code copied.");
+      setClaimCodeCopyFeedback(successMessage);
     } catch {
-      setClaimCodeCopyFeedback("Copy unavailable. Select and copy the claim code manually.");
+      setClaimCodeCopyFeedback(
+        'Copy unavailable. Manually share /caseproof/internal-test, a distinct operator test user, "Join with code", the visible one-time code, and synthetic data only.'
+      );
     } finally {
       if (timeoutId !== undefined) {
         window.clearTimeout(timeoutId);
       }
     }
+  };
+  const copyInternalTesterHandoff = async () => {
+    if (!currentCreatedInvitationClaimCode) {
+      return;
+    }
+    await copyInternalClaimText(
+      [
+        "CaseProof Internal Synthetic Test",
+        "Open /caseproof/internal-test on this CaseProof site in a separate browser or device.",
+        "Sign in as a distinct operator test user.",
+        'Choose "Join with code".',
+        `One-time code: ${currentCreatedInvitationClaimCode.claimCode}`,
+        "Use synthetic data only. Do not enter patient information."
+      ].join("\n"),
+      "Tester handoff copied."
+    );
   };
   const toggleObservationFrictionCategory = (
     category: CaseProofSyntheticTrialObservationFrictionCategory
@@ -8727,18 +8742,25 @@ export function CaseProofPage({
           currentCreatedInvitationClaimCode !== null
         ) {
           return {
-            action: "copy_claim_code",
+            action: "copy_tester_handoff",
             eyebrowLabel: "Internal Synthetic Test",
-            title: "Tester code ready",
+            title: "Tester handoff ready",
             detail:
-              "Copy the one-time code and give it directly to the tester for entry in a separate browser or device.",
+              claimCodeCopyFeedback?.startsWith("Copy unavailable.")
+                ? claimCodeCopyFeedback
+                : "Copy the route, separate-user steps, synthetic-only boundary, and one-time code for the tester.",
             progressLabel:
-              claimCodeCopyFeedback === "Claim code copied."
-                ? "Code copied"
+              claimCodeCopyFeedback === "Tester handoff copied."
+                ? "Handoff copied"
+                : claimCodeCopyFeedback?.startsWith("Copy unavailable.")
+                  ? "Copy unavailable"
                 : claimCodeCopyFeedback
                   ? "Copy attempted"
                   : "Code visible once",
-            actionLabel: claimCodeCopyFeedback ? "Copy tester code again" : "Copy tester code",
+            actionLabel:
+              claimCodeCopyFeedback === "Tester handoff copied."
+                ? "Copy tester handoff again"
+                : "Copy tester handoff",
             contextLabel: "Tester stage",
             contextValue: "Ready for tester",
             boundaryLabel:
@@ -9156,8 +9178,8 @@ export function CaseProofPage({
       case "create_claim_code":
         void createInternalClaimCode();
         return;
-      case "copy_claim_code":
-        void copyInternalClaimCode();
+      case "copy_tester_handoff":
+        void copyInternalTesterHandoff();
         return;
       case "refresh_owner_handoff":
         refreshOwnerHandoff();
@@ -11152,9 +11174,9 @@ export function CaseProofPage({
                         <button
                           type="button"
                           className="caseproof-icon-button"
-                          aria-label="Copy claim code"
-                          title="Copy claim code"
-                          onClick={() => void copyInternalClaimCode()}
+                          aria-label="Copy tester handoff"
+                          title="Copy tester handoff"
+                          onClick={() => void copyInternalTesterHandoff()}
                         >
                           <Copy size={16} />
                         </button>

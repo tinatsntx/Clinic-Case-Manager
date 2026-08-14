@@ -368,7 +368,7 @@ export interface CaseProofPacketReadinessItem {
     | "scan_or_impression_expected"
     | "document_expected"
     | "human_confirmation";
-  status: "present" | "missing" | "not_applicable";
+  status: "present" | "missing" | "unverified" | "not_applicable";
   blocking: boolean;
 }
 
@@ -377,12 +377,13 @@ export interface CaseProofPacketReadiness {
   caseId: string;
   templateKey: CaseProofPacketReadinessTemplateKey | null;
   templateLabel: string;
-  status: "complete" | "incomplete" | "unsupported";
+  status: "complete" | "incomplete" | "needs_confirmation" | "unsupported";
   ready: boolean;
   counts: {
     required: number;
     present: number;
     missing: number;
+    unverified: number;
     recommendedMissing: number;
   };
   items: CaseProofPacketReadinessItem[];

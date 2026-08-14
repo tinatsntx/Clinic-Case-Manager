@@ -1,5 +1,5 @@
 import type { CDLCaseRecord } from "../types";
-import { hasCDLCaseRequirementEvidence } from "./cdlCasePacketAdapter";
+import { canVerifyCDLCaseRequirement, hasCDLCaseRequirementEvidence } from "./cdlCasePacketAdapter";
 import {
   getRequirementTemplate,
   type CaseProofTemplateKey,
@@ -8,8 +8,21 @@ import {
   type RequirementImportance
 } from "./caseRequirementTemplates";
 
-export type CaseProofPacketReadinessStatus = "complete" | "incomplete" | "unsupported";
-export type CaseProofPacketReadinessItemStatus = "present" | "missing" | "not_applicable";
+export type CaseProofPacketReadinessStatus =
+  | "complete"
+  | "incomplete"
+  | "needs_confirmation"
+  | "unsupported";
+/**
+ * `unverified` means Clinic Case Manager stores no field for this requirement,
+ * so the case can neither confirm nor deny it. It is deliberately distinct from
+ * `missing`, which means a tracked field is empty and can be fixed in the app.
+ */
+export type CaseProofPacketReadinessItemStatus =
+  | "present"
+  | "missing"
+  | "unverified"
+  | "not_applicable";
 
 export interface CaseProofPacketReadinessItem {
   key: string;
@@ -31,6 +44,7 @@ export interface CaseProofPacketReadinessResponse {
     required: number;
     present: number;
     missing: number;
+    unverified: number;
     recommendedMissing: number;
   };
   items: CaseProofPacketReadinessItem[];
@@ -54,6 +68,7 @@ export function evaluateCasePacketReadiness(
         required: 0,
         present: 0,
         missing: 0,
+        unverified: 0,
         recommendedMissing: 0
       },
       items: []
@@ -66,6 +81,9 @@ export function evaluateCasePacketReadiness(
   );
   const requiredItems = items.filter((item) => item.importance === "required");
   const missing = requiredItems.filter((item) => item.status === "missing").length;
+  const unverified = requiredItems.filter((item) => item.status === "unverified").length;
+  // Only a tracked-but-empty field blocks: an unverifiable requirement is a gap
+  // in what this app stores, not evidence that the clinic failed to capture it.
   const ready = missing === 0;
 
   return {
@@ -73,12 +91,13 @@ export function evaluateCasePacketReadiness(
     caseId: record.id,
     templateKey,
     templateLabel: template.label,
-    status: ready ? "complete" : "incomplete",
+    status: missing > 0 ? "incomplete" : unverified > 0 ? "needs_confirmation" : "complete",
     ready,
     counts: {
       required: requiredItems.length,
       present: requiredItems.filter((item) => item.status === "present").length,
       missing,
+      unverified,
       recommendedMissing: items.filter(
         (item) => item.importance === "recommended" && item.status === "missing"
       ).length
@@ -117,9 +136,11 @@ function evaluateRequirement(
   const status: CaseProofPacketReadinessItemStatus =
     definition.importance === "conditional"
       ? "not_applicable"
-      : hasCDLCaseRequirementEvidence(record, definition.key)
-        ? "present"
-        : "missing";
+      : !canVerifyCDLCaseRequirement(definition.key)
+        ? "unverified"
+        : hasCDLCaseRequirementEvidence(record, definition.key)
+          ? "present"
+          : "missing";
 
   return {
     key: definition.key,

@@ -145,6 +145,36 @@ function buildRequirementSummary(record: CDLCaseRecord): CasePacketRequirement[]
 }
 
 /**
+ * Requirement keys the CDL case contract can actually answer. Any key absent
+ * from this map has no backing field in Clinic Case Manager, so the record can
+ * neither confirm nor deny it. Callers must not report those keys as "missing":
+ * see `canVerifyCDLCaseRequirement`.
+ */
+const CDL_CASE_REQUIREMENT_EVIDENCE: Record<string, (record: CDLCaseRecord) => boolean> = {
+  patient_display_key: (record) => textOrNull(record.patientIdentifier) !== null,
+  provider: (record) => textOrNull(record.providerName) !== null,
+  doctor_case_id: (record) => textOrNull(record.doctorCaseId) !== null,
+  material_or_product: (record) => textOrNull(record.product) !== null,
+  requested_return_date: (record) => textOrNull(record.requestedReturnDate) !== null,
+  tooth: (record) => textOrNull(record.tooth) !== null,
+  tooth_number: (record) => textOrNull(record.tooth) !== null,
+  implant_site: (record) => textOrNull(record.tooth) !== null,
+  case_type_or_product: (record) =>
+    textOrNull(record.caseType) !== null || textOrNull(record.product) !== null,
+  shade: (record) => textOrNull(record.shade) !== null,
+  shade_when_restorative: (record) => textOrNull(record.shade) !== null
+};
+
+/**
+ * Reports whether Clinic Case Manager stores a field that can decide this
+ * requirement. Photos, scans, impressions, bite records, and human
+ * confirmations are not stored, so they are unverifiable rather than missing.
+ */
+export function canVerifyCDLCaseRequirement(requirementKey: string): boolean {
+  return Object.prototype.hasOwnProperty.call(CDL_CASE_REQUIREMENT_EVIDENCE, requirementKey);
+}
+
+/**
  * Returns status-only evidence for requirement keys represented by the CDL case
  * contract. It intentionally does not infer photos, files, impressions, or human
  * confirmations from descriptive text.
@@ -153,29 +183,7 @@ export function hasCDLCaseRequirementEvidence(
   record: CDLCaseRecord,
   requirementKey: string
 ): boolean {
-  switch (requirementKey) {
-    case "patient_display_key":
-      return textOrNull(record.patientIdentifier) !== null;
-    case "provider":
-      return textOrNull(record.providerName) !== null;
-    case "doctor_case_id":
-      return textOrNull(record.doctorCaseId) !== null;
-    case "material_or_product":
-      return textOrNull(record.product) !== null;
-    case "requested_return_date":
-      return textOrNull(record.requestedReturnDate) !== null;
-    case "tooth":
-    case "tooth_number":
-    case "implant_site":
-      return textOrNull(record.tooth) !== null;
-    case "case_type_or_product":
-      return textOrNull(record.caseType) !== null || textOrNull(record.product) !== null;
-    case "shade":
-    case "shade_when_restorative":
-      return textOrNull(record.shade) !== null;
-    default:
-      return false;
-  }
+  return CDL_CASE_REQUIREMENT_EVIDENCE[requirementKey]?.(record) ?? false;
 }
 
 function packetStatus(

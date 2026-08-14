@@ -133,8 +133,8 @@ describe("CaseProof packet readiness route", () => {
       caseId,
       templateKey: "single_crown",
       templateLabel: "Single Crown",
-      status: "incomplete",
-      ready: false
+      status: "needs_confirmation",
+      ready: true
     });
     expect(await store.listAuditEvents()).toEqual([]);
     await app.close();

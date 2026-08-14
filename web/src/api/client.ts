@@ -397,12 +397,14 @@ function parseCaseProofPacketReadiness(value: unknown): CaseProofPacketReadiness
     typeof source.caseId !== "string" ||
     !validTemplateKey ||
     typeof source.templateLabel !== "string" ||
-    !["complete", "incomplete", "unsupported"].includes(String(source.status)) ||
+    !["complete", "incomplete", "needs_confirmation", "unsupported"].includes(
+      String(source.status)
+    ) ||
     typeof source.ready !== "boolean" ||
     typeof counts !== "object" ||
     counts === null ||
     Array.isArray(counts) ||
-    !["required", "present", "missing", "recommendedMissing"].every(
+    !["required", "present", "missing", "unverified", "recommendedMissing"].every(
       (key) => Number.isInteger((counts as Record<string, unknown>)[key])
     ) ||
     !Array.isArray(items)
@@ -427,7 +429,7 @@ function parseCaseProofPacketReadiness(value: unknown): CaseProofPacketReadiness
         "document_expected",
         "human_confirmation"
       ].includes(String((item as Record<string, unknown>).evidenceKind)) ||
-      !["present", "missing", "not_applicable"].includes(
+      !["present", "missing", "unverified", "not_applicable"].includes(
         String((item as Record<string, unknown>).status)
       ) ||
       typeof (item as Record<string, unknown>).blocking !== "boolean"

@@ -71,21 +71,11 @@ export function CaseProofModulePage({
       (view === "trial" || (view === "home" && !readinessAvailable))
     ) {
       onNavigate(readinessAvailable ? "home" : "reference", { replace: true });
-      return;
     }
-    if (backendConnected && runtimePosture && view === "home" && showTrial && !readinessAvailable) {
-      onNavigate("trial", { replace: true });
-    }
-  }, [
-    backendConnected,
-    clinicAudience,
-    onNavigate,
-    readinessAvailable,
-    runtimePosture,
-    showTrial,
-    trialAccess,
-    view
-  ]);
+    // CaseProof never opens the sample trial on its own. The demo sandbox is a
+    // deliberate choice from Home, so clinic staff are not dropped into
+    // workspace-lifecycle language they have no reason to see.
+  }, [clinicAudience, onNavigate, readinessAvailable, trialAccess, view]);
 
   // The compact explanation is useful even when runtime capabilities are
   // offline or disabled, and must stay available at its deep link.
@@ -147,7 +137,7 @@ export function CaseProofModulePage({
     return <CaseProofReferencePage onNavigate={onNavigate} showTrial={false} />;
   }
 
-  if (view === "trial" || (showTrial && !readinessAvailable)) {
+  if (view === "trial") {
     if (!trialAvailable) {
       return (
         <CaseProofStateCard

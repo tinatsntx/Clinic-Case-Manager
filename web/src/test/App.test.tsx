@@ -1355,7 +1355,7 @@ describe("Clinic Case Manager web app", () => {
       templateLabel: "Single Crown",
       status: "complete",
       ready: true,
-      counts: { required: 1, present: 1, missing: 0, recommendedMissing: 0 },
+      counts: { required: 1, present: 1, missing: 0, unverified: 0, recommendedMissing: 0 },
       items: [
         {
           key: "shade",
@@ -1784,6 +1784,11 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(
       within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "CaseProof" })
     );
+    // CaseProof opens on its clinic-facing home; the sample trial is a
+    // deliberate second step rather than an automatic redirect.
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "CaseProof view" })).getByRole("button", { name: "Trial" })
+    );
 
     await waitFor(() => expect(listAccountScopes).toHaveBeenCalledTimes(1));
     await waitFor(() =>
@@ -1871,6 +1876,9 @@ describe("Clinic Case Manager web app", () => {
         name: "CaseProof"
       })
     );
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "CaseProof view" })).getByRole("button", { name: "Trial" })
+    );
     const workbench = await screen.findByRole(
       "region",
       { name: "CaseProof synthetic trial workbench" },
@@ -1953,11 +1961,17 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={api} initialSession={adminSession} />);
     await screen.findByRole("heading", { name: "Dashboard" });
     const primaryNavigation = screen.getByRole("navigation", { name: "Primary" });
+    const openTrialView = async () =>
+      userEvent.click(
+        within(screen.getByRole("group", { name: "CaseProof view" })).getByRole("button", { name: "Trial" })
+      );
     await userEvent.click(within(primaryNavigation).getByRole("button", { name: "CaseProof" }));
+    await openTrialView();
     await waitFor(() => expect(getCaseProofSyntheticTrialLabRoute).toHaveBeenCalledTimes(1));
     await userEvent.click(within(primaryNavigation).getByRole("button", { name: "Settings" }));
     await waitFor(() => expect(getCaseProofSyntheticTrialLabRoute).toHaveBeenCalledTimes(2));
     await userEvent.click(within(primaryNavigation).getByRole("button", { name: "CaseProof" }));
+    await openTrialView();
     await waitFor(() => expect(getCaseProofSyntheticTrialLabRoute).toHaveBeenCalledTimes(3));
 
     await act(async () => {

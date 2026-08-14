@@ -61,7 +61,7 @@ const readiness: CaseProofPacketReadiness = {
   templateLabel: "Single Crown",
   status: "incomplete",
   ready: false,
-  counts: { required: 10, present: 9, missing: 1, recommendedMissing: 2 },
+  counts: { required: 10, present: 9, missing: 1, unverified: 1, recommendedMissing: 0 },
   items: [
     {
       key: "shade",
@@ -76,37 +76,67 @@ const readiness: CaseProofPacketReadiness = {
       label: "Preparation photo",
       importance: "recommended",
       evidenceKind: "photo_expected",
-      status: "missing",
+      status: "unverified",
       blocking: false
     }
   ]
 };
 
+function renderCasePanel(packetReadiness: CaseProofPacketReadiness) {
+  render(
+    <AuthProvider
+      authMode="token"
+      initialSession={{ userId: "operator", role: "operator", authMode: "dev", backendVerified: true }}
+    >
+      <CaseDetailPage
+        item={item}
+        cases={[item]}
+        turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
+        currentOverdue={resolveCurrentOverdueCases([item], null, defaultCdlTurnaroundRuleSettings())}
+        auditEvents={[]}
+        packetReadiness={packetReadiness}
+        onEdit={vi.fn()}
+        onArchive={vi.fn()}
+        onReceive={vi.fn()}
+      />
+    </AuthProvider>
+  );
+  return screen.getByRole("region", { name: "CaseProof packet readiness" });
+}
+
 describe("CaseProof packet-readiness case panel", () => {
   it("names missing items and offers a printable cover sheet", () => {
-    render(
-      <AuthProvider
-        authMode="token"
-        initialSession={{ userId: "operator", role: "operator", authMode: "dev", backendVerified: true }}
-      >
-        <CaseDetailPage
-          item={item}
-          cases={[item]}
-          turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
-          currentOverdue={resolveCurrentOverdueCases([item], null, defaultCdlTurnaroundRuleSettings())}
-          auditEvents={[]}
-          packetReadiness={readiness}
-          onEdit={vi.fn()}
-          onArchive={vi.fn()}
-          onReceive={vi.fn()}
-        />
-      </AuthProvider>
-    );
+    const panel = renderCasePanel(readiness);
 
-    const panel = screen.getByRole("region", { name: "CaseProof packet readiness" });
     expect(within(panel).getByText("1 required item missing")).toBeInTheDocument();
     expect(within(panel).getByText("Shade")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Print cover sheet" })).toBeInTheDocument();
     expect(within(panel).getByText(/does not send, approve, upload, or release/iu)).toBeInTheDocument();
+  });
+
+  it("labels untracked evidence as not tracked rather than missing", () => {
+    const panel = renderCasePanel(readiness);
+
+    // "Missing" must stay reserved for a tracked field the clinic can fill in.
+    expect(within(panel).getByText("Missing")).toBeInTheDocument();
+    expect(within(panel).getByText("Not tracked")).toBeInTheDocument();
+    expect(within(panel).getByText(/not stored in Clinic Case Manager/iu)).toBeInTheDocument();
+  });
+
+  it("does not accuse the clinic when only untracked evidence remains", () => {
+    const panel = renderCasePanel({
+      ...readiness,
+      status: "needs_confirmation",
+      ready: true,
+      counts: { required: 10, present: 10, missing: 0, unverified: 2, recommendedMissing: 0 },
+      items: readiness.items.map((entry) => ({ ...entry, status: "unverified", blocking: false }))
+    });
+
+    expect(within(panel).getByText("2 items to confirm outside the app")).toBeInTheDocument();
+    expect(within(panel).getByText("Confirm items")).toBeInTheDocument();
+    expect(within(panel).queryByText(/required item[s]? missing/iu)).not.toBeInTheDocument();
+    // Editing the case cannot supply evidence the app does not store.
+    expect(within(panel).queryByRole("button", { name: "Edit case" })).not.toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Print cover sheet" })).toBeInTheDocument();
   });
 });

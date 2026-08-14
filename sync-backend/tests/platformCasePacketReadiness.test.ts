@@ -40,34 +40,37 @@ function cdlCase(overrides: Partial<CDLCaseRecord> = {}): CDLCaseRecord {
 }
 
 describe("CaseProof packet readiness evaluator", () => {
-  it("evaluates a single crown with required, recommended, and conditional metadata", () => {
+  it("evaluates a single crown without reporting untracked evidence as missing", () => {
     const result = evaluateCasePacketReadiness(cdlCase());
 
     expect(result).toMatchObject({
       contractVersion: 1,
       templateKey: "single_crown",
       templateLabel: "Single Crown",
-      status: "incomplete",
-      ready: false,
+      status: "needs_confirmation",
+      ready: true,
       counts: {
         required: 11,
         present: 8,
-        missing: 3,
-        recommendedMissing: 2
+        missing: 0,
+        unverified: 3,
+        recommendedMissing: 0
       }
     });
     expect(result.items.find((item) => item.key === "patient_display_key")).toMatchObject({
       status: "present",
       blocking: false
     });
+    // Clinic Case Manager stores no scan, bite, or photo evidence, so it cannot
+    // claim these are absent from the case.
     expect(result.items.find((item) => item.key === "scan_or_impression")).toMatchObject({
       evidenceKind: "scan_or_impression_expected",
-      status: "missing",
-      blocking: true
+      status: "unverified",
+      blocking: false
     });
     expect(result.items.find((item) => item.key === "prep_photo")).toMatchObject({
       importance: "recommended",
-      status: "missing",
+      status: "unverified",
       blocking: false
     });
     expect(result.items.find((item) => item.key === "stump_shade")).toMatchObject({
@@ -77,7 +80,21 @@ describe("CaseProof packet readiness evaluator", () => {
     });
   });
 
-  it("evaluates a bridge without treating an unstructured tooth value as bridge-unit evidence", () => {
+  it("blocks only on a tracked field that is genuinely empty", () => {
+    const result = evaluateCasePacketReadiness(cdlCase({ shade: null }));
+
+    expect(result).toMatchObject({
+      status: "incomplete",
+      ready: false,
+      counts: { required: 11, present: 7, missing: 1, unverified: 3 }
+    });
+    expect(result.items.find((item) => item.key === "shade")).toMatchObject({
+      status: "missing",
+      blocking: true
+    });
+  });
+
+  it("treats bridge geometry with no backing field as unverified rather than missing", () => {
     const result = evaluateCasePacketReadiness(
       cdlCase({ caseType: "Three-unit Bridge", product: "Zirconia Bridge" })
     );
@@ -85,17 +102,20 @@ describe("CaseProof packet readiness evaluator", () => {
     expect(result).toMatchObject({
       templateKey: "bridge",
       templateLabel: "Bridge",
+      status: "needs_confirmation",
+      ready: true,
       counts: {
         required: 13,
         present: 7,
-        missing: 6,
-        recommendedMissing: 2
+        missing: 0,
+        unverified: 6,
+        recommendedMissing: 0
       }
     });
     for (const key of ["bridge_units", "abutment_teeth", "pontic_teeth"]) {
       expect(result.items.find((item) => item.key === key)).toMatchObject({
-        status: "missing",
-        blocking: true
+        status: "unverified",
+        blocking: false
       });
     }
   });
@@ -108,11 +128,14 @@ describe("CaseProof packet readiness evaluator", () => {
     expect(result).toMatchObject({
       templateKey: "implant_crown",
       templateLabel: "Implant Crown",
+      status: "needs_confirmation",
+      ready: true,
       counts: {
         required: 16,
         present: 8,
-        missing: 8,
-        recommendedMissing: 3
+        missing: 0,
+        unverified: 8,
+        recommendedMissing: 0
       }
     });
     expect(result.items.find((item) => item.key === "implant_site")).toMatchObject({
@@ -120,11 +143,11 @@ describe("CaseProof packet readiness evaluator", () => {
       blocking: false
     });
     expect(result.items.find((item) => item.key === "implant_system")).toMatchObject({
-      status: "missing",
-      blocking: true
+      status: "unverified",
+      blocking: false
     });
     expect(result.items.find((item) => item.key === "implant_tissue_photo")).toMatchObject({
-      status: "missing",
+      status: "unverified",
       blocking: false
     });
   });
@@ -141,6 +164,7 @@ describe("CaseProof packet readiness evaluator", () => {
         required: 0,
         present: 0,
         missing: 0,
+        unverified: 0,
         recommendedMissing: 0
       },
       items: []

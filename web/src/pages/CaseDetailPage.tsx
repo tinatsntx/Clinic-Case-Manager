@@ -182,13 +182,37 @@ function PacketReadinessPanel({
   readiness: CaseProofPacketReadiness;
   onEdit: () => void;
 }) {
+  const unverifiedCount = readiness.counts.unverified;
   const headline =
     readiness.status === "complete"
       ? "Packet complete"
       : readiness.status === "unsupported"
         ? "Choose a supported restoration type"
-        : `${readiness.counts.missing} required ${readiness.counts.missing === 1 ? "item" : "items"} missing`;
-  const tone = readiness.status === "complete" ? "good" : readiness.status === "unsupported" ? "neutral" : "warn";
+        : readiness.status === "needs_confirmation"
+          ? `${unverifiedCount} ${unverifiedCount === 1 ? "item" : "items"} to confirm outside the app`
+          : `${readiness.counts.missing} required ${readiness.counts.missing === 1 ? "item" : "items"} missing`;
+  const tone =
+    readiness.status === "complete"
+      ? "good"
+      : readiness.status === "incomplete"
+        ? "warn"
+        : "neutral";
+  const pillLabel =
+    readiness.status === "complete"
+      ? "Complete"
+      : readiness.status === "unsupported"
+        ? "Needs template"
+        : readiness.status === "needs_confirmation"
+          ? "Confirm items"
+          : "Incomplete";
+  const summaryDetail =
+    readiness.status === "complete"
+      ? "All required items recorded in Clinic Case Manager are ready for staff review."
+      : readiness.status === "unsupported"
+        ? "Update the case type to Single Crown, Bridge, or Implant Crown to use the checklist."
+        : readiness.status === "needs_confirmation"
+          ? "Everything this app tracks is filled in. Confirm the items below with your usual process before handoff."
+          : "Review the missing items before using the clinic's normal lab handoff.";
 
   return (
     <section
@@ -198,22 +222,16 @@ function PacketReadinessPanel({
     >
       <div className="section-heading detail-heading">
         <h2><CheckCircle2 size={18} /> Packet Readiness</h2>
-        <StatusPill tone={tone}>{readiness.status === "complete" ? "Complete" : readiness.status === "unsupported" ? "Needs template" : "Incomplete"}</StatusPill>
+        <StatusPill tone={tone}>{pillLabel}</StatusPill>
       </div>
       <div className="caseproof-readiness-summary">
         <div>
           <span>{readiness.templateLabel}</span>
           <strong>{headline}</strong>
-          <p>
-            {readiness.status === "complete"
-              ? "All required items recorded in Clinic Case Manager are ready for staff review."
-              : readiness.status === "unsupported"
-                ? "Update the case type to Single Crown, Bridge, or Implant Crown to use the checklist."
-                : "Review the missing items before using the clinic's normal lab handoff."}
-          </p>
+          <p>{summaryDetail}</p>
         </div>
         <div className="caseproof-readiness-actions">
-          {readiness.status !== "complete" ? <button type="button" onClick={onEdit}><Edit3 size={17} /> Edit case</button> : null}
+          {readiness.status === "incomplete" || readiness.status === "unsupported" ? <button type="button" onClick={onEdit}><Edit3 size={17} /> Edit case</button> : null}
           <button type="button" onClick={() => window.print()}><Printer size={17} /> Print cover sheet</button>
         </div>
       </div>
@@ -230,12 +248,24 @@ function PacketReadinessPanel({
                 <strong>{item.label}</strong>
                 <small>{item.importance === "required" ? "Required" : item.importance === "recommended" ? "Recommended" : "When applicable"}</small>
               </span>
-              <StatusPill tone={item.status === "present" ? "good" : item.status === "not_applicable" ? "neutral" : item.blocking ? "warn" : "neutral"}>
-                {item.status === "present" ? "Present" : item.status === "not_applicable" ? "Not needed" : "Missing"}
+              <StatusPill tone={item.status === "present" ? "good" : item.blocking ? "warn" : "neutral"}>
+                {item.status === "present"
+                  ? "Present"
+                  : item.status === "not_applicable"
+                    ? "Not needed"
+                    : item.status === "unverified"
+                      ? "Not tracked"
+                      : "Missing"}
               </StatusPill>
             </div>
           ))}
         </div>
+      ) : null}
+      {unverifiedCount > 0 ? (
+        <small className="caseproof-readiness-untracked">
+          "Not tracked" items are not stored in Clinic Case Manager, so it cannot check them.
+          Confirm them the way the clinic does today.
+        </small>
       ) : null}
       <small className="caseproof-readiness-boundary">
         Checklist metadata only. This does not send, approve, upload, or release the case.

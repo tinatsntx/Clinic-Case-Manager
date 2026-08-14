@@ -4,9 +4,13 @@ import { describe, expect, it } from "vitest";
 
 const workflowPath = resolve(process.cwd(), "..", ".github", "workflows", "web-sync-ci.yml");
 
+function readWorkflow(): string {
+  return readFileSync(workflowPath, "utf8").replace(/\r\n/gu, "\n");
+}
+
 describe("web sync CI synthetic staging log privacy gate", () => {
   it("installs and runs the synthetic browser rehearsal before destructive rollback", () => {
-    const workflow = readFileSync(workflowPath, "utf8");
+    const workflow = readWorkflow();
     const start = workflow.indexOf("Start isolated CaseProof synthetic staging");
     const initialApiSmoke = workflow.indexOf("Smoke persisted CaseProof trial with OIDC and MFA");
     const initialLogs = workflow.indexOf("Capture initial synthetic staging logs");
@@ -56,7 +60,7 @@ describe("web sync CI synthetic staging log privacy gate", () => {
   });
 
   it("fails closed on Docker collection errors and incomplete stage logs", () => {
-    const workflow = readFileSync(workflowPath, "utf8");
+    const workflow = readWorkflow();
 
     expect(workflow).toContain(
       'docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml logs --no-color > "$RUNNER_TEMP/caseproof-synthetic-staging-activity.log"'

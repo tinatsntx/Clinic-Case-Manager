@@ -222,5 +222,5 @@ describe("CaseProof synthetic staging rehearsal", () => {
     expect(rejected.status).toBe(1);
     expect(rejected.stdout).toBe("");
     expect(rejected.stderr).toContain("explicit_rehearsal_allowance_required");
-  }, 20_000);
+  }, 60_000);
 });

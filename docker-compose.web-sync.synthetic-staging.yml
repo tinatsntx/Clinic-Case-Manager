@@ -65,7 +65,10 @@ services:
       OPERATIONAL_ASSET_SYNC_ENABLED: "false"
       CASEPROOF_LAB_DIRECTORY_ENABLED: "true"
       CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false"
-      CASEPROOF_PACKET_READINESS_ENABLED: "false"
+      # Read-only checklist over the seeded synthetic cases. It creates no
+      # egress, so the local demo shows the real clinic surface next to the
+      # sample trial. Hosted and production targets keep this false.
+      CASEPROOF_PACKET_READINESS_ENABLED: "true"
       AI_EXTRACT_ENABLED: "false"
       LOG_LEVEL: warn
     ports:

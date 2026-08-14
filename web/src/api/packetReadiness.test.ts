@@ -25,7 +25,7 @@ const readiness = {
   templateLabel: "Single Crown",
   status: "incomplete",
   ready: false,
-  counts: { required: 10, present: 8, missing: 2, recommendedMissing: 1 },
+  counts: { required: 10, present: 8, missing: 2, unverified: 0, recommendedMissing: 1 },
   items: [
     {
       key: "shade",
@@ -53,6 +53,23 @@ describe("ApiClient packet readiness", () => {
     await expect(client().getCaseProofPacketReadiness?.(readiness.caseId)).resolves.toEqual(readiness);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       `http://test.local/v1/caseproof/cases/${readiness.caseId}/readiness`
+    );
+  });
+
+  it("accepts an unverified checklist without dropping the whole section", async () => {
+    // A rejected response silently hides packet readiness, so the parser must
+    // accept every status the backend can emit.
+    const needsConfirmation = {
+      ...readiness,
+      status: "needs_confirmation",
+      ready: true,
+      counts: { required: 10, present: 8, missing: 0, unverified: 2, recommendedMissing: 0 },
+      items: [{ ...readiness.items[0], status: "unverified", blocking: false }]
+    };
+    fetchMock.mockResolvedValue(response(200, needsConfirmation));
+
+    await expect(client().getCaseProofPacketReadiness?.(readiness.caseId)).resolves.toEqual(
+      needsConfirmation
     );
   });
 

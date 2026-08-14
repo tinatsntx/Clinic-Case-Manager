@@ -287,6 +287,24 @@ const caseProofTrialStageLabels = Object.freeze([
   "Readout"
 ] as const);
 
+const caseProofParticipantStageIndexes: Readonly<
+  Record<CaseProofSyntheticTrialParticipantReportBack["stage"], number>
+> = Object.freeze({
+  not_prepared: 0,
+  ready_for_tester: 0,
+  joined: 1,
+  setup: 1,
+  review: 2,
+  report_back: 3,
+  readout: 4
+});
+
+export function getCaseProofParticipantStageIndex(
+  stage: CaseProofSyntheticTrialParticipantReportBack["stage"] | null
+): number | null {
+  return stage === null ? null : caseProofParticipantStageIndexes[stage];
+}
+
 type CaseProofTrialCaseSummaryRuntimeState =
   | {
       status: "unavailable" | "loading" | "no_workspace" | "error";
@@ -9040,16 +9058,7 @@ export function CaseProofPage({
         verifiedTrialWorkspaceSnapshot.reportBack.trialReadoutClarity
       ].some((choice) => choice === "needs_follow_up")
     : (persistedReportBackReadout?.needsFollowUpCount ?? 0) > 0;
-  const ownerParticipantStageIndex = ownerParticipantStage && ownerParticipantStage !== "not_prepared"
-    ? {
-        ready_for_tester: 0,
-        joined: 1,
-        setup: 1,
-        review: 2,
-        report_back: 3,
-        readout: 4
-      }[ownerParticipantStage]
-    : null;
+  const ownerParticipantStageIndex = getCaseProofParticipantStageIndex(ownerParticipantStage);
   const trialHomeCurrentStageIndex =
     ownerParticipantStageIndex !== null
       ? ownerParticipantStageIndex
@@ -9058,6 +9067,11 @@ export function CaseProofPage({
     trialHomeOwnerInvitationUnverified ||
     currentTrialWorkspaceRuntime.status !== "ready"
       ? 0
+      : canManageOwnerTrialWorkspace &&
+          (primaryTrialEntry.action === "prepare_owner_review" ||
+            primaryTrialEntry.action === "mark_owner_reviewed" ||
+            primaryTrialEntry.action === "create_claim_code")
+        ? 0
       : !trialHomeOnboardingComplete
         ? 1
         : !trialHomeReviewComplete

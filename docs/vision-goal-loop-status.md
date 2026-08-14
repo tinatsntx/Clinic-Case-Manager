@@ -18,7 +18,7 @@ This remains facilitated internal synthetic usability capability only, not indep
 - **Goal status:** active; this milestone never completes the CaseProof/CCM master goal.
 
 Generated: 2026-08-13
-Updated: 2026-08-13
+Updated: 2026-08-14
 
 This is the live scoreboard for `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, and the legacy CCM parity backlog. Update it after every pushed slice before choosing the next unmet goal.
 
@@ -28,7 +28,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 
 ## Owner-Directed Backlog (take before other goals)
 
-- 2026-07-29 Fair doctor production counting in the executive report: status `open`. Owner directive with full implementation spec in `CHATGPT_CODEX_HANDOFF.md` section "2026-07-29 OWNER DIRECTIVE (priority)". Per-doctor distinct-patient counts, rework/remake breakout, and duplicate-case dedupe in `ExecutiveReportPDFService` + `OperationalReportingService` via new `DoctorProductionStatsService`. Prove with GitHub Actions `iOS Tests`; synthetic data only.
+- 2026-07-29 Fair doctor production counting in the executive report: status `complete`. Commits `e3245edd`, `4a87a330`, and final hardening `95ed6066` implement shared duplicate-case dedupe, distinct valid patient-ID counts with explicit ID gaps, and remake/rework breakout in `DoctorProductionStatsService`, `ExecutiveReportPDFService`, and `OperationalReportingService`. Exact-SHA `iOS Tests` run `30827579407` and `Build iOS IPA (unsigned)` run `30828063292` passed on `95ed6066`; synthetic fixtures only. The final audited contract deliberately reports `CDL Pts` as verified distinct patient IDs, exposes unreadable identifiers as `ID Gaps`, and keeps lab item counts separate rather than inventing or blending people counts. The directive remains in `CHATGPT_CODEX_HANDOFF.md` as historical specification, not open work.
 
 ## Active Goal V2 Mission Capsule
 

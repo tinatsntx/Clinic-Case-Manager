@@ -8,6 +8,7 @@ import {
 } from "../domain/caseProofSyntheticTrialEvaluationRunStore";
 import { CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_STORAGE_KEY } from "../domain/caseProofSyntheticTrialWorkspaceDraftStore";
 import { CaseProofPage } from "../pages/CaseProofPage";
+import { getCaseProofParticipantStageIndex } from "../pages/caseproof/CaseProofTrialWorkbench";
 import type {
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
@@ -487,6 +488,22 @@ afterEach(() => {
 });
 
 describe("CaseProof synthetic trial workbench page", () => {
+  it.each([
+    ["not_prepared", 0],
+    ["ready_for_tester", 0],
+    ["joined", 1],
+    ["setup", 1],
+    ["review", 2],
+    ["report_back", 3],
+    ["readout", 4]
+  ] as const)("maps authoritative participant stage %s to trial step %i", (stage, expectedIndex) => {
+    expect(getCaseProofParticipantStageIndex(stage)).toBe(expectedIndex);
+  });
+
+  it("does not invent a participant stage when the owner projection is unavailable", () => {
+    expect(getCaseProofParticipantStageIndex(null)).toBeNull();
+  });
+
   it("guides an owner through one primary Internal Synthetic Test preparation action at a time", async () => {
     const claimCode = `CPTRIAL-${"I".repeat(24)}`;
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -526,6 +543,13 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(
       await within(trialHome).findByRole("heading", { name: "Review the tester setup" })
     ).toBeInTheDocument();
+    const trialProgress = within(trialHome).getByRole("list", { name: "CaseProof trial progress" });
+    expect(within(trialProgress).getByText("Invite / Join").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step"
+    );
+    expect(within(trialProgress).getByText("Invite / Join").closest("li")).toHaveTextContent("Current");
+    expect(within(trialProgress).getByText("Setup").closest("li")).toHaveTextContent("Upcoming");
     expect(
       within(within(trialHome).getByLabelText("CaseProof trial primary action")).getAllByRole("button")
     ).toHaveLength(1);

@@ -10,6 +10,7 @@ const safeEnv = {
   CASEPROOF_SYNTHETIC_STAGING_LABEL: "ccm-caseproof-synthetic-staging"
 };
 const syntheticViewerAccessToken = "synthetic-viewer-access-token-long-enough";
+const subprocessTestTimeoutMs = process.platform === "win32" ? 15_000 : 5_000;
 
 async function loadMigration(): Promise<MigrationModule> {
   return import("../../scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs") as Promise<MigrationModule>;
@@ -257,7 +258,7 @@ function healthyBaseFetch(input: URL | RequestInfo, init: RequestInit = {}) {
     const invalidAuthorization = ["Bearer", ["invalid", "caseproof", "monitor", "token"].join("-")].join(" ");
     const status = authorization === invalidAuthorization ? 401 : 200;
     return Promise.resolve(
-      new Response(JSON.stringify({ authMode: "oidc", role: "viewer" }), {
+      new Response(JSON.stringify({ id: "synthetic-viewer-actor", authMode: "oidc", role: "viewer" }), {
         status,
         headers: { "Content-Type": "application/json" }
       })
@@ -499,7 +500,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       ],
       failure: "synthetic_migration_unexpected_failure"
     });
-  });
+  }, subprocessTestTimeoutMs);
 
   it("proves exact deterministic KILL reasons through the real monitor and a healthy final run", async () => {
     const { formatControlledPilotRehearsalResult, runControlledPilotRehearsal } =

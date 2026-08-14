@@ -379,8 +379,14 @@ async function signIn(
   backendOrigin,
   role,
   identityRole,
-  expectedHostedTrialWindowExpiresAt
+  expectedHostedTrialWindowExpiresAt,
+  authenticatePage
 ) {
+  if (authenticatePage) {
+    const actorId = await authenticatePage(page, role, identityRole);
+    await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+    return actorId;
+  }
   await page.goto(webOrigin, { waitUntil: "domcontentloaded" });
   await (await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }))).click();
   const roleLink = await waitForVisible(
@@ -401,6 +407,34 @@ async function signIn(
   );
   await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
   await assertSyntheticSessionWindow(page, expectedHostedTrialWindowExpiresAt);
+  return undefined;
+}
+
+export function assertHostedTrialActorSeparation(
+  ownerActorId,
+  refreshedOwnerActorId,
+  participantActorId
+) {
+  assert.ok(typeof ownerActorId === "string" && ownerActorId.length > 0, "hosted_owner_actor_missing");
+  assert.equal(refreshedOwnerActorId, ownerActorId, "hosted_owner_actor_changed_after_refresh");
+  assert.ok(
+    typeof participantActorId === "string" && participantActorId.length > 0,
+    "hosted_participant_actor_missing"
+  );
+  assert.notEqual(participantActorId, ownerActorId, "hosted_participant_must_be_distinct");
+}
+
+export async function prepareParticipantHandoffWithActorGuard({
+  requireDistinctAuthenticatedActors,
+  ownerActorId,
+  refreshedOwnerActorId,
+  participantActorId,
+  prepare
+}) {
+  if (requireDistinctAuthenticatedActors) {
+    assertHostedTrialActorSeparation(ownerActorId, refreshedOwnerActorId, participantActorId);
+  }
+  return prepare();
 }
 
 async function assertSyntheticSessionWindow(page, expectedHostedTrialWindowExpiresAt) {
@@ -445,19 +479,21 @@ async function refreshOwnerSession(
   page,
   webOrigin,
   backendOrigin,
-  expectedHostedTrialWindowExpiresAt
+  expectedHostedTrialWindowExpiresAt,
+  authenticatePage
 ) {
   await (await waitForVisible(
     page.getByRole("button", { name: "Sign out", exact: true })
   )).click();
   await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }));
-  await signIn(
+  return signIn(
     page,
     webOrigin,
     backendOrigin,
     "operator",
     undefined,
-    expectedHostedTrialWindowExpiresAt
+    expectedHostedTrialWindowExpiresAt,
+    authenticatePage
   );
 }
 
@@ -678,6 +714,8 @@ export async function runObserverAssistedHumanTrialBrowser(
     options.requireObservedTrialAttestation ?? false;
   const collectObserverAttestation =
     options.collectObservedTrialAttestation ?? collectObservedTrialAttestation;
+  const authenticatePage = options.authenticatePage;
+  const requireDistinctAuthenticatedActors = options.requireDistinctAuthenticatedActors ?? false;
 
   const stage = { value: "owner_browser_launch" };
   let ownerBrowser;
@@ -709,13 +747,14 @@ export async function runObserverAssistedHumanTrialBrowser(
     ownerPage.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
 
     stage.value = "owner_sign_in";
-    await signIn(
+    const ownerActorId = await signIn(
       ownerPage,
       plan.webOrigin,
       plan.backendOrigin,
       "operator",
       undefined,
-      plan.hostedTrialWindowExpiresAt
+      plan.hostedTrialWindowExpiresAt,
+      authenticatePage
     );
     if (plan.mode === "--cleanup-owner-workspace") {
       stage.value = "fallback_owner_cleanup";
@@ -738,11 +777,12 @@ export async function runObserverAssistedHumanTrialBrowser(
       assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
 
       stage.value = "owner_session_refresh";
-      await refreshOwnerSession(
+      const refreshedOwnerActorId = await refreshOwnerSession(
         ownerPage,
         plan.webOrigin,
         plan.backendOrigin,
-        plan.hostedTrialWindowExpiresAt
+        plan.hostedTrialWindowExpiresAt,
+        authenticatePage
       );
       assert.equal(ownerGuard.blockedRequests, 0, "owner_external_request_blocked");
       assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
@@ -766,13 +806,14 @@ export async function runObserverAssistedHumanTrialBrowser(
       participantPage.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
 
       stage.value = "participant_sign_in";
-      await signIn(
+      const participantActorId = await signIn(
         participantPage,
         plan.webOrigin,
         plan.backendOrigin,
         "operator",
         "viewer",
-        plan.hostedTrialWindowExpiresAt
+        plan.hostedTrialWindowExpiresAt,
+        authenticatePage
       );
       stage.value = "participant_handoff_preparation";
       if (plan.mode === "--run") {
@@ -781,7 +822,13 @@ export async function runObserverAssistedHumanTrialBrowser(
           PARTICIPANT_JOURNEY_MUTATION_PATTERNS
         );
       }
-      await prepareParticipantHandoff(participantPage, claimCode);
+      await prepareParticipantHandoffWithActorGuard({
+        requireDistinctAuthenticatedActors,
+        ownerActorId,
+        refreshedOwnerActorId,
+        participantActorId,
+        prepare: () => prepareParticipantHandoff(participantPage, claimCode)
+      });
       if (plan.mode === "--run") {
         participantGuard.replaceMutationPolicy(
           PARTICIPANT_JOURNEY_MUTATIONS,

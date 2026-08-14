@@ -30,14 +30,41 @@ function hostedEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_SYNTHETIC_STAGING_LABEL: environmentLabel,
     SMOKE_WEB_URL: webOrigin,
     SMOKE_BACKEND_URL: backendOrigin,
-    SMOKE_OIDC_ISSUER: `${backendOrigin}/synthetic-oidc`,
-    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
-    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH:
+      "/home/runner/.caseproof-hosted-credentials/oidc-token-bundle-test.json",
     ...overrides
   };
 }
 
 describe("CaseProof hosted synthetic target contract", () => {
+  it("fails closed on hosted actor-role or owner-participant ambiguity", async () => {
+    const { assertHostedOidcActorSet } = await loadSmoke();
+    const actor = (id: string, role: string) => ({
+      response: { status: 200 },
+      json: { id, role, authMode: "oidc" }
+    });
+    const valid = {
+      viewer: actor("owner-1", "viewer"),
+      owner: actor("owner-1", "operator"),
+      participant: actor("participant-1", "operator"),
+      admin: actor("admin-1", "admin")
+    };
+
+    expect(() => assertHostedOidcActorSet(valid)).not.toThrow();
+    expect(() => assertHostedOidcActorSet({
+      ...valid,
+      participant: actor("owner-1", "operator")
+    })).toThrow("Participant and owner tokens resolved to the same backend-verified actor.");
+    expect(() => assertHostedOidcActorSet({
+      ...valid,
+      viewer: actor("other-owner", "viewer")
+    })).toThrow("Viewer and owner-operator tokens did not resolve to the same backend-verified actor.");
+    expect(() => assertHostedOidcActorSet({
+      ...valid,
+      admin: actor("", "admin")
+    })).toThrow("Backend-verified OIDC actor identity was unavailable.");
+  });
+
   it("builds the full API rehearsal plan only for one explicitly approved HTTPS pair", async () => {
     const { buildSyntheticStagingSmokePlan } = await loadSmoke();
     const accepted = buildSyntheticStagingSmokePlan(hostedEnv(), approvedTargets());
@@ -54,12 +81,12 @@ describe("CaseProof hosted synthetic target contract", () => {
       ok: true,
       mode: "hosted_synthetic",
       label: environmentLabel,
-      clientId: "ccm-caseproof-synthetic-staging-web",
-      audience: "ccm-caseproof-synthetic-staging-api"
+      clientId: "",
+      audience: ""
     });
     expect(accepted.webUrl?.origin).toBe(webOrigin);
     expect(accepted.backendUrl?.origin).toBe(backendOrigin);
-    expect(accepted.issuer?.toString()).toBe(`${backendOrigin}/synthetic-oidc`);
+    expect(accepted.issuer).toBeUndefined();
     expect(unapproved.ok).toBe(false);
     expect(unapproved.failures).toContainEqual({
       name: "CASEPROOF_SYNTHETIC_STAGING_APPROVED_TARGETS"
@@ -78,7 +105,7 @@ describe("CaseProof hosted synthetic target contract", () => {
     ["production label", { SMOKE_BACKEND_URL: "https://caseproof-synthetic-staging-prod.example.invalid" }],
     ["known production domain", { SMOKE_WEB_URL: "https://synthetic-staging.cliniccasemanager.app" }],
     ["missing staging label", { SMOKE_WEB_URL: "https://caseproof-synthetic-web.example.invalid" }],
-    ["OIDC mismatch", { SMOKE_OIDC_ISSUER: `${webOrigin}/synthetic-oidc` }]
+    ["retired hosted issuer", { SMOKE_OIDC_ISSUER: `${webOrigin}/synthetic-oidc` }]
   ])("fails closed for %s without rendering target values", async (_label, overrides) => {
     const { buildSyntheticStagingSmokePlan } = await loadSmoke();
     const plan = buildSyntheticStagingSmokePlan(hostedEnv(overrides), approvedTargets());

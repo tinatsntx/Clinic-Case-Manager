@@ -32,6 +32,10 @@ The preflights are local, read-only checks with fixed sanitized output. They do 
 
 PHI, real identifiers, production enablement, deployment, sending, uploads or storage expansion, public links, real lab exchange, real-case AI, clinical behavior, VA or external data sharing, paid services, vendor configuration, and ingress changes remain closed.
 
+## Acceptance Handoff
+
+Hosted acceptance uses the separate `caseproof-hosted-external-oidc-handoff.md` contract. It receives no raw issuer, JWKS, client, audience, or MFA configuration. One protected short-lived bearer bundle is materialized outside the checkout, only its path enters the caged mission, and `/v1/me` supplies the authoritative actor and scalar role. This is post-login session evidence only; it does not prove the provider's interactive login.
+
 ## Admission Sequence
 
 1. Keep both evidence files dormant in ordinary CI.

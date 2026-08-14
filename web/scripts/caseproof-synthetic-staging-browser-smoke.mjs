@@ -6,6 +6,7 @@ import {
   buildPinnedChromiumHostResolverRules,
   loadApprovedCaseProofTargets
 } from "../../scripts/caseproof-hosted-synthetic-target.mjs";
+import { loadHostedOidcTokenBundle } from "../../scripts/caseproof-hosted-oidc-token-bundle.mjs";
 import {
   SYNTHETIC_STAGING_BACKEND_URL,
   SYNTHETIC_STAGING_WEB_URL,
@@ -90,6 +91,20 @@ export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
     SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION
   ])
 });
+export const HOSTED_UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
+  ...UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT,
+  evidenceMode: "scripted_browser_proxy_post_login_handoff",
+  mutationCounts: Object.freeze(
+    Object.fromEntries(
+      Object.entries(UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.mutationCounts)
+        .filter(([signature]) => signature !== "POST /synthetic-oidc/token")
+    )
+  ),
+  mutationSequence: Object.freeze(
+    UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.mutationSequence
+      .filter((signature) => signature !== "POST /synthetic-oidc/token")
+  )
+});
 const SYNTHETIC_TRIAL_EVALUATION_STORAGE_KEY_PREFIX =
   "clinic-case-manager-caseproof-synthetic-trial-evaluation-run-v1";
 const SYNTHETIC_TRIAL_FOLLOW_UP_RECOVERY_STORAGE_KEY =
@@ -173,7 +188,6 @@ const PROHIBITED_EVIDENCE_SECRET_MARKERS = Object.freeze([
 ]);
 const SAFE_BROWSER_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const ALLOWED_BROWSER_MUTATIONS = new Set([
-  "POST /synthetic-oidc/token",
   "POST /v1/caseproof/synthetic-trial-workspace",
   "DELETE /v1/caseproof/synthetic-trial-workspace",
   "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress",
@@ -190,10 +204,20 @@ const ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/handoff-rehearsals\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 let activeWebOrigin = SYNTHETIC_STAGING_WEB_URL;
 let activeBackendOrigin = SYNTHETIC_STAGING_BACKEND_URL;
+let activeMode = "exact_local";
+let activeHostedTokenBundle;
 
-function useBrowserSmokeTarget(plan) {
+function useBrowserSmokeTarget(plan, hostedTokenBundle) {
   activeWebOrigin = plan.webUrl.origin;
   activeBackendOrigin = plan.backendUrl.origin;
+  activeMode = plan.mode;
+  activeHostedTokenBundle = hostedTokenBundle;
+}
+
+function activeEvaluatorEvidenceContract() {
+  return activeMode === "hosted_synthetic"
+    ? HOSTED_UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT
+    : UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT;
 }
 
 function isAllowedBrowserUrl(value) {
@@ -212,6 +236,7 @@ function isAllowedBrowserMutation(request) {
   if (url.origin !== activeBackendOrigin) return false;
   const signature = `${request.method()} ${url.pathname}`;
   return (
+    (activeMode === "exact_local" && signature === "POST /synthetic-oidc/token") ||
     ALLOWED_BROWSER_MUTATIONS.has(signature) ||
     ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature) ||
     ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
@@ -302,7 +327,7 @@ function assertMinimizedSyntheticTrialEvaluationReceipt(
 
 export function validateUnfamiliarEvaluatorEvidence(evidence) {
   const failures = [];
-  const expected = UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT;
+  const expected = activeEvaluatorEvidenceContract();
   if (!hasExactKeys(evidence, [
     "completedStages",
     "contractVersion",
@@ -341,6 +366,7 @@ export function validateUnfamiliarEvaluatorEvidence(evidence) {
 }
 
 export function buildUnfamiliarEvaluatorEvidence(observed) {
+  const contract = activeEvaluatorEvidenceContract();
   const mutationSequence = Array.isArray(observed?.mutationSequence)
     ? [...observed.mutationSequence]
     : [];
@@ -352,14 +378,14 @@ export function buildUnfamiliarEvaluatorEvidence(observed) {
     ? [...observed.guidanceCheckpoints]
     : [];
   return Object.freeze({
-    contractVersion: UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.contractVersion,
-    evidenceMode: UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.evidenceMode,
+    contractVersion: contract.contractVersion,
+    evidenceMode: contract.evidenceMode,
     independentHumanCompletion: false,
     evaluatorProfile: observed?.evaluatorProfile,
     entryPrerequisite: observed?.entryPrerequisite,
     guidanceSource: hasExactList(
       guidanceCheckpoints,
-      UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT.guidanceCheckpoints
+      contract.guidanceCheckpoints
     )
       ? "visible_in_app_only"
       : "unverified",
@@ -780,7 +806,73 @@ async function recordAllSyntheticManualHandoffRehearsals(
   return mutationRequests;
 }
 
+export async function installHostedOidcBrowserSession(
+  page,
+  { bundle, webOrigin, backendOrigin, role, identityRole }
+) {
+  assert.equal(bundle?.ok, true, "Hosted OIDC token handoff was unavailable.");
+  const tokenKey = role === "viewer"
+    ? "viewer"
+    : identityRole === "viewer"
+      ? "participantOperator"
+      : "ownerOperator";
+  const accessToken = bundle.tokens[tokenKey];
+  await page.goto(webOrigin, { waitUntil: "domcontentloaded" });
+  await page.evaluate(
+    ({ token, expectedRole, expiresAt }) => {
+      window.sessionStorage.clear();
+      window.sessionStorage.setItem(
+        "clinic-case-manager-web-oidc-session",
+        JSON.stringify({
+          userId: "unverified-hosted-oidc",
+          role: expectedRole,
+          authMode: "oidc",
+          accessToken: token,
+          expiresAt,
+          backendVerified: false
+        })
+      );
+    },
+      {
+        token: accessToken,
+        expectedRole: role,
+        expiresAt: Math.floor(bundle.expiresAtMs / 1000)
+      }
+    );
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForVisible(page.getByRole("button", { name: "CaseProof", exact: true }));
+  const verifiedSession = await page.evaluate(() => {
+    try {
+      return JSON.parse(
+        window.sessionStorage.getItem("clinic-case-manager-web-oidc-session") ?? "null"
+      );
+    } catch {
+      return null;
+    }
+  });
+  assert.equal(verifiedSession?.backendVerified, true, "Hosted OIDC actor was not verified by /v1/me.");
+  assert.equal(verifiedSession?.authMode, "oidc", "Hosted actor was not backend-verified OIDC.");
+  assert.equal(verifiedSession?.role, role, "Hosted actor role did not match the required scalar role.");
+  assert.ok(
+    typeof verifiedSession?.userId === "string" &&
+      verifiedSession.userId.length > 0 &&
+      verifiedSession.userId !== "unverified-hosted-oidc",
+    "Hosted OIDC actor identity was unavailable."
+  );
+  return verifiedSession.userId;
+}
+
 async function signIn(page, role, identityRole) {
+  if (activeMode === "hosted_synthetic") {
+    await installHostedOidcBrowserSession(page, {
+      bundle: activeHostedTokenBundle,
+      webOrigin: activeWebOrigin,
+      backendOrigin: activeBackendOrigin,
+      role,
+      identityRole
+    });
+    return;
+  }
   await page.goto(activeWebOrigin, { waitUntil: "domcontentloaded" });
   await (await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }))).click();
   const roleLink = await waitForVisible(page.getByRole("link", { name: `Sign in as ${role}`, exact: true }));
@@ -3841,7 +3933,13 @@ export async function runCaseProofBrowserSmoke(
   if (!plan.ok) {
     return browserResult(false, [], plan.failures.map((failure) => failure.name));
   }
-  useBrowserSmokeTarget(plan);
+  const hostedTokenBundle = plan.mode === "hosted_synthetic"
+    ? (options.hostedTokenBundle ?? loadHostedOidcTokenBundle(inputEnv))
+    : undefined;
+  if (plan.mode === "hosted_synthetic" && !hostedTokenBundle.ok) {
+    return browserResult(false, [], hostedTokenBundle.failures);
+  }
+  useBrowserSmokeTarget(plan, hostedTokenBundle);
 
   let browser;
   const stage = { value: "browser launch" };

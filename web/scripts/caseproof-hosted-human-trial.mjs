@@ -8,16 +8,24 @@ import {
   buildPinnedChromiumHostResolverRules,
   loadApprovedCaseProofTargets
 } from "../../scripts/caseproof-hosted-synthetic-target.mjs";
-import { buildCaseProofBrowserSmokePlan } from "./caseproof-synthetic-staging-browser-smoke.mjs";
+import { loadHostedOidcTokenBundle } from "../../scripts/caseproof-hosted-oidc-token-bundle.mjs";
 import {
+  buildCaseProofBrowserSmokePlan,
+  installHostedOidcBrowserSession
+} from "./caseproof-synthetic-staging-browser-smoke.mjs";
+import {
+  assertHostedTrialActorSeparation,
   buildObservedTrialAttestationHtml,
   collectObservedTrialAttestation,
+  prepareParticipantHandoffWithActorGuard,
   runObserverAssistedHumanTrialBrowser
 } from "./caseproof-local-human-trial.mjs";
 
 export {
+  assertHostedTrialActorSeparation,
   buildObservedTrialAttestationHtml,
-  collectObservedTrialAttestation
+  collectObservedTrialAttestation,
+  prepareParticipantHandoffWithActorGuard
 };
 
 const currentFile = fileURLToPath(import.meta.url);
@@ -176,6 +184,16 @@ export async function runHostedHumanTrialBrowser(
     return safeResult(false, "blocked", [], plan.failures.map((failure) => failure.name));
   }
 
+  const hostedTokenBundle = options.hostedTokenBundle ?? loadHostedOidcTokenBundle(inputEnv);
+  const windowExpiresAtMs = Date.parse(plan.hostedTrialWindowExpiresAt);
+  if (
+    !hostedTokenBundle.ok ||
+    !Number.isFinite(windowExpiresAtMs) ||
+    hostedTokenBundle.expiresAtMs < windowExpiresAtMs
+  ) {
+    return safeResult(false, "blocked", [], ["HOSTED_HUMAN_TRIAL_OIDC_HANDOFF_WINDOW"]);
+  }
+
   try {
     const resolverRules = await buildPinnedChromiumHostResolverRules(
       plan.hostedTargetPlan,
@@ -195,7 +213,16 @@ export async function runHostedHumanTrialBrowser(
       participantLaunchOptions: { headless: plan.headless, args: browserArgs },
       preserveCompletedWorkspace: true,
       deferOwnerCleanup: true,
-      requireObservedTrialAttestation: true
+      requireObservedTrialAttestation: true,
+      requireDistinctAuthenticatedActors: true,
+      authenticatePage: (page, role, identityRole) =>
+        installHostedOidcBrowserSession(page, {
+          bundle: hostedTokenBundle,
+          webOrigin: plan.webOrigin,
+          backendOrigin: plan.backendOrigin,
+          role,
+          identityRole
+        })
     });
   } catch {
     return safeResult(false, "blocked", [], ["HOSTED_HUMAN_TRIAL_DNS_PINNING"]);

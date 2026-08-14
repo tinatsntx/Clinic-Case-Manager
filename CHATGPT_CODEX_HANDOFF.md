@@ -3,11 +3,11 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## 2026-08-13 CURRENT MISSION: Provider-Neutral Hosted Admission
+## 2026-08-13 CURRENT MISSION: External OIDC Hosted Acceptance
 
 The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. Preserve it as controlled internal synthetic usability capability, never outside-lab or independent-human evidence.
 
-Implement and publish `docs/web-sync/caseproof-provider-neutral-oidc-admission.md`. Hosted synthetic mode must disable the built-in role-selector IdP, require external HTTPS OIDC with one exact scalar role and exact token-carried MFA, and bind raw provider facts through protected inputs plus repository hashes. Extend admitted ingress evidence with a protected capability binding while stating clearly that it is not live provider proof. Keep both evidence contracts dormant and make no provider call, vendor configuration, paid-service action, deployment, DNS change, or ingress change. PHI, production, sends, uploads, public links, real exchange, AI, and external sharing remain closed.
+Provider-neutral admission is published at commit `5fdc354f`; exact-SHA CI run `31765896923` passed. The current locally verified candidate implements `docs/web-sync/caseproof-hosted-external-oidc-handoff.md`: hosted monitor/API/browser rehearsals consume only a randomized runner-job temp token-bundle path, validate each JWT expiry, verify actors and exact scalar roles through `/v1/me`, enforce owner continuity and a distinct participant before handoff, perform no hosted `/synthetic-oidc` bootstrap, and remove credentials unconditionally. Exact-local PKCE is preserved. Browser proof is post-login session handoff, never interactive-provider-login or independent-human proof. Local proof passes full backend/web/docs suites and builds, both audits and Compose validations, controlled-pilot gates, real-Postgres lifecycle/concurrency, responsive browser rehearsal, rollback/restore, reset, privacy-log review, and teardown. Exact-SHA CI remains the publication gate. Keep the target registry empty, ingress deny-all, runtime flags off, and make no provider call, vendor configuration, paid-service action, deployment, DNS change, or ingress change. PHI, production, sends, uploads, public links, real exchange, AI, and external sharing remain closed.
 
 ## 2026-07-29 OWNER DIRECTIVE (priority): Fair Doctor Production Counting In The Executive Report
 

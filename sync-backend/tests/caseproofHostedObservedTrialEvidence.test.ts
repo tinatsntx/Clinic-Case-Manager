@@ -28,9 +28,8 @@ function admittedEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_SYNTHETIC_STAGING_LABEL: environmentLabel,
     SMOKE_WEB_URL: webOrigin,
     SMOKE_BACKEND_URL: backendOrigin,
-    SMOKE_OIDC_ISSUER: `${backendOrigin}/synthetic-oidc`,
-    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
-    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH:
+      "/home/runner/.caseproof-hosted-credentials/oidc-token-bundle-test.json",
     GITHUB_ACTIONS: "true",
     GITHUB_EVENT_NAME: "workflow_dispatch",
     GITHUB_JOB: "hosted-acceptance",

@@ -4,7 +4,7 @@
 
 The visible **Run Internal Synthetic Test** workflow is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe` and may be used to prepare this session from CaseProof without terminal use. That preparation, browser automation, or a Tina-assisted rehearsal is still not evidence that an unfamiliar human completed the trial. Human observations begin only when the participant actually controls the separate authenticated browser, and the owner must keep any resulting notes de-identified and factual.
 
-The dormant provider-neutral hosted OIDC admission contract does not change this protocol. It does not configure a provider, create a participant, admit a hosted target, apply ingress, or prove an authenticated human session. Until those separate gates are factually completed, this protocol remains local, synthetic-only, and owner-controlled.
+The published provider-neutral hosted OIDC admission and current external-token handoff contract do not change this protocol. A post-login browser session does not prove the provider's interactive login, real-world participant identity, independent completion, provider configuration, hosted target admission, or applied ingress. Until those separate gates are factually completed, this protocol remains local, synthetic-only, and owner-controlled.
 
 This is preparation for the first human trial, not a record that one occurred. Do not create a findings document, completion record, or claim of human completion until an actual session has been observed and the owner has made the required post-session attestation.
 

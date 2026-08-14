@@ -15,8 +15,9 @@ describe("CaseProof runtime monitor docs and wiring", () => {
 
     expect(doc).toContain("All application checks are `GET` with redirects disabled");
     expect(doc).toContain("one explicit authentication-bootstrap exception");
-    expect(doc).toContain("CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP=true");
-    expect(doc).toContain("fresh token independently for the pre-run and post-run checks");
+    expect(doc).toContain("Hosted mode has no authentication-bootstrap exception");
+    expect(doc).toContain("CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH");
+    expect(doc).toContain("unconditional trusted finalizer removes it");
     expect(doc).toContain("CASEPROOF_MONITOR_HOSTED_APPROVED=true");
     expect(doc).toContain("deploy/caseproof-runtime-monitor-approved-targets.json");
     expect(doc).toContain("allowlist intentionally ships empty");

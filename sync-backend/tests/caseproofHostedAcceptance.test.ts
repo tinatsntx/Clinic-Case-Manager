@@ -10,7 +10,7 @@ const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const environmentLabel = "caseproof-synthetic-staging-beta";
 const webOrigin = "https://caseproof-synthetic-staging-web.example.com";
 const backendOrigin = "https://caseproof-synthetic-staging-backend.example.com";
-const monitorToken = "synthetic-monitor-token-value";
+const tokenBundlePath = "/home/runner/.caseproof-hosted-credentials/oidc-token-bundle-1234.json";
 const droppedProcessStatus = [
   "Uid:\t1000\t1000\t1000\t1000",
   "Gid:\t1000\t1000\t1000\t1000",
@@ -57,16 +57,12 @@ function acceptedEnv(): NodeJS.ProcessEnv {
     CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN: backendOrigin,
     SMOKE_WEB_URL: webOrigin,
     SMOKE_BACKEND_URL: backendOrigin,
-    SMOKE_OIDC_ISSUER: `${backendOrigin}/synthetic-oidc`,
-    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
-    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH: tokenBundlePath,
     CASEPROOF_MONITOR_MODE: "hosted_synthetic",
     CASEPROOF_MONITOR_ENVIRONMENT_LABEL: environmentLabel,
     CASEPROOF_MONITOR_WEB_URL: webOrigin,
     CASEPROOF_MONITOR_BACKEND_URL: backendOrigin,
     CASEPROOF_MONITOR_HOSTED_APPROVED: "true",
-    CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true",
-    CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN: monitorToken,
     CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID: "owner-held-workspace-id",
     CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256: "a".repeat(64),
     CASEPROOF_HOSTED_INGRESS_CAPABILITY_EVIDENCE_SHA256: "b".repeat(64),
@@ -81,7 +77,8 @@ function receiptedEnv(): NodeJS.ProcessEnv {
         key === "CASEPROOF_HOSTED_BLUEPRINT_SHA256" ||
         key === "CASEPROOF_HOSTED_CONFIGURATION_EVIDENCE_SHA256" ||
         key === "CASEPROOF_HOSTED_INGRESS_CAPABILITY_EVIDENCE_SHA256" ||
-        key.startsWith("CASEPROOF_HOSTED_OIDC_") ||
+        (key.startsWith("CASEPROOF_HOSTED_OIDC_") &&
+          key !== "CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH") ||
         key === "CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL" ||
         key === "CASEPROOF_HOSTED_SUPPORT_EVIDENCE_SHA256") {
       delete env[key];
@@ -160,7 +157,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
     );
     expect(output).not.toContain(webOrigin);
     expect(output).not.toContain(backendOrigin);
-    expect(output).not.toContain(monitorToken);
+    expect(output).not.toContain(tokenBundlePath);
   });
 
   it("accepts an exact workflow-bound admission receipt without raw owner secrets", async () => {
@@ -310,14 +307,14 @@ describe("CaseProof hosted synthetic acceptance", () => {
 
     expect(admission.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID).toBeUndefined();
     expect(admission).toEqual(expect.objectContaining({ PATH: process.env.PATH }));
-    expect(admission.CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN).toBeUndefined();
-    expect(preMonitor.CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP).toBe("true");
+    expect(admission.CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH).toBeUndefined();
+    expect(preMonitor.CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH).toBe(tokenBundlePath);
     expect(preMonitor.CASEPROOF_HOSTED_WORKFLOW_PREATTESTED).toBe("true");
     expect(preMonitor.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
-    expect(preMonitor.CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN).toBeUndefined();
+    expect(preMonitor.CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP).toBeUndefined();
     expect(preMonitor.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID).toBeUndefined();
     expect(api.SMOKE_WEB_URL).toBe(webOrigin);
-    expect(api.CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN).toBeUndefined();
+    expect(api.CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH).toBe(tokenBundlePath);
     expect(api.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
     expect(api.CASEPROOF_HOSTED_PROVIDER_WORKSPACE_ID).toBeUndefined();
     expect(browser).toEqual(api);
@@ -469,7 +466,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
     );
     expect(rendered).not.toContain(webOrigin);
     expect(rendered).not.toContain(backendOrigin);
-    expect(rendered).not.toContain(monitorToken);
+    expect(rendered).not.toContain(tokenBundlePath);
   });
 
   it("keeps the hosted action manual, protected, main-only, and non-deploying", () => {
@@ -543,10 +540,13 @@ describe("CaseProof hosted synthetic acceptance", () => {
     expect(mission.indexOf('"${node_path}" scripts/web-sync-caseproof-hosted-cleanup.mjs')).toBeLessThan(
       mission.lastIndexOf('"${node_path}" scripts/web-sync-caseproof-runtime-monitor.mjs')
     );
-    expect(workflow).not.toContain("always()");
+    expect(workflow).toContain("if: always()");
     expect(workflow).not.toMatch(/^    timeout-minutes:/mu);
     expect(workflow).toContain("timeout-minutes: 90");
-    expect(workflow).toContain('CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true"');
+    expect(workflow).not.toContain("CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP");
+    expect(workflow).not.toContain("/synthetic-oidc");
+    expect(workflow).toContain("caseproof-hosted-oidc-token-bundle-materialize.mjs");
+    expect(workflow).toContain("caseproof-hosted-oidc-token-bundle-cleanup.mjs");
     expect(workflow).toContain(
       "CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted_sha }}"
     );
@@ -562,7 +562,13 @@ describe("CaseProof hosted synthetic acceptance", () => {
         /PLAYWRIGHT_BROWSERS_PATH: \$\{\{ runner\.temp \}\}\/caseproof-playwright/gu
       )
     ).toHaveLength(2);
-    expect(dataPlaneJob).not.toContain("${{ secrets.");
+    const missionStep = dataPlaneJob
+      .split("      - name: Run protected hosted synthetic mission and trusted finalizers")[1]
+      ?.split("      - name: Remove protected external OIDC handoff")[0] ?? "";
+    expect(missionStep).not.toContain("${{ secrets.");
+    expect(dataPlaneJob).toContain(
+      "CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_JSON: ${{ secrets.CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_JSON }}"
+    );
     expect(
       dataPlaneJob.match(/CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED:/gu)
     ).toHaveLength(1);
@@ -583,6 +589,7 @@ describe("CaseProof hosted synthetic acceptance", () => {
       "CASEPROOF_HOSTED_OIDC_JWKS_URL",
       "CASEPROOF_HOSTED_OIDC_MFA_REQUIRED_VALUE",
       "CASEPROOF_HOSTED_OIDC_REDIRECT_URI",
+      "CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_JSON",
       "CASEPROOF_HOSTED_OIDC_WEB_AUTHORITY",
       "CASEPROOF_HOSTED_OWNER_HELD_EVIDENCE_LABEL",
       "CASEPROOF_HOSTED_PROVIDER_BACKEND_RESOURCE_ID",

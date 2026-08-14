@@ -1,6 +1,9 @@
 import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 type MonitorModule = typeof import("../../scripts/web-sync-caseproof-runtime-monitor.mjs");
 
@@ -9,7 +12,26 @@ async function loadMonitor(): Promise<MonitorModule> {
 }
 
 const invalidMonitorAuthorization = `Bearer ${["invalid", "caseproof", "monitor", "token"].join("-")}`;
-const freshMonitorToken = ["fresh", "synthetic", "monitor", "viewer", "token"].join("-");
+const hostedTokenExpirySeconds = Math.floor((Date.now() + 60 * 60 * 1000) / 1000);
+const hostedToken = (subject: string) => [
+  Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url"),
+  Buffer.from(JSON.stringify({ sub: subject, exp: hostedTokenExpirySeconds })).toString("base64url"),
+  Buffer.from(`signature-${subject}`).toString("base64url")
+].join(".");
+const freshMonitorToken = hostedToken("viewer");
+const tokenBundleDirectory = mkdtempSync(resolve(tmpdir(), "caseproof-monitor-test-"));
+const tokenBundlePath = resolve(tokenBundleDirectory, "oidc-token-bundle.json");
+writeFileSync(tokenBundlePath, JSON.stringify({
+  contractVersion: 1,
+  expiresAt: new Date(hostedTokenExpirySeconds * 1000).toISOString(),
+  tokens: {
+    viewer: freshMonitorToken,
+    ownerOperator: hostedToken("owner-operator"),
+    participantOperator: hostedToken("participant-operator"),
+    admin: hostedToken("admin")
+  }
+}), { mode: 0o600 });
+afterAll(() => rmSync(tokenBundleDirectory, { recursive: true, force: true }));
 
 function hostedEnv(overrides: Record<string, string | undefined> = {}) {
   return {
@@ -18,25 +40,9 @@ function hostedEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_MONITOR_ENVIRONMENT_LABEL: "caseproof-synthetic-staging",
     CASEPROOF_MONITOR_WEB_URL: "https://caseproof-synthetic-staging-web.example.invalid",
     CASEPROOF_MONITOR_BACKEND_URL: "https://caseproof-synthetic-staging-api.example.invalid",
-    CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN: "short-lived-viewer-token",
+    CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH: tokenBundlePath,
     ...overrides
   };
-}
-
-function hostedAcceptanceBootstrapEnv(overrides: Record<string, string | undefined> = {}) {
-  const sha = "a".repeat(40);
-  return hostedEnv({
-    CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN: undefined,
-    CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true",
-    CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED: "true",
-    CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: sha,
-    GITHUB_ACTIONS: "true",
-    GITHUB_EVENT_NAME: "workflow_dispatch",
-    GITHUB_REF: "refs/heads/main",
-    GITHUB_JOB: "hosted-acceptance",
-    GITHUB_SHA: sha,
-    ...overrides
-  });
 }
 
 function approvedTargets() {
@@ -147,32 +153,13 @@ describe("CaseProof runtime monitor", () => {
     ).toBe(false);
   });
 
-  it("supports one fresh in-memory synthetic OIDC viewer source for hosted acceptance", async () => {
+  it("uses the protected external OIDC viewer handoff without an IdP mutation", async () => {
     const { buildCaseProofMonitorPlan, runCaseProofMonitorPlan } = await loadMonitor();
-    const env = hostedAcceptanceBootstrapEnv();
-    const plan = buildCaseProofMonitorPlan(env, undefined, approvedTargets());
+    const plan = buildCaseProofMonitorPlan(hostedEnv(), undefined, approvedTargets());
     const calls: Array<{ url: URL; init: RequestInit }> = [];
     const fetchImpl = vi.fn(async (input: URL | RequestInfo, init: RequestInit = {}) => {
       const url = new URL(String(input));
       calls.push({ url, init });
-      if (url.pathname.endsWith("/.well-known/openid-configuration")) {
-        return jsonResponse({
-          issuer: `${hostedEnv().CASEPROOF_MONITOR_BACKEND_URL}/synthetic-oidc`,
-          authorization_endpoint: `${hostedEnv().CASEPROOF_MONITOR_BACKEND_URL}/synthetic-oidc/authorize`,
-          token_endpoint: `${hostedEnv().CASEPROOF_MONITOR_BACKEND_URL}/synthetic-oidc/token`
-        });
-      }
-      if (url.pathname === "/synthetic-oidc/authorize/complete") {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            Location: `${hostedEnv().CASEPROOF_MONITOR_WEB_URL}/auth/callback?code=monitor-code&state=smoke-viewer`
-          }
-        });
-      }
-      if (url.pathname === "/synthetic-oidc/token") {
-        return jsonResponse({ access_token: freshMonitorToken });
-      }
       if (url.hostname.includes("-web.")) {
         return new Response("<!doctype html><title>CaseProof</title>", {
           status: 200,
@@ -184,7 +171,9 @@ describe("CaseProof runtime monitor", () => {
       if (url.pathname === "/v1/me" && authorization === invalidMonitorAuthorization) {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
-      if (url.pathname === "/v1/me") return jsonResponse({ authMode: "oidc", role: "viewer" });
+      if (url.pathname === "/v1/me") {
+        return jsonResponse({ id: "hosted-viewer-actor", authMode: "oidc", role: "viewer" });
+      }
       if (url.pathname === "/v1/internal/caseproof/runtime-posture") {
         return jsonResponse(safeRuntimePosture());
       }
@@ -192,13 +181,11 @@ describe("CaseProof runtime monitor", () => {
     });
 
     expect(plan.ok).toBe(true);
-    expect(plan.syntheticOidcBootstrap).toBe(true);
-    expect(plan.authToken).toBe("");
     await expect(runCaseProofMonitorPlan(plan, fetchImpl)).resolves.toMatchObject({
       ok: true,
       decision: "CONTINUE"
     });
-    expect(calls.filter((call) => call.url.pathname === "/synthetic-oidc/token")).toHaveLength(1);
+    expect(calls.some((call) => call.url.pathname.includes("synthetic-oidc"))).toBe(false);
     expect(
       calls.some(
         (call) =>
@@ -209,38 +196,28 @@ describe("CaseProof runtime monitor", () => {
     ).toBe(true);
   });
 
-  it("rejects ambiguous hosted monitor authentication and guards bootstrap paths", async () => {
-    const {
-      buildCaseProofMonitorPlan,
-      createHostedSyntheticMonitorFetch,
-      validateCaseProofMonitorEnv
-    } = await loadMonitor();
-    const ambiguous = hostedEnv({ CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true" });
-    expect(validateCaseProofMonitorEnv(ambiguous, undefined, approvedTargets()).failures).toContainEqual({
-      name: "CASEPROOF_MONITOR_AUTH_SOURCE"
+  it("kills the monitor when backend OIDC verification omits the viewer actor ID", async () => {
+    const { buildCaseProofMonitorPlan, runCaseProofMonitorPlan } = await loadMonitor();
+    const plan = buildCaseProofMonitorPlan(hostedEnv(), undefined, approvedTargets());
+    const { fetchImpl } = healthyFetch();
+    const missingActorFetch = vi.fn(async (input: URL | RequestInfo, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/me" && new Headers(init.headers).get("Authorization") !== invalidMonitorAuthorization) {
+        return jsonResponse({ authMode: "oidc", role: "viewer" });
+      }
+      return fetchImpl(input, init);
     });
 
-    const bootstrapEnv = hostedAcceptanceBootstrapEnv();
-    const plan = buildCaseProofMonitorPlan(bootstrapEnv, undefined, approvedTargets());
-    const pinnedFetch = vi.fn(async () => new Response(null, { status: 204 }));
-    const guarded = createHostedSyntheticMonitorFetch(plan, pinnedFetch);
-
-    await expect(
-      guarded(`${hostedEnv().CASEPROOF_MONITOR_BACKEND_URL}/synthetic-oidc/token`, {
-        method: "POST",
-        body: "grant_type=authorization_code"
-      })
-    ).resolves.toBeInstanceOf(Response);
-    await expect(
-      guarded(`${hostedEnv().CASEPROOF_MONITOR_BACKEND_URL}/v1/cdl-cases`, { method: "GET" })
-    ).rejects.toThrow("unsafe_hosted_monitor_request");
+    const result = await runCaseProofMonitorPlan(plan, missingActorFetch);
+    expect(result.ok).toBe(false);
+    expect(result.killReasons).toContain("authentication_failed");
   });
 
-  it("rejects hosted token bootstrap without acceptance approval and exact-SHA receipt", async () => {
+  it("rejects every retired hosted synthetic or direct-token authentication source", async () => {
     const { validateCaseProofMonitorEnv } = await loadMonitor();
     const result = validateCaseProofMonitorEnv(
       hostedEnv({
-        CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN: undefined,
+        CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN: "retired-direct-token-source",
         CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true"
       }),
       undefined,
@@ -248,34 +225,23 @@ describe("CaseProof runtime monitor", () => {
     );
 
     expect(result.ok).toBe(false);
+    expect(result.failures).toContainEqual({ name: "CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN" });
     expect(result.failures).toContainEqual({
-      name: "CASEPROOF_HOSTED_SYNTHETIC_ACCEPTANCE_APPROVED"
+      name: "CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP"
     });
-    expect(result.failures).toContainEqual({ name: "CASEPROOF_HOSTED_ADMISSION_RECEIPT_SHA" });
   });
 
-  it("blocks hosted bootstrap before target access when signed workflow attestation fails", async () => {
-    const { main } = await loadMonitor();
-    const fetchImpl = vi.fn();
-    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    try {
-      await expect(main(
-        [],
-        hostedAcceptanceBootstrapEnv(),
-        fetchImpl,
-        approvedTargets(),
-        {
-          verifyWorkflowAttestation: vi.fn(async () => ({
-            ok: false,
-            failures: ["CASEPROOF_HOSTED_WORKFLOW_ATTESTATION"]
-          }))
-        }
-      )).resolves.toBe(2);
-      expect(fetchImpl).not.toHaveBeenCalled();
-      expect(output.mock.calls.join("\n")).toContain("CASEPROOF_HOSTED_WORKFLOW_ATTESTATION");
-    } finally {
-      output.mockRestore();
-    }
+  it("requires the protected external OIDC bundle path", async () => {
+    const { validateCaseProofMonitorEnv } = await loadMonitor();
+    const result = validateCaseProofMonitorEnv(
+      hostedEnv({ CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH: undefined }),
+      undefined,
+      approvedTargets()
+    );
+    expect(result.ok).toBe(false);
+    expect(result.failures).toContainEqual({
+      name: "CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH"
+    });
   });
 
   it("rejects private DNS answers and pins public answers into the HTTPS lookup", async () => {
@@ -407,7 +373,9 @@ describe("CaseProof runtime monitor", () => {
       if (url.pathname === "/v1/me" && authorization === invalidMonitorAuthorization) {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
-      if (url.pathname === "/v1/me") return jsonResponse({ authMode: "oidc", role: "viewer" });
+      if (url.pathname === "/v1/me") {
+        return jsonResponse({ id: "local-viewer-actor", authMode: "oidc", role: "viewer" });
+      }
       if (url.pathname === "/v1/internal/caseproof/runtime-posture") {
         return jsonResponse(safeRuntimePosture());
       }
@@ -546,7 +514,9 @@ describe("CaseProof runtime monitor", () => {
       if (url.pathname === "/v1/me" && authorization === invalidMonitorAuthorization) {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
-      if (url.pathname === "/v1/me") return jsonResponse({ authMode: "oidc", role: "viewer" });
+      if (url.pathname === "/v1/me") {
+        return jsonResponse({ id: "hosted-viewer-actor", authMode: "oidc", role: "viewer" });
+      }
       if (url.pathname === "/v1/internal/caseproof/runtime-posture") {
         return jsonResponse(safeRuntimePosture());
       }

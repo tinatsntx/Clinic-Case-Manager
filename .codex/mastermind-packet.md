@@ -4,7 +4,7 @@
 
 The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. It remains controlled internal synthetic usability capability and never independent outside-lab validation.
 
-The immediate mission is the dormant provider-neutral OIDC and restricted-ingress admission contract in `docs/web-sync/caseproof-provider-neutral-oidc-admission.md`. Hosted synthetic mode must disable the built-in role selector, require external HTTPS OIDC with one scalar role and exact MFA, keep raw provider facts protected and hash-bound, and require protected ingress-capability evidence without claiming live proof. No provider call, vendor configuration, paid service, deployment, DNS or ingress change, PHI, production, sending, uploads, public links, exchange, AI, or external sharing is allowed.
+Provider-neutral OIDC and restricted-ingress admission are published at commit `5fdc354f`; exact-SHA CI run `31765896923` passed. The unpublished candidate implements `docs/web-sync/caseproof-hosted-external-oidc-handoff.md` and awaits complete local verification plus publication: hosted synthetic-IdP bootstrap is removed, only a protected short-lived JWT-bundle path enters the cage, `/v1/me` verifies actor/role facts, owner continuity and participant separation fail closed, and exact-local PKCE is preserved. Browser evidence remains post-login handoff rather than interactive-login or independent-human proof. No provider call, vendor configuration, paid service, deployment, DNS or ingress change, PHI, production, sending, uploads, public links, exchange, AI, or external sharing is allowed.
 
 Updated: 2026-08-13
 

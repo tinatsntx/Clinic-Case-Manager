@@ -287,7 +287,7 @@ describe("CaseProof local human-trial browser handoff", () => {
       source.indexOf('stage.value = "participant_browser_launch"')
     );
     expect(source.indexOf("participantGuard.replaceMutationPolicy(")).toBeLessThan(
-      source.indexOf("await prepareParticipantHandoff(participantPage, claimCode)")
+      source.indexOf("await prepareParticipantHandoffWithActorGuard({")
     );
     expect(source).toContain('"--cleanup-owner-workspace"');
     expect(source).toContain("owner_cleanup_request_guard_blocked");

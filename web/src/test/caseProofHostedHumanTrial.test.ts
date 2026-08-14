@@ -27,12 +27,29 @@ type BrowserModule = {
     context: { newPage: () => Promise<any> },
     options?: Record<string, unknown>
   ) => Promise<boolean>;
+  assertHostedTrialActorSeparation: (
+    ownerActorId: unknown,
+    refreshedOwnerActorId: unknown,
+    participantActorId: unknown
+  ) => void;
+  prepareParticipantHandoffWithActorGuard: (input: Record<string, unknown>) => Promise<unknown>;
 };
 
 const environmentLabel = "caseproof-synthetic-staging-beta";
 const webOrigin = "https://caseproof-synthetic-staging-web.example.com";
 const backendOrigin = "https://caseproof-synthetic-staging-backend.example.com";
 const windowExpiresAt = "2026-07-15T15:00:00.000Z";
+const hostedTokenBundle = {
+  ok: true,
+  failures: [],
+  expiresAtMs: Date.now() + 60 * 60 * 1000,
+  tokens: {
+    viewer: "external-viewer-access-token-value",
+    ownerOperator: "external-owner-operator-access-token-value",
+    participantOperator: "external-participant-operator-access-token-value",
+    admin: "external-admin-access-token-value"
+  }
+};
 
 async function loadBrowser(): Promise<BrowserModule> {
   // @ts-expect-error importing the Node-only hosted browser runner for contract tests
@@ -48,9 +65,8 @@ function safeEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT: windowExpiresAt,
     SMOKE_WEB_URL: webOrigin,
     SMOKE_BACKEND_URL: backendOrigin,
-    SMOKE_OIDC_ISSUER: `${backendOrigin}/synthetic-oidc`,
-    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
-    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH:
+      "/home/runner/.caseproof-hosted-credentials/oidc-token-bundle-test.json",
     ...overrides
   };
 }
@@ -215,6 +231,7 @@ describe("CaseProof hosted observer-assisted human-trial browser", () => {
       {
         approvedTargets: approvedTargets(),
         verifyParent: () => true,
+        hostedTokenBundle,
         resolver: {
           lookupImpl: async () => [{ address: "127.0.0.1", family: 4 }]
         }
@@ -247,6 +264,7 @@ describe("CaseProof hosted observer-assisted human-trial browser", () => {
         {
           approvedTargets: approvedTargets(),
           verifyParent: () => true,
+          hostedTokenBundle,
           resolver: {
             lookupImpl: async () => [{ address: "1.1.1.1", family: 4 }]
           },
@@ -261,8 +279,41 @@ describe("CaseProof hosted observer-assisted human-trial browser", () => {
     expect(runObserver.mock.calls[0]?.[2]).toMatchObject({
       preserveCompletedWorkspace: true,
       deferOwnerCleanup: true,
-      requireObservedTrialAttestation: true
+      requireObservedTrialAttestation: true,
+      requireDistinctAuthenticatedActors: true
     });
+  });
+
+  it("fails closed unless refresh preserves the owner and the participant is distinct", async () => {
+    const { assertHostedTrialActorSeparation, prepareParticipantHandoffWithActorGuard } =
+      await loadBrowser();
+
+    expect(() => assertHostedTrialActorSeparation("owner-1", "owner-1", "participant-1")).not.toThrow();
+    expect(() => assertHostedTrialActorSeparation("owner-1", "owner-2", "participant-1")).toThrow(
+      "hosted_owner_actor_changed_after_refresh"
+    );
+    expect(() => assertHostedTrialActorSeparation("owner-1", "owner-1", "owner-1")).toThrow(
+      "hosted_participant_must_be_distinct"
+    );
+
+    const prepare = vi.fn(async () => "prepared");
+    await expect(prepareParticipantHandoffWithActorGuard({
+      requireDistinctAuthenticatedActors: true,
+      ownerActorId: "owner-1",
+      refreshedOwnerActorId: "owner-1",
+      participantActorId: "owner-1",
+      prepare
+    })).rejects.toThrow("hosted_participant_must_be_distinct");
+    expect(prepare).not.toHaveBeenCalled();
+
+    await expect(prepareParticipantHandoffWithActorGuard({
+      requireDistinctAuthenticatedActors: true,
+      ownerActorId: "owner-1",
+      refreshedOwnerActorId: "owner-1",
+      participantActorId: "participant-1",
+      prepare
+    })).resolves.toBe("prepared");
+    expect(prepare).toHaveBeenCalledOnce();
   });
 
   it("keeps the headed handoff UI-driven, target-pinned, and artifact-free", () => {

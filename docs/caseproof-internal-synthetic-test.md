@@ -31,4 +31,4 @@ Automation, Tina-assisted rehearsal, and local browser proof must always be labe
 
 ## Next Gate
 
-After this capability is published and exact-SHA CI is green, the next beta blocker is dormant provider-neutral OIDC admission plus a supported restricted-ingress preflight for hosted synthetic use. Provider configuration, paid services, deployment, and ingress changes remain separate action boundaries.
+Provider-neutral OIDC admission and restricted-ingress preflight are published at commit `5fdc354f` with exact-SHA CI run `31765896923`. The current local blocker is admission-compatible hosted acceptance: protected external OIDC post-login sessions, no hosted `/synthetic-oidc` bootstrap, and truthful evidence labeling. Provider configuration, paid services, deployment, ingress changes, interactive provider-login proof, and outside-lab validation remain separate action boundaries.

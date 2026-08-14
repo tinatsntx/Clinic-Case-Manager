@@ -108,6 +108,12 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/caseproof-playwright
         run: npx playwright install chromium
 
+      - name: Materialize protected short-lived external OIDC handoff
+        timeout-minutes: 2
+        env:
+          CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_JSON: ${{ secrets.CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_JSON }}
+        run: node scripts/caseproof-hosted-oidc-token-bundle-materialize.mjs
+
       - name: Run protected hosted synthetic mission and trusted finalizers
         id: mission
         timeout-minutes: 90
@@ -128,15 +134,11 @@ jobs:
           CASEPROOF_HOSTED_ADMISSION_VERIFIED_SHA: ${{ needs.admission.outputs.admitted_sha }}
           SMOKE_WEB_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
           SMOKE_BACKEND_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
-          SMOKE_OIDC_ISSUER: ${{ format('{0}/synthetic-oidc', vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN) }}
-          SMOKE_OIDC_CLIENT_ID: ccm-caseproof-synthetic-staging-web
-          SMOKE_OIDC_AUDIENCE: ccm-caseproof-synthetic-staging-api
           CASEPROOF_MONITOR_MODE: hosted_synthetic
           CASEPROOF_MONITOR_ENVIRONMENT_LABEL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_LABEL }}
           CASEPROOF_MONITOR_WEB_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_WEB_ORIGIN }}
           CASEPROOF_MONITOR_BACKEND_URL: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN }}
           CASEPROOF_MONITOR_HOSTED_APPROVED: ${{ vars.CASEPROOF_SYNTHETIC_STAGING_HOSTED_APPROVED }}
-          CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP: "true"
         run: |
           set +e
           node_path="$(command -v node)"
@@ -262,6 +264,11 @@ jobs:
               "INDEPENDENT_HUMAN_IDENTITY=NOT_PROVEN"
           fi
           exit "${mission_code}"
+
+      - name: Remove protected external OIDC handoff
+        if: always()
+        timeout-minutes: 2
+        run: node scripts/caseproof-hosted-oidc-token-bundle-cleanup.mjs
 
   observation-review:
     name: Review external participant, browser control, visible guidance, and synthetic-only use

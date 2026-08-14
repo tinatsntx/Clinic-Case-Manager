@@ -1,6 +1,6 @@
 # CaseProof Runtime Monitoring And Kill Criteria
 
-Updated: 2026-07-14
+Updated: 2026-08-13
 
 Status: executable local/ephemeral synthetic monitor and future authorized hosted-synthetic monitor contract. Hosted execution, recurring scheduling, alert routing, vendor configuration, and named support ownership are not established by this document.
 
@@ -16,7 +16,7 @@ Published proof: commit `1ed34820d6903e93bde220e6f2bf9e36b92e4d25`; exact-SHA We
 - the exact synthetic-only CaseProof runtime posture;
 - rejection of an invalid bearer token.
 
-All application checks are `GET` with redirects disabled. Exact-local mode has one explicit authentication-bootstrap exception: it performs the isolated synthetic OIDC authorization-code exchange to obtain a viewer token. The protected hosted-acceptance path may use the same exception against the exact admitted synthetic issuer so each pre-run and post-run monitor receives a fresh in-memory 15-minute synthetic-only viewer token. The separate observer-assisted local-trial launcher receives a one-hour token only when the synthetic-staging profile is exactly `exact_local`, providing the guarded 45-minute evaluator window plus cleanup margin. Hosted synthetic and every other nonlocal profile retain the 15-minute lifetime, and application config rejects the synthetic IdP entirely in production. Discovery, authorization completion, and token exchange are pinned to the exact issuer paths, use bounded responses and request timeouts, and cannot redirect off target. This bootstrap consumes only a synthetic one-time authorization code; it does not call an application write route. The command never creates, updates, archives, resets, sends, uploads, exchanges, or stores application data.
+All application checks are `GET` with redirects disabled. Exact-local mode has one explicit authentication-bootstrap exception: it performs the isolated synthetic OIDC authorization-code exchange to obtain a viewer token. Hosted mode has no authentication-bootstrap exception and never calls `/synthetic-oidc`; it reads only the viewer token from the owner-only short-lived external OIDC bundle described in `caseproof-hosted-external-oidc-handoff.md`. The backend verifies the token, scalar viewer role, and MFA posture before the monitor trusts the session. The command never creates, updates, archives, resets, sends, uploads, exchanges, or stores application data.
 
 ## Exact Local Run
 
@@ -42,7 +42,7 @@ CASEPROOF_MONITOR_HOSTED_APPROVED=true
 CASEPROOF_MONITOR_ENVIRONMENT_LABEL=caseproof-synthetic-staging
 CASEPROOF_MONITOR_WEB_URL=https://<approved-synthetic-staging-web-host>
 CASEPROOF_MONITOR_BACKEND_URL=https://<approved-synthetic-staging-api-host>
-CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN=<short-lived-viewer-token>
+CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH=<absolute-randomized-runner-job-temp-bundle-path>
 ```
 
 Then run from `sync-backend`:
@@ -51,9 +51,9 @@ Then run from `sync-backend`:
 npm run caseproof:runtime-monitor -- --env-file ..\.env.caseproof-runtime-monitor.local
 ```
 
-Hosted validation requires an exact match in the reviewed allowlist, explicit runtime approval, HTTPS, separate web/backend hosts, both `synthetic` and `staging` in each hostname and the environment label, no URL credentials/query/fragment/path, no loopback/private/local target, no production-looking name, and a short-lived viewer OIDC token. Production custom domains are rejected. Every DNS answer must resolve within a bounded setup window and be public; the accepted address is pinned into the HTTPS connection while TLS still verifies the original hostname, preventing DNS rebinding between validation and use. The token is accepted only from environment configuration and is never printed.
+Hosted validation requires an exact match in the reviewed allowlist, explicit runtime approval, HTTPS, separate web/backend hosts, both `synthetic` and `staging` in each hostname and the environment label, no URL credentials/query/fragment/path, no loopback/private/local target, no production-looking name, and the protected token-bundle path. Production custom domains are rejected. Every DNS answer must resolve within a bounded setup window and be public; the accepted address is pinned into the HTTPS connection while TLS still verifies the original hostname, preventing DNS rebinding between validation and use.
 
-The protected hosted-acceptance runner instead sets `CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP=true` and omits `CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN`. Bootstrap and a supplied token are mutually exclusive. Bootstrap additionally requires the separate protected acceptance approval, the exact admitted commit-SHA consistency receipt, and a freshly requested GitHub Actions OIDC token. The token's RSA signature and exact repository/workflow/ref/SHA/run/environment/self-hosted claims are verified against GitHub's fixed issuer and JWKS before synthetic authentication; standalone callers lack GitHub's short-lived OIDC request capability and fail closed. For that exact admitted hosted-synthetic target the monitor derives the fixed issuer/client/audience contract, pins DNS and TLS, permits only the three synthetic OIDC bootstrap paths plus the five monitor requests, keeps tokens in memory, and obtains a fresh token independently for the pre-run and post-run checks. The general hosted monitor retains the explicit short-lived-token path above for owner-managed recurring operations.
+The protected workflow validates every JWT `exp`, then materializes the bundle from one protected environment secret into a randomized `0700` runner-job temp directory and owner-only `0600` file outside the checkout. Only the path enters the mission environment; direct `CASEPROOF_MONITOR_OIDC_ACCESS_TOKEN` and `CASEPROOF_MONITOR_SYNTHETIC_OIDC_BOOTSTRAP` sources fail closed. Pre-run and post-run checks read the same bounded handoff, an unconditional trusted finalizer removes it, and a later run scavenges owner-matching generated directories older than the maximum token window. Output, workflow outputs, artifacts, URLs, and logs never contain token values. A dedicated single-job disposable runner remains mandatory because same-UID host processes are outside Unix file-mode isolation.
 
 ## Required Runtime Posture
 

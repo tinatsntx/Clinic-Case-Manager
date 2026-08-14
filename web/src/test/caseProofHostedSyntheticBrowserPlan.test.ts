@@ -28,6 +28,19 @@ async function loadBrowserSmoke(): Promise<BrowserSmokeModule> {
 const environmentLabel = "caseproof-synthetic-staging";
 const webOrigin = "https://caseproof-synthetic-staging-web.example.invalid";
 const backendOrigin = "https://caseproof-synthetic-staging-api.example.invalid";
+const tokenBundlePath = "/home/runner/.caseproof-hosted-credentials/oidc-token-bundle-test.json";
+const hostedTokenBundle = {
+  ok: true,
+  failures: [],
+  expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  expiresAtMs: Date.now() + 60 * 60 * 1000,
+  tokens: {
+    viewer: "external-viewer-access-token-value",
+    ownerOperator: "external-owner-operator-access-token-value",
+    participantOperator: "external-participant-operator-access-token-value",
+    admin: "external-admin-access-token-value"
+  }
+};
 
 function hostedEnv() {
   return {
@@ -36,9 +49,7 @@ function hostedEnv() {
     CASEPROOF_SYNTHETIC_STAGING_LABEL: environmentLabel,
     SMOKE_WEB_URL: webOrigin,
     SMOKE_BACKEND_URL: backendOrigin,
-    SMOKE_OIDC_ISSUER: `${backendOrigin}/synthetic-oidc`,
-    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
-    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api"
+    CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH: tokenBundlePath
   };
 }
 
@@ -207,6 +218,7 @@ describe("CaseProof hosted synthetic browser plan", () => {
     const launch = vi.fn();
     const result = await runCaseProofBrowserSmoke(hostedEnv(), { launch } as never, {
       approvedTargets: approvedTargets(),
+      hostedTokenBundle,
       resolver: {
         lookupImpl: async () => [{ address: "127.0.0.1", family: 4 }]
       }

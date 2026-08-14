@@ -5,6 +5,10 @@ import {
   loadApprovedCaseProofTargets,
   validateApprovedHostedSyntheticTarget
 } from "./caseproof-hosted-synthetic-target.mjs";
+import {
+  CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH_ENV,
+  loadHostedOidcTokenBundle
+} from "./caseproof-hosted-oidc-token-bundle.mjs";
 import { syntheticSmokeCase } from "./web-sync-production-smoke.mjs";
 
 export const SYNTHETIC_STAGING_LABEL = "ccm-caseproof-synthetic-staging";
@@ -38,7 +42,6 @@ const EVALUATION_RECEIPT_PATH = `${WORKSPACE_PATH}/evaluation-receipt`;
 const SNAPSHOT_PATH = `${WORKSPACE_PATH}/snapshot`;
 const LAB_DIRECTORY_PATH = "/v1/caseproof/lab-directory";
 export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
-  "POST /synthetic-oidc/token",
   "POST /v1/cdl-cases",
   "PUT /v1/cdl-cases/:uuid",
   "DELETE /v1/cdl-cases/:uuid",
@@ -172,29 +175,38 @@ export function validateSyntheticStagingEnv(
     failures.push(...hosted.failures);
     webUrl = hosted.webUrl;
     backendUrl = hosted.backendUrl;
-    const expectedIssuer = backendUrl ? `${backendUrl.origin}/synthetic-oidc` : "";
-    const suppliedIssuer = trim(env.SMOKE_OIDC_ISSUER);
-    try {
-      issuer = new URL(suppliedIssuer);
-      if (issuer.toString().replace(/\/$/u, "") !== expectedIssuer) {
-        failures.push({ name: "SMOKE_OIDC_ISSUER", action: "Use the approved hosted backend synthetic OIDC issuer." });
+    for (const key of ["SMOKE_OIDC_ISSUER", "SMOKE_OIDC_CLIENT_ID", "SMOKE_OIDC_AUDIENCE"]) {
+      if (trim(env[key])) {
+        failures.push({
+          name: key,
+          action: "Hosted rehearsal authentication must come only from the protected external OIDC token bundle."
+        });
       }
-    } catch {
-      failures.push({ name: "SMOKE_OIDC_ISSUER", action: "Use the approved hosted backend synthetic OIDC issuer." });
-      issuer = undefined;
+    }
+    if (!trim(env[CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH_ENV])) {
+      failures.push({
+        name: CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH_ENV,
+        action: "Provide the owner-only short-lived external OIDC token bundle path."
+      });
     }
   } else {
     webUrl = parseExactUrl("SMOKE_WEB_URL", env.SMOKE_WEB_URL, SYNTHETIC_STAGING_WEB_URL, failures);
     backendUrl = parseExactUrl("SMOKE_BACKEND_URL", env.SMOKE_BACKEND_URL, SYNTHETIC_STAGING_BACKEND_URL, failures);
     issuer = parseExactUrl("SMOKE_OIDC_ISSUER", env.SMOKE_OIDC_ISSUER, SYNTHETIC_STAGING_ISSUER, failures);
   }
-  const clientId = trim(env.SMOKE_OIDC_CLIENT_ID) || SYNTHETIC_STAGING_CLIENT_ID;
-  const audience = trim(env.SMOKE_OIDC_AUDIENCE) || SYNTHETIC_STAGING_AUDIENCE;
-  if (clientId !== SYNTHETIC_STAGING_CLIENT_ID || PRODUCTION_LIKE.test(clientId)) {
-    failures.push({ name: "SMOKE_OIDC_CLIENT_ID", action: "Use the isolated synthetic staging OIDC client." });
-  }
-  if (audience !== SYNTHETIC_STAGING_AUDIENCE || PRODUCTION_LIKE.test(audience)) {
-    failures.push({ name: "SMOKE_OIDC_AUDIENCE", action: "Use the isolated synthetic staging OIDC audience." });
+  const clientId = profile === "exact_local"
+    ? trim(env.SMOKE_OIDC_CLIENT_ID) || SYNTHETIC_STAGING_CLIENT_ID
+    : "";
+  const audience = profile === "exact_local"
+    ? trim(env.SMOKE_OIDC_AUDIENCE) || SYNTHETIC_STAGING_AUDIENCE
+    : "";
+  if (profile === "exact_local") {
+    if (clientId !== SYNTHETIC_STAGING_CLIENT_ID || PRODUCTION_LIKE.test(clientId)) {
+      failures.push({ name: "SMOKE_OIDC_CLIENT_ID", action: "Use the isolated synthetic staging OIDC client." });
+    }
+    if (audience !== SYNTHETIC_STAGING_AUDIENCE || PRODUCTION_LIKE.test(audience)) {
+      failures.push({ name: "SMOKE_OIDC_AUDIENCE", action: "Use the isolated synthetic staging OIDC audience." });
+    }
   }
 
   return {
@@ -619,7 +631,11 @@ function assertEvaluationReceiptResponse(
   return receipt;
 }
 
-export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetch) {
+export async function runSyntheticStagingSmoke(
+  plan,
+  fetchImpl = globalThis.fetch,
+  hostedTokenBundleOverride
+) {
   if (!plan.ok) return { ok: false, checks: [], failures: plan.failures.map((failure) => failure.name) };
   const checks = [];
   const failures = [];
@@ -660,48 +676,72 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   });
 
   const tokens = {};
-  await check("OIDC PKCE viewer/operator/admin", async () => {
-    for (const role of ["viewer", "operator", "admin"]) {
-      tokens[role] = await acquireSyntheticOidcToken(plan, role, fetchImpl);
-      const actor = await authenticatedRequest(fetchImpl, plan, tokens[role], "/v1/me");
-      assertActor(actor, role);
-    }
-    operatorToken = tokens.operator;
-  });
+  if (plan.mode === "hosted_synthetic") {
+    const bundle = hostedTokenBundleOverride ?? loadHostedOidcTokenBundle(plan.env);
+    await check("external OIDC viewer/owner/participant/admin handoff", async () => {
+      requireCondition(bundle.ok, "Protected external OIDC token bundle was unavailable.");
+      tokens.viewer = bundle.tokens.viewer;
+      tokens.operator = bundle.tokens.ownerOperator;
+      tokens.admin = bundle.tokens.admin;
+      operatorToken = tokens.operator;
+      sameActorViewerToken = tokens.viewer;
+      participantOperatorToken = bundle.tokens.participantOperator;
 
-  await check("OIDC PKCE same-actor viewer identity override", async () => {
-    sameActorViewerToken = await acquireSyntheticOidcToken(
-      plan,
-      "viewer",
-      fetchImpl,
-      createPkcePair,
-      "operator"
-    );
-    const actor = await authenticatedRequest(fetchImpl, plan, sameActorViewerToken, "/v1/me");
-    assertActor(actor, "viewer");
-    requireCondition(
-      actor.json?.id === "synthetic-operator-staff" &&
-        actor.json?.email === "operator.synthetic@example.invalid",
-      "Same-actor viewer token did not retain the allowlisted operator synthetic identity."
-    );
-  });
+      const viewer = await authenticatedRequest(fetchImpl, plan, tokens.viewer, "/v1/me");
+      const owner = await authenticatedRequest(fetchImpl, plan, operatorToken, "/v1/me");
+      const participant = await authenticatedRequest(
+        fetchImpl,
+        plan,
+        participantOperatorToken,
+        "/v1/me"
+      );
+      const admin = await authenticatedRequest(fetchImpl, plan, tokens.admin, "/v1/me");
+      assertHostedOidcActorSet({ viewer, owner, participant, admin });
+    });
+  } else {
+    await check("OIDC PKCE viewer/operator/admin", async () => {
+      for (const role of ["viewer", "operator", "admin"]) {
+        tokens[role] = await acquireSyntheticOidcToken(plan, role, fetchImpl);
+        const actor = await authenticatedRequest(fetchImpl, plan, tokens[role], "/v1/me");
+        assertActor(actor, role);
+      }
+      operatorToken = tokens.operator;
+    });
 
-  await check("OIDC PKCE synthetic lab participant identity override", async () => {
-    participantOperatorToken = await acquireSyntheticOidcToken(
-      plan,
-      "operator",
-      fetchImpl,
-      createPkcePair,
-      "viewer"
-    );
-    const actor = await authenticatedRequest(fetchImpl, plan, participantOperatorToken, "/v1/me");
-    assertActor(actor, "operator");
-    requireCondition(
-      actor.json?.id === "synthetic-viewer-staff" &&
-        actor.json?.email === "viewer.synthetic@example.invalid",
-      "Synthetic lab participant token did not retain its distinct allowlisted synthetic identity."
-    );
-  });
+    await check("OIDC PKCE same-actor viewer identity override", async () => {
+      sameActorViewerToken = await acquireSyntheticOidcToken(
+        plan,
+        "viewer",
+        fetchImpl,
+        createPkcePair,
+        "operator"
+      );
+      const actor = await authenticatedRequest(fetchImpl, plan, sameActorViewerToken, "/v1/me");
+      assertActor(actor, "viewer");
+      requireCondition(
+        actor.json?.id === "synthetic-operator-staff" &&
+          actor.json?.email === "operator.synthetic@example.invalid",
+        "Same-actor viewer token did not retain the allowlisted operator synthetic identity."
+      );
+    });
+
+    await check("OIDC PKCE synthetic lab participant identity override", async () => {
+      participantOperatorToken = await acquireSyntheticOidcToken(
+        plan,
+        "operator",
+        fetchImpl,
+        createPkcePair,
+        "viewer"
+      );
+      const actor = await authenticatedRequest(fetchImpl, plan, participantOperatorToken, "/v1/me");
+      assertActor(actor, "operator");
+      requireCondition(
+        actor.json?.id === "synthetic-viewer-staff" &&
+          actor.json?.email === "viewer.synthetic@example.invalid",
+        "Synthetic lab participant token did not retain its distinct allowlisted synthetic identity."
+      );
+    });
+  }
 
   await check("synthetic-only OIDC MFA runtime posture", async () => {
     requireCondition(Boolean(tokens.viewer), "Viewer token was unavailable.");
@@ -2255,6 +2295,27 @@ export async function runSyntheticStagingSmoke(plan, fetchImpl = globalThis.fetc
   }
 
   return { ok: failures.length === 0, checks, failures };
+}
+
+export function assertHostedOidcActorSet({ viewer, owner, participant, admin }) {
+  assertActor(viewer, "viewer");
+  assertActor(owner, "operator");
+  assertActor(participant, "operator");
+  assertActor(admin, "admin");
+  for (const actor of [viewer, owner, participant, admin]) {
+    requireCondition(
+      typeof actor.json?.id === "string" && actor.json.id.length > 0,
+      "Backend-verified OIDC actor identity was unavailable."
+    );
+  }
+  requireCondition(
+    viewer.json.id === owner.json.id,
+    "Viewer and owner-operator tokens did not resolve to the same backend-verified actor."
+  );
+  requireCondition(
+    participant.json.id !== owner.json.id,
+    "Participant and owner tokens resolved to the same backend-verified actor."
+  );
 }
 
 export function formatSyntheticStagingSmokeResult(result) {

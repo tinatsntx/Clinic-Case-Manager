@@ -75,9 +75,8 @@ function admittedEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     CASEPROOF_SYNTHETIC_STAGING_BACKEND_ORIGIN: backendOrigin,
     SMOKE_WEB_URL: webOrigin,
     SMOKE_BACKEND_URL: backendOrigin,
-    SMOKE_OIDC_ISSUER: `${backendOrigin}/synthetic-oidc`,
-    SMOKE_OIDC_CLIENT_ID: "ccm-caseproof-synthetic-staging-web",
-    SMOKE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-staging-api",
+    CASEPROOF_HOSTED_OIDC_TOKEN_BUNDLE_PATH:
+      "/home/runner/.caseproof-hosted-credentials/oidc-token-bundle-test.json",
     GITHUB_ACTIONS: "true",
     GITHUB_EVENT_NAME: "workflow_dispatch",
     GITHUB_REF: "refs/heads/main",
@@ -477,7 +476,7 @@ describe("CaseProof hosted observer-assisted human-trial launcher", () => {
     expect(source).not.toContain("cleanup_safe=");
     expect(source).not.toContain('if [ "${code}" -eq 125 ]');
     expect(source).toContain('"${node_path}" scripts/caseproof-hosted-workflow-attestation.mjs');
-    expect(source).not.toContain("always()");
+    expect(source).toContain("if: always()");
     expect(source).not.toMatch(/pull_request_target|persist-credentials:\s*true/iu);
   });
 

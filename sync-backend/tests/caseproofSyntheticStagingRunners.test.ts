@@ -7,8 +7,11 @@ const EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6;
 const EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT = 2;
 const EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT =
   EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR * EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT;
+const EXPECTED_CONCURRENCY_HANDOFF_TRANSITION_EVENT_COUNT = 24;
 const EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT =
-  EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT + EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT;
+  EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT +
+  EXPECTED_CONCURRENCY_HANDOFF_TRANSITION_EVENT_COUNT +
+  EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT;
 
 type SmokeModule = typeof import("../../scripts/web-sync-caseproof-synthetic-staging-smoke.mjs");
 type LifecycleModule = typeof import("../../scripts/web-sync-caseproof-synthetic-staging.mjs");
@@ -132,6 +135,27 @@ type SmokeEvaluationReceipt = {
   phi: "excluded";
 };
 const smokeEvaluationReceipts = new Map<string, SmokeEvaluationReceipt>();
+type SmokeObservation = {
+  workspaceId: string;
+  contractVersion: 1;
+  observationVersion: 1;
+  status: "recorded";
+  sourceReportBackRevision: number;
+  frictionCategories: string[];
+  sessionConditions: {
+    participantControlledBrowser: true;
+    visibleGuidanceOnly: true;
+    syntheticDataOnly: true;
+  };
+  recordedAt: string;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+};
+const smokeObservations = new Map<string, SmokeObservation>();
 
 function smokeSummaryIds(role: SmokeRole) {
   const summaryPrefix = role === "admin" ? "0000000010" : "0000000000";
@@ -352,6 +376,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
         createSmokeHandoffRehearsals(identityRole);
         createSmokeReportBack(identityRole);
         smokeEvaluationReceipts.delete(identityRole);
+        smokeObservations.delete(smokeWorkspaceIds[identityRole]);
       }
       return Promise.resolve(role === "viewer"
         ? json({ error: "insufficient_role" }, { status: 403 })
@@ -383,6 +408,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       smokeHandoffRehearsals.delete(identityRole);
       smokeReportBack.delete(identityRole);
       smokeEvaluationReceipts.delete(identityRole);
+      smokeObservations.delete(ownWorkspaceId);
       if (identityRole === "operator") {
         smokeWorkspaceRoles.delete("viewer");
         smokeWorkspaceMembershipRoles.delete("viewer");
@@ -534,8 +560,78 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       stage,
       reportBack: participantStatus === "joined" ? (smokeReportBack.get("viewer") ?? null) : null,
       evaluationReceipt:
-        participantStatus === "joined" ? (smokeEvaluationReceipts.get("viewer") ?? null) : null
+        participantStatus === "joined" ? (smokeEvaluationReceipts.get("viewer") ?? null) : null,
+      observation:
+        participantStatus === "joined"
+          ? (smokeObservations.get(smokeWorkspaceIds.operator) ?? null)
+          : null
     }));
+  }
+  if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/internal-observation") {
+    if (init.method !== "PUT") {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    if (role === "viewer") {
+      return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
+    }
+    if (
+      !identityRole ||
+      !smokeWorkspaceRoles.has(identityRole) ||
+      smokeWorkspaceMembershipRoles.get(identityRole) !== "owner"
+    ) {
+      return Promise.resolve(json({ error: "not_found" }, { status: 404 }));
+    }
+    const ownerWorkspaceId = smokeWorkspaceIds[identityRole];
+    const requested = new Headers(init.headers).get("if-match");
+    const participantRole = identityRole === "operator" ? "viewer" : undefined;
+    const participantReport = participantRole ? smokeReportBack.get(participantRole) : undefined;
+    if (!requested?.startsWith(`"${ownerWorkspaceId}:`)) {
+      return Promise.resolve(json({ error: "precondition_failed" }, { status: 412 }));
+    }
+    if (
+      !participantReport ||
+      requested !== `"${ownerWorkspaceId}:${participantReport.revision}"` ||
+      !hasFullyAnsweredSmokeReportBack(participantReport) ||
+      !smokeEvaluationReceipts.has(participantRole)
+    ) {
+      return Promise.resolve(json({ error: "synthetic_trial_observation_prerequisite_required" }, { status: 409 }));
+    }
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const categories = Array.isArray(body.frictionCategories)
+      ? ["trial_entry", "workspace_setup", "packet_review", "report_back", "readout_next_action"].filter(
+          (category) => body.frictionCategories?.includes(category)
+        )
+      : [];
+    const existing = smokeObservations.get(ownerWorkspaceId);
+    if (existing) {
+      return Promise.resolve(
+        JSON.stringify(existing.frictionCategories) === JSON.stringify(categories)
+          ? json({ observation: existing })
+          : json({ error: "conflict" }, { status: 409 })
+      );
+    }
+    const observation: SmokeObservation = {
+      workspaceId: ownerWorkspaceId,
+      contractVersion: 1,
+      observationVersion: 1,
+      status: "recorded",
+      sourceReportBackRevision: participantReport.revision,
+      frictionCategories: categories,
+      sessionConditions: {
+        participantControlledBrowser: true,
+        visibleGuidanceOnly: true,
+        syntheticDataOnly: true
+      },
+      recordedAt: "2026-07-15T12:05:00.000Z",
+      observationScope: "facilitated_internal_synthetic",
+      independentHumanIdentity: "not_proven",
+      outsideLabValidation: "not_claimed",
+      approval: "not_granted",
+      production: "closed",
+      phi: "excluded"
+    };
+    smokeObservations.set(ownerWorkspaceId, observation);
+    return Promise.resolve(json({ observation }, { status: 201 }));
   }
   if (url.pathname === "/v1/caseproof/synthetic-trial-workspace/report-back") {
     if (init.method === "PUT" && role === "viewer") {
@@ -549,6 +645,9 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     }
     const reportBack = smokeReportBack.get(identityRole) ?? createSmokeReportBack(identityRole);
     if (init.method === "PUT") {
+      if (smokeObservations.has(reportBack.workspaceId)) {
+        return Promise.resolve(json({ error: "report_back_prerequisite_required" }, { status: 409 }));
+      }
       const requested = new Headers(init.headers).get("if-match");
       const expected = `"${reportBack.workspaceId}:${reportBack.revision}"`;
       if (requested !== expected) {
@@ -835,6 +934,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(report).toContain("participant persisted trial lifecycle");
     expect(report).toContain("participant evaluation receipt exact PUT/readback");
     expect(report).toContain("owner-visible participant report-back and evaluation receipt");
+    expect(report).toContain("owner fixed observation save, retry, isolation, and readback");
     expect(report).toContain("exact API handoff transition event budget");
     expect(report).toContain("cross-actor packet/report-back/evaluation isolation and reset");
     expect(report).toContain("workspace reset");
@@ -845,6 +945,9 @@ describe("CaseProof synthetic staging runners", () => {
     );
     expect(SYNTHETIC_STAGING_HOSTED_MUTATIONS).toContain(
       "PUT /v1/caseproof/synthetic-trial-workspace/evaluation-receipt"
+    );
+    expect(SYNTHETIC_STAGING_HOSTED_MUTATIONS).toContain(
+      "PUT /v1/caseproof/synthetic-trial-workspace/internal-observation"
     );
   });
 
@@ -1004,9 +1107,13 @@ describe("CaseProof synthetic staging runners", () => {
     expect(evaluatorRunbook.toLowerCase()).toContain("hosted synthetic admission");
     expect(EXPECTED_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR * EXPECTED_BROWSER_REPORT_BACK_ACTOR_COUNT)
       .toBe(EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT);
-    expect(EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT + EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT)
+    expect(
+      EXPECTED_API_HANDOFF_TRANSITION_EVENT_COUNT +
+        EXPECTED_CONCURRENCY_HANDOFF_TRANSITION_EVENT_COUNT +
+        EXPECTED_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT
+    )
       .toBe(EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT);
-    expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 24");
+    expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 48");
     expect(runner).toContain('"Continue with Trial readout"');
     expect(runner).toContain("Primary saved-recovery continuation");
     expect(runner).toContain("expectedTrialHomeActionLabel");

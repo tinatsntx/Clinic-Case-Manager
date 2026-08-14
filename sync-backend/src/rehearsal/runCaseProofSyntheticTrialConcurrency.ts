@@ -54,7 +54,13 @@ async function readWorkspaceInvariants(pool: Pool, workspaceId: string) {
          WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS review_count,
        (SELECT COUNT(*)::integer
           FROM caseproof_synthetic_trial_report_back
-         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS report_back_count`,
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS report_back_count,
+       (SELECT COUNT(*)::integer
+          FROM caseproof_synthetic_trial_evaluation_receipts
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS evaluation_receipt_count,
+       (SELECT COUNT(*)::integer
+          FROM caseproof_synthetic_trial_observations
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS observation_count`,
     [workspaceId]
   );
   if (result.rows.length !== 1) {
@@ -88,7 +94,9 @@ async function requireResetTerminal(pool: Pool, workspaceId: string): Promise<vo
     state.accepted_invitation_count !== 0 ||
     state.onboarding_count !== 0 ||
     state.review_count !== 0 ||
-    state.report_back_count !== 0
+    state.report_back_count !== 0 ||
+    state.evaluation_receipt_count !== 0 ||
+    state.observation_count !== 0
   ) {
     throw new Error("reset_terminal_invariant_failed");
   }
@@ -101,7 +109,8 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
     reviewProgressEnabled: true,
     syntheticLabRouteEnabled: true,
     handoffRehearsalEnabled: true,
-    evaluationReceiptEnabled: true
+    evaluationReceiptEnabled: true,
+    observationEnabled: true
   });
   const runId = randomUUID().replaceAll("-", "").slice(0, 12);
   const actor = (scenario: string, role: string) => `concurrency:${runId}:${scenario}:${role}`;
@@ -120,6 +129,110 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
     requireStatus(invitation.status, ["created"], `${scenario}_invitation_create`);
     if (invitation.status !== "created") throw new Error(`${scenario}_invitation_missing`);
     return { owner, workspaceId: created.workspace.workspaceId, invitation };
+  };
+
+  const prepareCompletedTrial = async (scenario: string) => {
+    const prepared = await createWorkspaceAndInvitation(scenario);
+    const participant = actor(scenario, "participant");
+    requireStatus(
+      (await store.acceptInvitationForActor(participant, prepared.invitation.claimCode)).status,
+      ["accepted"],
+      `${scenario}_claim`
+    );
+    requireStatus(
+      (
+        await store.saveOnboardingProgressForActor(
+          participant,
+          [
+            "review-demo-workflow",
+            "inspect-packet-readiness",
+            "review-closed-actions",
+            "identify-next-safe-action"
+          ],
+          prepared.workspaceId,
+          0
+        )
+      ).status,
+      ["saved"],
+      `${scenario}_onboarding`
+    );
+    const summaries = await store.listCaseSummariesForActor(participant);
+    requireStatus(summaries.status, ["ready"], `${scenario}_summaries`);
+    if (summaries.status !== "ready") throw new Error(`${scenario}_summaries_missing`);
+    for (const summary of summaries.summaries) {
+      requireStatus(
+        (
+          await store.saveReviewProgressForActor(
+            participant,
+            summary.summaryId,
+            ["intake", "evidence", "missing", "route", "review"],
+            prepared.workspaceId,
+            0
+          )
+        ).status,
+        ["saved"],
+        `${scenario}_review`
+      );
+      requireStatus(
+        (
+          await store.saveHandoffRehearsalForActor(
+            participant,
+            summary.summaryId,
+            "rehearsal_prepared",
+            false,
+            prepared.workspaceId,
+            0
+          )
+        ).status,
+        ["saved"],
+        `${scenario}_handoff_prepare`
+      );
+      requireStatus(
+        (
+          await store.saveHandoffRehearsalForActor(
+            participant,
+            summary.summaryId,
+            "rehearsal_recorded",
+            false,
+            prepared.workspaceId,
+            1
+          )
+        ).status,
+        ["saved"],
+        `${scenario}_handoff_record`
+      );
+    }
+    const choices = {
+      workflowClarity: "clear",
+      packetEvidenceClarity: "clear",
+      missingInformationClarity: "clear",
+      routeOwnerClarity: "clear",
+      trialReadoutClarity: "clear"
+    } as const;
+    requireStatus(
+      (
+        await store.saveReportBackForActor(
+          participant,
+          choices,
+          prepared.workspaceId,
+          0
+        )
+      ).status,
+      ["saved"],
+      `${scenario}_report_back`
+    );
+    requireStatus(
+      (
+        await store.saveEvaluationReceiptForActor(
+          participant,
+          prepared.workspaceId,
+          1
+        )
+      ).status,
+      ["saved"],
+      `${scenario}_evaluation_receipt`
+    );
+    return { ...prepared, participant, choices };
   };
 
   try {
@@ -201,10 +314,159 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
     );
     await requireResetTerminal(pool, replaceRace.workspaceId);
 
+    const identicalObservation = await prepareCompletedTrial("observation-identical");
+    const identicalResults = await Promise.all([
+      store.saveObservationForOwnerActor(
+        identicalObservation.owner,
+        ["trial_entry", "readout_next_action"],
+        {
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        },
+        identicalObservation.workspaceId,
+        1
+      ),
+      store.saveObservationForOwnerActor(
+        identicalObservation.owner,
+        ["readout_next_action", "trial_entry"],
+        {
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        },
+        identicalObservation.workspaceId,
+        1
+      )
+    ]);
+    const identicalStatuses = identicalResults.map((result) => result.status).sort();
+    if (
+      identicalStatuses.length !== 2 ||
+      identicalStatuses.some((status) => !["existing", "saved"].includes(status)) ||
+      identicalStatuses.filter((status) => status === "saved").length !== 1
+    ) {
+      throw new Error("concurrent_identical_observation_terminal_failed");
+    }
+    const identicalCount = await readWorkspaceInvariants(pool, identicalObservation.workspaceId);
+    if (identicalCount.observation_count !== 1) {
+      throw new Error("concurrent_identical_observation_cardinality_failed");
+    }
+    requireStatus(
+      (await store.resetForActor(identicalObservation.owner, identicalObservation.workspaceId)).status,
+      ["reset"],
+      "concurrent_identical_observation_cleanup"
+    );
+    await requireResetTerminal(pool, identicalObservation.workspaceId);
+
+    const conflictingObservation = await prepareCompletedTrial("observation-conflict");
+    const conflictingResults = await Promise.all([
+      store.saveObservationForOwnerActor(
+        conflictingObservation.owner,
+        ["trial_entry"],
+        {
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        },
+        conflictingObservation.workspaceId,
+        1
+      ),
+      store.saveObservationForOwnerActor(
+        conflictingObservation.owner,
+        ["packet_review"],
+        {
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        },
+        conflictingObservation.workspaceId,
+        1
+      )
+    ]);
+    const conflictingStatuses = conflictingResults.map((result) => result.status);
+    if (
+      conflictingStatuses.filter((status) => status === "saved").length !== 1 ||
+      conflictingStatuses.filter((status) => status === "ambiguous").length !== 1
+    ) {
+      throw new Error("concurrent_conflicting_observation_terminal_failed");
+    }
+    const conflictingCount = await readWorkspaceInvariants(pool, conflictingObservation.workspaceId);
+    if (conflictingCount.observation_count !== 1) {
+      throw new Error("concurrent_conflicting_observation_cardinality_failed");
+    }
+    requireStatus(
+      (await store.resetForActor(conflictingObservation.owner, conflictingObservation.workspaceId)).status,
+      ["reset"],
+      "concurrent_conflicting_observation_cleanup"
+    );
+    await requireResetTerminal(pool, conflictingObservation.workspaceId);
+
+    const reportBackObservationRace = await prepareCompletedTrial("observation-report-back");
+    const [observationRaceResult, reportBackRaceResult] = await Promise.all([
+      store.saveObservationForOwnerActor(
+        reportBackObservationRace.owner,
+        ["report_back"],
+        {
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        },
+        reportBackObservationRace.workspaceId,
+        1
+      ),
+      store.saveReportBackForActor(
+        reportBackObservationRace.participant,
+        reportBackObservationRace.choices,
+        reportBackObservationRace.workspaceId,
+        1
+      )
+    ]);
+    const observationWon =
+      observationRaceResult.status === "saved" &&
+      reportBackRaceResult.status === "prerequisite_required";
+    const reportBackWon =
+      observationRaceResult.status === "stale" && reportBackRaceResult.status === "saved";
+    if (!observationWon && !reportBackWon) {
+      throw new Error("observation_report_back_terminal_failed");
+    }
+    requireStatus(
+      (await store.resetForActor(reportBackObservationRace.owner, reportBackObservationRace.workspaceId)).status,
+      ["reset"],
+      "observation_report_back_cleanup"
+    );
+    await requireResetTerminal(pool, reportBackObservationRace.workspaceId);
+
+    const observationResetRace = await prepareCompletedTrial("observation-reset");
+    const [observationResetObservation, observationReset] = await Promise.all([
+      store.saveObservationForOwnerActor(
+        observationResetRace.owner,
+        [],
+        {
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        },
+        observationResetRace.workspaceId,
+        1
+      ),
+      store.resetForActor(observationResetRace.owner, observationResetRace.workspaceId)
+    ]);
+    requireStatus(
+      observationResetObservation.status,
+      ["saved", "not_found", "stale"],
+      "observation_reset_observation"
+    );
+    requireStatus(observationReset.status, ["reset"], "observation_reset");
+    await requireResetTerminal(pool, observationResetRace.workspaceId);
+
     return Object.freeze([
       "concurrent claims serialize to one participant",
       "claim versus reset ends reset with no reusable code",
       "replacement versus claim ends in one valid joined state",
+      "identical observation saves serialize to one immutable record",
+      "conflicting observation saves fail closed with one record",
+      "observation versus report-back update preserves one valid revision state",
+      "observation versus reset ends reset without residue",
       "all rehearsal workspaces reset without active membership or progress residue"
     ]);
   } finally {

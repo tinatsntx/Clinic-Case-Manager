@@ -1,5 +1,11 @@
 # Vision Goal Loop Status
 
+## Current Milestone
+
+The active loop is implementing the owner-only Internal Synthetic Observation Record. This is a facilitated internal synthetic usability artifact: fixed friction categories only, fixed participant-controlled-browser/visible-guidance/synthetic-only conditions, accepted separate participant, complete `Setup -> Review -> Report-Back -> Readout`, and evaluation receipt required. The record is `If-Match` bound, immutable/idempotent on exact retry, and deleted by reset. It stores no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier and cannot establish independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority.
+
+Hosted external-OIDC prerequisite `b61c3e72` is published and CI-green; it is not provider configuration, deployment, ingress enablement, or outside-lab evidence. The master goal remains active. Next: bounded synthetic follow-up/retest or actual human findings, recorded honestly. All production, PHI, send, upload, public-link, real-exchange, AI, deploy, and vendor boundaries remain closed.
+
 ## 2026-08-13 External OIDC Hosted Acceptance Candidate
 
 - **Published visible baseline:** Internal Synthetic Test exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs.

@@ -53,6 +53,7 @@ function participantReportBack(overrides: Record<string, unknown> = {}) {
   return {
     workspaceId,
     participantStatus: "joined",
+    stage: "readout",
     reportBack: {
       workspaceId,
       workflowClarity: "clear",
@@ -77,6 +78,7 @@ function participantReportBack(overrides: Record<string, unknown> = {}) {
       production: "closed",
       phi: "excluded"
     },
+    observation: null,
     ...overrides
   };
 }
@@ -176,6 +178,9 @@ describe("CaseProof hosted observed-trial evidence", () => {
     });
 
     const expanded = participantReportBack({ identity: "must-not-be-accepted" });
+    const internalObservation = participantReportBack({
+      observation: { status: "recorded", observationScope: "facilitated_internal_synthetic" }
+    });
     const unassigned = admissionEvidence();
     unassigned.operations.supportOwnerRole = "unassigned";
     const rejected = buildHostedObservedTrialEvidence({
@@ -191,6 +196,14 @@ describe("CaseProof hosted observed-trial evidence", () => {
         "OBSERVED_TRIAL_PARTICIPANT_STATE"
       ]
     });
+    expect(
+      buildHostedObservedTrialEvidence({
+        inputEnv: admittedEnv(),
+        participantReportBack: internalObservation,
+        admissionEvidence: admissionEvidence(),
+        nowMs: Date.parse("2026-07-23T19:20:00.000Z")
+      })
+    ).toMatchObject({ ok: false, failures: ["OBSERVED_TRIAL_PARTICIPANT_STATE"] });
   });
 
   it("reads only the owner-visible minimized receipt and emits fixed metadata", async () => {

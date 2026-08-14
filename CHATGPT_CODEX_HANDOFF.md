@@ -3,6 +3,12 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## Current Owner-Only Observation Milestone
+
+The current slice is the Internal Synthetic Observation Record. Use `docs/caseproof-internal-synthetic-observation-record.md` as the source of truth: fixed friction categories only; participant-controlled browser, visible guidance, synthetic data only; accepted separate participant and complete `Setup -> Review -> Report-Back -> Readout` plus evaluation receipt; `If-Match` report revision; immutable/idempotent exact retry; reset deletion; and no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. This is facilitated internal usability evidence only, never independent human proof, outside-lab validation, approval, production readiness, or PHI authority.
+
+The hosted external-OIDC prerequisite `b61c3e72` is published and CI-green, but remains dormant and synthetic-only. Keep the master goal active. After this slice continue with a bounded synthetic follow-up/retest loop or actual human findings. Do not open production, PHI, sending, uploads, public links, real exchange, AI, deployment, or vendor actions.
+
 ## 2026-08-13 CURRENT MISSION: External OIDC Hosted Acceptance
 
 The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. Preserve it as controlled internal synthetic usability capability, never outside-lab or independent-human evidence.

@@ -168,6 +168,38 @@ export interface CaseProofSyntheticTrialEvaluationReceipt {
   phi: "excluded";
 }
 
+export const CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES = [
+  "trial_entry",
+  "workspace_setup",
+  "packet_review",
+  "report_back",
+  "readout_next_action"
+] as const;
+
+export type CaseProofSyntheticTrialObservationFrictionCategory =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES)[number];
+
+export interface CaseProofSyntheticTrialObservation {
+  workspaceId: string;
+  contractVersion: 1;
+  observationVersion: 1;
+  status: "recorded";
+  sourceReportBackRevision: number;
+  frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[];
+  sessionConditions: {
+    participantControlledBrowser: true;
+    visibleGuidanceOnly: true;
+    syntheticDataOnly: true;
+  };
+  recordedAt: string;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+}
+
 export interface CaseProofSyntheticTrialParticipantReportBack {
   workspaceId: string;
   participantStatus: "not_invited" | "claim_pending" | "joined";
@@ -181,6 +213,7 @@ export interface CaseProofSyntheticTrialParticipantReportBack {
     | "readout";
   reportBack: CaseProofSyntheticTrialReportBack | null;
   evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
+  observation: CaseProofSyntheticTrialObservation | null;
 }
 
 export type CaseProofSyntheticTrialReportBackChoices = Omit<

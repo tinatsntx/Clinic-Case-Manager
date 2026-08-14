@@ -20,12 +20,17 @@ function upgradeSqlSources(): string[] {
 }
 
 describe("CaseProof synthetic migration upgrade contract", () => {
-  it("requires migrations through the durable synthetic evaluation receipt", async () => {
+  it("requires migrations through the durable synthetic observation record", async () => {
     const { buildSyntheticMigrationUpgradePlan } = await loadMigration();
     const plan = buildSyntheticMigrationUpgradePlan(migrationFiles());
     const withoutEvaluationReceipt = buildSyntheticMigrationUpgradePlan(
       migrationFiles().filter(
         (fileName) => fileName !== "029_caseproof_synthetic_trial_evaluation_receipts.sql"
+      )
+    );
+    const withoutObservation = buildSyntheticMigrationUpgradePlan(
+      migrationFiles().filter(
+        (fileName) => fileName !== "030_caseproof_synthetic_trial_observations.sql"
       )
     );
 
@@ -46,8 +51,13 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(plan.migrations.upgrade).toContain(
       "029_caseproof_synthetic_trial_evaluation_receipts.sql"
     );
+    expect(plan.migrations.upgrade).toContain(
+      "030_caseproof_synthetic_trial_observations.sql"
+    );
     expect(withoutEvaluationReceipt.ok).toBe(false);
     expect(withoutEvaluationReceipt.migrations.missing).toContain(29);
+    expect(withoutObservation.ok).toBe(false);
+    expect(withoutObservation.migrations.missing).toContain(30);
   });
 
   it("derives the review-progress columns, constraints, index, and summary foreign key", async () => {
@@ -236,5 +246,71 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         (key) => key !== `${tableName}.status`
       )
     })).toThrow("caseproof_evaluation_receipt_schema_contract_changed");
+  });
+
+  it("fails closed on observation columns, workspace binding, index, and checks", async () => {
+    const {
+      assertObservationSchemaContract,
+      caseProofSchemaContractFromMigrationSql
+    } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    const tableName = "caseproof_synthetic_trial_observations";
+
+    expect(contract.tableNames).toContain(tableName);
+    expect(contract.columnKeys.filter((key) => key.startsWith(`${tableName}.`))).toEqual(
+      [
+        "workspace_id",
+        "account_kind",
+        "synthetic",
+        "schema_version",
+        "observation_version",
+        "status",
+        "source_report_back_revision",
+        "trial_entry_friction",
+        "workspace_setup_friction",
+        "packet_review_friction",
+        "report_back_friction",
+        "readout_next_action_friction",
+        "participant_controlled_browser",
+        "visible_guidance_only",
+        "synthetic_data_only",
+        "observation_scope",
+        "independent_human_identity",
+        "outside_lab_validation",
+        "approval",
+        "production",
+        "phi",
+        "recorded_at"
+      ].map((column) => `${tableName}.${column}`).sort()
+    );
+    expect(contract.constraintNames).toContain(
+      "caseproof_synthetic_trial_observations_workspace_fk"
+    );
+    expect(contract.indexNames).toContain(
+      "caseproof_synthetic_trial_observations_workspace_revision_idx"
+    );
+    expect(() => assertObservationSchemaContract(contract)).not.toThrow();
+    expect(() => assertObservationSchemaContract({
+      ...contract,
+      columnKeys: contract.columnKeys.filter((key) => key !== `${tableName}.status`)
+    })).toThrow("caseproof_observation_schema_contract_changed");
+    expect(() => assertObservationSchemaContract({
+      ...contract,
+      constraintNames: contract.constraintNames.filter(
+        (name) => name !== "caseproof_synthetic_trial_observations_workspace_fk"
+      )
+    })).toThrow("caseproof_observation_schema_contract_changed");
+    expect(() => assertObservationSchemaContract({
+      ...contract,
+      indexNames: contract.indexNames.filter(
+        (name) => name !== "caseproof_synthetic_trial_observations_workspace_revision_idx"
+      )
+    })).toThrow("caseproof_observation_schema_contract_changed");
+    expect(() => assertObservationSchemaContract({
+      ...contract,
+      checkConstraintColumnKeys: contract.checkConstraintColumnKeys.filter(
+        (key) => key !== `${tableName}.observation_scope`
+      )
+    })).toThrow("caseproof_observation_schema_contract_changed");
   });
 });

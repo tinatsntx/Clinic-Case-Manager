@@ -39,6 +39,7 @@ const HANDOFF_REHEARSALS_PATH = `${WORKSPACE_PATH}/handoff-rehearsals`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
 const PARTICIPANT_REPORT_BACK_PATH = `${WORKSPACE_PATH}/participant-report-back`;
 const EVALUATION_RECEIPT_PATH = `${WORKSPACE_PATH}/evaluation-receipt`;
+const OBSERVATION_PATH = `${WORKSPACE_PATH}/internal-observation`;
 const SNAPSHOT_PATH = `${WORKSPACE_PATH}/snapshot`;
 const LAB_DIRECTORY_PATH = "/v1/caseproof/lab-directory";
 export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
@@ -52,6 +53,7 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `PUT ${HANDOFF_REHEARSALS_PATH}/:uuid`,
   `PUT ${REPORT_BACK_PATH}`,
   `PUT ${EVALUATION_RECEIPT_PATH}`,
+  `PUT ${OBSERVATION_PATH}`,
   `POST ${INVITE_PREVIEW_PATH}`,
   `PUT ${INVITE_PREVIEW_PATH}`,
   `PATCH ${INVITE_PREVIEW_PATH}`,
@@ -99,6 +101,22 @@ const EVALUATION_RECEIPT_KEYS = [
   "staging",
   "status",
   "synthetic",
+  "workspaceId"
+];
+const OBSERVATION_KEYS = [
+  "approval",
+  "contractVersion",
+  "frictionCategories",
+  "independentHumanIdentity",
+  "observationScope",
+  "observationVersion",
+  "outsideLabValidation",
+  "phi",
+  "production",
+  "recordedAt",
+  "sessionConditions",
+  "sourceReportBackRevision",
+  "status",
   "workspaceId"
 ];
 const INVITATION_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
@@ -631,6 +649,61 @@ function assertEvaluationReceiptResponse(
   return receipt;
 }
 
+function assertObservation(
+  observation,
+  label,
+  { expectedWorkspaceId, expectedSourceReportBackRevision }
+) {
+  const recordedAt = observation?.recordedAt;
+  requireCondition(
+    Object.keys(observation ?? {}).sort().join(",") === OBSERVATION_KEYS.join(",") &&
+      observation.workspaceId === expectedWorkspaceId &&
+      observation.contractVersion === 1 &&
+      observation.observationVersion === 1 &&
+      observation.status === "recorded" &&
+      observation.sourceReportBackRevision === expectedSourceReportBackRevision &&
+      JSON.stringify(observation.frictionCategories) ===
+        JSON.stringify(["trial_entry", "readout_next_action"]) &&
+      JSON.stringify(observation.sessionConditions) ===
+        JSON.stringify({
+          participantControlledBrowser: true,
+          visibleGuidanceOnly: true,
+          syntheticDataOnly: true
+        }) &&
+      typeof recordedAt === "string" &&
+      !Number.isNaN(Date.parse(recordedAt)) &&
+      new Date(recordedAt).toISOString() === recordedAt &&
+      observation.observationScope === "facilitated_internal_synthetic" &&
+      observation.independentHumanIdentity === "not_proven" &&
+      observation.outsideLabValidation === "not_claimed" &&
+      observation.approval === "not_granted" &&
+      observation.production === "closed" &&
+      observation.phi === "excluded" &&
+      !hasForbiddenAuditKey(
+        observation,
+        new Set(["actorid", "userid", "participantid", "invitationid", "claimcode", "note", "freetext", "url", "screenshot"])
+      ),
+    `${label} did not return the exact de-identified internal synthetic observation.`
+  );
+  return observation;
+}
+
+function assertObservationResponse(
+  result,
+  label,
+  { expectedStatus, expectedWorkspaceId, expectedSourceReportBackRevision }
+) {
+  expectStatus(result, expectedStatus, label);
+  requireCondition(
+    Object.keys(result.json ?? {}).join(",") === "observation",
+    `${label} returned an expanded response.`
+  );
+  return assertObservation(result.json.observation, label, {
+    expectedWorkspaceId,
+    expectedSourceReportBackRevision
+  });
+}
+
 export async function runSyntheticStagingSmoke(
   plan,
   fetchImpl = globalThis.fetch,
@@ -651,6 +724,7 @@ export async function runSyntheticStagingSmoke(
   let operatorHandoffRehearsals = [];
   let operatorEvaluationReceipt;
   let participantEvaluationReceipt;
+  let ownerObservation;
   let successfulHandoffTransitions = 0;
   let smokeCaseId;
   let smokePatientIdentifier;
@@ -1829,13 +1903,14 @@ export async function runSyntheticStagingSmoke(
     );
     requireCondition(
       Object.keys(ownerProjection.json ?? {}).sort().join(",") ===
-        ["evaluationReceipt", "participantStatus", "reportBack", "stage", "workspaceId"].sort().join(",") &&
+        ["evaluationReceipt", "observation", "participantStatus", "reportBack", "stage", "workspaceId"].sort().join(",") &&
         ownerProjection.json?.workspaceId === workspaceId &&
         ownerProjection.json?.participantStatus === "joined" &&
         ownerProjection.json?.stage === "readout" &&
         JSON.stringify(ownerProjection.json?.reportBack) ===
           JSON.stringify({ workspaceId, ...PARTICIPANT_REPORT_BACK_CHOICES, revision: 1 }) &&
         JSON.stringify(projectedEvaluationReceipt) === JSON.stringify(participantEvaluationReceipt) &&
+        ownerProjection.json?.observation === null &&
         !hasForbiddenAuditKey(
           ownerProjection.json,
           new Set(["actorid", "userid", "participantid", "invitationid", "claimcode", "note", "freetext"])
@@ -1850,6 +1925,99 @@ export async function runSyntheticStagingSmoke(
       PARTICIPANT_REPORT_BACK_PATH
     );
     expectStatus(participantDenied, 404, "Participant owner-only report-back denial");
+  });
+
+  await check("owner fixed observation save, retry, isolation, and readback", async () => {
+    requireCondition(
+      Boolean(operatorToken && participantOperatorToken && workspaceId && participantEvaluationReceipt),
+      "Owner or participant workspace context was unavailable for observation proof."
+    );
+    const body = JSON.stringify({
+      frictionCategories: ["readout_next_action", "trial_entry"],
+      sessionConditions: {
+        participantControlledBrowser: true,
+        visibleGuidanceOnly: true,
+        syntheticDataOnly: true
+      }
+    });
+    const saved = await authenticatedRequest(fetchImpl, plan, operatorToken, OBSERVATION_PATH, {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:1"` },
+      body
+    });
+    ownerObservation = assertObservationResponse(saved, "Owner observation save", {
+      expectedStatus: 201,
+      expectedWorkspaceId: workspaceId,
+      expectedSourceReportBackRevision: 1
+    });
+
+    const retry = await authenticatedRequest(fetchImpl, plan, operatorToken, OBSERVATION_PATH, {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:1"` },
+      body
+    });
+    const repeatedObservation = assertObservationResponse(retry, "Owner observation exact retry", {
+      expectedStatus: 200,
+      expectedWorkspaceId: workspaceId,
+      expectedSourceReportBackRevision: 1
+    });
+    requireCondition(
+      JSON.stringify(repeatedObservation) === JSON.stringify(ownerObservation),
+      "Owner observation exact retry changed the immutable record."
+    );
+
+    const viewerDenied = await authenticatedRequest(fetchImpl, plan, tokens.viewer, OBSERVATION_PATH, {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:1"` },
+      body
+    });
+    expectStatus(viewerDenied, 403, "Participant viewer observation write denial");
+    const participantDenied = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      OBSERVATION_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` },
+        body
+      }
+    );
+    expectStatus(participantDenied, 404, "Participant operator observation write denial");
+
+    const ownerReadback = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      operatorToken,
+      PARTICIPANT_REPORT_BACK_PATH
+    );
+    expectStatus(ownerReadback, 200, "Owner observation readback");
+    const projectedObservation = assertObservation(
+      ownerReadback.json?.observation,
+      "Owner observation readback",
+      { expectedWorkspaceId: workspaceId, expectedSourceReportBackRevision: 1 }
+    );
+    requireCondition(
+      JSON.stringify(projectedObservation) === JSON.stringify(ownerObservation),
+      "Owner observation changed during minimized readback."
+    );
+
+    const frozenReportBack = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      participantOperatorToken,
+      REPORT_BACK_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` },
+        body: JSON.stringify(PARTICIPANT_REPORT_BACK_CHOICES)
+      }
+    );
+    expectStatus(frozenReportBack, 409, "Participant report-back freeze after observation");
+    requireCondition(
+      frozenReportBack.json?.error === "report_back_prerequisite_required",
+      "Participant report-back was not frozen after the owner observation."
+    );
   });
 
   await check("exact API handoff transition event budget", async () => {
@@ -2043,6 +2211,25 @@ export async function runSyntheticStagingSmoke(
       adminCrossActorEvaluationWrite.json?.error === "precondition_failed",
       "Admin cross-actor evaluation receipt write did not fail on workspace-scoped preconditions."
     );
+    const adminCrossActorObservationWrite = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      OBSERVATION_PATH,
+      {
+        method: "PUT",
+        headers: { "If-Match": `"${workspaceId}:1"` },
+        body: JSON.stringify({
+          frictionCategories: [],
+          sessionConditions: {
+            participantControlledBrowser: true,
+            visibleGuidanceOnly: true,
+            syntheticDataOnly: true
+          }
+        })
+      }
+    );
+    expectStatus(adminCrossActorObservationWrite, 412, "Admin cross-actor observation write isolation");
     const adminCrossActorWrite = await authenticatedRequest(
       fetchImpl,
       plan,

@@ -1,5 +1,11 @@
 # Session Status
 
+## Current Milestone Capsule (2026-08-14)
+
+The active CaseProof milestone is the owner-only Internal Synthetic Observation Record. It records fixed friction categories only after an accepted separate participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists, under participant-controlled-browser, visible-guidance, synthetic-only conditions. The write is `If-Match` bound, exact retries are immutable/idempotent, and reset deletes the record. No identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier is retained. This does not establish independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority.
+
+The `b61c3e72` hosted external-OIDC prerequisite is published and CI-green, but remains dormant and synthetic-only. The master goal stays active; the next loop is a bounded synthetic follow-up/retest or actual human findings. Production, PHI, send, upload, public-link, real-exchange, AI, deploy, and vendor actions remain closed.
+
 ## 2026-08-13 External OIDC Hosted Acceptance Implementation
 
 Published baseline: visible CaseProof Internal Synthetic Test at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. The owner/tester journey, real-Postgres concurrency proof, responsive browser checks, rollback/restore, privacy review, reset, and teardown are complete.

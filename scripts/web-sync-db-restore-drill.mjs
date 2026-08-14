@@ -25,6 +25,8 @@ const CASEPROOF_REPORT_BACK_ASSOCIATION_FINGERPRINT_SQL =
   "SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || schema_version::text || ':' || revision::text || ':' || workflow_clarity || ':' || packet_evidence_clarity || ':' || missing_information_clarity || ':' || route_owner_clarity || ':' || trial_readout_clarity, ',' ORDER BY workspace_id::text, user_id), '')) FROM caseproof_synthetic_trial_report_back;";
 const CASEPROOF_EVALUATION_RECEIPT_ASSOCIATION_FINGERPRINT_SQL =
   "SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || schema_version::text || ':' || evaluation_version::text || ':' || status || ':' || source_report_back_revision::text || ':' || recorded_at::text, ',' ORDER BY workspace_id::text, user_id), '')) FROM caseproof_synthetic_trial_evaluation_receipts;";
+const CASEPROOF_OBSERVATION_ASSOCIATION_FINGERPRINT_SQL =
+  "SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || schema_version::text || ':' || observation_version::text || ':' || status || ':' || source_report_back_revision::text || ':' || trial_entry_friction::text || ':' || workspace_setup_friction::text || ':' || packet_review_friction::text || ':' || report_back_friction::text || ':' || readout_next_action_friction::text || ':' || participant_controlled_browser::text || ':' || visible_guidance_only::text || ':' || synthetic_data_only::text || ':' || observation_scope || ':' || independent_human_identity || ':' || outside_lab_validation || ':' || approval || ':' || production || ':' || phi || ':' || recorded_at::text, ',' ORDER BY workspace_id::text), '')) FROM caseproof_synthetic_trial_observations;";
 const CASEPROOF_INVITATION_ASSOCIATION_FINGERPRINT_SQL =
   "SELECT md5(COALESCE(string_agg(id::text || ':' || workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || claim_code_sha256 || ':' || invitation_status || ':' || participant_role || ':' || delivery || ':' || public_link || ':' || created_by_user_id || ':' || COALESCE(accepted_by_user_id, ''), ',' ORDER BY workspace_id::text, id::text), '')) FROM caseproof_synthetic_trial_invitations;";
 const AUDIT_ASSOCIATION_FINGERPRINT_SQL =
@@ -420,6 +422,18 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "sourceCaseProofEvaluationReceiptAssociationFingerprint"
   });
   commands.push({
+    label: "Record source CaseProof synthetic trial observation count",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_observations;"],
+    captureKey: "sourceCaseProofSyntheticTrialObservationCount"
+  });
+  commands.push({
+    label: "Record source CaseProof observation association fingerprint",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", CASEPROOF_OBSERVATION_ASSOCIATION_FINGERPRINT_SQL],
+    captureKey: "sourceCaseProofObservationAssociationFingerprint"
+  });
+  commands.push({
     label: "Record source CaseProof synthetic trial invitation count",
     command: "psql",
     args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_invitations;"],
@@ -602,6 +616,18 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "restoredCaseProofEvaluationReceiptAssociationFingerprint"
   });
   commands.push({
+    label: "Verify restored CaseProof synthetic trial observation count",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_observations;"],
+    captureKey: "restoredCaseProofSyntheticTrialObservationCount"
+  });
+  commands.push({
+    label: "Verify restored CaseProof observation association fingerprint",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", CASEPROOF_OBSERVATION_ASSOCIATION_FINGERPRINT_SQL],
+    captureKey: "restoredCaseProofObservationAssociationFingerprint"
+  });
+  commands.push({
     label: "Verify restored CaseProof synthetic trial invitation count",
     command: "psql",
     args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_synthetic_trial_invitations;"],
@@ -731,6 +757,10 @@ export function validateRestoreVerification(captures) {
   const restoredCaseProofSyntheticTrialEvaluationReceiptCount = trim(captures.restoredCaseProofSyntheticTrialEvaluationReceiptCount);
   const sourceCaseProofEvaluationReceiptAssociationFingerprint = trim(captures.sourceCaseProofEvaluationReceiptAssociationFingerprint);
   const restoredCaseProofEvaluationReceiptAssociationFingerprint = trim(captures.restoredCaseProofEvaluationReceiptAssociationFingerprint);
+  const sourceCaseProofSyntheticTrialObservationCount = trim(captures.sourceCaseProofSyntheticTrialObservationCount);
+  const restoredCaseProofSyntheticTrialObservationCount = trim(captures.restoredCaseProofSyntheticTrialObservationCount);
+  const sourceCaseProofObservationAssociationFingerprint = trim(captures.sourceCaseProofObservationAssociationFingerprint);
+  const restoredCaseProofObservationAssociationFingerprint = trim(captures.restoredCaseProofObservationAssociationFingerprint);
   const sourceCaseProofSyntheticTrialInvitationCount = trim(captures.sourceCaseProofSyntheticTrialInvitationCount);
   const restoredCaseProofSyntheticTrialInvitationCount = trim(captures.restoredCaseProofSyntheticTrialInvitationCount);
   const sourceCaseProofInvitationAssociationFingerprint = trim(captures.sourceCaseProofInvitationAssociationFingerprint);
@@ -870,6 +900,18 @@ export function validateRestoreVerification(captures) {
   }
   if (!restoredCaseProofEvaluationReceiptAssociationFingerprint) {
     failures.push("Restored CaseProof evaluation receipt association fingerprint was empty.");
+  }
+  if (!sourceCaseProofSyntheticTrialObservationCount) {
+    failures.push("Source CaseProof synthetic trial observation count was empty.");
+  }
+  if (!restoredCaseProofSyntheticTrialObservationCount) {
+    failures.push("Restored CaseProof synthetic trial observation count was empty.");
+  }
+  if (!sourceCaseProofObservationAssociationFingerprint) {
+    failures.push("Source CaseProof observation association fingerprint was empty.");
+  }
+  if (!restoredCaseProofObservationAssociationFingerprint) {
+    failures.push("Restored CaseProof observation association fingerprint was empty.");
   }
   if (!sourceCaseProofSyntheticTrialInvitationCount) {
     failures.push("Source CaseProof synthetic trial invitation count was empty.");
@@ -1026,6 +1068,18 @@ export function validateRestoreVerification(captures) {
   }
   if (restoredCaseProofEvaluationReceiptAssociationFingerprint && !ASSOCIATION_FINGERPRINT_PATTERN.test(restoredCaseProofEvaluationReceiptAssociationFingerprint)) {
     failures.push("Restored CaseProof evaluation receipt association fingerprint was invalid.");
+  }
+  if (sourceCaseProofSyntheticTrialObservationCount && !/^\d+$/.test(sourceCaseProofSyntheticTrialObservationCount)) {
+    failures.push("Source CaseProof synthetic trial observation count was not numeric.");
+  }
+  if (restoredCaseProofSyntheticTrialObservationCount && !/^\d+$/.test(restoredCaseProofSyntheticTrialObservationCount)) {
+    failures.push("Restored CaseProof synthetic trial observation count was not numeric.");
+  }
+  if (sourceCaseProofObservationAssociationFingerprint && !ASSOCIATION_FINGERPRINT_PATTERN.test(sourceCaseProofObservationAssociationFingerprint)) {
+    failures.push("Source CaseProof observation association fingerprint was invalid.");
+  }
+  if (restoredCaseProofObservationAssociationFingerprint && !ASSOCIATION_FINGERPRINT_PATTERN.test(restoredCaseProofObservationAssociationFingerprint)) {
+    failures.push("Restored CaseProof observation association fingerprint was invalid.");
   }
   if (sourceCaseProofSyntheticTrialInvitationCount && !/^\d+$/.test(sourceCaseProofSyntheticTrialInvitationCount)) {
     failures.push("Source CaseProof synthetic trial invitation count was not numeric.");
@@ -1223,6 +1277,22 @@ export function validateRestoreVerification(captures) {
     failures.push("Source/restored CaseProof evaluation receipt associations differ.");
   }
   if (
+    /^\d+$/.test(sourceCaseProofSyntheticTrialObservationCount) &&
+    /^\d+$/.test(restoredCaseProofSyntheticTrialObservationCount) &&
+    sourceCaseProofSyntheticTrialObservationCount !== restoredCaseProofSyntheticTrialObservationCount
+  ) {
+    failures.push(
+      `Source/restored CaseProof synthetic trial observation counts differ (${sourceCaseProofSyntheticTrialObservationCount} vs ${restoredCaseProofSyntheticTrialObservationCount}).`
+    );
+  }
+  if (
+    ASSOCIATION_FINGERPRINT_PATTERN.test(sourceCaseProofObservationAssociationFingerprint) &&
+    ASSOCIATION_FINGERPRINT_PATTERN.test(restoredCaseProofObservationAssociationFingerprint) &&
+    sourceCaseProofObservationAssociationFingerprint !== restoredCaseProofObservationAssociationFingerprint
+  ) {
+    failures.push("Source/restored CaseProof observation associations differ.");
+  }
+  if (
     /^\d+$/.test(sourceCaseProofSyntheticTrialInvitationCount) &&
     /^\d+$/.test(restoredCaseProofSyntheticTrialInvitationCount) &&
     sourceCaseProofSyntheticTrialInvitationCount !== restoredCaseProofSyntheticTrialInvitationCount
@@ -1310,6 +1380,10 @@ export function validateRestoreVerification(captures) {
     restoredCaseProofSyntheticTrialEvaluationReceiptCount,
     sourceCaseProofEvaluationReceiptAssociationFingerprint,
     restoredCaseProofEvaluationReceiptAssociationFingerprint,
+    sourceCaseProofSyntheticTrialObservationCount,
+    restoredCaseProofSyntheticTrialObservationCount,
+    sourceCaseProofObservationAssociationFingerprint,
+    restoredCaseProofObservationAssociationFingerprint,
     sourceCaseProofSyntheticTrialInvitationCount,
     restoredCaseProofSyntheticTrialInvitationCount,
     sourceCaseProofInvitationAssociationFingerprint,
@@ -1327,7 +1401,7 @@ export function validateRestoreVerification(captures) {
 
 export function formatRestoreVerificationResult(result) {
   if (result.ok) {
-    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, CaseProof synthetic trial onboarding progress count ${result.sourceCaseProofSyntheticTrialOnboardingProgressCount}, CaseProof synthetic trial review progress count ${result.sourceCaseProofSyntheticTrialReviewProgressCount}, CaseProof synthetic trial handoff rehearsal count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalCount}, CaseProof synthetic trial handoff rehearsal event count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalEventCount}, CaseProof synthetic case summary count ${result.sourceCaseProofSyntheticCaseSummaryCount}, CaseProof synthetic trial report-back count ${result.sourceCaseProofSyntheticTrialReportBackCount}, CaseProof synthetic trial evaluation receipt count ${result.sourceCaseProofSyntheticTrialEvaluationReceiptCount}, CaseProof synthetic trial invitation count ${result.sourceCaseProofSyntheticTrialInvitationCount}, audit event count ${result.sourceAuditEventCount}, metadata-only audit action summary ${result.sourceAuditActionSummary}, privacy-safe membership/onboarding/review-progress/handoff-rehearsal/handoff-event/case-summary/report-back/evaluation-receipt/invitation/audit association fingerprints, and sample stable_id.\n`;
+    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, CaseProof synthetic trial onboarding progress count ${result.sourceCaseProofSyntheticTrialOnboardingProgressCount}, CaseProof synthetic trial review progress count ${result.sourceCaseProofSyntheticTrialReviewProgressCount}, CaseProof synthetic trial handoff rehearsal count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalCount}, CaseProof synthetic trial handoff rehearsal event count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalEventCount}, CaseProof synthetic case summary count ${result.sourceCaseProofSyntheticCaseSummaryCount}, CaseProof synthetic trial report-back count ${result.sourceCaseProofSyntheticTrialReportBackCount}, CaseProof synthetic trial evaluation receipt count ${result.sourceCaseProofSyntheticTrialEvaluationReceiptCount}, CaseProof synthetic trial observation count ${result.sourceCaseProofSyntheticTrialObservationCount}, CaseProof synthetic trial invitation count ${result.sourceCaseProofSyntheticTrialInvitationCount}, audit event count ${result.sourceAuditEventCount}, metadata-only audit action summary ${result.sourceAuditActionSummary}, privacy-safe membership/onboarding/review-progress/handoff-rehearsal/handoff-event/case-summary/report-back/evaluation-receipt/observation/invitation/audit association fingerprints, and sample stable_id.\n`;
   }
 
   return [

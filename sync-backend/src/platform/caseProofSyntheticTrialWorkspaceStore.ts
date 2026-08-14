@@ -291,6 +291,51 @@ export interface CaseProofSyntheticTrialEvaluationReceipt {
   phi: "excluded";
 }
 
+export const CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES = [
+  "trial_entry",
+  "workspace_setup",
+  "packet_review",
+  "report_back",
+  "readout_next_action"
+] as const;
+
+export type CaseProofSyntheticTrialObservationFrictionCategory =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES)[number];
+
+export interface CaseProofSyntheticTrialObservationSessionConditions {
+  participantControlledBrowser: true;
+  visibleGuidanceOnly: true;
+  syntheticDataOnly: true;
+}
+
+export interface CaseProofSyntheticTrialObservation {
+  workspaceId: string;
+  contractVersion: 1;
+  observationVersion: 1;
+  status: "recorded";
+  sourceReportBackRevision: number;
+  frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[];
+  sessionConditions: CaseProofSyntheticTrialObservationSessionConditions;
+  recordedAt: string;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+}
+
+export type CaseProofSyntheticTrialObservationSaveResult =
+  | {
+      status: "saved" | "existing";
+      observation: CaseProofSyntheticTrialObservation;
+    }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export type CaseProofSyntheticTrialEvaluationReceiptSaveResult =
   | { status: "saved"; evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt }
   | { status: "not_found" }
@@ -327,6 +372,7 @@ export interface CaseProofSyntheticTrialParticipantReportBack {
   stage: CaseProofSyntheticTrialParticipantStage;
   reportBack: CaseProofSyntheticTrialReportBack | null;
   evaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null;
+  observation: CaseProofSyntheticTrialObservation | null;
 }
 
 export type CaseProofSyntheticTrialParticipantReportBackLookupResult =
@@ -445,6 +491,17 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedReportBackRevision: number
   ): Promise<CaseProofSyntheticTrialEvaluationReceiptSaveResult>;
+  saveObservationForOwnerActor?(
+    actorId: string,
+    frictionCategories: readonly string[],
+    sessionConditions: Readonly<{
+      participantControlledBrowser: boolean;
+      visibleGuidanceOnly: boolean;
+      syntheticDataOnly: boolean;
+    }>,
+    expectedWorkspaceId: string,
+    expectedReportBackRevision: number
+  ): Promise<CaseProofSyntheticTrialObservationSaveResult>;
 }
 
 export type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {

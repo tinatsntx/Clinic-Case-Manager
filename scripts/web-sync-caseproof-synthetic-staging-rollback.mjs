@@ -42,6 +42,7 @@ const REQUIRED_BACKUP_TABLES = [
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_evaluation_receipts",
+  "caseproof_synthetic_trial_observations",
   "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
 ];
@@ -71,6 +72,7 @@ const SNAPSHOT_COUNT_KEYS = [
   "caseProofValidHandoffRehearsalEventRows",
   "caseProofReportBackRows",
   "caseProofEvaluationReceiptRows",
+  "caseProofObservationRows",
   "caseProofInvitationRows",
   "caseProofPendingInvitationRows",
   "caseProofAcceptedInvitationRows",
@@ -98,6 +100,7 @@ const REQUIRED_POST_REHEARSAL_RESET_COUNTS = Object.freeze({
   caseProofHandoffRehearsalRows: 0,
   caseProofReportBackRows: 0,
   caseProofEvaluationReceiptRows: 0,
+  caseProofObservationRows: 0,
   caseProofPendingInvitationRows: 0,
   caseProofAcceptedInvitationRows: 0
 });
@@ -112,13 +115,14 @@ const SNAPSHOT_FINGERPRINT_KEYS = [
   "handoffRehearsalEventFingerprint",
   "reportBackFingerprint",
   "evaluationReceiptFingerprint",
+  "observationFingerprint",
   "invitationFingerprint",
   "caseSummaryFingerprint",
   "auditFingerprint"
 ];
 const SNAPSHOT_KEYS = ["contractVersion", ...SNAPSHOT_COUNT_KEYS, ...SNAPSHOT_FINGERPRINT_KEYS].sort();
 const FINGERPRINT_PATTERN = /^[0-9a-f]{32}$/u;
-const EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 24;
+const EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 48;
 const RESTORED_HANDOFF_GUARD_MARKER = "caseproof_restored_handoff_guards_verified";
 
 const RESTORED_HANDOFF_GUARD_SQL = `BEGIN;
@@ -238,7 +242,7 @@ SELECT '${RESTORED_HANDOFF_GUARD_MARKER}';
 ROLLBACK;`;
 
 const SNAPSHOT_SQL = `SELECT json_build_object(
-  'contractVersion', 5,
+  'contractVersion', 6,
   'cdlCases', (SELECT count(*) FROM cdl_cases),
   'auditEvents', (SELECT count(*) FROM audit_events),
   'caseProofAccounts', (SELECT count(*) FROM caseproof_accounts),
@@ -295,6 +299,7 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   ),
   'caseProofReportBackRows', (SELECT count(*) FROM caseproof_synthetic_trial_report_back),
   'caseProofEvaluationReceiptRows', (SELECT count(*) FROM caseproof_synthetic_trial_evaluation_receipts),
+  'caseProofObservationRows', (SELECT count(*) FROM caseproof_synthetic_trial_observations),
   'caseProofInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations),
   'caseProofPendingInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'pending'),
   'caseProofAcceptedInvitationRows', (SELECT count(*) FROM caseproof_synthetic_trial_invitations WHERE invitation_status = 'accepted'),
@@ -342,6 +347,10 @@ const SNAPSHOT_SQL = `SELECT json_build_object(
   'evaluationReceiptFingerprint', (
     SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || user_id || ':' || schema_version::text || ':' || evaluation_version::text || ':' || status || ':' || source_report_back_revision::text || ':' || recorded_at::text, ',' ORDER BY workspace_id::text, user_id), ''))
     FROM caseproof_synthetic_trial_evaluation_receipts
+  ),
+  'observationFingerprint', (
+    SELECT md5(COALESCE(string_agg(workspace_id::text || ':' || account_kind || ':' || synthetic::text || ':' || schema_version::text || ':' || observation_version::text || ':' || status || ':' || source_report_back_revision::text || ':' || trial_entry_friction::text || ':' || workspace_setup_friction::text || ':' || packet_review_friction::text || ':' || report_back_friction::text || ':' || readout_next_action_friction::text || ':' || participant_controlled_browser::text || ':' || visible_guidance_only::text || ':' || synthetic_data_only::text || ':' || observation_scope || ':' || independent_human_identity || ':' || outside_lab_validation || ':' || approval || ':' || production || ':' || phi || ':' || recorded_at::text, ',' ORDER BY workspace_id::text), ''))
+    FROM caseproof_synthetic_trial_observations
   ),
   'invitationFingerprint', (
     SELECT md5(COALESCE(string_agg(id::text || ':' || workspace_id::text || ':' || claim_code_sha256 || ':' || invitation_status || ':' || participant_role || ':' || delivery || ':' || public_link || ':' || created_by_user_id || ':' || COALESCE(accepted_by_user_id, '') || ':' || created_at::text || ':' || updated_at::text || ':' || COALESCE(accepted_at::text, ''), ',' ORDER BY workspace_id::text, id::text), ''))
@@ -440,7 +449,7 @@ function parseSnapshot(stdout) {
   if (JSON.stringify(Object.keys(snapshot).sort()) !== JSON.stringify(SNAPSHOT_KEYS)) {
     throw new Error("Database snapshot contained unexpected evidence fields.");
   }
-  if (snapshot.contractVersion !== 5) {
+  if (snapshot.contractVersion !== 6) {
     throw new Error("Database snapshot contract version was invalid.");
   }
   for (const key of SNAPSHOT_COUNT_KEYS) {

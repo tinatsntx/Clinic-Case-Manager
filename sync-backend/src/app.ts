@@ -48,6 +48,34 @@ import { IPhoneImportSessionService } from "./services/importSessionService";
 import { LabWorkLogImportPlanner } from "./services/labWorkLogImportPlanner";
 import { LabWorkLogImportService } from "./services/labWorkLogImportService";
 
+export const APP_LOG_REDACTION_PATHS = Object.freeze([
+  "req.headers.authorization",
+  "req.headers[\"x-import-session-code\"]",
+  "headers.authorization",
+  "headers[\"x-import-session-code\"]",
+  "authorization",
+  "databaseUrl",
+  "DATABASE_URL",
+  "SYNC_API_TOKEN",
+  "token",
+  "*.token",
+  "code",
+  "claimCode",
+  "*.claimCode",
+  "req.body.claimCode",
+  "body.claimCode",
+  "res.body.claimCode",
+  "response.claimCode",
+  "*.body.claimCode",
+  "code_verifier",
+  "access_token",
+  "id_token",
+  "*.access_token",
+  "*.id_token",
+  "AI_PROXY_BEARER_TOKEN",
+  "aiProxyBearerToken"
+]);
+
 export interface BuildAppOptions {
   config: AppConfig;
   store?: CaseStore;
@@ -197,6 +225,11 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
         caseSummariesEnabled &&
         reviewProgressEnabled &&
         syntheticLabRouteEnabled &&
+        handoffRehearsalEnabled,
+      observationEnabled:
+        caseSummariesEnabled &&
+        reviewProgressEnabled &&
+        syntheticLabRouteEnabled &&
         handoffRehearsalEnabled
     }
   ) as ClosableCaseProofSyntheticTrialWorkspaceStore;
@@ -276,33 +309,7 @@ export function buildApp({
         ? false
         : {
             level: config.logLevel,
-            redact: [
-              "req.headers.authorization",
-              "req.headers[\"x-import-session-code\"]",
-              "headers.authorization",
-              "headers[\"x-import-session-code\"]",
-              "authorization",
-              "databaseUrl",
-              "DATABASE_URL",
-              "SYNC_API_TOKEN",
-              "token",
-              "*.token",
-              "code",
-              "claimCode",
-              "*.claimCode",
-              "req.body.claimCode",
-              "body.claimCode",
-              "res.body.claimCode",
-              "response.claimCode",
-              "*.body.claimCode",
-              "code_verifier",
-              "access_token",
-              "id_token",
-              "*.access_token",
-              "*.id_token",
-              "AI_PROXY_BEARER_TOKEN",
-              "aiProxyBearerToken"
-            ]
+            redact: [...APP_LOG_REDACTION_PATHS]
           },
     bodyLimit: config.requestBodyLimitBytes
   });

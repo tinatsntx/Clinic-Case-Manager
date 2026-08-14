@@ -2,6 +2,10 @@
 
 Updated: 2026-08-13
 
+## Current Observation Record Milestone
+
+The owner-only observation record is the next bounded milestone after the visible trial journey. It may be created only when an accepted separate participant has completed `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists. The owner records fixed friction categories only under participant-controlled-browser, visible-guidance, synthetic-only conditions. The write is bound to the current Report-Back revision with `If-Match`, exact retries are immutable/idempotent, and reset deletes the record. See `docs/caseproof-internal-synthetic-observation-record.md` for the canonical record contract. This remains internal facilitated usability evidence, not independent human or outside-lab validation.
+
 ## Purpose
 
 The Internal Synthetic Test lets Tina prepare a bounded CaseProof usability session for another dental user from the web app, without terminal use. It is runnable product capability for internal rehearsal only. It is not outside-lab validation, independent-human proof, hosted admission, production readiness, or clinical evidence.

@@ -3005,6 +3005,95 @@ label {
   overflow-wrap: anywhere;
 }
 
+.caseproof-internal-observation {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  padding-block: 16px;
+  border-block: 1px solid var(--ccm-divider);
+}
+
+.caseproof-internal-observation h4,
+.caseproof-internal-observation p,
+.caseproof-observation-options,
+.caseproof-observation-recorded-list {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.caseproof-internal-observation h4 {
+  font-size: 1rem;
+}
+
+.caseproof-observation-facts {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.caseproof-observation-facts > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 3px solid var(--ccm-divider);
+}
+
+.caseproof-observation-facts span,
+.caseproof-internal-observation > span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.caseproof-observation-options {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 0;
+  border: 0;
+}
+
+.caseproof-observation-options legend {
+  grid-column: 1 / -1;
+  padding: 0 0 4px;
+  font-weight: 700;
+}
+
+.caseproof-observation-options label,
+.caseproof-observation-confirmation {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 1.4;
+}
+
+.caseproof-observation-options input,
+.caseproof-observation-confirmation input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin-top: 1px;
+}
+
+.caseproof-internal-observation > button {
+  width: fit-content;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.caseproof-observation-recorded-list {
+  display: grid;
+  gap: 6px;
+  padding-left: 20px;
+}
+
 .caseproof-invite-code-value strong {
   min-width: 0;
   flex: 1 1 160px;
@@ -5536,6 +5625,7 @@ textarea {
   .caseproof-workspace-preview-actions,
   .caseproof-invite-claim-heading,
   .caseproof-participant-report-back-actions,
+  .caseproof-internal-observation > button,
   .caseproof-invite-simulation-heading,
   .caseproof-invite-simulation-empty,
   .caseproof-invite-simulation-actions,
@@ -5583,6 +5673,7 @@ textarea {
   .caseproof-invite-claim-heading,
   .caseproof-participant-report-back-actions,
   .caseproof-participant-report-back-actions button,
+  .caseproof-internal-observation > button,
   .caseproof-invite-simulation-actions,
   .caseproof-invite-simulation-actions button,
   .caseproof-invite-simulation-empty button {
@@ -5596,7 +5687,9 @@ textarea {
   .caseproof-guided-review-progress,
   .caseproof-onboarding-progress-summary,
   .caseproof-invite-simulation-facts,
-  .caseproof-guided-review-evidence {
+  .caseproof-guided-review-evidence,
+  .caseproof-observation-facts,
+  .caseproof-observation-options {
     grid-template-columns: 1fr;
   }
 

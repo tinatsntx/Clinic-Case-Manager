@@ -1,5 +1,9 @@
 # First Human Trial Protocol
 
+## Relationship To The Internal Observation Record
+
+The owner-only Internal Synthetic Observation Record is a facilitated synthetic-session artifact, not a first-human-trial result. It may contain only fixed friction categories after the accepted participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists, under participant-controlled-browser, visible-guidance, synthetic-only conditions. It is `If-Match` bound, immutable/idempotent on exact retry, deleted by reset, and contains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It cannot prove independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority. Actual human findings supersede it only when genuinely observed and recorded factually.
+
 ## Status and boundary
 
 The visible **Run Internal Synthetic Test** workflow is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe` and may be used to prepare this session from CaseProof without terminal use. That preparation, browser automation, or a Tina-assisted rehearsal is still not evidence that an unfamiliar human completed the trial. Human observations begin only when the participant actually controls the separate authenticated browser, and the owner must keep any resulting notes de-identified and factual.

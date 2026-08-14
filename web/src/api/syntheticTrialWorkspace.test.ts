@@ -13,6 +13,7 @@ const handoffRehearsalsPath = `${path}/handoff-rehearsals`;
 const reportBackPath = `${path}/report-back`;
 const participantReportBackPath = `${path}/participant-report-back`;
 const evaluationReceiptPath = `${path}/evaluation-receipt`;
+const observationPath = `${path}/internal-observation`;
 const workspace = {
   workspaceId: "11111111-1111-4111-8111-111111111111",
   accountKind: "demo",
@@ -143,7 +144,8 @@ const participantReportBack = {
   participantStatus: "joined",
   stage: "report_back",
   reportBack,
-  evaluationReceipt: null
+  evaluationReceipt: null,
+  observation: null
 } as const;
 const answeredReportBack = {
   ...reportBack,
@@ -165,6 +167,26 @@ const evaluationReceipt = {
   approval: "not_granted",
   humanVerification: "not_proven",
   staging: "not_started",
+  production: "closed",
+  phi: "excluded"
+} as const;
+const observation = {
+  workspaceId: workspace.workspaceId,
+  contractVersion: 1,
+  observationVersion: 1,
+  status: "recorded",
+  sourceReportBackRevision: answeredReportBack.revision,
+  frictionCategories: ["trial_entry", "readout_next_action"],
+  sessionConditions: {
+    participantControlledBrowser: true,
+    visibleGuidanceOnly: true,
+    syntheticDataOnly: true
+  },
+  recordedAt: "2026-07-15T12:05:00.000Z",
+  observationScope: "facilitated_internal_synthetic",
+  independentHumanIdentity: "not_proven",
+  outsideLabValidation: "not_claimed",
+  approval: "not_granted",
   production: "closed",
   phi: "excluded"
 } as const;
@@ -808,7 +830,8 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
           participantStatus: "joined",
           stage: "joined",
           reportBack: null,
-          evaluationReceipt: null
+          evaluationReceipt: null,
+          observation: null
         })
       )
       .mockResolvedValueOnce(response(404, { error: "not_found" }));
@@ -830,7 +853,8 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
         participantStatus: "joined",
         stage: "joined",
         reportBack: null,
-        evaluationReceipt: null
+        evaluationReceipt: null,
+        observation: null
       }
     });
 
@@ -937,6 +961,105 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     await expect(
       makeClient().saveCaseProofSyntheticTrialEvaluationReceipt!(reportBack)
     ).rejects.toThrow("Invalid synthetic trial evaluation receipt request");
+  });
+
+  it("records and strictly parses a fixed owner observation", async () => {
+    fetchMock.mockResolvedValueOnce(response(201, { observation }));
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialObservation!(
+        ["readout_next_action", "trial_entry"],
+        answeredReportBack
+      )
+    ).resolves.toEqual(observation);
+    expect(fetchMock).toHaveBeenCalledWith(
+      observationPath,
+      expect.objectContaining({ method: "PUT" })
+    );
+    const request = fetchMock.mock.lastCall?.[1] as RequestInit;
+    expect((request.headers as Headers).get("If-Match")).toBe(
+      '"11111111-1111-4111-8111-111111111111:2"'
+    );
+    expect(JSON.parse(String(request.body))).toEqual({
+      frictionCategories: ["trial_entry", "readout_next_action"],
+      sessionConditions: observation.sessionConditions
+    });
+  });
+
+  it("rejects expanded or contradictory owner observations", async () => {
+    for (const extra of [
+      { participantId: "hidden" },
+      { actorId: "hidden" },
+      { claimCode: "hidden" },
+      { note: "hidden" },
+      { url: "https://example.invalid" },
+      { screenshot: "hidden" }
+    ]) {
+      fetchMock.mockResolvedValueOnce(response(200, { observation: { ...observation, ...extra } }));
+    }
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, {
+          observation: {
+            ...observation,
+            workspaceId: "22222222-2222-4222-8222-222222222222"
+          }
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          observation: { ...observation, sourceReportBackRevision: 3 }
+        })
+      );
+
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await expect(
+        makeClient().saveCaseProofSyntheticTrialObservation!(
+          ["trial_entry", "readout_next_action"],
+          answeredReportBack
+        )
+      ).rejects.toThrow("Malformed synthetic trial observation response");
+    }
+
+    await expect(
+      makeClient().saveCaseProofSyntheticTrialObservation!(
+        ["trial_entry", "trial_entry"] as never,
+        answeredReportBack
+      )
+    ).rejects.toThrow("Invalid synthetic trial observation request");
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+  });
+
+  it("parses an observation only with a matching participant readout", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, {
+          ...participantReportBack,
+          stage: "readout",
+          reportBack: answeredReportBack,
+          evaluationReceipt,
+          observation
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          ...participantReportBack,
+          stage: "readout",
+          reportBack: answeredReportBack,
+          evaluationReceipt,
+          observation: { ...observation, sourceReportBackRevision: 3 }
+        })
+      );
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+    ).resolves.toMatchObject({
+      available: true,
+      participantReportBack: { stage: "readout", observation }
+    });
+    await expect(
+      makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+    ).rejects.toThrow("Malformed synthetic trial participant report-back response");
   });
 
   it("gets exact actor-scoped packet review progress and returns unavailable for 404", async () => {

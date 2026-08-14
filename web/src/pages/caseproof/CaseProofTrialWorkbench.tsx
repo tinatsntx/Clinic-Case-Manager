@@ -119,6 +119,7 @@ import {
 } from "../../domain/caseProofRuntimePosture";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
 } from "../../types";
@@ -137,6 +138,7 @@ import type {
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialObservationFrictionCategory,
   CaseProofSyntheticTrialParticipantReportBack,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReportBackChoice,
@@ -381,6 +383,17 @@ const caseProofReportBackChoiceLabels: ReadonlyArray<{
   { value: "unanswered", label: "Unanswered" },
   { value: "clear", label: "Clear" },
   { value: "needs_follow_up", label: "Needs follow-up" }
+];
+
+const caseProofObservationFrictionLabels: ReadonlyArray<{
+  value: CaseProofSyntheticTrialObservationFrictionCategory;
+  label: string;
+}> = [
+  { value: "trial_entry", label: "Finding the trial entry" },
+  { value: "workspace_setup", label: "Workspace setup" },
+  { value: "packet_review", label: "Packet review" },
+  { value: "report_back", label: "Report-Back" },
+  { value: "readout_next_action", label: "Readout next action" }
 ];
 
 const emptyCaseProofReportBackChoices: Readonly<CaseProofSyntheticTrialReportBackChoices> = Object.freeze({
@@ -885,6 +898,12 @@ export function CaseProofPage({
     );
   const [participantReportBackFeedback, setParticipantReportBackFeedback] =
     useState<string | null>(null);
+  const [observationFrictionCategories, setObservationFrictionCategories] =
+    useState<readonly CaseProofSyntheticTrialObservationFrictionCategory[]>([]);
+  const [observationConditionsConfirmed, setObservationConditionsConfirmed] =
+    useState(false);
+  const [observationBusy, setObservationBusy] = useState(false);
+  const [observationFeedback, setObservationFeedback] = useState<string | null>(null);
   const [ownerHandoffRefreshCount, setOwnerHandoffRefreshCount] = useState(0);
   const [createdInvitationClaimCode, setCreatedInvitationClaimCode] = useState<{
     invitationId: string;
@@ -1516,6 +1535,10 @@ export function CaseProofPage({
     setClaimCodeCopyFeedback(null);
     setTrialInvitationFeedback(null);
     setParticipantReportBackFeedback(null);
+    setObservationFrictionCategories([]);
+    setObservationConditionsConfirmed(false);
+    setObservationBusy(false);
+    setObservationFeedback(null);
   }, [ownerInvitationScopeKey]);
   const joinClaimScopeKey = `${trialWorkspaceActorKey ?? "anonymous"}:${currentTrialWorkspaceRuntime.status}:${
     activeTrialWorkspaceId ?? "no-workspace"
@@ -1960,6 +1983,10 @@ export function CaseProofPage({
   const participantEvaluationReceipt =
     currentParticipantReportBackRuntime.status === "ready"
       ? currentParticipantReportBackRuntime.participantReportBack.evaluationReceipt
+      : null;
+  const participantObservation =
+    currentParticipantReportBackRuntime.status === "ready"
+      ? currentParticipantReportBackRuntime.participantReportBack.observation
       : null;
   const participantReportBackSummary: CaseProofSignal =
     currentParticipantReportBackRuntime.status === "ready"
@@ -6738,7 +6765,8 @@ export function CaseProofPage({
           participantStatus: "claim_pending",
           stage: "ready_for_tester",
           reportBack: null,
-          evaluationReceipt: null
+          evaluationReceipt: null,
+          observation: null
         },
         scopeKey: ownerInvitationScopeKey
       });
@@ -6805,7 +6833,8 @@ export function CaseProofPage({
           participantStatus: "not_invited",
           stage: "not_prepared",
           reportBack: null,
-          evaluationReceipt: null
+          evaluationReceipt: null,
+          observation: null
         },
         scopeKey: ownerInvitationScopeKey
       });
@@ -6877,7 +6906,8 @@ export function CaseProofPage({
           participantStatus: "claim_pending",
           stage: "ready_for_tester",
           reportBack: null,
-          evaluationReceipt: null
+          evaluationReceipt: null,
+          observation: null
         },
         scopeKey: ownerInvitationScopeKey
       });
@@ -6921,6 +6951,78 @@ export function CaseProofPage({
     } finally {
       if (timeoutId !== undefined) {
         window.clearTimeout(timeoutId);
+      }
+    }
+  };
+  const toggleObservationFrictionCategory = (
+    category: CaseProofSyntheticTrialObservationFrictionCategory
+  ) => {
+    if (participantObservation || observationBusy) {
+      return;
+    }
+    setObservationFrictionCategories((current) =>
+      current.includes(category)
+        ? current.filter((value) => value !== category)
+        : CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
+            (value) => current.includes(value) || value === category
+          )
+    );
+  };
+  const saveInternalObservation = async () => {
+    const saveObservation = trialWorkspaceClient?.saveCaseProofSyntheticTrialObservation;
+    if (
+      !saveObservation ||
+      !canManageOwnerTrialWorkspace ||
+      !activeTrialWorkspaceStateVerified ||
+      observationBusy ||
+      !observationConditionsConfirmed ||
+      currentParticipantReportBackRuntime.status !== "ready" ||
+      currentParticipantReportBackRuntime.participantReportBack.stage !== "readout" ||
+      currentParticipantReportBackRuntime.participantReportBack.reportBack === null ||
+      currentParticipantReportBackRuntime.participantReportBack.evaluationReceipt === null ||
+      currentParticipantReportBackRuntime.participantReportBack.observation !== null
+    ) {
+      return;
+    }
+    const expectedScopeKey = ownerInvitationScopeKey;
+    const expectedReportBack = currentParticipantReportBackRuntime.participantReportBack.reportBack;
+    setObservationBusy(true);
+    setObservationFeedback(null);
+    try {
+      const saved = await saveObservation(
+        observationFrictionCategories,
+        expectedReportBack
+      );
+      if (
+        ownerInvitationScopeKeyRef.current !== expectedScopeKey ||
+        saved.workspaceId !== expectedReportBack.workspaceId ||
+        saved.sourceReportBackRevision !== expectedReportBack.revision
+      ) {
+        return;
+      }
+      setParticipantReportBackRuntime((current) =>
+        current.status === "ready" && current.scopeKey === expectedScopeKey
+          ? {
+              ...current,
+              participantReportBack: {
+                ...current.participantReportBack,
+                observation: saved
+              }
+            }
+          : current
+      );
+      setObservationFeedback(
+        "Internal observation recorded. It is synthetic-only and does not prove independent identity, outside-lab validation, approval, production readiness, or PHI authority."
+      );
+    } catch {
+      if (ownerInvitationScopeKeyRef.current === expectedScopeKey) {
+        setObservationFeedback(
+          "The observation was not recorded. Refresh participant status before retrying; no validation or approval state changed."
+        );
+      }
+    } finally {
+      if (ownerInvitationScopeKeyRef.current === expectedScopeKey) {
+        setObservationBusy(false);
       }
     }
   };
@@ -10829,6 +10931,110 @@ export function CaseProofPage({
                       <span>{participantReportBackSummary.detail}</span>
                     </div>
                   )}
+                  {currentParticipantReportBackRuntime.status === "ready" &&
+                  currentParticipantReportBackRuntime.participantReportBack.stage === "readout" ? (
+                    <div
+                      className="caseproof-internal-observation"
+                      role="region"
+                      aria-label="Internal synthetic observation record"
+                    >
+                      <div className="caseproof-report-back-readout-heading">
+                        <div>
+                          <span>Owner evidence</span>
+                          <h4>Internal Observation Record</h4>
+                          <p>Capture fixed, de-identified usability friction from this completed synthetic test.</p>
+                        </div>
+                        <StatusPill tone={participantObservation ? "good" : "warn"}>
+                          {participantObservation ? "Recorded" : "Ready to record"}
+                        </StatusPill>
+                      </div>
+                      {participantObservation ? (
+                        <>
+                          <div className="caseproof-observation-facts" aria-label="Observation boundaries">
+                            <div>
+                              <span>Scope</span>
+                              <strong>Facilitated internal synthetic</strong>
+                            </div>
+                            <div>
+                              <span>Friction</span>
+                              <strong>
+                                {participantObservation.frictionCategories.length === 0
+                                  ? "None selected"
+                                  : `${participantObservation.frictionCategories.length} selected`}
+                              </strong>
+                            </div>
+                            <div>
+                              <span>Outside-lab validation</span>
+                              <strong>Not claimed</strong>
+                            </div>
+                          </div>
+                          {participantObservation.frictionCategories.length > 0 ? (
+                            <ul className="caseproof-observation-recorded-list">
+                              {caseProofObservationFrictionLabels
+                                .filter((item) =>
+                                  participantObservation.frictionCategories.includes(item.value)
+                                )
+                                .map((item) => <li key={item.value}>{item.label}</li>)}
+                            </ul>
+                          ) : null}
+                        </>
+                      ) : canManageOwnerTrialWorkspace ? (
+                        <>
+                          <fieldset className="caseproof-observation-options">
+                            <legend>Observed friction, if any</legend>
+                            {caseProofObservationFrictionLabels.map((item) => (
+                              <label key={item.value}>
+                                <input
+                                  type="checkbox"
+                                  checked={observationFrictionCategories.includes(item.value)}
+                                  onChange={() => toggleObservationFrictionCategory(item.value)}
+                                  disabled={observationBusy}
+                                />
+                                <span>{item.label}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                          <label className="caseproof-observation-confirmation">
+                            <input
+                              type="checkbox"
+                              checked={observationConditionsConfirmed}
+                              onChange={(event) =>
+                                setObservationConditionsConfirmed(event.currentTarget.checked)
+                              }
+                              disabled={observationBusy}
+                            />
+                            <span>
+                              I observed a participant-controlled browser using visible guidance and synthetic data only.
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => void saveInternalObservation()}
+                            disabled={
+                              observationBusy ||
+                              !canManageOwnerTrialWorkspace ||
+                              !observationConditionsConfirmed ||
+                              !trialWorkspaceClient?.saveCaseProofSyntheticTrialObservation
+                            }
+                          >
+                            <ClipboardCheck size={17} aria-hidden="true" />
+                            {observationBusy ? "Recording observation" : "Record internal observation"}
+                          </button>
+                        </>
+                      ) : (
+                        <div className="caseproof-report-back-readout-unavailable">
+                          <strong>Owner operator access required</strong>
+                          <span>The minimized readout remains visible, but this account cannot record an observation.</span>
+                        </div>
+                      )}
+                      <span role="status" aria-live="polite">
+                        {observationFeedback ??
+                          (participantObservation
+                            ? "The record contains no identity, claim code, free text, screenshot, URL, or approval."
+                            : "No participant identity or free text is collected.")}
+                      </span>
+                    </div>
+                  ) : null}
                   <div className="caseproof-participant-report-back-actions">
                     <button
                       type="button"
@@ -10839,7 +11045,7 @@ export function CaseProofPage({
                         currentParticipantReportBackRuntime.status === "loading"
                       }
                     >
-                      <RefreshCw size={17} />
+                      <RefreshCw size={17} aria-hidden="true" />
                       {currentParticipantReportBackRuntime.status === "loading"
                         ? "Refreshing status"
                         : "Refresh participant status"}
@@ -10849,7 +11055,7 @@ export function CaseProofPage({
                     </span>
                   </div>
                   <small>
-                    This owner view excludes participant identity, claim codes, free text, and write controls.
+                    This owner view excludes participant identity, claim codes, free text, screenshots, and URLs.
                   </small>
                 </div>
               </>

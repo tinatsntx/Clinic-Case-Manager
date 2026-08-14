@@ -3,6 +3,7 @@ import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
+  CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
@@ -22,6 +23,7 @@ const HANDOFF_REHEARSALS_ROUTE = `${ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 const PARTICIPANT_REPORT_BACK_ROUTE = `${ROUTE}/participant-report-back`;
 const EVALUATION_RECEIPT_ROUTE = `${ROUTE}/evaluation-receipt`;
+const OBSERVATION_ROUTE = `${ROUTE}/internal-observation`;
 const SNAPSHOT_ROUTE = `${ROUTE}/snapshot`;
 
 const INVITE_PREVIEW = {
@@ -139,6 +141,30 @@ export type MinimizedSyntheticTrialParticipantReportBack = {
   stage: (typeof CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES)[number];
   reportBack: MinimizedSyntheticTrialReportBack | null;
   evaluationReceipt: MinimizedSyntheticTrialEvaluationReceipt | null;
+  observation: MinimizedSyntheticTrialObservation | null;
+};
+
+export type MinimizedSyntheticTrialObservation = {
+  workspaceId: string;
+  contractVersion: 1;
+  observationVersion: 1;
+  status: "recorded";
+  sourceReportBackRevision: number;
+  frictionCategories: Array<
+    (typeof CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES)[number]
+  >;
+  sessionConditions: {
+    participantControlledBrowser: true;
+    visibleGuidanceOnly: true;
+    syntheticDataOnly: true;
+  };
+  recordedAt: string;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
 };
 
 export type MinimizedSyntheticTrialEvaluationReceipt = {
@@ -187,6 +213,9 @@ const HANDOFF_REHEARSAL_STATES: ReadonlySet<string> = new Set(
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES
 );
 const REPORT_BACK_CHOICES: ReadonlySet<string> = new Set(CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES);
+const OBSERVATION_FRICTION_CATEGORIES: ReadonlySet<string> = new Set(
+  CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES
+);
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -619,6 +648,79 @@ function minimizeEvaluationReceipt(
   };
 }
 
+function minimizeObservation(
+  observation: unknown
+): MinimizedSyntheticTrialObservation | null {
+  if (
+    typeof observation !== "object" ||
+    observation === null ||
+    Array.isArray(observation)
+  ) {
+    return null;
+  }
+  const candidate = observation as Record<string, unknown>;
+  const sessionConditions = candidate.sessionConditions;
+  const frictionCategories = candidate.frictionCategories;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    candidate.contractVersion !== 1 ||
+    candidate.observationVersion !== 1 ||
+    candidate.status !== "recorded" ||
+    typeof candidate.sourceReportBackRevision !== "number" ||
+    !Number.isSafeInteger(candidate.sourceReportBackRevision) ||
+    candidate.sourceReportBackRevision < 1 ||
+    !Array.isArray(frictionCategories) ||
+    frictionCategories.length >
+      CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.length ||
+    frictionCategories.some(
+      (category) => typeof category !== "string" || !OBSERVATION_FRICTION_CATEGORIES.has(category)
+    ) ||
+    new Set(frictionCategories).size !== frictionCategories.length ||
+    typeof sessionConditions !== "object" ||
+    sessionConditions === null ||
+    Array.isArray(sessionConditions) ||
+    Object.keys(sessionConditions).length !== 3 ||
+    (sessionConditions as Record<string, unknown>).participantControlledBrowser !== true ||
+    (sessionConditions as Record<string, unknown>).visibleGuidanceOnly !== true ||
+    (sessionConditions as Record<string, unknown>).syntheticDataOnly !== true ||
+    typeof candidate.recordedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T/iu.test(candidate.recordedAt) ||
+    Number.isNaN(Date.parse(candidate.recordedAt)) ||
+    candidate.observationScope !== "facilitated_internal_synthetic" ||
+    candidate.independentHumanIdentity !== "not_proven" ||
+    candidate.outsideLabValidation !== "not_claimed" ||
+    candidate.approval !== "not_granted" ||
+    candidate.production !== "closed" ||
+    candidate.phi !== "excluded"
+  ) {
+    return null;
+  }
+  const categories = CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
+    (category) => frictionCategories.includes(category)
+  );
+  return {
+    workspaceId: candidate.workspaceId,
+    contractVersion: 1,
+    observationVersion: 1,
+    status: "recorded",
+    sourceReportBackRevision: candidate.sourceReportBackRevision,
+    frictionCategories: categories,
+    sessionConditions: {
+      participantControlledBrowser: true,
+      visibleGuidanceOnly: true,
+      syntheticDataOnly: true
+    },
+    recordedAt: candidate.recordedAt,
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded"
+  };
+}
+
 function minimizeParticipantReportBack(
   participantReportBack: unknown
 ): MinimizedSyntheticTrialParticipantReportBack | null {
@@ -636,6 +738,8 @@ function minimizeParticipantReportBack(
     candidate.evaluationReceipt === null
       ? null
       : minimizeEvaluationReceipt(candidate.evaluationReceipt);
+  const minimizedObservation =
+    candidate.observation === null ? null : minimizeObservation(candidate.observation);
   if (
     typeof candidate.workspaceId !== "string" ||
     !UUID_PATTERN.test(candidate.workspaceId) ||
@@ -653,19 +757,27 @@ function minimizeParticipantReportBack(
       )) ||
     (candidate.reportBack === null) !== (minimizedReportBack === null) ||
     (candidate.evaluationReceipt === null) !== (minimizedEvaluationReceipt === null) ||
+    (candidate.observation === null) !== (minimizedObservation === null) ||
     (candidate.participantStatus !== "joined" && minimizedReportBack !== null) ||
     (candidate.participantStatus !== "joined" && minimizedEvaluationReceipt !== null) ||
+    (candidate.participantStatus !== "joined" && minimizedObservation !== null) ||
     (!["report_back", "readout"].includes(String(candidate.stage)) &&
       minimizedReportBack !== null) ||
     (candidate.stage === "readout" && minimizedEvaluationReceipt === null) ||
     (candidate.stage !== "readout" && minimizedEvaluationReceipt !== null) ||
+    (candidate.stage !== "readout" && minimizedObservation !== null) ||
     (minimizedReportBack !== null &&
       minimizedReportBack.workspaceId !== candidate.workspaceId) ||
     (minimizedEvaluationReceipt !== null &&
       (minimizedReportBack === null ||
         minimizedEvaluationReceipt.workspaceId !== candidate.workspaceId ||
         minimizedEvaluationReceipt.sourceReportBackRevision !== minimizedReportBack.revision ||
-        !minimizedReportBackIsFullyAnswered(minimizedReportBack)))
+        !minimizedReportBackIsFullyAnswered(minimizedReportBack))) ||
+    (minimizedObservation !== null &&
+      (minimizedEvaluationReceipt === null ||
+        minimizedObservation.workspaceId !== candidate.workspaceId ||
+        minimizedObservation.sourceReportBackRevision !==
+          minimizedEvaluationReceipt.sourceReportBackRevision))
   ) {
     return null;
   }
@@ -675,7 +787,8 @@ function minimizeParticipantReportBack(
       candidate.participantStatus as MinimizedSyntheticTrialParticipantReportBack["participantStatus"],
     stage: candidate.stage as MinimizedSyntheticTrialParticipantReportBack["stage"],
     reportBack: minimizedReportBack,
-    evaluationReceipt: minimizedEvaluationReceipt
+    evaluationReceipt: minimizedEvaluationReceipt,
+    observation: minimizedObservation
   };
 }
 
@@ -1090,6 +1203,35 @@ function sendEvaluationReceiptSaveResult(
     : reply.send({ evaluationReceipt });
 }
 
+function sendObservationSaveResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveObservationForOwnerActor"]>
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "synthetic_trial_observation_prerequisite_required" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({ error: "synthetic_trial_observation_store_unavailable" });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const observation = minimizeObservation(result.observation);
+  return observation === null
+    ? reply.code(409).send({ error: "conflict" })
+    : reply.code(result.status === "saved" ? 201 : 200).send({ observation });
+}
+
 function sendLookupResult(reply: FastifyReply, result: Awaited<ReturnType<CaseProofSyntheticTrialWorkspaceStore["getForActor"]>>) {
   if (result.status === "not_found") {
     return reply.send({ workspace: null });
@@ -1427,6 +1569,55 @@ function reportBackChoices(
   };
 }
 
+function observationInput(
+  request: FastifyRequest
+): Readonly<{
+  frictionCategories: string[];
+  sessionConditions: {
+    participantControlledBrowser: true;
+    visibleGuidanceOnly: true;
+    syntheticDataOnly: true;
+  };
+}> | null {
+  if (typeof request.body !== "object" || request.body === null || Array.isArray(request.body)) {
+    return null;
+  }
+  const body = request.body as Record<string, unknown>;
+  const conditions = body.sessionConditions;
+  const frictionCategories = body.frictionCategories;
+  if (
+    Object.keys(body).length !== 2 ||
+    !Object.hasOwn(body, "frictionCategories") ||
+    !Object.hasOwn(body, "sessionConditions") ||
+    !Array.isArray(frictionCategories) ||
+    frictionCategories.length >
+      CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.length ||
+    frictionCategories.some(
+      (category) => typeof category !== "string" || !OBSERVATION_FRICTION_CATEGORIES.has(category)
+    ) ||
+    new Set(frictionCategories).size !== frictionCategories.length ||
+    typeof conditions !== "object" ||
+    conditions === null ||
+    Array.isArray(conditions) ||
+    Object.keys(conditions).length !== 3 ||
+    (conditions as Record<string, unknown>).participantControlledBrowser !== true ||
+    (conditions as Record<string, unknown>).visibleGuidanceOnly !== true ||
+    (conditions as Record<string, unknown>).syntheticDataOnly !== true
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    frictionCategories: CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
+      (category) => frictionCategories.includes(category)
+    ),
+    sessionConditions: Object.freeze({
+      participantControlledBrowser: true,
+      visibleGuidanceOnly: true,
+      syntheticDataOnly: true
+    })
+  });
+}
+
 function expectedReviewProgressVersion(
   request: FastifyRequest
 ): { workspaceId: string; summaryId: string; revision: number } | null | undefined {
@@ -1761,6 +1952,51 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
         reply,
         await store.saveEvaluationReceiptForActor(
           request.actor!.id,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
+  app.put(
+    OBSERVATION_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialHandoffRehearsalEnabled ||
+          !config.caseProofLabDirectoryEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request)) {
+        return invalidRequest(reply);
+      }
+      const input = observationInput(request);
+      const expected = expectedReportBackVersion(request);
+      if (!input || expected === undefined) {
+        return invalidRequest(reply);
+      }
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (!store?.saveObservationForOwnerActor) {
+        return reply.code(503).send({ error: "synthetic_trial_observation_store_unavailable" });
+      }
+      return sendObservationSaveResult(
+        reply,
+        await store.saveObservationForOwnerActor(
+          request.actor!.id,
+          input.frictionCategories,
+          input.sessionConditions,
           expected.workspaceId,
           expected.revision
         )

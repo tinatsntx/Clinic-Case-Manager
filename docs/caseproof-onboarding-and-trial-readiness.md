@@ -3,6 +3,10 @@
 Generated: 2026-07-07
 Updated: 2026-08-13
 
+## Current Milestone
+
+Trial readiness now includes the owner-only Internal Synthetic Observation Record as a bounded review artifact. It is available only after a separate accepted participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists. It records fixed friction categories under participant-controlled-browser, visible-guidance, synthetic-only conditions, is `If-Match` bound with immutable/idempotent exact retry, and is removed by reset. It does not establish independent human completion, outside-lab validation, approval, production readiness, or PHI authority. The hosted external-OIDC prerequisite `b61c3e72` is published and CI-green but remains dormant and synthetic-only.
+
 ## Current Mission Evidence
 
 Published Internal Synthetic Test: exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. The CaseProof home has one obvious preparation entry, and the dedicated route presents one authoritative next action for the owner or tester rather than another passive readiness panel. It reuses the existing manual-code and persisted synthetic workflow, keeps the raw code memory-only, separates owner and tester controls, and exposes only the minimized stage plus the existing bounded fixed-choice result to the owner. The operating contract is `docs/caseproof-internal-synthetic-test.md`. This helps Tina prepare an internal usability session without terminal use; it is not outside-lab validation, independent-human proof, hosted admission, production readiness, or trial completion.

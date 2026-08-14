@@ -1,5 +1,11 @@
 # Mastermind Packet
 
+## Current Milestone Capsule
+
+The owner-only Internal Synthetic Observation Record is the current milestone. It is a facilitated internal synthetic usability artifact with fixed friction categories and fixed participant-controlled-browser, visible-guidance, synthetic-only conditions. It requires an accepted separate participant, complete `Setup -> Review -> Report-Back -> Readout`, and an evaluation receipt; uses `If-Match`, immutable/idempotent exact retry, and reset deletion; and retains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It does not prove independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority.
+
+Hosted external-OIDC prerequisite `b61c3e72` is published and CI-green, but remains dormant synthetic admission evidence. Keep the master goal active; next pursue a bounded synthetic follow-up/retest or actual human findings. Preserve all production, PHI, send, upload, public-link, real-exchange, AI, deploy, and vendor closures.
+
 ## Current Execution Direction - 2026-08-13
 
 The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. It remains controlled internal synthetic usability capability and never independent outside-lab validation.

@@ -1,5 +1,11 @@
 # CaseProof Platform Roadmap
 
+## Current Milestone: Internal Synthetic Observation Record
+
+The owner-only observation record is the current controlled internal usability milestone. It follows a complete synthetic `Setup -> Review -> Report-Back -> Readout` journey with an accepted separate participant and evaluation receipt, records only fixed friction categories under fixed participant-controlled-browser, visible-guidance, synthetic-only conditions, and uses `If-Match`, immutable/idempotent exact retry, and reset deletion. It contains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It is not independent human proof, outside-lab validation, approval, production readiness, or PHI authority.
+
+The hosted external-OIDC prerequisite at `b61c3e72` is published and CI-green but remains dormant and synthetic-only. The next roadmap step is a bounded synthetic follow-up/retest loop or honest actual human findings. Production, PHI, sending, uploads, public links, real exchange, AI, deployment, and vendor actions remain closed.
+
 ## Current Hosted Acceptance Milestone
 
 The Phase 2 Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. Owners prepare the fixed tester setup, create/copy a one-time memory-only code, monitor only the minimized stage, inspect the bounded Readout, and reset. Participants join separately and continue Setup -> Review -> Report-Back -> Readout without owner controls. See `docs/caseproof-internal-synthetic-test.md`.

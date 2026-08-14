@@ -21,7 +21,7 @@ function safeEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 const sourceSnapshot = {
-  contractVersion: 5,
+  contractVersion: 6,
   cdlCases: 3,
   auditEvents: 7,
   caseProofAccounts: 2,
@@ -34,10 +34,11 @@ const sourceSnapshot = {
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
   caseProofHandoffRehearsalRows: 0,
-  caseProofHandoffRehearsalEventRows: 24,
-  caseProofValidHandoffRehearsalEventRows: 24,
+  caseProofHandoffRehearsalEventRows: 48,
+  caseProofValidHandoffRehearsalEventRows: 48,
   caseProofReportBackRows: 0,
   caseProofEvaluationReceiptRows: 0,
+  caseProofObservationRows: 0,
   caseProofInvitationRows: 2,
   caseProofPendingInvitationRows: 0,
   caseProofAcceptedInvitationRows: 0,
@@ -55,6 +56,7 @@ const sourceSnapshot = {
   handoffRehearsalEventFingerprint: "cccccccccccccccccccccccccccccccc",
   reportBackFingerprint: "88888888888888888888888888888888",
   evaluationReceiptFingerprint: "dddddddddddddddddddddddddddddddd",
+  observationFingerprint: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   invitationFingerprint: "99999999999999999999999999999999",
   caseSummaryFingerprint: "66666666666666666666666666666666",
   auditFingerprint: "55555555555555555555555555555555"
@@ -73,6 +75,7 @@ const requiredArchiveTables = [
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_evaluation_receipts",
+  "caseproof_synthetic_trial_observations",
   "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
 ];
@@ -290,12 +293,17 @@ describe("CaseProof synthetic staging rollback", () => {
     ]));
     expect(kinds.indexOf("backup-promote")).toBeLessThan(kinds.indexOf("terminate"));
     expect(kinds.indexOf("restart")).toBeLessThan(kinds.indexOf("backup-cleanup"));
-    expect(snapshotSql).toContain("'contractVersion', 5");
+    expect(snapshotSql).toContain("'contractVersion', 6");
     expect(snapshotSql).toContain(
       "'caseProofEvaluationReceiptRows', (SELECT count(*) FROM caseproof_synthetic_trial_evaluation_receipts)"
     );
     expect(snapshotSql).toContain("'evaluationReceiptFingerprint'");
     expect(snapshotSql).toContain("FROM caseproof_synthetic_trial_evaluation_receipts");
+    expect(snapshotSql).toContain(
+      "'caseProofObservationRows', (SELECT count(*) FROM caseproof_synthetic_trial_observations)"
+    );
+    expect(snapshotSql).toContain("'observationFingerprint'");
+    expect(snapshotSql).toContain("FROM caseproof_synthetic_trial_observations");
     expect(report).toContain("PASS: CaseProof synthetic staging backup/restore rollback passed.");
     expect(report).toContain("exact isolated stack identity");
     expect(report).toContain("required tables present in backup");
@@ -310,10 +318,10 @@ describe("CaseProof synthetic staging rollback", () => {
     expect(report).not.toContain("raw");
   });
 
-  it("requires the evaluation receipt migration table in the rollback backup", async () => {
+  it("requires the observation migration table in the rollback backup", async () => {
     const { runSyntheticStagingRollback } = await loadRollback();
     const fake = createFakeDirectSpawnRunner({
-      omitArchiveTable: "caseproof_synthetic_trial_evaluation_receipts"
+      omitArchiveTable: "caseproof_synthetic_trial_observations"
     });
 
     const result = await runSyntheticStagingRollback(safeEnv(), fake.run, readyFetch, async (fetchImpl) => {
@@ -322,16 +330,16 @@ describe("CaseProof synthetic staging rollback", () => {
 
     expect(result.ok).toBe(false);
     expect(result.failures).toContain(
-      "Backup archive did not contain required table caseproof_synthetic_trial_evaluation_receipts."
+      "Backup archive did not contain required table caseproof_synthetic_trial_observations."
     );
     expect(fake.calls.map(callKind)).not.toContain("backup-promote");
     expect(fake.calls.map(callKind)).not.toContain("drop");
   });
 
-  it("requires snapshot contract version 5", async () => {
+  it("requires snapshot contract version 6", async () => {
     const { runSyntheticStagingRollback } = await loadRollback();
     const fake = createFakeDirectSpawnRunner({
-      snapshots: [{ ...sourceSnapshot, contractVersion: 4 }]
+      snapshots: [{ ...sourceSnapshot, contractVersion: 5 }]
     });
 
     const result = await runSyntheticStagingRollback(safeEnv(), fake.run, readyFetch, async (fetchImpl) => {
@@ -355,6 +363,21 @@ describe("CaseProof synthetic staging rollback", () => {
 
     expect(result.ok).toBe(false);
     expect(result.failures).toContain("Database snapshot evaluationReceiptFingerprint was invalid.");
+    expect(fake.calls.map(callKind)).not.toContain("dump");
+  });
+
+  it("requires a valid privacy-safe observation fingerprint", async () => {
+    const { runSyntheticStagingRollback } = await loadRollback();
+    const fake = createFakeDirectSpawnRunner({
+      snapshots: [{ ...sourceSnapshot, observationFingerprint: "invalid" }]
+    });
+
+    const result = await runSyntheticStagingRollback(safeEnv(), fake.run, readyFetch, async (fetchImpl) => {
+      await fetchImpl("http://localhost:8789/health");
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.failures).toContain("Database snapshot observationFingerprint was invalid.");
     expect(fake.calls.map(callKind)).not.toContain("dump");
   });
 

@@ -45,6 +45,7 @@ type TrialWorkspaceClient = Pick<
       | "getCaseProofSyntheticTrialParticipantReportBack"
       | "getCaseProofSyntheticTrialReportBack"
       | "saveCaseProofSyntheticTrialEvaluationReceipt"
+      | "saveCaseProofSyntheticTrialObservation"
       | "saveCaseProofSyntheticTrialReportBack"
       | "getCaseProofSyntheticTrialReviewProgress"
       | "saveCaseProofSyntheticTrialReviewProgress"
@@ -1783,7 +1784,8 @@ describe("CaseProof synthetic trial workbench page", () => {
           participantStatus: "not_invited",
           stage: "not_prepared",
           reportBack: null,
-          evaluationReceipt: null
+          evaluationReceipt: null,
+          observation: null
         }
       });
     });
@@ -2248,6 +2250,171 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(ownerReadout).queryByRole("textbox")).not.toBeInTheDocument();
   });
 
+  it("lets an authorized owner record fixed synthetic observation friction at readout", async () => {
+    const participantReport = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "needs_follow_up",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "clear",
+        trialReadoutClarity: "clear"
+      },
+      2
+    );
+    const evaluationReceipt = {
+      workspaceId: activeWorkspace.workspaceId,
+      contractVersion: 1 as const,
+      receiptType: "synthetic_trial_evaluation" as const,
+      status: "recorded" as const,
+      evaluationVersion: 1 as const,
+      synthetic: true as const,
+      sourceReportBackRevision: 2,
+      recordedAt: "2026-07-15T05:00:00.000Z",
+      approval: "not_granted" as const,
+      humanVerification: "not_proven" as const,
+      staging: "not_started" as const,
+      production: "closed" as const,
+      phi: "excluded" as const
+    };
+    const savedObservation = {
+      workspaceId: activeWorkspace.workspaceId,
+      contractVersion: 1 as const,
+      observationVersion: 1 as const,
+      status: "recorded" as const,
+      sourceReportBackRevision: 2,
+      frictionCategories: ["trial_entry", "readout_next_action"] as const,
+      sessionConditions: {
+        participantControlledBrowser: true as const,
+        visibleGuidanceOnly: true as const,
+        syntheticDataOnly: true as const
+      },
+      recordedAt: "2026-07-15T05:05:00.000Z",
+      observationScope: "facilitated_internal_synthetic" as const,
+      independentHumanIdentity: "not_proven" as const,
+      outsideLabValidation: "not_claimed" as const,
+      approval: "not_granted" as const,
+      production: "closed" as const,
+      phi: "excluded" as const
+    };
+    const saveObservation = vi.fn().mockResolvedValue(savedObservation);
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: acceptedTrialInvitation
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          stage: "readout",
+          reportBack: participantReport,
+          evaluationReceipt,
+          observation: null
+        }
+      }),
+      saveCaseProofSyntheticTrialObservation: saveObservation
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const observationRegion = await screen.findByRole("region", {
+      name: "Internal synthetic observation record"
+    });
+    const recordButton = within(observationRegion).getByRole("button", {
+      name: "Record internal observation"
+    });
+    expect(recordButton).toBeDisabled();
+    fireEvent.click(within(observationRegion).getByRole("checkbox", { name: "Finding the trial entry" }));
+    fireEvent.click(within(observationRegion).getByRole("checkbox", { name: "Readout next action" }));
+    fireEvent.click(
+      within(observationRegion).getByRole("checkbox", {
+        name: /participant-controlled browser using visible guidance and synthetic data only/iu
+      })
+    );
+    expect(recordButton).toBeEnabled();
+    fireEvent.click(recordButton);
+
+    await waitFor(() =>
+      expect(saveObservation).toHaveBeenCalledWith(
+        ["trial_entry", "readout_next_action"],
+        participantReport
+      )
+    );
+    expect(await within(observationRegion).findByText("Recorded")).toBeInTheDocument();
+    expect(within(observationRegion).getByText("Finding the trial entry")).toBeInTheDocument();
+    expect(within(observationRegion).getByText("Readout next action")).toBeInTheDocument();
+    expect(within(observationRegion).getByText("Not claimed")).toBeInTheDocument();
+    expect(within(observationRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(observationRegion).queryByText(/participantId|claimCode|actorId/iu)).not.toBeInTheDocument();
+  });
+
+  it("keeps observation write controls hidden without owner-management permission", async () => {
+    const participantReport = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "clear",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "clear",
+        trialReadoutClarity: "clear"
+      },
+      2
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: acceptedTrialInvitation
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          stage: "readout",
+          reportBack: participantReport,
+          evaluationReceipt: {
+            workspaceId: activeWorkspace.workspaceId,
+            contractVersion: 1,
+            receiptType: "synthetic_trial_evaluation",
+            status: "recorded",
+            evaluationVersion: 1,
+            synthetic: true,
+            sourceReportBackRevision: 2,
+            recordedAt: "2026-07-15T05:00:00.000Z",
+            approval: "not_granted",
+            humanVerification: "not_proven",
+            staging: "not_started",
+            production: "closed",
+            phi: "excluded"
+          },
+          observation: null
+        }
+      })
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: false });
+
+    const observationRegion = await screen.findByRole("region", {
+      name: "Internal synthetic observation record"
+    });
+    expect(within(observationRegion).getByText("Owner operator access required")).toBeInTheDocument();
+    expect(within(observationRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(
+      within(observationRegion).queryByRole("button", { name: "Record internal observation" })
+    ).not.toBeInTheDocument();
+  });
+
   it("does not show a previous actor's participant report-back during a workspace transition", async () => {
     const firstClient: TrialWorkspaceClient = {
       getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
@@ -2333,7 +2500,8 @@ describe("CaseProof synthetic trial workbench page", () => {
           participantStatus: "claim_pending",
           stage: "ready_for_tester",
           reportBack: null,
-          evaluationReceipt: null
+          evaluationReceipt: null,
+          observation: null
         }
       });
     });
@@ -5924,7 +6092,7 @@ describe("CaseProof synthetic trial workbench page", () => {
         {
           enabled: true,
           storage: window.localStorage,
-          now: () => new Date("2026-07-15T05:00:00.000Z")
+          now: () => new Date()
         }
       ).status
     ).toBe("saved");

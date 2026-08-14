@@ -51,6 +51,10 @@ const SYNTHETIC_TRIAL_EVALUATION_RECEIPT_PATH =
   "/v1/caseproof/synthetic-trial-workspace/evaluation-receipt";
 const SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION =
   `PUT ${SYNTHETIC_TRIAL_EVALUATION_RECEIPT_PATH}`;
+const SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_PATH =
+  "/v1/caseproof/synthetic-trial-workspace/internal-observation";
+const SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_MUTATION =
+  `PUT ${SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_PATH}`;
 const SYNTHETIC_TRIAL_WORKSPACE_SNAPSHOT_PATH =
   "/v1/caseproof/synthetic-trial-workspace/snapshot";
 export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
@@ -193,6 +197,7 @@ const ALLOWED_BROWSER_MUTATIONS = new Set([
   "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress",
   "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
   SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION,
+  SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_MUTATION,
   "POST /v1/caseproof/synthetic-trial-workspace/invitation",
   "PUT /v1/caseproof/synthetic-trial-workspace/invitation",
   "DELETE /v1/caseproof/synthetic-trial-workspace/invitation",
@@ -322,6 +327,72 @@ function assertMinimizedSyntheticTrialEvaluationReceipt(
     JSON.stringify(receipt),
     /patient|participant|actor|user|member|identity|email|contact|claim|recipient|subject|(?:^|["_])name/iu,
     `${assertionLabel} exposed an identity or participant detail.`
+  );
+}
+
+const SYNTHETIC_TRIAL_OBSERVATION_KEYS = Object.freeze([
+  "approval",
+  "contractVersion",
+  "frictionCategories",
+  "independentHumanIdentity",
+  "observationScope",
+  "observationVersion",
+  "outsideLabValidation",
+  "phi",
+  "production",
+  "recordedAt",
+  "sessionConditions",
+  "sourceReportBackRevision",
+  "status",
+  "workspaceId"
+]);
+
+function assertMinimizedSyntheticTrialObservation(
+  observation,
+  { assertionLabel, expectedWorkspaceId = null }
+) {
+  assert.ok(
+    observation && typeof observation === "object" && !Array.isArray(observation),
+    `${assertionLabel} was absent.`
+  );
+  assert.deepEqual(
+    Object.keys(observation).sort(),
+    SYNTHETIC_TRIAL_OBSERVATION_KEYS,
+    `${assertionLabel} was not minimized.`
+  );
+  assert.match(
+    observation.workspaceId,
+    SYNTHETIC_TRIAL_WORKSPACE_ID_PATTERN,
+    `${assertionLabel} had an invalid workspace.`
+  );
+  assert.equal(observation.contractVersion, 1);
+  assert.equal(observation.observationVersion, 1);
+  assert.equal(observation.status, "recorded");
+  assert.ok(
+    Number.isSafeInteger(observation.sourceReportBackRevision) &&
+      observation.sourceReportBackRevision >= 1,
+    `${assertionLabel} did not bind to saved report-back.`
+  );
+  assert.deepEqual(observation.frictionCategories, ["trial_entry", "readout_next_action"]);
+  assert.deepEqual(observation.sessionConditions, {
+    participantControlledBrowser: true,
+    visibleGuidanceOnly: true,
+    syntheticDataOnly: true
+  });
+  assert.equal(new Date(observation.recordedAt).toISOString(), observation.recordedAt);
+  assert.equal(observation.observationScope, "facilitated_internal_synthetic");
+  assert.equal(observation.independentHumanIdentity, "not_proven");
+  assert.equal(observation.outsideLabValidation, "not_claimed");
+  assert.equal(observation.approval, "not_granted");
+  assert.equal(observation.production, "closed");
+  assert.equal(observation.phi, "excluded");
+  if (expectedWorkspaceId !== null) {
+    assert.equal(observation.workspaceId, expectedWorkspaceId, `${assertionLabel} changed workspace scope.`);
+  }
+  assert.doesNotMatch(
+    JSON.stringify(observation),
+    /patient|participantId|actorId|email|contact|claimCode|recipient|subject|url|note/iu,
+    `${assertionLabel} exposed a prohibited detail.`
   );
 }
 
@@ -458,6 +529,7 @@ export function buildCaseProofBrowserSmokePlan(
       "owner-reviewed internal manual-code lifecycle with reload replacement",
       "scripted unfamiliar-evaluator proxy completes the visible invite-to-readout journey at 320px",
       "participant owner-control boundary at 320px",
+      "owner fixed observation record at 1440px, 390px, and 320px",
       "same-actor viewer follow-up-preserving recorded readout at 320px",
       "same-actor viewer read-only handoff rehearsal state",
       "evaluation checkpoint isolation, reload resume, server-authoritative receipt, and viewer navigation-only proof",
@@ -3532,6 +3604,11 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
   recordGuidanceCheckpoint("terminal_readout_opened");
   assert.equal(await workspace.getByRole("button", { name: "Reset workspace", exact: true }).count(), 0);
   assert.equal(await workspace.getByRole("button", { name: "Claim handoff", exact: true }).count(), 0);
+  assert.equal(
+    await page.getByRole("region", { name: "Internal synthetic observation record", exact: true }).count(),
+    0,
+    "Participant view exposed the owner-only observation record."
+  );
   assert.equal(await page.getByText(/^CPTRIAL-/u).count(), 0);
 
   stage.value = "participant owner-control boundary at 320px";
@@ -3660,7 +3737,70 @@ async function runOwnerResetJourney(page, stage) {
     0,
     "Owner participant report-back exposed free-text input."
   );
+  const observationRegion = participantReportBack.getByRole("region", {
+    name: "Internal synthetic observation record",
+    exact: true
+  });
+  await waitForVisible(observationRegion);
+  stage.value = "owner records minimized internal synthetic observation";
+  const observationButton = observationRegion.getByRole("button", {
+    name: "Record internal observation",
+    exact: true
+  });
+  await waitForVisible(observationButton);
+  assert.equal(await observationButton.isDisabled(), true);
+  await observationRegion
+    .getByRole("checkbox", { name: "Finding the trial entry", exact: true })
+    .check();
+  await observationRegion
+    .getByRole("checkbox", { name: "Readout next action", exact: true })
+    .check();
+  await observationRegion
+    .getByRole("checkbox", {
+      name: "I observed a participant-controlled browser using visible guidance and synthetic data only.",
+      exact: true
+    })
+    .check();
+  const observationResponsePromise = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "PUT" &&
+      url.pathname === SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_PATH
+    );
+  });
+  await (await waitForEnabled(observationButton)).click();
+  const observationResponse = await observationResponsePromise;
+  assert.equal(observationResponse.status(), 201, "Owner observation save failed.");
+  const observationPayload = await observationResponse.json();
+  assert.deepEqual(Object.keys(observationPayload ?? {}).sort(), ["observation"]);
+  assertMinimizedSyntheticTrialObservation(observationPayload.observation, {
+    assertionLabel: "Saved internal synthetic observation"
+  });
+  await waitForVisible(observationRegion.getByText("Recorded", { exact: true }));
+  await waitForVisible(observationRegion.getByText("Finding the trial entry", { exact: true }));
+  await waitForVisible(observationRegion.getByText("Readout next action", { exact: true }));
+  await waitForVisible(observationRegion.getByText("Not claimed", { exact: true }));
+  assert.equal(await observationRegion.getByRole("checkbox").count(), 0);
+  assert.equal(await observationRegion.getByRole("textbox").count(), 0);
+  assert.doesNotMatch(
+    (await observationRegion.textContent()) ?? "",
+    /CPTRIAL-|[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|synthetic-(?:operator|viewer)-staff|\S+@\S+/iu,
+    "Recorded observation view exposed a participant or workspace identifier."
+  );
   await assertNoHorizontalOverflow(page, participantReportBack);
+  await assertNoHorizontalOverflow(page, observationRegion);
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 320, height: 740 }
+  ]) {
+    stage.value = `owner recorded observation responsive proof at ${viewport.width}px`;
+    await page.setViewportSize(viewport);
+    await waitForVisible(observationRegion.getByText("Recorded", { exact: true }));
+    await waitForVisible(observationRegion.getByText("Not claimed", { exact: true }));
+    await assertNoHorizontalOverflow(page, participantReportBack);
+    await assertNoHorizontalOverflow(page, observationRegion);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   stage.value = "owner reset after participant claim";
   await workspace.getByRole("button", { name: "Reset workspace", exact: true }).click();
   await waitForVisible(workspace.getByText(/^Ready to create(?: or join)?$/u));

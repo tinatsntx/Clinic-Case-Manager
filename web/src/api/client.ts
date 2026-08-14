@@ -2,7 +2,8 @@ import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
-  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES
+  CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
+  CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES
 } from "../types";
 import type {
   AuditEvent,
@@ -19,6 +20,8 @@ import type {
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialObservation,
+  CaseProofSyntheticTrialObservationFrictionCategory,
   CaseProofSyntheticTrialParticipantReportBack,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReportBackChoices,
@@ -133,6 +136,10 @@ export interface ApiClient {
   saveCaseProofSyntheticTrialEvaluationReceipt?(
     expectedReportBack: CaseProofSyntheticTrialReportBack
   ): Promise<CaseProofSyntheticTrialEvaluationReceipt>;
+  saveCaseProofSyntheticTrialObservation?(
+    frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[],
+    expectedReportBack: CaseProofSyntheticTrialReportBack
+  ): Promise<CaseProofSyntheticTrialObservation>;
   getCaseProofSyntheticTrialReviewProgress?(): Promise<{
     available: boolean;
     workspaceId: string | null;
@@ -834,6 +841,100 @@ function parseCaseProofSyntheticTrialEvaluationReceipt(
   });
 }
 
+function parseCaseProofSyntheticTrialObservation(
+  value: unknown
+): CaseProofSyntheticTrialObservation {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial observation response");
+  }
+  const source = value as Record<string, unknown>;
+  const conditions = source.sessionConditions;
+  const frictionCategories = source.frictionCategories;
+  const expectedKeys = [
+    "workspaceId",
+    "contractVersion",
+    "observationVersion",
+    "status",
+    "sourceReportBackRevision",
+    "frictionCategories",
+    "sessionConditions",
+    "recordedAt",
+    "observationScope",
+    "independentHumanIdentity",
+    "outsideLabValidation",
+    "approval",
+    "production",
+    "phi"
+  ] as const;
+  if (
+    !hasExactKeys(source, expectedKeys) ||
+    !isUuid(source.workspaceId) ||
+    source.contractVersion !== 1 ||
+    source.observationVersion !== 1 ||
+    source.status !== "recorded" ||
+    typeof source.sourceReportBackRevision !== "number" ||
+    !Number.isSafeInteger(source.sourceReportBackRevision) ||
+    source.sourceReportBackRevision < 1 ||
+    !Array.isArray(frictionCategories) ||
+    frictionCategories.length >
+      CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.length ||
+    frictionCategories.some(
+      (category) =>
+        typeof category !== "string" ||
+        !CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.includes(
+          category as CaseProofSyntheticTrialObservationFrictionCategory
+        )
+    ) ||
+    new Set(frictionCategories).size !== frictionCategories.length ||
+    typeof conditions !== "object" ||
+    conditions === null ||
+    Array.isArray(conditions) ||
+    !hasExactKeys(conditions as Record<string, unknown>, [
+      "participantControlledBrowser",
+      "visibleGuidanceOnly",
+      "syntheticDataOnly"
+    ]) ||
+    (conditions as Record<string, unknown>).participantControlledBrowser !== true ||
+    (conditions as Record<string, unknown>).visibleGuidanceOnly !== true ||
+    (conditions as Record<string, unknown>).syntheticDataOnly !== true ||
+    typeof source.recordedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T/iu.test(source.recordedAt) ||
+    Number.isNaN(Date.parse(source.recordedAt)) ||
+    source.observationScope !== "facilitated_internal_synthetic" ||
+    source.independentHumanIdentity !== "not_proven" ||
+    source.outsideLabValidation !== "not_claimed" ||
+    source.approval !== "not_granted" ||
+    source.production !== "closed" ||
+    source.phi !== "excluded"
+  ) {
+    throw new Error("Malformed synthetic trial observation response");
+  }
+  return Object.freeze({
+    workspaceId: source.workspaceId,
+    contractVersion: 1,
+    observationVersion: 1,
+    status: "recorded",
+    sourceReportBackRevision: source.sourceReportBackRevision,
+    frictionCategories: Object.freeze(
+      CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter((category) =>
+        frictionCategories.includes(category)
+      )
+    ),
+    sessionConditions: Object.freeze({
+      participantControlledBrowser: true,
+      visibleGuidanceOnly: true,
+      syntheticDataOnly: true
+    }),
+    recordedAt: source.recordedAt,
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded"
+  });
+}
+
 function parseCaseProofSyntheticTrialParticipantReportBack(
   value: unknown
 ): CaseProofSyntheticTrialParticipantReportBack {
@@ -846,7 +947,8 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
     "participantStatus",
     "stage",
     "reportBack",
-    "evaluationReceipt"
+    "evaluationReceipt",
+    "observation"
   ];
   if (
     Object.keys(source).length !== expectedKeys.length ||
@@ -879,12 +981,17 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
     source.evaluationReceipt === null
       ? null
       : parseCaseProofSyntheticTrialEvaluationReceipt(source.evaluationReceipt);
+  const observation =
+    source.observation === null
+      ? null
+      : parseCaseProofSyntheticTrialObservation(source.observation);
   if (
     (source.participantStatus !== "joined" && reportBack !== null) ||
     (source.participantStatus !== "joined" && evaluationReceipt !== null) ||
     (!["report_back", "readout"].includes(String(source.stage)) && reportBack !== null) ||
     (source.stage === "readout" && evaluationReceipt === null) ||
     (source.stage !== "readout" && evaluationReceipt !== null) ||
+    (source.stage !== "readout" && observation !== null) ||
     (reportBack !== null && reportBack.workspaceId !== source.workspaceId) ||
     (evaluationReceipt !== null &&
       (reportBack === null ||
@@ -897,6 +1004,12 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
           reportBack.routeOwnerClarity,
           reportBack.trialReadoutClarity
         ].every((choice) => choice !== "unanswered")))
+    ||
+    (observation !== null &&
+      (evaluationReceipt === null ||
+        observation.workspaceId !== source.workspaceId ||
+        observation.sourceReportBackRevision !==
+          evaluationReceipt.sourceReportBackRevision))
   ) {
     throw new Error("Malformed synthetic trial participant report-back response");
   }
@@ -906,7 +1019,8 @@ function parseCaseProofSyntheticTrialParticipantReportBack(
       source.participantStatus as CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
     stage: source.stage as CaseProofSyntheticTrialParticipantReportBack["stage"],
     reportBack,
-    evaluationReceipt
+    evaluationReceipt,
+    observation
   };
 }
 
@@ -1873,6 +1987,46 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         saved.sourceReportBackRevision !== expected.revision
       ) {
         throw new Error("Malformed synthetic trial evaluation receipt response");
+      }
+      return saved;
+    },
+    saveCaseProofSyntheticTrialObservation: async (
+      frictionCategories,
+      expectedReportBack
+    ) => {
+      const expected = parseCaseProofSyntheticTrialReportBack(expectedReportBack);
+      const canonicalCategories =
+        CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter((category) =>
+          frictionCategories.includes(category)
+        );
+      if (
+        expected.revision < 1 ||
+        frictionCategories.length !== canonicalCategories.length ||
+        new Set(frictionCategories).size !== frictionCategories.length
+      ) {
+        throw new Error("Invalid synthetic trial observation request");
+      }
+      const response = await request<{ observation: unknown }>(
+        "/v1/caseproof/synthetic-trial-workspace/internal-observation",
+        {
+          method: "PUT",
+          headers: { "If-Match": `\"${expected.workspaceId}:${expected.revision}\"` },
+          body: JSON.stringify({
+            frictionCategories: canonicalCategories,
+            sessionConditions: {
+              participantControlledBrowser: true,
+              visibleGuidanceOnly: true,
+              syntheticDataOnly: true
+            }
+          })
+        }
+      );
+      const saved = parseCaseProofSyntheticTrialObservation(response.observation);
+      if (
+        saved.workspaceId !== expected.workspaceId ||
+        saved.sourceReportBackRevision !== expected.revision
+      ) {
+        throw new Error("Malformed synthetic trial observation response");
       }
       return saved;
     },

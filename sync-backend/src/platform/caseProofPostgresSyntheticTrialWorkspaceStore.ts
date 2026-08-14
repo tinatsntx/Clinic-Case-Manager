@@ -9,6 +9,7 @@ import {
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
   CASEPROOF_SYNTHETIC_TRIAL_INVITATION_CLAIM_TTL_DAYS,
   CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES,
+  CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
@@ -36,6 +37,9 @@ import type {
   CaseProofSyntheticTrialOnboardingProgressLookupResult,
   CaseProofSyntheticTrialOnboardingProgressSaveResult,
   CaseProofSyntheticTrialOnboardingStepId,
+  CaseProofSyntheticTrialObservation,
+  CaseProofSyntheticTrialObservationFrictionCategory,
+  CaseProofSyntheticTrialObservationSaveResult,
   CaseProofSyntheticTrialParticipantReportBack,
   CaseProofSyntheticTrialParticipantReportBackLookupResult,
   CaseProofSyntheticTrialReportBack,
@@ -82,6 +86,7 @@ const HANDOFF_REHEARSAL_TABLE = "caseproof_synthetic_trial_handoff_rehearsals";
 const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
 const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
 const EVALUATION_RECEIPT_TABLE = "caseproof_synthetic_trial_evaluation_receipts";
+const OBSERVATION_TABLE = "caseproof_synthetic_trial_observations";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const INVITATION_CLAIM_CODE_PATTERN = /^CPTRIAL-[A-Z2-9]{24}$/u;
 const INVITATION_CLAIM_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789";
@@ -199,6 +204,31 @@ const EVALUATION_RECEIPT_COLUMN_NAMES = [
   "recorded_at"
 ];
 const EVALUATION_RECEIPT_COLUMNS = EVALUATION_RECEIPT_COLUMN_NAMES.join(", ");
+const OBSERVATION_COLUMN_NAMES = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "schema_version",
+  "observation_version",
+  "status",
+  "source_report_back_revision",
+  "trial_entry_friction",
+  "workspace_setup_friction",
+  "packet_review_friction",
+  "report_back_friction",
+  "readout_next_action_friction",
+  "participant_controlled_browser",
+  "visible_guidance_only",
+  "synthetic_data_only",
+  "observation_scope",
+  "independent_human_identity",
+  "outside_lab_validation",
+  "approval",
+  "production",
+  "phi",
+  "recorded_at"
+];
+const OBSERVATION_COLUMNS = OBSERVATION_COLUMN_NAMES.join(", ");
 const INVITATION_COLUMNS = [
   "id",
   "workspace_id",
@@ -257,6 +287,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       reviewProgressEnabled?: boolean;
       syntheticLabRouteEnabled?: boolean;
       evaluationReceiptEnabled?: boolean;
+      observationEnabled?: boolean;
       generateInvitationClaimCode?: () => string;
     }> = {
       caseSummariesEnabled: false,
@@ -564,6 +595,11 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
 
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+      if (this.options.observationEnabled) {
+        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+          expectedWorkspaceId
+        ]);
+      }
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
@@ -662,6 +698,24 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
 
       if (this.options.evaluationReceiptEnabled) {
+        if (this.options.observationEnabled) {
+          const removedObservations = await transactionClient.query(
+            `DELETE FROM caseproof_synthetic_trial_observations
+             WHERE workspace_id = $1
+               AND account_kind = 'demo'
+               AND synthetic = TRUE
+             RETURNING workspace_id`,
+            [ownerAccess.workspace.workspaceId]
+          );
+          if (
+            removedObservations.rows.length > 1 ||
+            removedObservations.rows.some(
+              (row) => row.workspace_id !== ownerAccess.workspace.workspaceId
+            )
+          ) {
+            return rollbackTransaction(resetResult("ambiguous"));
+          }
+        }
         const receiptTableRows = await transactionClient.query(
           evaluationReceiptTablePresenceSql()
         );
@@ -1736,6 +1790,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
                   "not_invited",
                   "not_prepared",
                   null,
+                  null,
                   null
                 )
               )
@@ -1756,6 +1811,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
                   ownerAccess.workspace.workspaceId,
                   "claim_pending",
                   "ready_for_tester",
+                  null,
                   null,
                   null
                 )
@@ -1789,7 +1845,10 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
       const participantReportRows = (
-        await transactionClient.query(participantReportBackSelectSql(this.options.evaluationReceiptEnabled === true), [
+        await transactionClient.query(participantReportBackSelectSql(
+          this.options.evaluationReceiptEnabled === true,
+          this.options.observationEnabled === true
+        ), [
           ownerAccess.workspace.workspaceId,
           participantActorId
         ])
@@ -1801,11 +1860,24 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
             participantActorId
           )
         : ({ status: "absent" } as const);
-      if (participantReceiptRows.status === "ambiguous") {
+      const participantObservationRows = this.options.observationEnabled
+        ? mapParticipantObservationRows(
+            participantReportRows,
+            ownerAccess.workspace.workspaceId
+          )
+        : ({ status: "absent" } as const);
+      if (
+        participantReceiptRows.status === "ambiguous" ||
+        participantObservationRows.status === "ambiguous"
+      ) {
         return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
       }
       if (participantStage !== "report_back") {
-        if (participantReportRows.length !== 0 || participantReceiptRows.status === "ready") {
+        if (
+          participantReportRows.length !== 0 ||
+          participantReceiptRows.status === "ready" ||
+          participantObservationRows.status === "ready"
+        ) {
           return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
         }
         return commitTransaction(
@@ -1816,13 +1888,17 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
               "joined",
               participantStage,
               null,
+              null,
               null
             )
           )
         );
       }
       if (participantReportRows.length === 0) {
-        if (participantReceiptRows.status === "ready") {
+        if (
+          participantReceiptRows.status === "ready" ||
+          participantObservationRows.status === "ready"
+        ) {
           return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
         }
         return commitTransaction(
@@ -1832,6 +1908,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
               ownerAccess.workspace.workspaceId,
               "joined",
               "report_back",
+              null,
               null,
               null
             )
@@ -1843,6 +1920,14 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         ownerAccess.workspace.workspaceId,
         participantActorId
       );
+      if (
+        participantObservationRows.status === "ready" &&
+        (participantReceiptRows.status !== "ready" ||
+          participantObservationRows.observation.sourceReportBackRevision !==
+            participantReceiptRows.evaluationReceipt.sourceReportBackRevision)
+      ) {
+        return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
+      }
       return participantReport === null
         ? rollbackTransaction(participantReportBackLookupResult("ambiguous"))
         : participantReceiptRows.status === "ready" &&
@@ -1868,6 +1953,9 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
                   participantReceiptRows.evaluationReceipt.sourceReportBackRevision ===
                     participantReport.revision
                   ? participantReceiptRows.evaluationReceipt
+                  : null,
+                participantObservationRows.status === "ready"
+                  ? participantObservationRows.observation
                   : null
               )
             )
@@ -1906,6 +1994,11 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
 
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+      if (this.options.observationEnabled) {
+        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+          expectedWorkspaceId
+        ]);
+      }
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const lookup = lookupForActorFromRows(candidates.rows, actorId);
@@ -1930,6 +2023,23 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       }
       if (!prerequisites) {
         return rollbackTransaction(reportBackSaveResult("prerequisite_required"));
+      }
+
+      if (this.options.observationEnabled) {
+        const currentObservation = mapObservationRows(
+          (
+            await transactionClient.query(observationSelectSql(true), [
+              lookup.workspace.workspaceId
+            ])
+          ).rows,
+          lookup.workspace.workspaceId
+        );
+        if (currentObservation.status === "ambiguous") {
+          return rollbackTransaction(reportBackSaveResult("ambiguous"));
+        }
+        if (currentObservation.status === "ready") {
+          return rollbackTransaction(reportBackSaveResult("prerequisite_required"));
+        }
       }
 
       const existing = mapReportBackRows(
@@ -1992,6 +2102,11 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
 
     return withTransaction(this.client, async (transactionClient) => {
       await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+      if (this.options.observationEnabled) {
+        await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+          expectedWorkspaceId
+        ]);
+      }
 
       const candidates = await transactionClient.query(activeDemoWorkspaceCandidatesSql(true), [actorId]);
       const access = actorWorkspaceAccessFromRows(candidates.rows, actorId, ["owner", "operator"]);
@@ -2107,6 +2222,190 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         ? rollbackTransaction(evaluationReceiptSaveResult("stale"))
         : commitTransaction(evaluationReceiptSaveResult("saved", saved));
     }, evaluationReceiptSaveResult("unavailable"));
+  }
+
+  async saveObservationForOwnerActor(
+    actorId: string,
+    frictionCategories: readonly string[],
+    sessionConditions: Readonly<{
+      participantControlledBrowser: boolean;
+      visibleGuidanceOnly: boolean;
+      syntheticDataOnly: boolean;
+    }>,
+    expectedWorkspaceId: string,
+    expectedReportBackRevision: number
+  ): Promise<CaseProofSyntheticTrialObservationSaveResult> {
+    if (
+      !this.options.caseSummariesEnabled ||
+      !this.options.reviewProgressEnabled ||
+      !this.options.syntheticLabRouteEnabled ||
+      !this.options.handoffRehearsalEnabled ||
+      !this.options.evaluationReceiptEnabled ||
+      !this.options.observationEnabled
+    ) {
+      return observationSaveResult("not_found");
+    }
+    const canonicalCategories = canonicalObservationFrictionCategories(frictionCategories);
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !isStoredRevision(expectedReportBackRevision) ||
+      canonicalCategories === null ||
+      sessionConditions.participantControlledBrowser !== true ||
+      sessionConditions.visibleGuidanceOnly !== true ||
+      sessionConditions.syntheticDataOnly !== true ||
+      Object.keys(sessionConditions).length !== 3
+    ) {
+      return observationSaveResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [actorId]);
+      await transactionClient.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [
+        expectedWorkspaceId
+      ]);
+
+      const candidates = await transactionClient.query(
+        activeDemoWorkspaceCandidatesSql(true),
+        [actorId]
+      );
+      const ownerAccess = ownerWorkspaceAccessFromRows(candidates.rows, actorId);
+      if (ownerAccess.kind === "ambiguous") {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+      if (ownerAccess.kind === "none" || ownerAccess.kind === "role_mismatch") {
+        return rollbackTransaction(observationSaveResult("not_found"));
+      }
+      if (ownerAccess.workspace.workspaceId !== expectedWorkspaceId) {
+        return rollbackTransaction(observationSaveResult("stale"));
+      }
+
+      const invitationRows = (
+        await transactionClient.query(ownerInvitationSelectSql(), [expectedWorkspaceId])
+      ).rows;
+      const currentInvitation = mapOwnerInvitationRows(invitationRows, expectedWorkspaceId);
+      const membershipSet = mapWorkspaceResetMembershipRows(
+        (
+          await transactionClient.query(workspaceActiveSyntheticMembershipsSql(), [
+            expectedWorkspaceId
+          ])
+        ).rows,
+        expectedWorkspaceId
+      );
+      if (
+        currentInvitation === "ambiguous" ||
+        currentInvitation === null ||
+        currentInvitation.status !== "accepted" ||
+        membershipSet === null
+      ) {
+        return rollbackTransaction(observationSaveResult("prerequisite_required"));
+      }
+      const memberships = [...membershipSet.byId.values()];
+      const owners = memberships.filter((membership) => membership.role === "owner");
+      const participants = memberships.filter((membership) => membership.role === "operator");
+      const invitationRow = invitationRows[0];
+      const participantActorId = invitationRow?.accepted_by_user_id;
+      if (
+        owners.length !== 1 ||
+        owners[0]?.userId !== actorId ||
+        participants.length !== 1 ||
+        typeof participantActorId !== "string" ||
+        !isSafeActorId(participantActorId) ||
+        participantActorId === actorId ||
+        participants[0]?.userId !== participantActorId ||
+        invitationRow?.created_by_user_id !== actorId
+      ) {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+
+      const prerequisites = mapReportBackPrerequisitesRows(
+        (
+          await transactionClient.query(reportBackPrerequisitesSql(true), [
+            expectedWorkspaceId,
+            participantActorId
+          ])
+        ).rows,
+        true
+      );
+      if (prerequisites === null) {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+      if (!prerequisites) {
+        return rollbackTransaction(observationSaveResult("prerequisite_required"));
+      }
+
+      const participantRows = (
+        await transactionClient.query(participantReportBackSelectSql(true, false), [
+          expectedWorkspaceId,
+          participantActorId
+        ])
+      ).rows;
+      const currentReportBack = mapReportBackRows(
+        participantRows,
+        expectedWorkspaceId,
+        participantActorId
+      );
+      const currentReceipt = mapParticipantEvaluationReceiptRows(
+        participantRows,
+        expectedWorkspaceId,
+        participantActorId
+      );
+      if (currentReportBack === null || currentReceipt.status === "ambiguous") {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+      if (
+        currentReportBack.revision !== expectedReportBackRevision ||
+        (currentReceipt.status === "ready" &&
+          currentReceipt.evaluationReceipt.sourceReportBackRevision !==
+            expectedReportBackRevision)
+      ) {
+        return rollbackTransaction(observationSaveResult("stale"));
+      }
+      if (
+        !reportBackIsFullyAnswered(currentReportBack) ||
+        currentReceipt.status !== "ready"
+      ) {
+        return rollbackTransaction(observationSaveResult("prerequisite_required"));
+      }
+
+      const existing = mapObservationRows(
+        (
+          await transactionClient.query(observationSelectSql(true), [expectedWorkspaceId])
+        ).rows,
+        expectedWorkspaceId
+      );
+      if (existing.status === "ambiguous") {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+      if (existing.status === "ready") {
+        const sameCategories =
+          existing.observation.sourceReportBackRevision === expectedReportBackRevision &&
+          existing.observation.frictionCategories.length === canonicalCategories.length &&
+          existing.observation.frictionCategories.every(
+            (category, index) => category === canonicalCategories[index]
+          );
+        return sameCategories
+          ? commitTransaction(observationSaveResult("existing", existing.observation))
+          : rollbackTransaction(observationSaveResult("ambiguous"));
+      }
+
+      const selected = new Set(canonicalCategories);
+      const saved = mapObservationRows(
+        (
+          await transactionClient.query(observationInsertSql(), [
+            expectedWorkspaceId,
+            expectedReportBackRevision,
+            ...CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.map((category) =>
+              selected.has(category)
+            )
+          ])
+        ).rows,
+        expectedWorkspaceId
+      );
+      return saved.status === "ready"
+        ? commitTransaction(observationSaveResult("saved", saved.observation))
+        : rollbackTransaction(observationSaveResult("ambiguous"));
+    }, observationSaveResult("unavailable"));
   }
 }
 
@@ -2951,7 +3250,10 @@ function reportBackSelectSql(): string {
           ORDER BY workspace_id ASC, user_id ASC`;
 }
 
-function participantReportBackSelectSql(includeEvaluationReceipt: boolean): string {
+function participantReportBackSelectSql(
+  includeEvaluationReceipt: boolean,
+  includeObservation = false
+): string {
   if (!includeEvaluationReceipt) {
     return reportBackSelectSql();
   }
@@ -2961,11 +3263,21 @@ function participantReportBackSelectSql(includeEvaluationReceipt: boolean): stri
   const receiptColumns = EVALUATION_RECEIPT_COLUMN_NAMES
     .map((column) => `evaluation_receipt.${column} AS evaluation_receipt_${column}`)
     .join(", ");
-  return `SELECT ${reportBackColumns}, ${receiptColumns}
+  const observationColumns = includeObservation
+    ? `, ${OBSERVATION_COLUMN_NAMES.map(
+        (column) => `observation.${column} AS observation_${column}`
+      ).join(", ")}`
+    : "";
+  const observationJoin = includeObservation
+    ? `LEFT JOIN caseproof_synthetic_trial_observations observation
+            ON observation.workspace_id = report_back.workspace_id`
+    : "";
+  return `SELECT ${reportBackColumns}, ${receiptColumns}${observationColumns}
           FROM caseproof_synthetic_trial_report_back report_back
           LEFT JOIN caseproof_synthetic_trial_evaluation_receipts evaluation_receipt
             ON evaluation_receipt.workspace_id = report_back.workspace_id
            AND evaluation_receipt.user_id = report_back.user_id
+          ${observationJoin}
           WHERE report_back.workspace_id = $1
             AND report_back.user_id = $2
             AND report_back.account_kind = 'demo'
@@ -3052,6 +3364,48 @@ function evaluationReceiptUpdateSql(): string {
             AND evaluation_version = 1
             AND status = 'recorded'
           RETURNING ${EVALUATION_RECEIPT_COLUMNS}`;
+}
+
+function observationSelectSql(forUpdate = false): string {
+  return `SELECT ${OBSERVATION_COLUMNS}
+          FROM caseproof_synthetic_trial_observations
+          WHERE workspace_id = $1
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY workspace_id ASC${forUpdate ? " FOR UPDATE" : ""}`;
+}
+
+function observationInsertSql(): string {
+  return `INSERT INTO caseproof_synthetic_trial_observations (
+            workspace_id,
+            account_kind,
+            synthetic,
+            schema_version,
+            observation_version,
+            status,
+            source_report_back_revision,
+            trial_entry_friction,
+            workspace_setup_friction,
+            packet_review_friction,
+            report_back_friction,
+            readout_next_action_friction,
+            participant_controlled_browser,
+            visible_guidance_only,
+            synthetic_data_only,
+            observation_scope,
+            independent_human_identity,
+            outside_lab_validation,
+            approval,
+            production,
+            phi,
+            recorded_at
+          ) VALUES (
+            $1, 'demo', TRUE, 1, 1, 'recorded', $2,
+            $3, $4, $5, $6, $7, TRUE, TRUE, TRUE,
+            'facilitated_internal_synthetic', 'not_proven', 'not_claimed',
+            'not_granted', 'closed', 'excluded', CURRENT_TIMESTAMP
+          )
+          RETURNING ${OBSERVATION_COLUMNS}`;
 }
 
 function reviewProgressInsertSql(): string {
@@ -4145,6 +4499,113 @@ function mapSavedEvaluationReceiptRows(
     : null;
 }
 
+type ObservationRowsResult =
+  | { status: "absent" }
+  | { status: "ready"; observation: CaseProofSyntheticTrialObservation }
+  | { status: "ambiguous" };
+
+function mapParticipantObservationRows(
+  rows: readonly QueryRow[],
+  workspaceId: string
+): ObservationRowsResult {
+  if (rows.length === 0) {
+    return Object.freeze({ status: "absent" });
+  }
+  if (rows.length !== 1) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const projected = Object.fromEntries(
+    OBSERVATION_COLUMN_NAMES.map((column) => [
+      column,
+      rows[0][`observation_${column}`]
+    ])
+  );
+  if (Object.values(projected).every((value) => value === null || value === undefined)) {
+    return Object.freeze({ status: "absent" });
+  }
+  return mapObservationRows([projected], workspaceId);
+}
+
+function mapObservationRows(
+  rows: readonly QueryRow[],
+  workspaceId: string
+): ObservationRowsResult {
+  if (rows.length === 0) {
+    return Object.freeze({ status: "absent" });
+  }
+  if (rows.length !== 1) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const row = rows[0];
+  const recordedAt = timestampString(row.recorded_at);
+  if (
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.schema_version !== 1 ||
+    row.observation_version !== 1 ||
+    row.status !== "recorded" ||
+    !isStoredRevision(row.source_report_back_revision) ||
+    row.participant_controlled_browser !== true ||
+    row.visible_guidance_only !== true ||
+    row.synthetic_data_only !== true ||
+    row.observation_scope !== "facilitated_internal_synthetic" ||
+    row.independent_human_identity !== "not_proven" ||
+    row.outside_lab_validation !== "not_claimed" ||
+    row.approval !== "not_granted" ||
+    row.production !== "closed" ||
+    row.phi !== "excluded" ||
+    recordedAt === null
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const frictionColumns = [
+    row.trial_entry_friction,
+    row.workspace_setup_friction,
+    row.packet_review_friction,
+    row.report_back_friction,
+    row.readout_next_action_friction
+  ];
+  if (!frictionColumns.every((value) => typeof value === "boolean")) {
+    return Object.freeze({ status: "ambiguous" });
+  }
+  const frictionCategories = CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
+    (_category, index) => frictionColumns[index] === true
+  );
+  return Object.freeze({
+    status: "ready",
+    observation: observation(
+      workspaceId,
+      row.source_report_back_revision,
+      frictionCategories,
+      recordedAt
+    )
+  });
+}
+
+function canonicalObservationFrictionCategories(
+  categories: readonly string[]
+): readonly CaseProofSyntheticTrialObservationFrictionCategory[] | null {
+  if (
+    !Array.isArray(categories) ||
+    categories.length > CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.length ||
+    new Set(categories).size !== categories.length ||
+    categories.some(
+      (category) =>
+        !CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.includes(
+          category as CaseProofSyntheticTrialObservationFrictionCategory
+        )
+    )
+  ) {
+    return null;
+  }
+  return Object.freeze(
+    CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter((category) =>
+      categories.includes(category)
+    )
+  );
+}
+
 function mapReportBackRow(
   row: QueryRow,
   workspaceId: string,
@@ -4269,12 +4730,41 @@ function evaluationReceipt(
   });
 }
 
+function observation(
+  workspaceId: string,
+  sourceReportBackRevision: number,
+  frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[],
+  recordedAt: string
+): CaseProofSyntheticTrialObservation {
+  return Object.freeze({
+    workspaceId,
+    contractVersion: 1,
+    observationVersion: 1,
+    status: "recorded",
+    sourceReportBackRevision,
+    frictionCategories: Object.freeze([...frictionCategories]),
+    sessionConditions: Object.freeze({
+      participantControlledBrowser: true,
+      visibleGuidanceOnly: true,
+      syntheticDataOnly: true
+    }),
+    recordedAt,
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded"
+  });
+}
+
 function participantReportBack(
   workspaceId: string,
   participantStatus: CaseProofSyntheticTrialParticipantReportBack["participantStatus"],
   stage: CaseProofSyntheticTrialParticipantReportBack["stage"],
   currentReportBack: CaseProofSyntheticTrialReportBack | null,
-  currentEvaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null
+  currentEvaluationReceipt: CaseProofSyntheticTrialEvaluationReceipt | null,
+  currentObservation: CaseProofSyntheticTrialObservation | null
 ): CaseProofSyntheticTrialParticipantReportBack {
   return Object.freeze({
     workspaceId,
@@ -4291,6 +4781,15 @@ function participantReportBack(
             workspaceId,
             currentEvaluationReceipt.sourceReportBackRevision,
             currentEvaluationReceipt.recordedAt
+          ),
+    observation:
+      currentObservation === null
+        ? null
+        : observation(
+            workspaceId,
+            currentObservation.sourceReportBackRevision,
+            currentObservation.frictionCategories,
+            currentObservation.recordedAt
           )
   });
 }
@@ -5437,13 +5936,16 @@ function participantReportBackLookupResult(
       )) ||
     (currentParticipantReportBack.participantStatus !== "joined" &&
       (currentParticipantReportBack.reportBack !== null ||
-        currentParticipantReportBack.evaluationReceipt !== null)) ||
+        currentParticipantReportBack.evaluationReceipt !== null ||
+        currentParticipantReportBack.observation !== null)) ||
     (!["report_back", "readout"].includes(currentParticipantReportBack.stage) &&
       currentParticipantReportBack.reportBack !== null) ||
     (currentParticipantReportBack.stage === "readout" &&
       currentParticipantReportBack.evaluationReceipt === null) ||
     (currentParticipantReportBack.stage !== "readout" &&
       currentParticipantReportBack.evaluationReceipt !== null) ||
+    (currentParticipantReportBack.stage !== "readout" &&
+      currentParticipantReportBack.observation !== null) ||
     (currentParticipantReportBack.reportBack !== null &&
       currentParticipantReportBack.reportBack.workspaceId !==
         currentParticipantReportBack.workspaceId) ||
@@ -5452,7 +5954,13 @@ function participantReportBackLookupResult(
         currentParticipantReportBack.evaluationReceipt.workspaceId !==
           currentParticipantReportBack.workspaceId ||
         currentParticipantReportBack.evaluationReceipt.sourceReportBackRevision !==
-          currentParticipantReportBack.reportBack.revision))
+          currentParticipantReportBack.reportBack.revision)) ||
+    (currentParticipantReportBack.observation !== null &&
+      (currentParticipantReportBack.evaluationReceipt === null ||
+        currentParticipantReportBack.observation.workspaceId !==
+          currentParticipantReportBack.workspaceId ||
+        currentParticipantReportBack.observation.sourceReportBackRevision !==
+          currentParticipantReportBack.evaluationReceipt.sourceReportBackRevision))
   ) {
     return Object.freeze({ status: "ambiguous" });
   }
@@ -5463,7 +5971,8 @@ function participantReportBackLookupResult(
       currentParticipantReportBack.participantStatus,
       currentParticipantReportBack.stage,
       currentParticipantReportBack.reportBack,
-      currentParticipantReportBack.evaluationReceipt
+      currentParticipantReportBack.evaluationReceipt,
+      currentParticipantReportBack.observation
     )
   });
 }
@@ -5498,6 +6007,25 @@ function evaluationReceiptSaveResult(
         )
       })
     : Object.freeze({ status: status === "saved" ? "ambiguous" : status });
+}
+
+function observationSaveResult(
+  status: CaseProofSyntheticTrialObservationSaveResult["status"],
+  currentObservation?: CaseProofSyntheticTrialObservation
+): CaseProofSyntheticTrialObservationSaveResult {
+  return (status === "saved" || status === "existing") && currentObservation
+    ? Object.freeze({
+        status,
+        observation: observation(
+          currentObservation.workspaceId,
+          currentObservation.sourceReportBackRevision,
+          currentObservation.frictionCategories,
+          currentObservation.recordedAt
+        )
+      })
+    : Object.freeze({
+        status: status === "saved" || status === "existing" ? "ambiguous" : status
+      });
 }
 
 type TransactionDecision<T> = Readonly<{

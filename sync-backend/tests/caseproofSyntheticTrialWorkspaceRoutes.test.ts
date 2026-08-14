@@ -21,6 +21,7 @@ const handoffRehearsalsEndpoint = `${endpoint}/handoff-rehearsals`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const participantReportBackEndpoint = `${endpoint}/participant-report-back`;
 const evaluationReceiptEndpoint = `${endpoint}/evaluation-receipt`;
+const observationEndpoint = `${endpoint}/internal-observation`;
 const snapshotEndpoint = `${endpoint}/snapshot`;
 const completedStepIds = ["review-demo-workflow", "inspect-packet-readiness"];
 const claimCode = "CPTRIAL-ABCDEFGHJKLMNPQRSTUVWX23";
@@ -156,12 +157,34 @@ const evaluationReceiptRecord = (extra: Record<string, unknown> = {}) => ({
   phi: "excluded" as const,
   ...extra
 });
+const observationRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  contractVersion: 1 as const,
+  observationVersion: 1 as const,
+  status: "recorded" as const,
+  sourceReportBackRevision: 2,
+  frictionCategories: ["trial_entry", "readout_next_action"] as const,
+  sessionConditions: {
+    participantControlledBrowser: true as const,
+    visibleGuidanceOnly: true as const,
+    syntheticDataOnly: true as const
+  },
+  recordedAt: "2026-07-15T12:05:00.000Z",
+  observationScope: "facilitated_internal_synthetic" as const,
+  independentHumanIdentity: "not_proven" as const,
+  outsideLabValidation: "not_claimed" as const,
+  approval: "not_granted" as const,
+  production: "closed" as const,
+  phi: "excluded" as const,
+  ...extra
+});
 const participantReportBackRecord = (extra: Record<string, unknown> = {}) => ({
   workspaceId,
   participantStatus: "joined" as const,
   stage: "report_back" as const,
   reportBack: reportBackRecord(),
   evaluationReceipt: null,
+  observation: null,
   ...extra
 });
 const snapshotRecord = (extra: Record<string, unknown> = {}) => ({
@@ -315,6 +338,13 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
       >
     >
   > = { status: "saved", evaluationReceipt: evaluationReceiptRecord() };
+  observationSaveResult: NonNullable<
+    Awaited<
+      ReturnType<
+        NonNullable<CaseProofSyntheticTrialWorkspaceStore["saveObservationForOwnerActor"]>
+      >
+    >
+  > = { status: "saved", observation: observationRecord() };
 
   async getSnapshotForActor(actorId: string) {
     this.calls.push({ method: "get-snapshot", actorId });
@@ -482,6 +512,28 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
       expectedRevision
     });
     return this.evaluationReceiptSaveResult;
+  }
+
+  async saveObservationForOwnerActor(
+    actorId: string,
+    frictionCategories: readonly string[],
+    sessionConditions: {
+      participantControlledBrowser: boolean;
+      visibleGuidanceOnly: boolean;
+      syntheticDataOnly: boolean;
+    },
+    expectedWorkspaceId: string,
+    expectedRevision: number
+  ) {
+    this.calls.push({
+      method: "save-observation",
+      actorId,
+      frictionCategories,
+      sessionConditions,
+      expectedWorkspaceId,
+      expectedRevision
+    });
+    return this.observationSaveResult;
   }
 }
 
@@ -938,6 +990,179 @@ describe("CaseProof synthetic trial workspace routes", () => {
     }
   });
 
+  it("records one minimized owner observation after the synthetic readout", async () => {
+    const store = new FakeStore();
+    store.observationSaveResult = {
+      status: "saved",
+      observation: observationRecord({
+        participantId: "hidden-participant",
+        actorId: "hidden-owner",
+        claimCode: "hidden-code",
+        note: "hidden"
+      }) as never
+    };
+    const app = buildRouteApp(store);
+    apps.push(app);
+    const payload = {
+      frictionCategories: ["readout_next_action", "trial_entry"],
+      sessionConditions: {
+        participantControlledBrowser: true,
+        visibleGuidanceOnly: true,
+        syntheticDataOnly: true
+      }
+    };
+
+    const response = await app.inject({
+      method: "PUT",
+      url: observationEndpoint,
+      headers: {
+        ...authHeaders("admin"),
+        "content-type": "application/json",
+        "if-match": `"${workspaceId}:2"`
+      },
+      payload
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({ observation: observationRecord() });
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(JSON.stringify(response.json())).not.toMatch(/participantId|actorId|claimCode|note/iu);
+    expect(store.calls).toEqual([
+      {
+        method: "save-observation",
+        actorId,
+        frictionCategories: ["trial_entry", "readout_next_action"],
+        sessionConditions: payload.sessionConditions,
+        expectedWorkspaceId: workspaceId,
+        expectedRevision: 2
+      }
+    ]);
+
+    store.calls.length = 0;
+    store.observationSaveResult = {
+      status: "existing",
+      observation: observationRecord()
+    };
+    const retry = await app.inject({
+      method: "PUT",
+      url: observationEndpoint,
+      headers: {
+        ...authHeaders("operator"),
+        "content-type": "application/json",
+        "if-match": `"${workspaceId}:2"`
+      },
+      payload
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toEqual({ observation: observationRecord() });
+  });
+
+  it("rejects unsafe observation input and maps fail-closed store outcomes", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+    const validPayload = {
+      frictionCategories: ["trial_entry"],
+      sessionConditions: {
+        participantControlledBrowser: true,
+        visibleGuidanceOnly: true,
+        syntheticDataOnly: true
+      }
+    };
+
+    const viewer = await app.inject({
+      method: "PUT",
+      url: observationEndpoint,
+      headers: {
+        ...authHeaders("viewer"),
+        "content-type": "application/json",
+        "if-match": `"${workspaceId}:2"`
+      },
+      payload: validPayload
+    });
+    expect(viewer.statusCode).toBe(403);
+
+    const missingPrecondition = await app.inject({
+      method: "PUT",
+      url: observationEndpoint,
+      headers: { ...authHeaders("operator"), "content-type": "application/json" },
+      payload: validPayload
+    });
+    expect(missingPrecondition.statusCode).toBe(428);
+
+    for (const request of [
+      {
+        url: `${observationEndpoint}?workspaceId=${workspaceId}`,
+        payload: validPayload,
+        etag: `"${workspaceId}:2"`
+      },
+      {
+        url: observationEndpoint,
+        payload: { ...validPayload, note: "not permitted" },
+        etag: `"${workspaceId}:2"`
+      },
+      {
+        url: observationEndpoint,
+        payload: { ...validPayload, frictionCategories: ["trial_entry", "trial_entry"] },
+        etag: `"${workspaceId}:2"`
+      },
+      {
+        url: observationEndpoint,
+        payload: {
+          ...validPayload,
+          sessionConditions: { ...validPayload.sessionConditions, syntheticDataOnly: false }
+        },
+        etag: `"${workspaceId}:2"`
+      },
+      { url: observationEndpoint, payload: validPayload, etag: "malformed" }
+    ]) {
+      const invalid = await app.inject({
+        method: "PUT",
+        url: request.url,
+        headers: {
+          ...authHeaders("operator"),
+          "content-type": "application/json",
+          "if-match": request.etag
+        },
+        payload: request.payload
+      });
+      expect(invalid.statusCode).toBe(400);
+    }
+
+    for (const [result, statusCode, body] of [
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [
+        { status: "prerequisite_required" },
+        409,
+        { error: "synthetic_trial_observation_prerequisite_required" }
+      ],
+      [{ status: "stale" }, 412, { error: "precondition_failed" }],
+      [{ status: "ambiguous" }, 409, { error: "conflict" }],
+      [
+        { status: "unavailable" },
+        503,
+        { error: "synthetic_trial_observation_store_unavailable" }
+      ]
+    ] as const) {
+      const outcomeStore = new FakeStore();
+      outcomeStore.observationSaveResult = result;
+      const outcomeApp = buildRouteApp(outcomeStore);
+      apps.push(outcomeApp);
+      const response = await outcomeApp.inject({
+        method: "PUT",
+        url: observationEndpoint,
+        headers: {
+          ...authHeaders("operator"),
+          "content-type": "application/json",
+          "if-match": `"${workspaceId}:2"`
+        },
+        payload: validPayload
+      });
+      expect(response.statusCode).toBe(statusCode);
+      expect(response.json()).toEqual(body);
+    }
+  });
+
   it("returns only the owner-visible participant status and bounded report-back", async () => {
     const store = new FakeStore();
     store.participantReportBackLookupResult = {
@@ -1023,7 +1248,8 @@ describe("CaseProof synthetic trial workspace routes", () => {
       participantStatus: "claim_pending",
       stage: "ready_for_tester",
       reportBack: null,
-      evaluationReceipt: null
+      evaluationReceipt: null,
+      observation: null
     });
 
     const joinedPendingStore = new FakeStore();
@@ -1044,7 +1270,8 @@ describe("CaseProof synthetic trial workspace routes", () => {
       participantStatus: "joined",
       stage: "joined",
       reportBack: null,
-      evaluationReceipt: null
+      evaluationReceipt: null,
+      observation: null
     });
 
     for (const [result, expectedCode] of [

@@ -53,8 +53,10 @@ const RAW_ADMISSION_SECRET_ENV_KEYS = Object.freeze([
 ]);
 const PARTICIPANT_KEYS = Object.freeze([
   "evaluationReceipt",
+  "observation",
   "participantStatus",
   "reportBack",
+  "stage",
   "workspaceId"
 ]);
 const REPORT_BACK_KEYS = Object.freeze([
@@ -274,7 +276,9 @@ export function buildHostedObservedTrialEvidence({
     !exactKeys(participantReportBack, PARTICIPANT_KEYS) ||
     typeof workspaceId !== "string" ||
     !UUID_PATTERN.test(workspaceId) ||
-    participantReportBack.participantStatus !== "joined"
+    participantReportBack.participantStatus !== "joined" ||
+    participantReportBack.stage !== "readout" ||
+    participantReportBack.observation !== null
   ) {
     failures.push("OBSERVED_TRIAL_PARTICIPANT_STATE");
   }

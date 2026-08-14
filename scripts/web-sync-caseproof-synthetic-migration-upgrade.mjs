@@ -29,9 +29,9 @@ const EXPECTED_VOLUME =
   "ccm-caseproof-synthetic-staging_ccm-caseproof-synthetic-staging-postgres-data";
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
-const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "b24e9cef24313b1e8d37a29b7392e868ef7b4a67db56b06f52c3f5d32e96f52e",
-  constraints: "85f06ce4114b0ee3239b0bec0b1ec598ee6401a02c862845fd6d560521fe80bc",
+export const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
+  columns: "6483b85a452499f72974d6bb8bf739762e03dbae9ddcdd8c3181bdbbcc3cb7e0",
+  constraints: "9cf820e0ae6c99c16156b799e0a2f078847205a2d0bafa5901cff2ae778ac028",
   indexes: "3d2ab758bb0a80486392abe7138d47cd80e5a3d0ff4836eed8649746e0f38008",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
   owners: "4e254f23c4a78557c65d21ac42e170f613e3509c555ee1aedad8d8f2352a8036"

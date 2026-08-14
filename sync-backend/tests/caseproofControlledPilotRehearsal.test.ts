@@ -304,6 +304,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     const {
       buildSyntheticMigrationUpgradePlan,
       caseProofSchemaContractFromMigrationSql,
+      EXPECTED_SCHEMA_FINGERPRINTS,
       validateSyntheticMigrationUpgradeEnv
     } =
       await loadMigration();
@@ -315,6 +316,13 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       NODE_ENV: "production"
     }).ok).toBe(false);
     expect(plan.ok).toBe(true);
+    expect(EXPECTED_SCHEMA_FINGERPRINTS).toEqual({
+      columns: "6483b85a452499f72974d6bb8bf739762e03dbae9ddcdd8c3181bdbbcc3cb7e0",
+      constraints: "9cf820e0ae6c99c16156b799e0a2f078847205a2d0bafa5901cff2ae778ac028",
+      indexes: "3d2ab758bb0a80486392abe7138d47cd80e5a3d0ff4836eed8649746e0f38008",
+      altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
+      owners: "4e254f23c4a78557c65d21ac42e170f613e3509c555ee1aedad8d8f2352a8036"
+    });
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
     expect(plan.migrations.upgrade.slice(0, 15)).toEqual([

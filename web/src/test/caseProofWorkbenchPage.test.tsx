@@ -92,6 +92,7 @@ const followUpRetestRecord: CaseProofSyntheticTrialFollowUpRetest = {
   status: "prepared",
   sourceReportBackRevision: 2,
   focusCategories: ["trial_entry", "readout_next_action"],
+  facilitatedSessionContext: "assisted_rehearsal",
   preparedAt: "2026-07-15T05:10:00.000Z",
   attempt: 2,
   attemptLimit: 2,
@@ -2333,10 +2334,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     const savedObservation = {
       workspaceId: activeWorkspace.workspaceId,
       contractVersion: 1 as const,
-      observationVersion: 1 as const,
+      observationVersion: 2 as const,
       status: "recorded" as const,
       sourceReportBackRevision: 2,
       frictionCategories: ["trial_entry", "readout_next_action"] as const,
+      facilitatedSessionContext: "unfamiliar_dental_tester_observed" as const,
       sessionConditions: {
         participantControlledBrowser: true as const,
         visibleGuidanceOnly: true as const,
@@ -2385,11 +2387,17 @@ describe("CaseProof synthetic trial workbench page", () => {
       name: "Record internal observation"
     });
     expect(recordButton).toBeDisabled();
+    fireEvent.click(
+      within(observationRegion).getByRole("radio", {
+        name: /Unfamiliar dental tester observed/iu
+      })
+    );
+    expect(recordButton).toBeDisabled();
     fireEvent.click(within(observationRegion).getByRole("checkbox", { name: "Finding the trial entry" }));
     fireEvent.click(within(observationRegion).getByRole("checkbox", { name: "Readout next action" }));
     fireEvent.click(
       within(observationRegion).getByRole("checkbox", {
-        name: /participant-controlled browser using visible guidance and synthetic data only/iu
+        name: /confirmed this session used a participant-controlled browser, visible guidance, and synthetic data only/iu
       })
     );
     expect(recordButton).toBeEnabled();
@@ -2398,12 +2406,14 @@ describe("CaseProof synthetic trial workbench page", () => {
     await waitFor(() =>
       expect(saveObservation).toHaveBeenCalledWith(
         ["trial_entry", "readout_next_action"],
+        "unfamiliar_dental_tester_observed",
         participantReport
       )
     );
     expect(await within(observationRegion).findByText("Recorded")).toBeInTheDocument();
     expect(within(observationRegion).getByText("Finding the trial entry")).toBeInTheDocument();
     expect(within(observationRegion).getByText("Readout next action")).toBeInTheDocument();
+    expect(within(observationRegion).getByText("Unfamiliar dental tester observed")).toBeInTheDocument();
     expect(within(observationRegion).getByText("Not claimed")).toBeInTheDocument();
     expect(within(observationRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(observationRegion).queryByText(/participantId|claimCode|actorId/iu)).not.toBeInTheDocument();
@@ -2438,10 +2448,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     const observation = {
       workspaceId: activeWorkspace.workspaceId,
       contractVersion: 1 as const,
-      observationVersion: 1 as const,
+      observationVersion: 2 as const,
       status: "recorded" as const,
       sourceReportBackRevision: 2,
       frictionCategories: ["trial_entry", "readout_next_action"] as const,
+      facilitatedSessionContext: "assisted_rehearsal" as const,
       sessionConditions: {
         participantControlledBrowser: true as const,
         visibleGuidanceOnly: true as const,
@@ -2534,6 +2545,85 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(within(trialHome).queryByRole("button", { name: "Prepare follow-up retest" })).not.toBeInTheDocument();
   });
 
+  it("renders a legacy retest context as recovery-only", async () => {
+    const legacyRetest = {
+      ...followUpRetestRecord,
+      facilitatedSessionContext: "not_recorded" as const
+    };
+    const legacyReportBack = reportBack(
+      {
+        workflowClarity: "clear",
+        packetEvidenceClarity: "clear",
+        missingInformationClarity: "clear",
+        routeOwnerClarity: "clear",
+        trialReadoutClarity: "clear"
+      },
+      2
+    );
+    const legacyEvaluationReceipt = {
+      workspaceId: activeWorkspace.workspaceId,
+      contractVersion: 1 as const,
+      receiptType: "synthetic_trial_evaluation" as const,
+      status: "recorded" as const,
+      evaluationVersion: 1 as const,
+      synthetic: true as const,
+      sourceReportBackRevision: 2,
+      recordedAt: "2026-07-15T05:00:00.000Z",
+      approval: "not_granted" as const,
+      humanVerification: "not_proven" as const,
+      staging: "not_started" as const,
+      production: "closed" as const,
+      phi: "excluded" as const
+    };
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: activeWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn(),
+      getCaseProofSyntheticTrialInvitation: vi.fn().mockResolvedValue({
+        available: true,
+        invitation: acceptedTrialInvitation
+      }),
+      getCaseProofSyntheticTrialFollowUpRetest: vi.fn().mockResolvedValue({
+        available: true,
+        followUpRetest: legacyRetest
+      }),
+      getCaseProofSyntheticTrialParticipantReportBack: vi.fn().mockResolvedValue({
+        available: true,
+        participantReportBack: {
+          workspaceId: activeWorkspace.workspaceId,
+          participantStatus: "joined",
+          stage: "readout",
+          reportBack: legacyReportBack,
+          evaluationReceipt: legacyEvaluationReceipt,
+          observation: null
+        }
+      }),
+      saveCaseProofSyntheticTrialObservation: vi.fn()
+    };
+    renderCaseProofPage({ trialWorkspaceClient, canManageTrialWorkspace: true });
+
+    const observationRegion = await screen.findByRole("region", {
+      name: "Internal synthetic observation record"
+    });
+    expect(within(observationRegion).getByText("Context not recorded")).toBeInTheDocument();
+    expect(within(observationRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(
+      within(observationRegion).getByText(/legacy retest cannot create a new observation/iu)
+    ).toBeInTheDocument();
+    expect(
+      within(observationRegion).getByRole("button", {
+        name: "Reset workspace and discard this synthetic test"
+      })
+    ).toBeEnabled();
+    expect(
+      within(observationRegion).queryByRole("button", { name: "Record internal observation" })
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the owner a fixed initial-versus-retest friction comparison", async () => {
     const secondReport = reportBack(
       {
@@ -2548,10 +2638,11 @@ describe("CaseProof synthetic trial workbench page", () => {
     const secondObservation = {
       workspaceId: activeWorkspace.workspaceId,
       contractVersion: 1 as const,
-      observationVersion: 1 as const,
+      observationVersion: 2 as const,
       status: "recorded" as const,
       sourceReportBackRevision: 1,
       frictionCategories: ["workspace_setup", "readout_next_action"] as const,
+      facilitatedSessionContext: "assisted_rehearsal" as const,
       sessionConditions: {
         participantControlledBrowser: true as const,
         visibleGuidanceOnly: true as const,

@@ -3,6 +3,7 @@ import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
+  CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS,
   CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES,
@@ -148,12 +149,15 @@ export type MinimizedSyntheticTrialParticipantReportBack = {
 export type MinimizedSyntheticTrialObservation = {
   workspaceId: string;
   contractVersion: 1;
-  observationVersion: 1;
+  observationVersion: 1 | 2;
   status: "recorded";
   sourceReportBackRevision: number;
   frictionCategories: Array<
     (typeof CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES)[number]
   >;
+  facilitatedSessionContext:
+    | (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number]
+    | "not_recorded";
   sessionConditions: {
     participantControlledBrowser: true;
     visibleGuidanceOnly: true;
@@ -177,6 +181,9 @@ export type MinimizedSyntheticTrialFollowUpRetest = {
   focusCategories: Array<
     (typeof CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES)[number]
   >;
+  facilitatedSessionContext:
+    | (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number]
+    | "not_recorded";
   preparedAt: string;
   attempt: 2;
   attemptLimit: 2;
@@ -686,7 +693,7 @@ function minimizeObservation(
     typeof candidate.workspaceId !== "string" ||
     !UUID_PATTERN.test(candidate.workspaceId) ||
     candidate.contractVersion !== 1 ||
-    candidate.observationVersion !== 1 ||
+    ![1, 2].includes(Number(candidate.observationVersion)) ||
     candidate.status !== "recorded" ||
     typeof candidate.sourceReportBackRevision !== "number" ||
     !Number.isSafeInteger(candidate.sourceReportBackRevision) ||
@@ -698,6 +705,16 @@ function minimizeObservation(
       (category) => typeof category !== "string" || !OBSERVATION_FRICTION_CATEGORIES.has(category)
     ) ||
     new Set(frictionCategories).size !== frictionCategories.length ||
+    !(
+      (candidate.observationVersion === 1 &&
+        candidate.facilitatedSessionContext === "not_recorded") ||
+      (candidate.observationVersion === 2 &&
+        typeof candidate.facilitatedSessionContext === "string" &&
+        CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS.includes(
+          candidate.facilitatedSessionContext as
+            (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number]
+        ))
+    ) ||
     typeof sessionConditions !== "object" ||
     sessionConditions === null ||
     Array.isArray(sessionConditions) ||
@@ -723,10 +740,13 @@ function minimizeObservation(
   return {
     workspaceId: candidate.workspaceId,
     contractVersion: 1,
-    observationVersion: 1,
+    observationVersion: candidate.observationVersion as 1 | 2,
     status: "recorded",
     sourceReportBackRevision: candidate.sourceReportBackRevision,
     frictionCategories: categories,
+    facilitatedSessionContext: candidate.facilitatedSessionContext as
+      | (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number]
+      | "not_recorded",
     sessionConditions: {
       participantControlledBrowser: true,
       visibleGuidanceOnly: true,
@@ -772,6 +792,14 @@ function minimizeFollowUpRetest(
         typeof category !== "string" || !OBSERVATION_FRICTION_CATEGORIES.has(category)
     ) ||
     new Set(focusCategories).size !== focusCategories.length ||
+    !(
+      candidate.facilitatedSessionContext === "not_recorded" ||
+      (typeof candidate.facilitatedSessionContext === "string" &&
+        CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS.includes(
+          candidate.facilitatedSessionContext as
+            (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number]
+        ))
+    ) ||
     typeof candidate.preparedAt !== "string" ||
     !/^\d{4}-\d{2}-\d{2}T/iu.test(candidate.preparedAt) ||
     Number.isNaN(Date.parse(candidate.preparedAt)) ||
@@ -796,6 +824,9 @@ function minimizeFollowUpRetest(
     status: "prepared",
     sourceReportBackRevision: candidate.sourceReportBackRevision,
     focusCategories: categories,
+    facilitatedSessionContext: candidate.facilitatedSessionContext as
+      | (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number]
+      | "not_recorded",
     preparedAt: candidate.preparedAt,
     attempt: 2,
     attemptLimit: 2,
@@ -1725,6 +1756,8 @@ function observationInput(
   request: FastifyRequest
 ): Readonly<{
   frictionCategories: string[];
+  facilitatedSessionContext:
+    (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number];
   sessionConditions: {
     participantControlledBrowser: true;
     visibleGuidanceOnly: true;
@@ -1737,9 +1770,11 @@ function observationInput(
   const body = request.body as Record<string, unknown>;
   const conditions = body.sessionConditions;
   const frictionCategories = body.frictionCategories;
+  const facilitatedSessionContext = body.facilitatedSessionContext;
   if (
-    Object.keys(body).length !== 2 ||
+    Object.keys(body).length !== 3 ||
     !Object.hasOwn(body, "frictionCategories") ||
+    !Object.hasOwn(body, "facilitatedSessionContext") ||
     !Object.hasOwn(body, "sessionConditions") ||
     !Array.isArray(frictionCategories) ||
     frictionCategories.length >
@@ -1748,6 +1783,11 @@ function observationInput(
       (category) => typeof category !== "string" || !OBSERVATION_FRICTION_CATEGORIES.has(category)
     ) ||
     new Set(frictionCategories).size !== frictionCategories.length ||
+    typeof facilitatedSessionContext !== "string" ||
+    !CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS.includes(
+      facilitatedSessionContext as
+        (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number]
+    ) ||
     typeof conditions !== "object" ||
     conditions === null ||
     Array.isArray(conditions) ||
@@ -1762,6 +1802,8 @@ function observationInput(
     frictionCategories: CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
       (category) => frictionCategories.includes(category)
     ),
+    facilitatedSessionContext: facilitatedSessionContext as
+      (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number],
     sessionConditions: Object.freeze({
       participantControlledBrowser: true,
       visibleGuidanceOnly: true,
@@ -2148,6 +2190,7 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
         await store.saveObservationForOwnerActor(
           request.actor!.id,
           input.frictionCategories,
+          input.facilitatedSessionContext,
           input.sessionConditions,
           expected.workspaceId,
           expected.revision

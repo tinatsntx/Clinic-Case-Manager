@@ -4,7 +4,7 @@ Updated: 2026-08-13
 
 ## Current Observation Record Milestone
 
-The owner-only observation record is the next bounded milestone after the visible trial journey. It may be created only when an accepted separate participant has completed `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists. The owner records fixed friction categories only under participant-controlled-browser, visible-guidance, synthetic-only conditions. The write is bound to the current Report-Back revision with `If-Match`, exact retries are immutable/idempotent, and reset deletes the record. See `docs/caseproof-internal-synthetic-observation-record.md` for the canonical record contract. This remains internal facilitated usability evidence, not independent human or outside-lab validation.
+The visible owner-only observation record now requires one fixed Facilitated Session Context: `unfamiliar_dental_tester_observed` or `assisted_rehearsal`. Automated proof always uses `assisted_rehearsal`; legacy records remain visibly `not_recorded`, and a follow-up retest inherits the source value unchanged. The write remains Report-Back revision-bound, immutable/idempotent on exact retry, and reset-scoped. See `docs/caseproof-facilitated-session-context.md` and `docs/caseproof-internal-synthetic-observation-record.md`. This remains internal facilitated usability evidence, not identity proof, independent human completion, or outside-lab validation.
 
 ## Purpose
 
@@ -35,4 +35,4 @@ Automation, Tina-assisted rehearsal, and local browser proof must always be labe
 
 ## Next Gate
 
-Provider-neutral OIDC admission and restricted-ingress preflight are published at commit `5fdc354f` with exact-SHA CI run `31765896923`. The current local blocker is admission-compatible hosted acceptance: protected external OIDC post-login sessions, no hosted `/synthetic-oidc` bootstrap, and truthful evidence labeling. Provider configuration, paid services, deployment, ingress changes, interactive provider-login proof, and outside-lab validation remain separate action boundaries.
+Provider-neutral OIDC admission and restricted-ingress preflight are published at commit `5fdc354f` with exact-SHA CI run `31765896923`. Factual provider configuration, supported restricted ingress, named operations ownership, and one protected admitted hosted synthetic run remain separate action boundaries. This local context capability does not complete them.

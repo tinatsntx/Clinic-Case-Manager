@@ -138,9 +138,10 @@ const smokeEvaluationReceipts = new Map<string, SmokeEvaluationReceipt>();
 type SmokeObservation = {
   workspaceId: string;
   contractVersion: 1;
-  observationVersion: 1;
+  observationVersion: 2;
   status: "recorded";
   sourceReportBackRevision: number;
+  facilitatedSessionContext: "assisted_rehearsal";
   frictionCategories: string[];
   sessionConditions: {
     participantControlledBrowser: true;
@@ -162,6 +163,7 @@ type SmokeFollowUpRetest = {
   retestVersion: 1;
   status: "prepared";
   sourceReportBackRevision: number;
+  facilitatedSessionContext: "assisted_rehearsal";
   focusCategories: string[];
   preparedAt: string;
   attempt: 2;
@@ -642,6 +644,7 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       retestVersion: 1,
       status: "prepared",
       sourceReportBackRevision: participantReportBack.revision,
+      facilitatedSessionContext: sourceObservation.facilitatedSessionContext,
       focusCategories: [...sourceObservation.frictionCategories],
       preparedAt: "2026-07-15T12:10:00.000Z",
       attempt: 2,
@@ -694,6 +697,9 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       return Promise.resolve(json({ error: "synthetic_trial_observation_prerequisite_required" }, { status: 409 }));
     }
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    if (body.facilitatedSessionContext !== "assisted_rehearsal") {
+      return Promise.resolve(json({ error: "invalid_request" }, { status: 400 }));
+    }
     const categories = Array.isArray(body.frictionCategories)
       ? ["trial_entry", "workspace_setup", "packet_review", "report_back", "readout_next_action"].filter(
           (category) => body.frictionCategories?.includes(category)
@@ -702,7 +708,8 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     const existing = smokeObservations.get(ownerWorkspaceId);
     if (existing) {
       return Promise.resolve(
-        JSON.stringify(existing.frictionCategories) === JSON.stringify(categories)
+        existing.facilitatedSessionContext === body.facilitatedSessionContext &&
+          JSON.stringify(existing.frictionCategories) === JSON.stringify(categories)
           ? json({ observation: existing })
           : json({ error: "conflict" }, { status: 409 })
       );
@@ -710,9 +717,10 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     const observation: SmokeObservation = {
       workspaceId: ownerWorkspaceId,
       contractVersion: 1,
-      observationVersion: 1,
+      observationVersion: 2,
       status: "recorded",
       sourceReportBackRevision: participantReport.revision,
+      facilitatedSessionContext: "assisted_rehearsal",
       frictionCategories: categories,
       sessionConditions: {
         participantControlledBrowser: true,

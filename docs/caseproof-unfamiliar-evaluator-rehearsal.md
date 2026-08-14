@@ -75,6 +75,6 @@ Navigation, reload, tab changes, self-guided evaluation, and Trial Readout remai
 
 ## Evidence Boundary
 
-The versioned evidence record identifies itself as a `scripted_browser_proxy` with `independentHumanCompletion` fixed to `false`. It otherwise contains only the evaluator profile, one-time-code prerequisite, in-app guidance source, viewport label, fixed stage/checkpoint labels, and the normalized mutation sequence/counts. It excludes URLs, workspace or actor IDs, codes, credentials, identities, payloads, response bodies, free text, timestamps, patient data, and raw logs.
+The versioned evidence record identifies itself as a `scripted_browser_proxy` with `independentHumanCompletion` fixed to `false`. Any owner observation created by this automation must use Facilitated Session Context `assisted_rehearsal`; it may never use `unfamiliar_dental_tester_observed`. The evidence otherwise contains only the evaluator profile, one-time-code prerequisite, in-app guidance source, viewport label, fixed stage/checkpoint labels, and the normalized mutation sequence/counts. It excludes URLs, workspace or actor IDs, codes, credentials, identities, payloads, response bodies, free text, timestamps, patient data, and raw logs.
 
 The pass result does not perform recovery, sending, upload, exchange, AI, approval, production enablement, alerting, or support action. Independent human unfamiliar-evaluator completion, hosted synthetic admission, recurring monitoring, named support ownership, and the separate production/PHI decision remain open gates.

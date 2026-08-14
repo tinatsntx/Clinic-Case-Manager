@@ -108,6 +108,7 @@ const EVALUATION_RECEIPT_KEYS = [
 const OBSERVATION_KEYS = [
   "approval",
   "contractVersion",
+  "facilitatedSessionContext",
   "frictionCategories",
   "independentHumanIdentity",
   "observationScope",
@@ -126,6 +127,7 @@ const FOLLOW_UP_RETEST_KEYS = [
   "attempt",
   "attemptLimit",
   "contractVersion",
+  "facilitatedSessionContext",
   "focusCategories",
   "independentHumanIdentity",
   "observationScope",
@@ -682,7 +684,8 @@ function assertObservation(
     Object.keys(observation ?? {}).sort().join(",") === OBSERVATION_KEYS.join(",") &&
       observation.workspaceId === expectedWorkspaceId &&
       observation.contractVersion === 1 &&
-      observation.observationVersion === 1 &&
+      observation.observationVersion === 2 &&
+      observation.facilitatedSessionContext === "assisted_rehearsal" &&
       observation.status === "recorded" &&
       observation.sourceReportBackRevision === expectedSourceReportBackRevision &&
       JSON.stringify(observation.frictionCategories) === JSON.stringify(expectedFrictionCategories) &&
@@ -743,6 +746,7 @@ function assertFollowUpRetest(
       followUpRetest.workspaceId === expectedWorkspaceId &&
       followUpRetest.contractVersion === 1 &&
       followUpRetest.retestVersion === 1 &&
+      followUpRetest.facilitatedSessionContext === "assisted_rehearsal" &&
       followUpRetest.status === "prepared" &&
       followUpRetest.sourceReportBackRevision === expectedSourceReportBackRevision &&
       JSON.stringify(followUpRetest.focusCategories) ===
@@ -2012,6 +2016,7 @@ export async function runSyntheticStagingSmoke(
       "Owner or participant workspace context was unavailable for observation proof."
     );
     const body = JSON.stringify({
+      facilitatedSessionContext: "assisted_rehearsal",
       frictionCategories: ["readout_next_action", "trial_entry"],
       sessionConditions: {
         participantControlledBrowser: true,
@@ -2312,6 +2317,7 @@ export async function runSyntheticStagingSmoke(
     );
 
     const secondObservationBody = JSON.stringify({
+      facilitatedSessionContext: "assisted_rehearsal",
       frictionCategories: ["workspace_setup", "readout_next_action"],
       sessionConditions: {
         participantControlledBrowser: true,
@@ -2570,6 +2576,7 @@ export async function runSyntheticStagingSmoke(
         method: "PUT",
         headers: { "If-Match": `"${workspaceId}:1"` },
         body: JSON.stringify({
+          facilitatedSessionContext: "assisted_rehearsal",
           frictionCategories: [],
           sessionConditions: {
             participantControlledBrowser: true,

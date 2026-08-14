@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: design safety record only. The repository includes `031_caseproof_synthetic_trial_follow_up_retests.sql` and table `caseproof_synthetic_trial_follow_up_retests` as a local/test/dev synthetic capability under an existing production-forbidden runtime gate. No owner approval is recorded here for production migration execution or for any later migration, runtime enablement, PHI behavior, sending, uploads, public links, exchange, AI, or vendor action.
+Status: design safety record only. The repository includes `031_caseproof_synthetic_trial_follow_up_retests.sql` and `032_caseproof_synthetic_trial_observation_context.sql` as local/test/dev synthetic capabilities under an existing production-forbidden runtime gate. No owner approval is recorded here for production migration execution or for any later migration, runtime enablement, PHI behavior, sending, uploads, public links, exchange, AI, or vendor action.
 
 ## Design Scope
 
@@ -21,6 +21,7 @@ The current approved SQL boundary remains:
 - `caseproof_external_exchange_drafts`
 - `caseproof_synthetic_trial_onboarding_progress` (local/test/dev synthetic only)
 - `031_caseproof_synthetic_trial_follow_up_retests.sql`
+- `032_caseproof_synthetic_trial_observation_context.sql`
 - `caseproof_synthetic_trial_follow_up_retests` (local/test/dev synthetic only)
 
 The `022` and `031` migrations and tables are not evidence of a production migration run and do not authorize a production migration window. Migration 031 records exactly one in-place retest after a non-empty fixed observation, with a server-only `completed_at` marker and an explicit two-attempt limit.

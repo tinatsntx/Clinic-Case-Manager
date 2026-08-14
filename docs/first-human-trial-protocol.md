@@ -2,7 +2,7 @@
 
 ## Relationship To The Internal Observation Record
 
-The owner-only Internal Synthetic Observation Record is a facilitated synthetic-session artifact, not a first-human-trial result. It may contain only fixed friction categories after the accepted participant completes `Setup -> Review -> Report-Back -> Readout` and the evaluation receipt exists, under participant-controlled-browser, visible-guidance, synthetic-only conditions. It is `If-Match` bound, immutable/idempotent on exact retry, deleted by reset, and contains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It cannot prove independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority. Actual human findings supersede it only when genuinely observed and recorded factually.
+The owner-only Internal Synthetic Observation Record is a facilitated synthetic-session artifact, not a first-human-trial result. New records require the fixed context `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; the former records only the owner's observation and does not verify identity, independence, comprehension, or unfamiliarity. It is `If-Match` bound, immutable/idempotent on exact retry, deleted by reset, and contains no identity, actor ID, claim code, free text, screenshots, URLs, or stable participant identifier. It cannot prove independent human identity/completion, outside-lab validation, approval, production readiness, or PHI authority. See `docs/caseproof-facilitated-session-context.md`.
 
 ## Status and boundary
 
@@ -34,7 +34,7 @@ npm run caseproof:local-trial
 
 The launcher prepares the local loopback-only synthetic stack, uses visible UI to prepare the owner workspace and one-time claim code, then opens a fresh headed participant browser. It selects the visible URL path and prefills the claim code, but never submits **Join workspace**. Hand the browser to the participant at that point. The participant, not the owner or observer, performs Join and every later browser action.
 
-`independentHumanCompletion` remains `false` by design. A terminal receipt alone is not proof of independent human completion, comprehension, participant identity, unfamiliarity, or absence of coaching. Do not change it to true or report completion unless the owner separately reviews the observed session and explicitly attests after completion; the current data contract has no safe persisted owner-attestation field, so the value must remain false pending an owner-approved schema and review design.
+`independentHumanCompletion` remains `false` by design. A terminal receipt or `unfamiliar_dental_tester_observed` context is not proof of independent human completion, comprehension, participant identity, unfamiliarity, or absence of coaching. Do not change it to true or report completion from this internal record.
 
 ## During the one-hour session
 

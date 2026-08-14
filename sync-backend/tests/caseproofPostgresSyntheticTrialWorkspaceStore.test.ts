@@ -513,9 +513,10 @@ function observationRow(overrides: Record<string, unknown> = {}): Record<string,
     account_kind: "demo",
     synthetic: true,
     schema_version: 1,
-    observation_version: 1,
+    observation_version: 2,
     status: "recorded",
     source_report_back_revision: 2,
+    facilitated_session_context: "assisted_rehearsal",
     trial_entry_friction: true,
     workspace_setup_friction: false,
     packet_review_friction: false,
@@ -543,8 +544,9 @@ function followUpRetestRow(overrides: Record<string, unknown> = {}): Record<stri
     schema_version: 1,
     retest_version: 1,
     status: "prepared",
-    source_observation_version: 1,
+    source_observation_version: 2,
     source_report_back_revision: 2,
+    facilitated_session_context: "assisted_rehearsal",
     trial_entry_focus: true,
     workspace_setup_focus: false,
     packet_review_focus: false,
@@ -2352,6 +2354,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       store.saveObservationForOwnerActor(
         actorId,
         ["readout_next_action", "trial_entry"],
+        "assisted_rehearsal",
         sessionConditions,
         workspaceId,
         2
@@ -2361,10 +2364,11 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       observation: {
         workspaceId,
         contractVersion: 1,
-        observationVersion: 1,
+        observationVersion: 2,
         status: "recorded",
         sourceReportBackRevision: 2,
         frictionCategories: ["trial_entry", "readout_next_action"],
+        facilitatedSessionContext: "assisted_rehearsal",
         sessionConditions,
         recordedAt: now,
         observationScope: "facilitated_internal_synthetic",
@@ -2386,6 +2390,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(savePool.queries[10].values).toEqual([
       workspaceId,
       2,
+      "assisted_rehearsal",
       true,
       false,
       false,
@@ -2410,6 +2415,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       retryStore.saveObservationForOwnerActor(
         actorId,
         ["trial_entry", "readout_next_action"],
+        "assisted_rehearsal",
         sessionConditions,
         workspaceId,
         2
@@ -2439,6 +2445,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       conflictingStore.saveObservationForOwnerActor(
         actorId,
         ["workspace_setup"],
+        "assisted_rehearsal",
         sessionConditions,
         workspaceId,
         2
@@ -2489,7 +2496,14 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       options
     );
     await expect(
-      staleStore.saveObservationForOwnerActor(actorId, [], conditions, staleWorkspace, 2)
+      staleStore.saveObservationForOwnerActor(
+        actorId,
+        [],
+        "assisted_rehearsal",
+        conditions,
+        staleWorkspace,
+        2
+      )
     ).resolves.toEqual({ status: "stale" });
 
     const operatorCandidate = candidateRow({}, {
@@ -2505,6 +2519,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       operatorStore.saveObservationForOwnerActor(
         participantActorId,
         [],
+        "assisted_rehearsal",
         conditions,
         workspaceId,
         2
@@ -2524,7 +2539,14 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       options
     );
     await expect(
-      incompleteStore.saveObservationForOwnerActor(actorId, [], conditions, workspaceId, 2)
+      incompleteStore.saveObservationForOwnerActor(
+        actorId,
+        [],
+        "assisted_rehearsal",
+        conditions,
+        workspaceId,
+        2
+      )
     ).resolves.toEqual({ status: "prerequisite_required" });
 
     const duplicateObservationStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
@@ -2546,6 +2568,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       duplicateObservationStore.saveObservationForOwnerActor(
         actorId,
         ["trial_entry"],
+        "assisted_rehearsal",
         conditions,
         workspaceId,
         2
@@ -2608,6 +2631,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       store.saveObservationForOwnerActor(
         actorId,
         ["workspace_setup", "readout_next_action"],
+        "assisted_rehearsal",
         {
           participantControlledBrowser: true,
           visibleGuidanceOnly: true,
@@ -2641,6 +2665,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
         status: "prepared",
         sourceReportBackRevision: 2,
         focusCategories: ["trial_entry", "readout_next_action"],
+        facilitatedSessionContext: "assisted_rehearsal",
         preparedAt: now,
         attempt: 2,
         attemptLimit: 2,
@@ -2755,6 +2780,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(pool.queries[10].values).toEqual([
       workspaceId,
       2,
+      2,
+      "assisted_rehearsal",
       true,
       false,
       false,
@@ -2766,6 +2793,41 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       expect(normalizedSql(query.text)).toContain("user_id = $2");
     }
     expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("fails closed before preparing a retest from a legacy observation without context", async () => {
+    const pool = new QueueingPool([
+      [],
+      [],
+      [],
+      [candidateRow()],
+      [],
+      [
+        observationRow({
+          observation_version: 1,
+          facilitated_session_context: "not_recorded"
+        })
+      ],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      syntheticLabRouteEnabled: true,
+      handoffRehearsalEnabled: true,
+      evaluationReceiptEnabled: true,
+      observationEnabled: true
+    });
+
+    await expect(
+      store.prepareFollowUpRetestForOwnerActor(actorId, workspaceId, 2)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(
+      pool.queries.some((query) =>
+        /INSERT\s+INTO\s+caseproof_synthetic_trial_follow_up_retests/iu.test(query.text)
+      )
+    ).toBe(false);
+    expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
   });
 
   it("makes follow-up preparation idempotent for the initial revision and blocks a third cycle", async () => {

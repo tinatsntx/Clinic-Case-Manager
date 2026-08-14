@@ -338,6 +338,7 @@ function assertMinimizedSyntheticTrialEvaluationReceipt(
 const SYNTHETIC_TRIAL_OBSERVATION_KEYS = Object.freeze([
   "approval",
   "contractVersion",
+  "facilitatedSessionContext",
   "frictionCategories",
   "independentHumanIdentity",
   "observationScope",
@@ -371,7 +372,8 @@ function assertMinimizedSyntheticTrialObservation(
     `${assertionLabel} had an invalid workspace.`
   );
   assert.equal(observation.contractVersion, 1);
-  assert.equal(observation.observationVersion, 1);
+  assert.equal(observation.observationVersion, 2);
+  assert.equal(observation.facilitatedSessionContext, "assisted_rehearsal");
   assert.equal(observation.status, "recorded");
   assert.ok(
     Number.isSafeInteger(observation.sourceReportBackRevision) &&
@@ -1392,8 +1394,20 @@ async function openInternalSyntheticTest(page, stage, useHomeEntry = false) {
   await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
   if (stage) stage.value = `${stagePrefix}: Trial Home`;
   const trialHome = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  const waitForResolvedTrialHome = async () => {
+    await waitForVisible(trialHome);
+    await page.waitForFunction(
+      () => {
+        const home = document.querySelector('[aria-label="CaseProof Trial Home"]');
+        return Boolean(home && !home.textContent?.includes("Checking verified trial state"));
+      },
+      undefined,
+      { timeout: ACTION_TIMEOUT_MS }
+    );
+    return trialHome;
+  };
   try {
-    return await waitForVisible(trialHome);
+    return await waitForResolvedTrialHome();
   } catch {
     if (stage) stage.value = `${stagePrefix}: Trial Home reload resume`;
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -1402,7 +1416,33 @@ async function openInternalSyntheticTest(page, stage, useHomeEntry = false) {
       { timeout: ACTION_TIMEOUT_MS }
     );
     await waitForVisible(page.getByRole("heading", { name: "CaseProof", exact: true }));
-    return waitForVisible(trialHome);
+    try {
+      return await waitForResolvedTrialHome();
+    } catch (error) {
+      const boundedStates = [
+        "Review tester readout",
+        "Review retest result",
+        "Checking follow-up trial state",
+        "Follow-up trial state unavailable",
+        "Checking verified trial state",
+        "Verified trial state unavailable",
+        "Verified trial state could not be loaded",
+        "Reconciling verified trial state",
+        "Checking trial progress",
+        "Checking report-back",
+        "Report-back unavailable"
+      ];
+      let observedState = "no bounded Trial Home state";
+      for (const label of boundedStates) {
+        const candidate = trialHome.getByText(label, { exact: true }).first();
+        if (await candidate.isVisible().catch(() => false)) {
+          observedState = label;
+          break;
+        }
+      }
+      if (stage) stage.value = `${stagePrefix}: unresolved (${observedState})`;
+      throw error;
+    }
   }
 }
 
@@ -3811,6 +3851,9 @@ async function runOwnerRetestPrepareJourney(page, stage) {
   await waitForVisible(observationButton);
   assert.equal(await observationButton.isDisabled(), true);
   await observationRegion
+    .getByRole("radio", { name: "Assisted rehearsal", exact: true })
+    .check();
+  await observationRegion
     .getByRole("checkbox", { name: "Finding the trial entry", exact: true })
     .check();
   await observationRegion
@@ -3818,7 +3861,7 @@ async function runOwnerRetestPrepareJourney(page, stage) {
     .check();
   await observationRegion
     .getByRole("checkbox", {
-      name: "I observed a participant-controlled browser using visible guidance and synthetic data only.",
+      name: "I confirmed this session used a participant-controlled browser, visible guidance, and synthetic data only.",
       exact: true
     })
     .check();
@@ -4070,13 +4113,38 @@ async function runFollowUpEvaluatorJourney(page, stage) {
 async function runOwnerRetestReadoutAndResetJourney(page, stage) {
   stage.value = "owner opens completed follow-up readout";
   await signIn(page, "operator");
-  await openInternalSyntheticTest(page, stage);
+  const trialHome = await openInternalSyntheticTest(page, stage);
   const workspace = page.getByLabel("Synthetic workspace runtime");
-  const trialHome = await assertCaseProofTrialHome(page, { accessLabel: "Workspace owner" });
-  await waitForVisible(
-    trialHome.getByRole("heading", { name: "Follow-up tester reached Readout", exact: true })
-  );
-  await (await assertSingleTrialHomeAction(trialHome, "Review tester readout")).click();
+  stage.value = "owner activates completed follow-up readout";
+  try {
+    await trialHome
+      .getByLabel("CaseProof trial primary action", { exact: true })
+      .getByRole("button", { name: "Review tester readout", exact: true })
+      .click({ timeout: ACTION_TIMEOUT_MS });
+  } catch (error) {
+    const boundedStates = [
+      "Review retest result",
+      "Checking follow-up trial state",
+      "Follow-up trial state unavailable",
+      "Checking verified trial state",
+      "Verified trial state unavailable",
+      "Verified trial state could not be loaded",
+      "Reconciling verified trial state",
+      "Checking trial progress",
+      "Checking report-back",
+      "Report-back unavailable"
+    ];
+    let observedState = "no bounded Trial Home state";
+    for (const label of boundedStates) {
+      const candidate = trialHome.getByText(label, { exact: true }).first();
+      if (await candidate.isVisible().catch(() => false)) {
+        observedState = label;
+        break;
+      }
+    }
+    stage.value = `owner activates completed follow-up readout (${observedState})`;
+    throw error;
+  }
   const claimHandoff = page.getByRole("region", {
     name: "Internal synthetic claim handoff",
     exact: true
@@ -4085,6 +4153,7 @@ async function runOwnerRetestReadoutAndResetJourney(page, stage) {
     name: "Owner participant report-back",
     exact: true
   });
+  stage.value = "owner verifies completed follow-up evaluation receipt";
   await waitForVisible(participantReportBack.getByText("Evaluation recorded", { exact: true }));
   const observationRegion = participantReportBack.getByRole("region", {
     name: "Internal synthetic observation record",
@@ -4094,13 +4163,24 @@ async function runOwnerRetestReadoutAndResetJourney(page, stage) {
     name: "Record internal observation",
     exact: true
   });
+  stage.value = "owner verifies inherited assisted follow-up context";
+  const inheritedContext = observationRegion.getByLabel("Inherited facilitated session context", {
+    exact: true
+  });
+  await waitForVisible(inheritedContext.getByText("Assisted rehearsal", { exact: true }));
+  assert.equal(
+    await observationRegion.getByRole("radio").count(),
+    0,
+    "Follow-up observation exposed an editable facilitated-session context."
+  );
+  stage.value = "owner selects fixed follow-up friction categories";
   await observationRegion.getByRole("checkbox", { name: "Workspace setup", exact: true }).check();
   await observationRegion
     .getByRole("checkbox", { name: "Readout next action", exact: true })
     .check();
   await observationRegion
     .getByRole("checkbox", {
-      name: "I observed a participant-controlled browser using visible guidance and synthetic data only.",
+      name: "I confirmed this session used a participant-controlled browser, visible guidance, and synthetic data only.",
       exact: true
     })
     .check();
@@ -4111,6 +4191,7 @@ async function runOwnerRetestReadoutAndResetJourney(page, stage) {
       url.pathname === SYNTHETIC_TRIAL_INTERNAL_OBSERVATION_PATH
     );
   });
+  stage.value = "owner records completed follow-up observation";
   await (await waitForEnabled(observationButton)).click();
   assert.equal(
     (await observationResponsePromise).status(),
@@ -4494,6 +4575,9 @@ export async function runCaseProofBrowserSmoke(
       SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT,
       "Browser rehearsal did not add exactly 18 handoff transition events before rollback."
     );
+    stage.value = "restart isolated owner browser after participant follow-up";
+    await browser.close();
+    browser = await browserType.launch(launchOptions);
     await runGuardedJourney(
       browser,
       { width: 1440, height: 900 },

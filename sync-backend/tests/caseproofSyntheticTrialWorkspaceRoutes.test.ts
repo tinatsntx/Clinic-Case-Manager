@@ -161,10 +161,11 @@ const evaluationReceiptRecord = (extra: Record<string, unknown> = {}) => ({
 const observationRecord = (extra: Record<string, unknown> = {}) => ({
   workspaceId,
   contractVersion: 1 as const,
-  observationVersion: 1 as const,
+  observationVersion: 2 as const,
   status: "recorded" as const,
   sourceReportBackRevision: 2,
   frictionCategories: ["trial_entry", "readout_next_action"] as const,
+  facilitatedSessionContext: "assisted_rehearsal" as const,
   sessionConditions: {
     participantControlledBrowser: true as const,
     visibleGuidanceOnly: true as const,
@@ -186,6 +187,7 @@ const followUpRetestRecord = (extra: Record<string, unknown> = {}) => ({
   status: "prepared" as const,
   sourceReportBackRevision: 2,
   focusCategories: ["trial_entry", "readout_next_action"] as const,
+  facilitatedSessionContext: "assisted_rehearsal" as const,
   preparedAt: "2026-07-15T12:10:00.000Z",
   attempt: 2 as const,
   attemptLimit: 2 as const,
@@ -550,6 +552,7 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
   async saveObservationForOwnerActor(
     actorId: string,
     frictionCategories: readonly string[],
+    facilitatedSessionContext: string,
     sessionConditions: {
       participantControlledBrowser: boolean;
       visibleGuidanceOnly: boolean;
@@ -562,6 +565,7 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
       method: "save-observation",
       actorId,
       frictionCategories,
+      facilitatedSessionContext,
       sessionConditions,
       expectedWorkspaceId,
       expectedRevision
@@ -1057,6 +1061,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     apps.push(app);
     const payload = {
       frictionCategories: ["readout_next_action", "trial_entry"],
+      facilitatedSessionContext: "assisted_rehearsal",
       sessionConditions: {
         participantControlledBrowser: true,
         visibleGuidanceOnly: true,
@@ -1084,6 +1089,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
         method: "save-observation",
         actorId,
         frictionCategories: ["trial_entry", "readout_next_action"],
+        facilitatedSessionContext: "assisted_rehearsal",
         sessionConditions: payload.sessionConditions,
         expectedWorkspaceId: workspaceId,
         expectedRevision: 2
@@ -1115,6 +1121,7 @@ describe("CaseProof synthetic trial workspace routes", () => {
     apps.push(app);
     const validPayload = {
       frictionCategories: ["trial_entry"],
+      facilitatedSessionContext: "unfamiliar_dental_tester_observed",
       sessionConditions: {
         participantControlledBrowser: true,
         visibleGuidanceOnly: true,
@@ -1156,6 +1163,19 @@ describe("CaseProof synthetic trial workspace routes", () => {
       {
         url: observationEndpoint,
         payload: { ...validPayload, frictionCategories: ["trial_entry", "trial_entry"] },
+        etag: `"${workspaceId}:2"`
+      },
+      {
+        url: observationEndpoint,
+        payload: { ...validPayload, facilitatedSessionContext: "not_recorded" },
+        etag: `"${workspaceId}:2"`
+      },
+      {
+        url: observationEndpoint,
+        payload: {
+          frictionCategories: validPayload.frictionCategories,
+          sessionConditions: validPayload.sessionConditions
+        },
         etag: `"${workspaceId}:2"`
       },
       {

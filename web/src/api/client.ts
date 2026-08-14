@@ -3,6 +3,7 @@ import {
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
+  CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS,
   CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES
 } from "../types";
 import type {
@@ -23,6 +24,7 @@ import type {
   CaseProofSyntheticTrialOnboardingStepId,
   CaseProofSyntheticTrialObservation,
   CaseProofSyntheticTrialObservationFrictionCategory,
+  CaseProofSyntheticTrialFacilitatedSessionContext,
   CaseProofSyntheticTrialParticipantReportBack,
   CaseProofSyntheticTrialReportBack,
   CaseProofSyntheticTrialReportBackChoices,
@@ -139,6 +141,7 @@ export interface ApiClient {
   ): Promise<CaseProofSyntheticTrialEvaluationReceipt>;
   saveCaseProofSyntheticTrialObservation?(
     frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[],
+    facilitatedSessionContext: CaseProofSyntheticTrialFacilitatedSessionContext,
     expectedReportBack: CaseProofSyntheticTrialReportBack
   ): Promise<CaseProofSyntheticTrialObservation>;
   getCaseProofSyntheticTrialFollowUpRetest?(): Promise<{
@@ -865,6 +868,7 @@ function parseCaseProofSyntheticTrialObservation(
     "status",
     "sourceReportBackRevision",
     "frictionCategories",
+    "facilitatedSessionContext",
     "sessionConditions",
     "recordedAt",
     "observationScope",
@@ -878,7 +882,7 @@ function parseCaseProofSyntheticTrialObservation(
     !hasExactKeys(source, expectedKeys) ||
     !isUuid(source.workspaceId) ||
     source.contractVersion !== 1 ||
-    source.observationVersion !== 1 ||
+    ![1, 2].includes(Number(source.observationVersion)) ||
     source.status !== "recorded" ||
     typeof source.sourceReportBackRevision !== "number" ||
     !Number.isSafeInteger(source.sourceReportBackRevision) ||
@@ -894,6 +898,14 @@ function parseCaseProofSyntheticTrialObservation(
         )
     ) ||
     new Set(frictionCategories).size !== frictionCategories.length ||
+    !(
+      (source.observationVersion === 1 && source.facilitatedSessionContext === "not_recorded") ||
+      (source.observationVersion === 2 &&
+        typeof source.facilitatedSessionContext === "string" &&
+        CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS.includes(
+          source.facilitatedSessionContext as CaseProofSyntheticTrialFacilitatedSessionContext
+        ))
+    ) ||
     typeof conditions !== "object" ||
     conditions === null ||
     Array.isArray(conditions) ||
@@ -920,7 +932,7 @@ function parseCaseProofSyntheticTrialObservation(
   return Object.freeze({
     workspaceId: source.workspaceId,
     contractVersion: 1,
-    observationVersion: 1,
+    observationVersion: source.observationVersion as 1 | 2,
     status: "recorded",
     sourceReportBackRevision: source.sourceReportBackRevision,
     frictionCategories: Object.freeze(
@@ -928,6 +940,9 @@ function parseCaseProofSyntheticTrialObservation(
         frictionCategories.includes(category)
       )
     ),
+    facilitatedSessionContext: source.facilitatedSessionContext as
+      | CaseProofSyntheticTrialFacilitatedSessionContext
+      | "not_recorded",
     sessionConditions: Object.freeze({
       participantControlledBrowser: true,
       visibleGuidanceOnly: true,
@@ -958,6 +973,7 @@ function parseCaseProofSyntheticTrialFollowUpRetest(
     "status",
     "sourceReportBackRevision",
     "focusCategories",
+    "facilitatedSessionContext",
     "preparedAt",
     "attempt",
     "attemptLimit",
@@ -989,6 +1005,13 @@ function parseCaseProofSyntheticTrialFollowUpRetest(
         )
     ) ||
     new Set(focusCategories).size !== focusCategories.length ||
+    !(
+      source.facilitatedSessionContext === "not_recorded" ||
+      (typeof source.facilitatedSessionContext === "string" &&
+        CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS.includes(
+          source.facilitatedSessionContext as CaseProofSyntheticTrialFacilitatedSessionContext
+        ))
+    ) ||
     typeof source.preparedAt !== "string" ||
     !/^\d{4}-\d{2}-\d{2}T/iu.test(source.preparedAt) ||
     Number.isNaN(Date.parse(source.preparedAt)) ||
@@ -1014,6 +1037,9 @@ function parseCaseProofSyntheticTrialFollowUpRetest(
         focusCategories.includes(category)
       )
     ),
+    facilitatedSessionContext: source.facilitatedSessionContext as
+      | CaseProofSyntheticTrialFacilitatedSessionContext
+      | "not_recorded",
     preparedAt: source.preparedAt,
     attempt: 2,
     attemptLimit: 2,
@@ -2083,6 +2109,7 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     saveCaseProofSyntheticTrialObservation: async (
       frictionCategories,
+      facilitatedSessionContext,
       expectedReportBack
     ) => {
       const expected = parseCaseProofSyntheticTrialReportBack(expectedReportBack);
@@ -2093,7 +2120,10 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       if (
         expected.revision < 1 ||
         frictionCategories.length !== canonicalCategories.length ||
-        new Set(frictionCategories).size !== frictionCategories.length
+        new Set(frictionCategories).size !== frictionCategories.length ||
+        !CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS.includes(
+          facilitatedSessionContext
+        )
       ) {
         throw new Error("Invalid synthetic trial observation request");
       }
@@ -2104,6 +2134,7 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
           headers: { "If-Match": `\"${expected.workspaceId}:${expected.revision}\"` },
           body: JSON.stringify({
             frictionCategories: canonicalCategories,
+            facilitatedSessionContext,
             sessionConditions: {
               participantControlledBrowser: true,
               visibleGuidanceOnly: true,

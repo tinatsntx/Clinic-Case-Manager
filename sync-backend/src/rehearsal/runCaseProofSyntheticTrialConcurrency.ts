@@ -62,8 +62,26 @@ async function readWorkspaceInvariants(pool: Pool, workspaceId: string) {
           FROM caseproof_synthetic_trial_observations
          WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS observation_count,
        (SELECT COUNT(*)::integer
+          FROM caseproof_synthetic_trial_observations
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE
+           AND NOT (
+             (observation_version = 1 AND facilitated_session_context = 'not_recorded')
+             OR (observation_version = 2 AND facilitated_session_context IN (
+               'unfamiliar_dental_tester_observed', 'assisted_rehearsal'
+             ))
+           )) AS invalid_observation_context_count,
+       (SELECT COUNT(*)::integer
           FROM caseproof_synthetic_trial_follow_up_retests
-         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS follow_up_retest_count`,
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE) AS follow_up_retest_count,
+       (SELECT COUNT(*)::integer
+          FROM caseproof_synthetic_trial_follow_up_retests
+         WHERE workspace_id = $1 AND account_kind = 'demo' AND synthetic = TRUE
+           AND NOT (
+             (source_observation_version = 1 AND facilitated_session_context = 'not_recorded')
+             OR (source_observation_version = 2 AND facilitated_session_context IN (
+               'unfamiliar_dental_tester_observed', 'assisted_rehearsal'
+             ))
+           )) AS invalid_follow_up_context_count`,
     [workspaceId]
   );
   if (result.rows.length !== 1) {
@@ -100,7 +118,9 @@ async function requireResetTerminal(pool: Pool, workspaceId: string): Promise<vo
     state.report_back_count !== 0 ||
     state.evaluation_receipt_count !== 0 ||
     state.observation_count !== 0 ||
-    state.follow_up_retest_count !== 0
+    state.invalid_observation_context_count !== 0 ||
+    state.follow_up_retest_count !== 0 ||
+    state.invalid_follow_up_context_count !== 0
   ) {
     throw new Error("reset_terminal_invariant_failed");
   }
@@ -323,6 +343,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       store.saveObservationForOwnerActor(
         identicalObservation.owner,
         ["trial_entry", "readout_next_action"],
+        "assisted_rehearsal",
         {
           participantControlledBrowser: true,
           visibleGuidanceOnly: true,
@@ -334,6 +355,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       store.saveObservationForOwnerActor(
         identicalObservation.owner,
         ["readout_next_action", "trial_entry"],
+        "assisted_rehearsal",
         {
           participantControlledBrowser: true,
           visibleGuidanceOnly: true,
@@ -352,7 +374,10 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       throw new Error("concurrent_identical_observation_terminal_failed");
     }
     const identicalCount = await readWorkspaceInvariants(pool, identicalObservation.workspaceId);
-    if (identicalCount.observation_count !== 1) {
+    if (
+      identicalCount.observation_count !== 1 ||
+      identicalCount.invalid_observation_context_count !== 0
+    ) {
       throw new Error("concurrent_identical_observation_cardinality_failed");
     }
     requireStatus(
@@ -367,6 +392,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       store.saveObservationForOwnerActor(
         conflictingObservation.owner,
         ["trial_entry"],
+        "assisted_rehearsal",
         {
           participantControlledBrowser: true,
           visibleGuidanceOnly: true,
@@ -378,6 +404,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       store.saveObservationForOwnerActor(
         conflictingObservation.owner,
         ["packet_review"],
+        "unfamiliar_dental_tester_observed",
         {
           participantControlledBrowser: true,
           visibleGuidanceOnly: true,
@@ -395,7 +422,10 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       throw new Error("concurrent_conflicting_observation_terminal_failed");
     }
     const conflictingCount = await readWorkspaceInvariants(pool, conflictingObservation.workspaceId);
-    if (conflictingCount.observation_count !== 1) {
+    if (
+      conflictingCount.observation_count !== 1 ||
+      conflictingCount.invalid_observation_context_count !== 0
+    ) {
       throw new Error("concurrent_conflicting_observation_cardinality_failed");
     }
     requireStatus(
@@ -410,6 +440,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       store.saveObservationForOwnerActor(
         reportBackObservationRace.owner,
         ["report_back"],
+        "assisted_rehearsal",
         {
           participantControlledBrowser: true,
           visibleGuidanceOnly: true,
@@ -445,6 +476,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       store.saveObservationForOwnerActor(
         observationResetRace.owner,
         [],
+        "assisted_rehearsal",
         {
           participantControlledBrowser: true,
           visibleGuidanceOnly: true,
@@ -469,6 +501,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
         await store.saveObservationForOwnerActor(
           concurrentRetest.owner,
           ["trial_entry"],
+          "assisted_rehearsal",
           {
             participantControlledBrowser: true,
             visibleGuidanceOnly: true,
@@ -510,7 +543,9 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
       concurrentRetestState.review_count !== 0 ||
       concurrentRetestState.report_back_count !== 0 ||
       concurrentRetestState.evaluation_receipt_count !== 0 ||
-      concurrentRetestState.observation_count !== 0
+      concurrentRetestState.observation_count !== 0 ||
+      concurrentRetestState.invalid_observation_context_count !== 0 ||
+      concurrentRetestState.invalid_follow_up_context_count !== 0
     ) {
       throw new Error("concurrent_retest_prepare_cardinality_failed");
     }
@@ -527,6 +562,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
         await store.saveObservationForOwnerActor(
           retestResetRace.owner,
           ["packet_review"],
+          "assisted_rehearsal",
           {
             participantControlledBrowser: true,
             visibleGuidanceOnly: true,

@@ -150,7 +150,8 @@ describe("CaseProof production migration execution planning docs", () => {
       "027_caseproof_synthetic_trial_handoff_rehearsals.sql",
       "029_caseproof_synthetic_trial_evaluation_receipts.sql",
       "030_caseproof_synthetic_trial_observations.sql",
-      "031_caseproof_synthetic_trial_follow_up_retests.sql"
+      "031_caseproof_synthetic_trial_follow_up_retests.sql",
+      "032_caseproof_synthetic_trial_observation_context.sql"
     ]);
   });
 

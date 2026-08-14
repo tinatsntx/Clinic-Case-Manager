@@ -18,7 +18,7 @@ const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-stagi
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([
-  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31
+  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32
 ]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
@@ -494,6 +494,7 @@ export function assertObservationSchemaContract(contract) {
     "observation_version",
     "status",
     "source_report_back_revision",
+    "facilitated_session_context",
     "trial_entry_friction",
     "workspace_setup_friction",
     "packet_review_friction",
@@ -511,8 +512,10 @@ export function assertObservationSchemaContract(contract) {
     "recorded_at"
   ].map((column) => `${tableName}.${column}`).sort();
   const expectedConstraintNames = [
+    "caseproof_synthetic_trial_observations_context_shape",
+    "caseproof_synthetic_trial_observations_observation_version_check",
     "caseproof_synthetic_trial_observations_workspace_fk"
-  ];
+  ].sort();
   const expectedIndexNames = [
     "caseproof_synthetic_trial_observations_workspace_revision_idx"
   ];
@@ -567,6 +570,7 @@ export function assertFollowUpRetestSchemaContract(contract) {
     "status",
     "source_observation_version",
     "source_report_back_revision",
+    "facilitated_session_context",
     "trial_entry_focus",
     "workspace_setup_focus",
     "packet_review_focus",
@@ -586,6 +590,8 @@ export function assertFollowUpRetestSchemaContract(contract) {
   const expectedConstraintNames = [
     "caseproof_synthetic_trial_follow_up_retests_has_focus",
     "caseproof_synthetic_trial_follow_up_retests_completion_order",
+    "caseproof_synthetic_trial_follow_up_retests_context_shape",
+    "caseproof_synthetic_trial_follow_up_retests_source_observation_version_check",
     "caseproof_synthetic_trial_follow_up_retests_workspace_fk"
   ].sort();
   const expectedIndexNames = [

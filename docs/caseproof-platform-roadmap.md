@@ -1,10 +1,12 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Bounded Internal Synthetic Follow-Up Retest
+## Current Milestone: Facilitated Session Context
 
-The visible trial ladder now permits exactly one server-authoritative in-place retest after a non-empty initial fixed observation. The same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner compares only fixed `resolved`, `repeated`, or `new` categories. Two attempts total are enforced by server state with a server-only `completed_at` marker, and stale, duplicate, contradictory, incomplete, or cross-workspace state fails closed. See `docs/caseproof-bounded-follow-up-retest.md`.
+The visible owner observation flow now requires one fixed session classification: `unfamiliar_dental_tester_observed` or `assisted_rehearsal`. Legacy records remain explicitly `not_recorded`, and the bounded follow-up retest inherits the original classification. See `docs/caseproof-facilitated-session-context.md`.
 
-This is facilitated internal synthetic usability capability, not independent human proof, outside-lab validation, approval, production readiness, or PHI authority. Publication and exact-SHA CI are recorded only after verification. The next beta mission is secure provider-neutral hosted synthetic admission while provider configuration, deployment, live ingress, paid services, production, PHI, sending, uploads, public links, real exchange, AI, and external sharing remain closed.
+This is facilitated internal synthetic usability capability, not verified identity, independent human proof, outside-lab validation, approval, production readiness, or PHI authority. Automation is always `assisted_rehearsal`. Provider-neutral admission is published; factual provider setup, restricted ingress, named operations ownership, and a protected admitted hosted run remain external action boundaries. Deployment, paid services, production, PHI, sending, uploads, public links, real exchange, AI, and external sharing remain closed.
+
+Local publication-candidate proof is complete: focused backend `144` and web `186` tests, docs `65` files / `438` tests, full backend `160` files / `1,694` passed plus `2` intentional skips, full web `53` files / `761` tests, both builds, both audits, both Compose validations, real-Postgres concurrency, two repeatable API/browser cycles, exact `72`-event rollback/restore, restored/reset smoke, privacy-log review, and zero-resource teardown passed. Commit and exact-SHA CI remain pending; the next external milestone is unchanged.
 
 ## Current Hosted Acceptance Milestone
 

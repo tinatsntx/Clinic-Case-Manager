@@ -302,6 +302,18 @@ export const CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES = [
 export type CaseProofSyntheticTrialObservationFrictionCategory =
   (typeof CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES)[number];
 
+export const CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS = [
+  "unfamiliar_dental_tester_observed",
+  "assisted_rehearsal"
+] as const;
+
+export type CaseProofSyntheticTrialFacilitatedSessionContext =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS)[number];
+
+export type CaseProofSyntheticTrialStoredFacilitatedSessionContext =
+  | CaseProofSyntheticTrialFacilitatedSessionContext
+  | "not_recorded";
+
 export interface CaseProofSyntheticTrialObservationSessionConditions {
   participantControlledBrowser: true;
   visibleGuidanceOnly: true;
@@ -311,10 +323,11 @@ export interface CaseProofSyntheticTrialObservationSessionConditions {
 export interface CaseProofSyntheticTrialObservation {
   workspaceId: string;
   contractVersion: 1;
-  observationVersion: 1;
+  observationVersion: 1 | 2;
   status: "recorded";
   sourceReportBackRevision: number;
   frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[];
+  facilitatedSessionContext: CaseProofSyntheticTrialStoredFacilitatedSessionContext;
   sessionConditions: CaseProofSyntheticTrialObservationSessionConditions;
   recordedAt: string;
   observationScope: "facilitated_internal_synthetic";
@@ -343,6 +356,7 @@ export interface CaseProofSyntheticTrialFollowUpRetest {
   status: "prepared";
   sourceReportBackRevision: number;
   focusCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[];
+  facilitatedSessionContext: CaseProofSyntheticTrialStoredFacilitatedSessionContext;
   preparedAt: string;
   attempt: 2;
   attemptLimit: 2;
@@ -530,6 +544,7 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
   saveObservationForOwnerActor?(
     actorId: string,
     frictionCategories: readonly string[],
+    facilitatedSessionContext: string,
     sessionConditions: Readonly<{
       participantControlledBrowser: boolean;
       visibleGuidanceOnly: boolean;

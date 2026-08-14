@@ -174,10 +174,11 @@ const evaluationReceipt = {
 const observation = {
   workspaceId: workspace.workspaceId,
   contractVersion: 1,
-  observationVersion: 1,
+  observationVersion: 2,
   status: "recorded",
   sourceReportBackRevision: answeredReportBack.revision,
   frictionCategories: ["trial_entry", "readout_next_action"],
+  facilitatedSessionContext: "assisted_rehearsal",
   sessionConditions: {
     participantControlledBrowser: true,
     visibleGuidanceOnly: true,
@@ -198,6 +199,7 @@ const followUpRetest = {
   status: "prepared",
   sourceReportBackRevision: answeredReportBack.revision,
   focusCategories: ["trial_entry", "readout_next_action"],
+  facilitatedSessionContext: "assisted_rehearsal",
   preparedAt: "2026-07-15T12:10:00.000Z",
   attempt: 2,
   attemptLimit: 2,
@@ -987,6 +989,7 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     await expect(
       makeClient().saveCaseProofSyntheticTrialObservation!(
         ["readout_next_action", "trial_entry"],
+        "assisted_rehearsal",
         answeredReportBack
       )
     ).resolves.toEqual(observation);
@@ -1000,6 +1003,7 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     );
     expect(JSON.parse(String(request.body))).toEqual({
       frictionCategories: ["trial_entry", "readout_next_action"],
+      facilitatedSessionContext: "assisted_rehearsal",
       sessionConditions: observation.sessionConditions
     });
   });
@@ -1034,6 +1038,7 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
       await expect(
         makeClient().saveCaseProofSyntheticTrialObservation!(
           ["trial_entry", "readout_next_action"],
+          "assisted_rehearsal",
           answeredReportBack
         )
       ).rejects.toThrow("Malformed synthetic trial observation response");
@@ -1042,6 +1047,7 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     await expect(
       makeClient().saveCaseProofSyntheticTrialObservation!(
         ["trial_entry", "trial_entry"] as never,
+        "assisted_rehearsal",
         answeredReportBack
       )
     ).rejects.toThrow("Invalid synthetic trial observation request");
@@ -1078,6 +1084,46 @@ describe("ApiClient synthetic trial workspace lifecycle", () => {
     await expect(
       makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
     ).rejects.toThrow("Malformed synthetic trial participant report-back response");
+  });
+
+  it("preserves an explicit not-recorded context only for legacy observations", async () => {
+    const legacyObservation = {
+      ...observation,
+      observationVersion: 1,
+      facilitatedSessionContext: "not_recorded"
+    };
+    fetchMock
+      .mockResolvedValueOnce(
+        response(200, {
+          ...participantReportBack,
+          stage: "readout",
+          reportBack: answeredReportBack,
+          evaluationReceipt,
+          observation: legacyObservation
+        })
+      )
+      .mockResolvedValueOnce(
+        response(200, {
+          ...participantReportBack,
+          stage: "readout",
+          reportBack: answeredReportBack,
+          evaluationReceipt,
+          observation: {
+            ...legacyObservation,
+            facilitatedSessionContext: "assisted_rehearsal"
+          }
+        })
+      );
+
+    await expect(
+      makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+    ).resolves.toMatchObject({
+      available: true,
+      participantReportBack: { observation: legacyObservation }
+    });
+    await expect(
+      makeClient().getCaseProofSyntheticTrialParticipantReportBack!()
+    ).rejects.toThrow("Malformed synthetic trial observation response");
   });
 
   it("gets and prepares one strict bodyless follow-up retest", async () => {

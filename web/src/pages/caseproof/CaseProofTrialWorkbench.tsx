@@ -135,6 +135,7 @@ import type {
   CaseProofSyntheticTrialInvitation,
   CaseProofSyntheticTrialCaseSummary,
   CaseProofSyntheticTrialFollowUpRetest,
+  CaseProofSyntheticTrialFacilitatedSessionContext,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
@@ -426,6 +427,25 @@ const caseProofObservationFrictionLabels: ReadonlyArray<{
   { value: "packet_review", label: "Packet review" },
   { value: "report_back", label: "Report-Back" },
   { value: "readout_next_action", label: "Readout next action" }
+];
+
+const caseProofFacilitatedSessionContextLabels: ReadonlyArray<{
+  value: CaseProofSyntheticTrialFacilitatedSessionContext;
+  label: string;
+  detail: string;
+}> = [
+  {
+    value: "unfamiliar_dental_tester_observed",
+    label: "Unfamiliar dental tester observed",
+    detail:
+      "An unfamiliar dental user controlled the separate browser from Join through Readout. This records the owner's observation; it does not verify identity or independent completion."
+  },
+  {
+    value: "assisted_rehearsal",
+    label: "Assisted rehearsal",
+    detail:
+      "Tina, automation, or another helper assisted preparation or the browser journey. Treat this as rehearsal evidence."
+  }
 ];
 
 const emptyCaseProofReportBackChoices: Readonly<CaseProofSyntheticTrialReportBackChoices> = Object.freeze({
@@ -932,6 +952,8 @@ export function CaseProofPage({
     useState<string | null>(null);
   const [observationFrictionCategories, setObservationFrictionCategories] =
     useState<readonly CaseProofSyntheticTrialObservationFrictionCategory[]>([]);
+  const [facilitatedSessionContext, setFacilitatedSessionContext] =
+    useState<CaseProofSyntheticTrialFacilitatedSessionContext | null>(null);
   const [observationConditionsConfirmed, setObservationConditionsConfirmed] =
     useState(false);
   const [observationBusy, setObservationBusy] = useState(false);
@@ -1576,6 +1598,7 @@ export function CaseProofPage({
     setTrialInvitationFeedback(null);
     setParticipantReportBackFeedback(null);
     setObservationFrictionCategories([]);
+    setFacilitatedSessionContext(null);
     setObservationConditionsConfirmed(false);
     setObservationBusy(false);
     setObservationFeedback(null);
@@ -7106,6 +7129,12 @@ export function CaseProofPage({
           )
     );
   };
+  const inheritedFacilitatedSessionContext =
+    currentFollowUpRetest?.facilitatedSessionContext ?? null;
+  const effectiveFacilitatedSessionContext =
+    inheritedFacilitatedSessionContext === "not_recorded"
+      ? null
+      : inheritedFacilitatedSessionContext ?? facilitatedSessionContext;
   const saveInternalObservation = async () => {
     const saveObservation = trialWorkspaceClient?.saveCaseProofSyntheticTrialObservation;
     if (
@@ -7113,6 +7142,7 @@ export function CaseProofPage({
       !canManageOwnerTrialWorkspace ||
       !activeTrialWorkspaceStateVerified ||
       observationBusy ||
+      effectiveFacilitatedSessionContext === null ||
       !observationConditionsConfirmed ||
       currentParticipantReportBackRuntime.status !== "ready" ||
       currentParticipantReportBackRuntime.participantReportBack.stage !== "readout" ||
@@ -7129,6 +7159,7 @@ export function CaseProofPage({
     try {
       const saved = await saveObservation(
         observationFrictionCategories,
+        effectiveFacilitatedSessionContext,
         expectedReportBack
       );
       if (
@@ -11270,6 +11301,17 @@ export function CaseProofPage({
                               <strong>Facilitated internal synthetic</strong>
                             </div>
                             <div>
+                              <span>Session context</span>
+                              <strong>
+                                {participantObservation.facilitatedSessionContext === "not_recorded"
+                                  ? "Context not recorded"
+                                  : caseProofFacilitatedSessionContextLabels.find(
+                                      (item) =>
+                                        item.value === participantObservation.facilitatedSessionContext
+                                    )?.label ?? "Context unavailable"}
+                              </strong>
+                            </div>
+                            <div>
                               <span>Friction</span>
                               <strong>
                                 {participantObservation.frictionCategories.length === 0
@@ -11362,6 +11404,68 @@ export function CaseProofPage({
                         </>
                       ) : canManageOwnerTrialWorkspace ? (
                         <>
+                          {currentFollowUpRetest ? (
+                            <div
+                              className="caseproof-observation-facts"
+                              aria-label="Inherited facilitated session context"
+                            >
+                              <div>
+                                <span>Facilitated session context</span>
+                                <strong>
+                                  {inheritedFacilitatedSessionContext === "not_recorded"
+                                    ? "Context not recorded"
+                                    : caseProofFacilitatedSessionContextLabels.find(
+                                        (item) => item.value === inheritedFacilitatedSessionContext
+                                      )?.label}
+                                </strong>
+                              </div>
+                              {inheritedFacilitatedSessionContext === "not_recorded" ? (
+                                <small>
+                                  This legacy retest cannot create a new observation under the current evidence
+                                  contract. Reset this synthetic workspace before preparing another test.
+                                </small>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <fieldset className="caseproof-observation-options">
+                              <legend>Facilitated session context</legend>
+                              {caseProofFacilitatedSessionContextLabels.map((item) => (
+                                <label key={item.value}>
+                                  <input
+                                    type="radio"
+                                    name="caseproof-facilitated-session-context"
+                                    value={item.value}
+                                    aria-label={item.label}
+                                    checked={facilitatedSessionContext === item.value}
+                                    onChange={() => setFacilitatedSessionContext(item.value)}
+                                    disabled={observationBusy}
+                                  />
+                                  <span>
+                                    <strong>{item.label}</strong>
+                                    <small>{item.detail}</small>
+                                  </span>
+                                </label>
+                              ))}
+                            </fieldset>
+                          )}
+                          {inheritedFacilitatedSessionContext === "not_recorded" ? (
+                            <button
+                              type="button"
+                              className="caseproof-workspace-remove-button"
+                              onClick={() => void resetSyntheticTrialWorkspace()}
+                              disabled={
+                                trialWorkspaceRuntimeBusy ||
+                                syntheticTrialEvaluationReceiptBusy ||
+                                !activeTrialWorkspaceStateVerified
+                              }
+                            >
+                              <RotateCcw size={17} aria-hidden="true" />
+                              {trialWorkspaceRuntimeBusy
+                                ? "Resetting synthetic test"
+                                : "Reset workspace and discard this synthetic test"}
+                            </button>
+                          ) : (
+                            <>
                           <fieldset className="caseproof-observation-options">
                             <legend>Observed friction, if any</legend>
                             {caseProofObservationFrictionLabels.map((item) => (
@@ -11386,7 +11490,7 @@ export function CaseProofPage({
                               disabled={observationBusy}
                             />
                             <span>
-                              I observed a participant-controlled browser using visible guidance and synthetic data only.
+                              I confirmed this session used a participant-controlled browser, visible guidance, and synthetic data only.
                             </span>
                           </label>
                           <button
@@ -11395,6 +11499,7 @@ export function CaseProofPage({
                             disabled={
                               observationBusy ||
                               !canManageOwnerTrialWorkspace ||
+                              effectiveFacilitatedSessionContext === null ||
                               !observationConditionsConfirmed ||
                               !trialWorkspaceClient?.saveCaseProofSyntheticTrialObservation
                             }
@@ -11402,6 +11507,8 @@ export function CaseProofPage({
                             <ClipboardCheck size={17} aria-hidden="true" />
                             {observationBusy ? "Recording observation" : "Record internal observation"}
                           </button>
+                            </>
+                          )}
                         </>
                       ) : (
                         <div className="caseproof-report-back-readout-unavailable">

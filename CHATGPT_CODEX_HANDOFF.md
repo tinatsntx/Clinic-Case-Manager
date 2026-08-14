@@ -3,13 +3,17 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## Current Bounded Follow-Up Retest Milestone
+## Current Facilitated Session Context Milestone
 
-The current slice is the bounded Internal Synthetic Follow-Up Retest. Use `docs/caseproof-bounded-follow-up-retest.md` as the source of truth: exactly one server-authoritative in-place retest after a non-empty initial fixed observation; the same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`; the owner sees only fixed `resolved`, `repeated`, or `new` comparisons; and server state enforces two attempts total with a server-only `completed_at` marker. Stale, duplicate, contradictory, incomplete, or cross-workspace state fails closed. No identity, actor ID, claim code, free text, screenshots, URLs, stable participant identifier, patient data, or PHI is retained.
+The current slice is the fixed owner-only Facilitated Session Context. Use `docs/caseproof-facilitated-session-context.md` as the source of truth. New observation writes require `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; legacy version 1 records display `not_recorded`; follow-up retests inherit the original value. Stale, duplicate, contradictory, invalid, incomplete, or cross-workspace state fails closed. No identity, actor ID, claim code, free text, screenshots, URLs, stable participant identifier, patient data, or PHI is retained.
 
-This is facilitated internal synthetic usability capability only, never independent human proof, outside-lab validation, approval, production readiness, or PHI authority. Record publication and exact-SHA CI only after verification. The hosted external-OIDC prerequisite `b61c3e72` remains dormant and synthetic-only. Keep the master goal active. After publication continue with secure provider-neutral hosted synthetic admission without provider configuration, deployment, live ingress, or paid services. Do not open production, PHI, sending, uploads, public links, real exchange, AI, deployment, or vendor actions.
+This is facilitated internal synthetic usability capability only, never identity proof, independent human proof, outside-lab validation, approval, production readiness, or PHI authority. Automation must use `assisted_rehearsal`. Record publication and exact-SHA CI only after verification. Provider-neutral admission is already published; factual provider setup and an admitted hosted run remain separate action boundaries. Keep the master goal active. Do not open production, PHI, sending, uploads, public links, real exchange, AI, deployment, ingress, paid services, or vendor actions.
 
-## 2026-08-13 CURRENT MISSION: External OIDC Hosted Acceptance
+Local publication-candidate verification is complete: focused backend `144` and web `186` tests, docs `65` files / `438` tests, full backend `160` files / `1,694` passed plus `2` intentional skips, full web `53` files / `761` tests, both production builds, both zero-vulnerability audits, both Compose validations, real-Postgres concurrency, two repeatable API/browser cycles, exact `72`-event rollback/restore, restored/reset smoke, a nonempty 13-pattern privacy-log scan, and zero-resource teardown passed. Commit, push, and exact-SHA CI remain pending and must be recorded separately.
+
+## Historical 2026-08-13 Mission: External OIDC Hosted Acceptance
+
+This section is retained as publication history and is superseded by the current milestone above.
 
 The visible Internal Synthetic Test is published at exact SHA `b5bf46664d6db6b606385ace94944521abce20fe`; Web Sync CI run `31763780891` passed all jobs. Preserve it as controlled internal synthetic usability capability, never outside-lab or independent-human evidence.
 

@@ -10,9 +10,11 @@ The retest is limited to two attempts total: one initial observation and one fol
 
 The capability is synthetic-only and facilitated for internal usability work. Tina may prepare the workspace and a participant may use a separate browser, but browser automation, Tina-assisted preparation, local rehearsal, and internal observation are not independent outside-lab validation. An internal result must not be described as independent human completion, outside-lab validation, production readiness, approval, or clinical evidence.
 
+The retest inherits the source observation's fixed Facilitated Session Context and cannot change it. Legacy version 1 observations remain `not_recorded`; version 2 observations carry `unfamiliar_dental_tester_observed` or `assisted_rehearsal`. See `docs/caseproof-facilitated-session-context.md`.
+
 ## Stored Boundary
 
-Migration `031_caseproof_synthetic_trial_follow_up_retests.sql` adds the metadata-only table `caseproof_synthetic_trial_follow_up_retests`. It is local/test/development/synthetic-staging schema only and remains behind production-forbidden gates. The table records fixed category choices, source revisions, attempt `2` of `2`, and the server-only completion marker. It does not store raw case material, patient data, notes, attachments, prompts, model output, or participant identity.
+Migration `031_caseproof_synthetic_trial_follow_up_retests.sql` adds the metadata-only table `caseproof_synthetic_trial_follow_up_retests`; migration `032_caseproof_synthetic_trial_observation_context.sql` adds the constrained inherited context. Both are local/test/development/synthetic-staging schema only and remain behind production-forbidden gates. The table records fixed category choices, source revisions, attempt `2` of `2`, inherited context, and the server-only completion marker. It does not store raw case material, patient data, notes, attachments, prompts, model output, or participant identity.
 
 ## Closed Boundaries
 

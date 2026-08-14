@@ -38,6 +38,11 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         (fileName) => fileName !== "031_caseproof_synthetic_trial_follow_up_retests.sql"
       )
     );
+    const withoutObservationContext = buildSyntheticMigrationUpgradePlan(
+      migrationFiles().filter(
+        (fileName) => fileName !== "032_caseproof_synthetic_trial_observation_context.sql"
+      )
+    );
 
     expect(plan.ok).toBe(true);
     expect(plan.migrations.missing).toEqual([]);
@@ -62,12 +67,17 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(plan.migrations.upgrade).toContain(
       "031_caseproof_synthetic_trial_follow_up_retests.sql"
     );
+    expect(plan.migrations.upgrade).toContain(
+      "032_caseproof_synthetic_trial_observation_context.sql"
+    );
     expect(withoutEvaluationReceipt.ok).toBe(false);
     expect(withoutEvaluationReceipt.migrations.missing).toContain(29);
     expect(withoutObservation.ok).toBe(false);
     expect(withoutObservation.migrations.missing).toContain(30);
     expect(withoutFollowUpRetest.ok).toBe(false);
     expect(withoutFollowUpRetest.migrations.missing).toContain(31);
+    expect(withoutObservationContext.ok).toBe(false);
+    expect(withoutObservationContext.migrations.missing).toContain(32);
   });
 
   it("derives the review-progress columns, constraints, index, and summary foreign key", async () => {
@@ -278,6 +288,7 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         "observation_version",
         "status",
         "source_report_back_revision",
+        "facilitated_session_context",
         "trial_entry_friction",
         "workspace_setup_friction",
         "packet_review_friction",
@@ -297,6 +308,12 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     );
     expect(contract.constraintNames).toContain(
       "caseproof_synthetic_trial_observations_workspace_fk"
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_observations_observation_version_check",
+        "caseproof_synthetic_trial_observations_context_shape"
+      ])
     );
     expect(contract.indexNames).toContain(
       "caseproof_synthetic_trial_observations_workspace_revision_idx"
@@ -340,6 +357,7 @@ describe("CaseProof synthetic migration upgrade contract", () => {
         `${tableName}.workspace_id`,
         `${tableName}.source_observation_version`,
         `${tableName}.source_report_back_revision`,
+        `${tableName}.facilitated_session_context`,
         `${tableName}.trial_entry_focus`,
         `${tableName}.readout_next_action_focus`,
         `${tableName}.attempt`,
@@ -352,7 +370,9 @@ describe("CaseProof synthetic migration upgrade contract", () => {
       expect.arrayContaining([
         "caseproof_synthetic_trial_follow_up_retests_workspace_fk",
         "caseproof_synthetic_trial_follow_up_retests_has_focus",
-        "caseproof_synthetic_trial_follow_up_retests_completion_order"
+        "caseproof_synthetic_trial_follow_up_retests_completion_order",
+        "caseproof_synthetic_trial_follow_up_retests_source_observation_version_check",
+        "caseproof_synthetic_trial_follow_up_retests_context_shape"
       ])
     );
     expect(contract.indexNames).toContain(

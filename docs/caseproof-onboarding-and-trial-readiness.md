@@ -5,7 +5,7 @@ Updated: 2026-08-14
 
 ## Current Milestone
 
-Trial readiness now includes exactly one bounded in-place follow-up retest after a non-empty initial fixed observation. The same accepted participant repeats `Setup -> Review -> Report-Back -> Readout`, and the owner sees only fixed `resolved`, `repeated`, or `new` comparisons. Server state enforces two attempts total with a server-only `completed_at` marker; reset removes the retest and dependent participant progress atomically. This does not establish independent human completion, outside-lab validation, approval, production readiness, or PHI authority. The hosted external-OIDC prerequisite `b61c3e72` remains dormant and synthetic-only.
+Trial readiness now includes a fixed owner-only Facilitated Session Context for every new internal observation. The owner selects `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; automation always uses the latter, legacy records remain `not_recorded`, and the bounded follow-up retest inherits the source value. This improves evidence honesty without establishing identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. See `docs/caseproof-facilitated-session-context.md`.
 
 ## Current Mission Evidence
 

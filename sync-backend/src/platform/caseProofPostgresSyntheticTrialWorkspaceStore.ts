@@ -6,6 +6,7 @@ import {
 } from "./caseProofAccountStoreContract";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_CASE_SUMMARY_COUNT,
+  CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS,
   CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES,
   CASEPROOF_SYNTHETIC_TRIAL_INVITATION_CLAIM_TTL_DAYS,
   CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES,
@@ -20,6 +21,7 @@ import type {
   CaseProofSyntheticTrialEvaluationReceipt,
   CaseProofSyntheticTrialEvaluationReceiptSaveResult,
   CaseProofSyntheticTrialFollowUpRetest,
+  CaseProofSyntheticTrialFacilitatedSessionContext,
   CaseProofSyntheticTrialFollowUpRetestLookupResult,
   CaseProofSyntheticTrialFollowUpRetestPrepareResult,
   CaseProofSyntheticTrialHandoffRehearsal,
@@ -216,6 +218,7 @@ const OBSERVATION_COLUMN_NAMES = [
   "observation_version",
   "status",
   "source_report_back_revision",
+  "facilitated_session_context",
   "trial_entry_friction",
   "workspace_setup_friction",
   "packet_review_friction",
@@ -242,6 +245,7 @@ const FOLLOW_UP_RETEST_COLUMN_NAMES = [
   "status",
   "source_observation_version",
   "source_report_back_revision",
+  "facilitated_session_context",
   "trial_entry_focus",
   "workspace_setup_focus",
   "packet_review_focus",
@@ -2282,6 +2286,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
   async saveObservationForOwnerActor(
     actorId: string,
     frictionCategories: readonly string[],
+    facilitatedSessionContext: string,
     sessionConditions: Readonly<{
       participantControlledBrowser: boolean;
       visibleGuidanceOnly: boolean;
@@ -2301,11 +2306,15 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       return observationSaveResult("not_found");
     }
     const canonicalCategories = canonicalObservationFrictionCategories(frictionCategories);
+    const canonicalSessionContext = canonicalFacilitatedSessionContext(
+      facilitatedSessionContext
+    );
     if (
       !isSafeActorId(actorId) ||
       !UUID_PATTERN.test(expectedWorkspaceId) ||
       !isStoredRevision(expectedReportBackRevision) ||
       canonicalCategories === null ||
+      canonicalSessionContext === null ||
       sessionConditions.participantControlledBrowser !== true ||
       sessionConditions.visibleGuidanceOnly !== true ||
       sessionConditions.syntheticDataOnly !== true ||
@@ -2436,6 +2445,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       if (existing.status === "ready") {
         const sameCategories =
           existing.observation.sourceReportBackRevision === expectedReportBackRevision &&
+          existing.observation.facilitatedSessionContext === canonicalSessionContext &&
           existing.observation.frictionCategories.length === canonicalCategories.length &&
           existing.observation.frictionCategories.every(
             (category, index) => category === canonicalCategories[index]
@@ -2457,6 +2467,12 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       ) {
         return rollbackTransaction(observationSaveResult("ambiguous"));
       }
+      if (
+        followUpRetestState.status === "ready" &&
+        followUpRetestState.followUpRetest.facilitatedSessionContext !== canonicalSessionContext
+      ) {
+        return rollbackTransaction(observationSaveResult("ambiguous"));
+      }
 
       const selected = new Set(canonicalCategories);
       const saved = mapObservationRows(
@@ -2464,6 +2480,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
           await transactionClient.query(observationInsertSql(), [
             expectedWorkspaceId,
             expectedReportBackRevision,
+            canonicalSessionContext,
             ...CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.map((category) =>
               selected.has(category)
             )
@@ -2617,6 +2634,12 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         return rollbackTransaction(followUpRetestPrepareResult("prerequisite_required"));
       }
       if (
+        sourceObservation.observation.observationVersion !== 2 ||
+        sourceObservation.observation.facilitatedSessionContext === "not_recorded"
+      ) {
+        return rollbackTransaction(followUpRetestPrepareResult("ambiguous"));
+      }
+      if (
         sourceObservation.observation.sourceReportBackRevision !== expectedReportBackRevision
       ) {
         return rollbackTransaction(followUpRetestPrepareResult("stale"));
@@ -2713,6 +2736,8 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
           await transactionClient.query(followUpRetestInsertSql(), [
             expectedWorkspaceId,
             expectedReportBackRevision,
+            sourceObservation.observation.observationVersion,
+            sourceObservation.observation.facilitatedSessionContext,
             ...CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.map((category) =>
               selected.has(category)
             )
@@ -3789,6 +3814,7 @@ function observationInsertSql(): string {
             observation_version,
             status,
             source_report_back_revision,
+            facilitated_session_context,
             trial_entry_friction,
             workspace_setup_friction,
             packet_review_friction,
@@ -3805,8 +3831,8 @@ function observationInsertSql(): string {
             phi,
             recorded_at
           ) VALUES (
-            $1, 'demo', TRUE, 1, 1, 'recorded', $2,
-            $3, $4, $5, $6, $7, TRUE, TRUE, TRUE,
+            $1, 'demo', TRUE, 1, 2, 'recorded', $2, $3,
+            $4, $5, $6, $7, $8, TRUE, TRUE, TRUE,
             'facilitated_internal_synthetic', 'not_proven', 'not_claimed',
             'not_granted', 'closed', 'excluded', CURRENT_TIMESTAMP
           )
@@ -3832,6 +3858,7 @@ function followUpRetestInsertSql(): string {
             status,
             source_observation_version,
             source_report_back_revision,
+            facilitated_session_context,
             trial_entry_focus,
             workspace_setup_focus,
             packet_review_focus,
@@ -3848,8 +3875,8 @@ function followUpRetestInsertSql(): string {
             prepared_at,
             completed_at
           ) VALUES (
-            $1, 'demo', TRUE, 1, 1, 'prepared', 1, $2,
-            $3, $4, $5, $6, $7, 2, 2,
+            $1, 'demo', TRUE, 1, 1, 'prepared', $3, $2, $4,
+            $5, $6, $7, $8, $9, 2, 2,
             'facilitated_internal_synthetic', 'not_proven', 'not_claimed',
             'not_granted', 'closed', 'excluded', CURRENT_TIMESTAMP, NULL
           )
@@ -5002,7 +5029,7 @@ function mapObservationRows(
     row.account_kind !== "demo" ||
     row.synthetic !== true ||
     row.schema_version !== 1 ||
-    row.observation_version !== 1 ||
+    ![1, 2].includes(Number(row.observation_version)) ||
     row.status !== "recorded" ||
     !isStoredRevision(row.source_report_back_revision) ||
     row.participant_controlled_browser !== true ||
@@ -5031,12 +5058,28 @@ function mapObservationRows(
   const frictionCategories = CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
     (_category, index) => frictionColumns[index] === true
   );
+  const observationVersion = row.observation_version as 1 | 2;
+  const facilitatedSessionContext = row.facilitated_session_context;
+  if (
+    !(
+      (observationVersion === 1 && facilitatedSessionContext === "not_recorded") ||
+      (observationVersion === 2 &&
+        typeof facilitatedSessionContext === "string" &&
+        canonicalFacilitatedSessionContext(facilitatedSessionContext) !== null)
+    )
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
   return Object.freeze({
     status: "ready",
     observation: observation(
       workspaceId,
+      observationVersion,
       row.source_report_back_revision,
       frictionCategories,
+      facilitatedSessionContext as
+        | CaseProofSyntheticTrialFacilitatedSessionContext
+        | "not_recorded",
       recordedAt
     )
   });
@@ -5071,7 +5114,7 @@ function mapFollowUpRetestRows(
     row.schema_version !== 1 ||
     row.retest_version !== 1 ||
     row.status !== "prepared" ||
-    row.source_observation_version !== 1 ||
+    ![1, 2].includes(Number(row.source_observation_version)) ||
     !isStoredRevision(row.source_report_back_revision) ||
     row.attempt !== 2 ||
     row.attempt_limit !== 2 ||
@@ -5103,12 +5146,27 @@ function mapFollowUpRetestRows(
   const focusCategories = CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES.filter(
     (_category, index) => focusColumns[index] === true
   );
+  const sourceObservationVersion = row.source_observation_version as 1 | 2;
+  const facilitatedSessionContext = row.facilitated_session_context;
+  if (
+    !(
+      (sourceObservationVersion === 1 && facilitatedSessionContext === "not_recorded") ||
+      (sourceObservationVersion === 2 &&
+        typeof facilitatedSessionContext === "string" &&
+        canonicalFacilitatedSessionContext(facilitatedSessionContext) !== null)
+    )
+  ) {
+    return Object.freeze({ status: "ambiguous" });
+  }
   return Object.freeze({
     status: "ready",
     followUpRetest: followUpRetest(
       workspaceId,
       row.source_report_back_revision,
       focusCategories,
+      facilitatedSessionContext as
+        | CaseProofSyntheticTrialFacilitatedSessionContext
+        | "not_recorded",
       preparedAt
     ),
     completedAt
@@ -5136,6 +5194,16 @@ function canonicalObservationFrictionCategories(
       categories.includes(category)
     )
   );
+}
+
+function canonicalFacilitatedSessionContext(
+  value: string
+): CaseProofSyntheticTrialFacilitatedSessionContext | null {
+  return CASEPROOF_SYNTHETIC_TRIAL_FACILITATED_SESSION_CONTEXTS.includes(
+    value as CaseProofSyntheticTrialFacilitatedSessionContext
+  )
+    ? (value as CaseProofSyntheticTrialFacilitatedSessionContext)
+    : null;
 }
 
 function mapReportBackRow(
@@ -5264,17 +5332,22 @@ function evaluationReceipt(
 
 function observation(
   workspaceId: string,
+  observationVersion: 1 | 2,
   sourceReportBackRevision: number,
   frictionCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[],
+  facilitatedSessionContext:
+    | CaseProofSyntheticTrialFacilitatedSessionContext
+    | "not_recorded",
   recordedAt: string
 ): CaseProofSyntheticTrialObservation {
   return Object.freeze({
     workspaceId,
     contractVersion: 1,
-    observationVersion: 1,
+    observationVersion,
     status: "recorded",
     sourceReportBackRevision,
     frictionCategories: Object.freeze([...frictionCategories]),
+    facilitatedSessionContext,
     sessionConditions: Object.freeze({
       participantControlledBrowser: true,
       visibleGuidanceOnly: true,
@@ -5294,6 +5367,9 @@ function followUpRetest(
   workspaceId: string,
   sourceReportBackRevision: number,
   focusCategories: readonly CaseProofSyntheticTrialObservationFrictionCategory[],
+  facilitatedSessionContext:
+    | CaseProofSyntheticTrialFacilitatedSessionContext
+    | "not_recorded",
   preparedAt: string
 ): CaseProofSyntheticTrialFollowUpRetest {
   return Object.freeze({
@@ -5303,6 +5379,7 @@ function followUpRetest(
     status: "prepared",
     sourceReportBackRevision,
     focusCategories: Object.freeze([...focusCategories]),
+    facilitatedSessionContext,
     preparedAt,
     attempt: 2,
     attemptLimit: 2,
@@ -5344,8 +5421,10 @@ function participantReportBack(
         ? null
         : observation(
             workspaceId,
+            currentObservation.observationVersion,
             currentObservation.sourceReportBackRevision,
             currentObservation.frictionCategories,
+            currentObservation.facilitatedSessionContext,
             currentObservation.recordedAt
           )
   });
@@ -6575,8 +6654,10 @@ function observationSaveResult(
         status,
         observation: observation(
           currentObservation.workspaceId,
+          currentObservation.observationVersion,
           currentObservation.sourceReportBackRevision,
           currentObservation.frictionCategories,
+          currentObservation.facilitatedSessionContext,
           currentObservation.recordedAt
         )
       })
@@ -6599,6 +6680,7 @@ function followUpRetestLookupResult(
                 currentFollowUpRetest.workspaceId,
                 currentFollowUpRetest.sourceReportBackRevision,
                 currentFollowUpRetest.focusCategories,
+                currentFollowUpRetest.facilitatedSessionContext,
                 currentFollowUpRetest.preparedAt
               )
       })
@@ -6616,6 +6698,7 @@ function followUpRetestPrepareResult(
           currentFollowUpRetest.workspaceId,
           currentFollowUpRetest.sourceReportBackRevision,
           currentFollowUpRetest.focusCategories,
+          currentFollowUpRetest.facilitatedSessionContext,
           currentFollowUpRetest.preparedAt
         )
       })

@@ -105,6 +105,103 @@ describe("CaseProof case packet contract", () => {
     ).toBe(false);
   });
 
+  it("fails closed on duplicate requirement keys instead of accepting last-value-wins state", () => {
+    const duplicatePacket = packet({
+      routingMode: "caseproof_lab",
+      requirementSummary: [
+        { requirementKey: "rx_visible", status: "missing", waiverReason: null },
+        { requirementKey: "rx_visible", status: "received", waiverReason: null }
+      ]
+    });
+
+    expect(casePacketSchema.safeParse(duplicatePacket).success).toBe(false);
+    expect(validateCasePacket(duplicatePacket)).toEqual({
+      ready: false,
+      issues: [
+        {
+          code: "duplicate_requirement_key",
+          requirementKey: "rx_visible",
+          message: "Requirement keys must be unique within a case packet."
+        }
+      ]
+    });
+    expect(evaluateCasePacketCompleteness(duplicatePacket, [], ["rx_visible"])).toEqual({
+      ready: false,
+      issues: [
+        {
+          code: "duplicate_requirement_key",
+          requirementKey: "rx_visible",
+          message: "Requirement keys must be unique within a case packet."
+        }
+      ]
+    });
+    expect(
+      evaluateCasePacketCompleteness(
+        {
+          ...duplicatePacket,
+          requirementSummary: [...duplicatePacket.requirementSummary].reverse()
+        },
+        [],
+        ["rx_visible"]
+      )
+    ).toEqual({
+      ready: false,
+      issues: [
+        {
+          code: "duplicate_requirement_key",
+          requirementKey: "rx_visible",
+          message: "Requirement keys must be unique within a case packet."
+        }
+      ]
+    });
+    expect(
+      evaluateCasePacketExchangeEligibility({
+        accountScope: {
+          accountId: "synthetic-dental-office",
+          accountKind: "doctor_office",
+          userId: "synthetic-user",
+          membershipRole: "operator"
+        },
+        packet: duplicatePacket,
+        targetLab: {
+          targetLabId: "synthetic-lab",
+          targetLabAccountId: "synthetic-lab-account",
+          routingMode: "caseproof_lab",
+          caseproofEnabled: true,
+          caseproofVerified: true,
+          ownerApprovedExternalExchange: false
+        }
+      })
+    ).toEqual({
+      eligible: false,
+      issues: [
+        {
+          code: "invalid_case_packet",
+          message: "Case packet exchange eligibility requires valid account scope and packet."
+        }
+      ]
+    });
+    expect(
+      isCasePacketExchangeEligible({
+        accountScope: {
+          accountId: "synthetic-dental-office",
+          accountKind: "doctor_office",
+          userId: "synthetic-user",
+          membershipRole: "operator"
+        },
+        packet: duplicatePacket,
+        targetLab: {
+          targetLabId: "synthetic-lab",
+          targetLabAccountId: "synthetic-lab-account",
+          routingMode: "caseproof_lab",
+          caseproofEnabled: true,
+          caseproofVerified: true,
+          ownerApprovedExternalExchange: false
+        }
+      })
+    ).toBe(false);
+  });
+
   it("allows unmanaged lab packets to exist without automatic exchange eligibility", () => {
     expect(validateCasePacket(packet()).ready).toBe(true);
     expect(

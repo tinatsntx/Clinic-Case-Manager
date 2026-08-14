@@ -1,8 +1,8 @@
 import type { AccountScope } from "./accountIsolation";
 import {
   casePacketBaseSchema,
-  casePacketSchema,
   evaluateCasePacketCompleteness,
+  validateCasePacket,
   type CasePacket,
   type CasePacketIssue
 } from "./casePacket";
@@ -88,6 +88,19 @@ export function reviewCasePacketWithTemplate(
   }
 
   const packet = parsed.data;
+  if (validateCasePacket(packet).issues.some((issue) => issue.code === "duplicate_requirement_key")) {
+    return {
+      packetId: packet.packetId,
+      templateKey,
+      reviewStatus: "invalid_packet",
+      issues: [{ code: "packet_invalid", message: "Case packet failed contract validation." }],
+      missingInfoDraft: null,
+      exchangeEligible: false,
+      manualPacketAllowed: false,
+      routingExchangeEligible: false,
+      routingManualPacketAllowed: false
+    };
+  }
   const template = safeGetTemplate(templateKey);
   if (!template) {
     return {

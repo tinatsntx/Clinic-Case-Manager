@@ -141,6 +141,32 @@ describe("CaseProof packet review and missing-info drafts", () => {
     expect(invalid.missingInfoDraft).toBeNull();
   });
 
+  it("fails the complete review path closed on duplicate requirement keys", () => {
+    const duplicate = reviewCasePacketWithTemplate(
+      packet({
+        routingMode: "caseproof_lab",
+        requirementSummary: [
+          { requirementKey: "scan_or_impression", status: "missing", waiverReason: null },
+          { requirementKey: "scan_or_impression", status: "received", waiverReason: null },
+          { requirementKey: "bite", status: "received", waiverReason: null },
+          { requirementKey: "opposing", status: "received", waiverReason: null }
+        ]
+      }),
+      "single_crown",
+      options({ targetLabAccountId: "synthetic-lab-account", targetLabVerifiedCaseProof: true })
+    );
+
+    expect(duplicate).toMatchObject({
+      reviewStatus: "invalid_packet",
+      issues: [{ code: "packet_invalid", message: "Case packet failed contract validation." }],
+      missingInfoDraft: null,
+      exchangeEligible: false,
+      manualPacketAllowed: false,
+      routingExchangeEligible: false,
+      routingManualPacketAllowed: false
+    });
+  });
+
   it("keeps exchange eligibility separate from completeness for unmanaged and verified CaseProof labs", () => {
     const unmanaged = reviewCasePacketWithTemplate(packet(), "single_crown", options());
     expect(unmanaged.reviewStatus).toBe("ready_for_human_review");

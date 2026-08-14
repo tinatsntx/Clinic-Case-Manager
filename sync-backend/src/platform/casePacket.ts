@@ -54,6 +54,13 @@ export const casePacketBaseSchema = z
 
 export const casePacketSchema = casePacketBaseSchema
   .superRefine((value, context) => {
+    duplicateRequirementEntries(value.requirementSummary).forEach(({ index }) => {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["requirementSummary", index, "requirementKey"],
+        message: "Requirement keys must be unique within a case packet."
+      });
+    });
     value.requirementSummary.forEach((requirement, index) => {
       if (requirement.status === "waived" && requirement.waiverReason === null) {
         context.addIssue({
@@ -81,6 +88,7 @@ export type CasePacketFieldKey =
 
 export type CasePacketIssueCode =
   | "invalid_case_packet"
+  | "duplicate_requirement_key"
   | "missing_required_field"
   | "missing_required_requirement"
   | "waiver_reason_required"
@@ -136,7 +144,14 @@ export function evaluateCasePacketCompleteness(
   }
 
   const packet = parsed.data;
-  const issues: CasePacketIssue[] = [...validateRequirementSummary(packet.requirementSummary).issues];
+  const requirementValidation = validateRequirementSummary(packet.requirementSummary);
+  const duplicateIssues = requirementValidation.issues.filter(
+    (issue) => issue.code === "duplicate_requirement_key"
+  );
+  if (duplicateIssues.length > 0) {
+    return { ready: false, issues: duplicateIssues };
+  }
+  const issues: CasePacketIssue[] = [...requirementValidation.issues];
 
   for (const field of requiredFields) {
     if (!hasPacketField(packet, field)) {
@@ -167,7 +182,7 @@ export function evaluateCasePacketExchangeEligibility(
   input: CasePacketExchangeEligibilityInput
 ): CasePacketExchangeEligibilityResult {
   const accountParse = accountScopeSchema.safeParse(input.accountScope);
-  const packetParse = casePacketBaseSchema.safeParse(input.packet);
+  const packetParse = casePacketSchema.safeParse(input.packet);
   if (!accountParse.success || !packetParse.success) {
     return {
       eligible: false,
@@ -218,7 +233,13 @@ export function isCasePacketExchangeEligible(input: CasePacketExchangeEligibilit
 }
 
 function validateRequirementSummary(requirements: CasePacketRequirement[]): CasePacketCompletenessResult {
-  const issues: CasePacketIssue[] = [];
+  const issues: CasePacketIssue[] = duplicateRequirementEntries(requirements).map(
+    ({ requirementKey }) => ({
+      code: "duplicate_requirement_key",
+      requirementKey,
+      message: "Requirement keys must be unique within a case packet."
+    })
+  );
   requirements.forEach((requirement) => {
     if (requirement.status === "waived" && requirement.waiverReason === null) {
       issues.push({
@@ -230,6 +251,20 @@ function validateRequirementSummary(requirements: CasePacketRequirement[]): Case
   });
 
   return { ready: issues.length === 0, issues };
+}
+
+function duplicateRequirementEntries(
+  requirements: readonly CasePacketRequirement[]
+): readonly { index: number; requirementKey: string }[] {
+  const seen = new Set<string>();
+  const duplicates: { index: number; requirementKey: string }[] = [];
+  requirements.forEach((requirement, index) => {
+    if (seen.has(requirement.requirementKey)) {
+      duplicates.push({ index, requirementKey: requirement.requirementKey });
+    }
+    seen.add(requirement.requirementKey);
+  });
+  return duplicates;
 }
 
 function hasPacketField(packet: CasePacket, field: CasePacketFieldKey): boolean {

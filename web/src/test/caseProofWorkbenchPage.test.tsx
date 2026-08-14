@@ -489,7 +489,6 @@ afterEach(() => {
 
 describe("CaseProof synthetic trial workbench page", () => {
   it.each([
-    ["not_prepared", 0],
     ["ready_for_tester", 0],
     ["joined", 1],
     ["setup", 1],
@@ -498,6 +497,10 @@ describe("CaseProof synthetic trial workbench page", () => {
     ["readout", 4]
   ] as const)("maps authoritative participant stage %s to trial step %i", (stage, expectedIndex) => {
     expect(getCaseProofParticipantStageIndex(stage)).toBe(expectedIndex);
+  });
+
+  it("keeps owner workspace setup authoritative before tester preparation", () => {
+    expect(getCaseProofParticipantStageIndex("not_prepared")).toBeNull();
   });
 
   it("does not invent a participant stage when the owner projection is unavailable", () => {

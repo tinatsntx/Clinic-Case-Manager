@@ -288,9 +288,8 @@ const caseProofTrialStageLabels = Object.freeze([
 ] as const);
 
 const caseProofParticipantStageIndexes: Readonly<
-  Record<CaseProofSyntheticTrialParticipantReportBack["stage"], number>
+  Record<Exclude<CaseProofSyntheticTrialParticipantReportBack["stage"], "not_prepared">, number>
 > = Object.freeze({
-  not_prepared: 0,
   ready_for_tester: 0,
   joined: 1,
   setup: 1,
@@ -302,7 +301,9 @@ const caseProofParticipantStageIndexes: Readonly<
 export function getCaseProofParticipantStageIndex(
   stage: CaseProofSyntheticTrialParticipantReportBack["stage"] | null
 ): number | null {
-  return stage === null ? null : caseProofParticipantStageIndexes[stage];
+  return stage === null || stage === "not_prepared"
+    ? null
+    : caseProofParticipantStageIndexes[stage];
 }
 
 type CaseProofTrialCaseSummaryRuntimeState =

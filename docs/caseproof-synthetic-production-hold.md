@@ -1,7 +1,7 @@
 # CaseProof Synthetic Production-Hold Choice
 
 Updated: 2026-08-16
-Status: local implementation candidate; controlled internal synthetic usability only
+Status: published; controlled internal synthetic usability only
 
 ## Purpose
 

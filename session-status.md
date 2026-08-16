@@ -2,9 +2,13 @@
 
 ## Current Handoff Capsule (2026-08-16)
 
-Guided Setup Inspection is published on `main` at feature `0103e524`, CI-gate repair `85c1cc60`, and Trial Home smoke repair `f5d1b831`. Exact-SHA Web Sync CI run `31967551596` passed `backend`, `web`, `security-scan`, and `synthetic-staging`. Preserve untracked `tmp/`. No PRs. Work on `main`. Use multiple scoped subagents with strong/balanced/small models. The master goal stays active. Next local product candidate: participant-owned synthetic production-hold after published missing-info resolution.
+Participant-owned synthetic production-hold is published on `main` at feature `7b3bc118`, fingerprint diagnostic `da24c8dd`, and catalog pin `7ad4092a`. Exact-SHA Web Sync CI run `31974508026` passed `backend`, `web`, `security-scan`, and `synthetic-staging`. Preserve untracked `tmp/`. No PRs. Work on `main`. Use multiple scoped subagents with strong/balanced/small models. The master goal stays active. Next: choose the strongest remaining safe local product mission; third-party action-SHA pinning is a lower-value hardening fallback.
 
 ## Published Milestone Capsule (2026-08-16)
+
+The published CaseProof milestone is the participant-owned Synthetic Production-Hold Choice. After the published missing-information resolution is current, the accepted tester records `hold_for_missing_information` or `continue_human_review` before later Review, handoff, Report-Back, or Readout can advance. Hold is real until replaced by continue. Owners stay identity-free. See `docs/caseproof-synthetic-production-hold.md`. This is controlled internal synthetic usability capability only. The master goal stays active.
+
+## Published Prior Milestone Capsule (2026-08-16)
 
 The published CaseProof milestone is Guided Setup Inspection. In Internal Synthetic Test, the accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and uses the current onboarding GET/PUT. No new table or identity field is added. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is controlled internal synthetic usability capability only. The master goal stays active.
 

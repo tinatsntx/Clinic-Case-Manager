@@ -80,11 +80,11 @@ Never turn committed contract evidence into a claim of live provider, ingress, i
 
 ## Current Handoff
 
-Guided Setup Inspection is published. Current `main` is `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b` until the publication-docs commit lands. Exact-SHA Web Sync CI run `31967551596` passed all four jobs.
+Participant-owned synthetic production-hold is published at feature `7b3bc118`, fingerprint diagnostic `da24c8dd`, and catalog pin `7ad4092a`. Exact-SHA Web Sync CI run `31974508026` passed all four jobs.
 
 ## Next Safe Mission Selection
 
-Continue the master loop. Prefer the next honest visible participant exercise: a participant-owned synthetic production-hold choice after the published missing-information resolution. Do not rebuild Verify tester access. Do not treat SHA pinning as a product milestone unless no honest visible local capability remains.
+Continue the master loop. Do not rebuild Verify tester access or the published production-hold, resolution, or Setup Inspection slices. Prefer the next honest visible local product capability. Third-party action-SHA pinning is a lower-value hardening fallback unless no honest visible local capability remains.
 
 Actual internal-user observations supersede these defaults. Record them as human observations, never fabricated completion evidence.
 

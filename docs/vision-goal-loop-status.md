@@ -2,7 +2,7 @@
 
 ## Current Handoff
 
-Guided Setup Inspection is published at feature `0103e524`, CI-gate repair `85c1cc60`, and Trial Home smoke repair `f5d1b831`; exact-SHA Web Sync CI run `31967551596` passed all four jobs. No PRs. Work on `main`. Use multiple scoped subagents. Next local product candidate: participant-owned synthetic production-hold after published missing-info resolution.
+Participant-owned synthetic production-hold is published at feature `7b3bc118`, fingerprint diagnostic `da24c8dd`, and catalog pin `7ad4092a`; exact-SHA Web Sync CI run `31974508026` passed all four jobs. No PRs. Work on `main`. Use multiple scoped subagents. Next: choose the strongest remaining safe local product mission; SHA pinning is a lower-value fallback.
 
 ## Published Milestone
 

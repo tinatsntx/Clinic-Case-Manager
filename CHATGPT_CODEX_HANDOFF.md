@@ -5,9 +5,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Current Claude Handoff
 
-Guided Setup Inspection is published at feature `0103e524`, CI-gate repair `85c1cc60`, and Trial Home smoke repair `f5d1b831`; exact-SHA Web Sync CI run `31967551596` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next local product candidate: participant-owned synthetic production-hold after published missing-info resolution.
+Participant-owned synthetic production-hold is published at feature `7b3bc118`, fingerprint diagnostic `da24c8dd`, and catalog pin `7ad4092a`; exact-SHA Web Sync CI run `31974508026` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next: choose the strongest remaining safe local product mission; SHA pinning is a lower-value fallback.
 
-## Current Guided Setup Inspection Milestone
+## Current Synthetic Production-Hold Milestone
+
+The active published slice is the participant-owned Synthetic Production-Hold Choice. After the published resolution marker is current for the exact missing-information packet, the tester records one fixed `hold_for_missing_information` or `continue_human_review` choice. Later Review, handoff, Report-Back, and Readout stay closed until continue is current. Hold-to-continue is allowed; continue-to-hold fails closed. Owners see no hold payload or identity. See `docs/caseproof-synthetic-production-hold.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
+
+## Published Prior Guided Setup Inspection Milestone
 
 The active slice is Guided Setup Inspection. In Internal Synthetic Test, the accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and reuses the current onboarding GET/PUT. No new table or identity field is added. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
 

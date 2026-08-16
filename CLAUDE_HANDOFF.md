@@ -75,7 +75,7 @@ Provider-neutral OIDC and restricted-ingress contracts are already published. Do
 
 Prefer a visible participant exercise over another passive panel or docs-only guard.
 
-Leading candidate: a participant-owned synthetic production-hold choice after the published missing-information resolution. After the existing resolution marker is current for the exact missing-information packet, show one participant-only fixed choice such as `hold_for_missing_information` or `continue_human_review`. Bind it to current resolution/Review revision, actor, workspace, membership, invitation, and summary. Do not change packet facts. Owner projection stays identity-free. Reset/retest/rollback must include any new row.
+Production-hold is published. Select the next strongest safe local product mission. Do not rebuild Verify tester access or the published hold, resolution, or Setup Inspection slices. Third-party action-SHA pinning is a lower-value hardening fallback.
 
 Do not rebuild Verify tester access. Third-party action-SHA pinning in `.github/workflows/caseproof-hosted-admission.yml` is useful hardening but lower product value.
 

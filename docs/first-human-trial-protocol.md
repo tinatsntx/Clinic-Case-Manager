@@ -1,5 +1,9 @@
 # First Human Trial Protocol
 
+## Synthetic Setup Inspection
+
+In Internal Synthetic Test Setup, the participant must open each matching existing surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot finish Setup. Inspection is session-only and is not identity proof. See `docs/caseproof-synthetic-setup-inspection.md`.
+
 ## Synthetic Resolution Exercise
 
 Before an internal tester can finish Review, handoff, Report-Back, or Readout, the visible workflow requires one fixed **Record synthetic resolution** action for the exact missing-information packet. The marker is bound to the authenticated participant, workspace, summary, and current Review revision. It contains no free text or clinical answer and does not alter packet facts. Owners see only the minimized workflow stage. See `docs/caseproof-synthetic-missing-information-resolution.md`.

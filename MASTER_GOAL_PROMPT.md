@@ -1,8 +1,14 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-08-14. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-08-16. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
+
+## Current Milestone: Guided Setup Inspection
+
+The current cohesive slice makes Internal Synthetic Test Setup an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current onboarding checkbox can be saved. Inspection is session-only. The existing onboarding GET/PUT and ETag remain the only write. No new table, actor ID, token, claim code, or provider fact is added. Verify tester access was inspected and not built. Use `docs/caseproof-synthetic-setup-inspection.md` as the source of truth.
+
+This is controlled internal synthetic usability capability only. It does not prove identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. After local proof and exact-SHA CI, continue the active beta loop; this milestone never completes the overall goal.
 
 ## Published Milestone: Participant Missing-Information Resolution
 

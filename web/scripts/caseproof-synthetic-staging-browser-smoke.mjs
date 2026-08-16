@@ -26,6 +26,32 @@ const ONBOARDING_LABELS = [
   "Review closed actions",
   "Identify next safe action"
 ];
+const INTERNAL_SYNTHETIC_SETUP_INSPECTION_STEPS = [
+  {
+    inspectHeading: "Inspect the synthetic demo workflow",
+    inspectAction: "Open demo workflow",
+    recordHeading: "Record the demo-workflow setup step",
+    targetName: "CaseProof synthetic demo workflow section"
+  },
+  {
+    inspectHeading: "Inspect packet readiness",
+    inspectAction: "Open packet readiness",
+    recordHeading: "Record the packet-readiness setup step",
+    targetName: "CaseProof synthetic trial workbench"
+  },
+  {
+    inspectHeading: "Inspect closed actions",
+    inspectAction: "Open closed actions",
+    recordHeading: "Record the closed-actions setup step",
+    targetName: "CaseProof workflow boundaries"
+  },
+  {
+    inspectHeading: "Inspect the next safe action",
+    inspectAction: "Open next safe action",
+    recordHeading: "Record the next-safe-action setup step",
+    targetName: "CaseProof next safe action section"
+  }
+];
 const REPORT_BACK_PROMPT_LABELS = [
   "Synthetic workflow entry",
   "Packet evidence",
@@ -1485,6 +1511,51 @@ async function openInternalSyntheticTest(page, stage, useHomeEntry = false) {
       if (stage) stage.value = `${stagePrefix}: unresolved (${observedState})`;
       throw error;
     }
+  }
+}
+
+async function completeInternalSyntheticSetupInspection(page, stage, prefix) {
+  const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  const onboarding = page.getByLabel("Synthetic workspace onboarding progress");
+  for (const [index, step] of INTERNAL_SYNTHETIC_SETUP_INSPECTION_STEPS.entries()) {
+    stage.value = `${prefix} inspect setup surface ${index + 1}`;
+    await waitForVisible(
+      trialEntry.getByRole("heading", { name: step.inspectHeading, exact: true })
+    );
+    await assertSingleTrialHomeAction(trialEntry, step.inspectAction);
+    await runNavigationOnlyAction(
+      page,
+      trialEntry.getByRole("button", { name: step.inspectAction, exact: true }),
+      page.getByRole("region", { name: step.targetName, exact: true }),
+      `${prefix} ${step.inspectAction}`,
+      { expectedPathname: "/caseproof/internal-test" }
+    );
+    stage.value = `${prefix} return to record setup step ${index + 1}`;
+    await page
+      .getByRole("group", { name: "CaseProof view", exact: true })
+      .getByRole("button", { name: "Trial", exact: true })
+      .click();
+    await waitForVisible(
+      trialEntry.getByRole("heading", { name: step.recordHeading, exact: true })
+    );
+    await assertSingleTrialHomeAction(trialEntry, "Record this setup step");
+    const checkbox = onboarding.getByRole("checkbox", {
+      name: ONBOARDING_LABELS[index],
+      exact: true
+    });
+    assert.equal(
+      await checkbox.isDisabled(),
+      false,
+      `${prefix} setup checkbox ${index + 1} stayed disabled after inspection.`
+    );
+    stage.value = `${prefix} record setup step ${index + 1}`;
+    await trialEntry.getByRole("button", { name: "Record this setup step", exact: true }).click();
+    await waitForVisible(onboarding.getByText(`${index + 1} of 4 complete`, { exact: true }));
+    assert.equal(
+      await checkbox.isChecked(),
+      true,
+      `${prefix} setup checkbox ${index + 1} was not recorded.`
+    );
   }
 }
 
@@ -4023,13 +4094,13 @@ async function runFollowUpEvaluatorJourney(page, stage) {
   });
   stage.value = "follow-up participant Setup continuation at 320px";
   await waitForVisible(
-    trialEntry.getByRole("heading", { name: "Continue Follow-Up Retest Setup", exact: true })
+    trialEntry.getByRole("heading", { name: "Inspect the synthetic demo workflow", exact: true })
   );
   stage.value = "follow-up participant minimized handoff at 320px";
   await waitForVisible(
     trialEntry.getByText("Follow-up retest | Tester joined", { exact: true })
   );
-  await assertSingleTrialHomeAction(trialEntry, "Continue onboarding");
+  await assertSingleTrialHomeAction(trialEntry, "Open demo workflow");
   assert.equal(
     await trialEntry.getByRole("button", { name: "Prepare follow-up retest", exact: true }).count(),
     0,
@@ -4042,18 +4113,8 @@ async function runFollowUpEvaluatorJourney(page, stage) {
   );
 
   stage.value = "follow-up participant completes Setup at 320px";
-  await trialEntry.getByRole("button", { name: "Continue onboarding", exact: true }).click();
-  const onboarding = page.getByLabel("Synthetic workspace onboarding progress");
-  await waitForVisible(onboarding.getByText("0 of 4 complete", { exact: true }));
-  for (let index = 0; index < ONBOARDING_LABELS.length; index += 1) {
-    const checkbox = onboarding.getByRole("checkbox", {
-      name: ONBOARDING_LABELS[index],
-      exact: true
-    });
-    await waitForEnabled(checkbox);
-    await checkbox.click();
-    await waitForVisible(onboarding.getByText(`${index + 1} of 4 complete`, { exact: true }));
-  }
+  await waitForVisible(page.getByLabel("Synthetic workspace onboarding progress").getByText("0 of 4 complete", { exact: true }));
+  await completeInternalSyntheticSetupInspection(page, stage, "follow-up participant");
   await assertTrialHomeStageState(trialEntry, "Setup", "complete");
   await assertCaseProofTrialHome(page, {
     accessLabel: "Trial participant",

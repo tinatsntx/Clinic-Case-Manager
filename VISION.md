@@ -1,12 +1,16 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-08-14
+Updated: 2026-08-16
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Participant Missing-Information Resolution
+### Current Milestone: Guided Setup Inspection
+
+The Internal Synthetic Test now requires the accepted tester to open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and uses the current onboarding GET/PUT and ETag; no new table or identity field is added. Owners continue to see only the minimized `setup` stage. See `docs/caseproof-synthetic-setup-inspection.md`.
+
+### Published Prior Milestone: Participant Missing-Information Resolution
 
 The visible Internal Synthetic Test now requires the accepted tester to record one fixed synthetic missing-information resolution after the first three Review checkpoints and before route review, human review, handoff, Report-Back, or Readout can advance. The bodyless write is bound to the current Review ETag, participant/workspace/summary scope is enforced server-side, and duplicate, stale, contradictory, cross-workspace, or incomplete state fails closed. Owners continue to see only the minimized server-derived stage; a missing marker keeps that stage at `review`. See `docs/caseproof-synthetic-missing-information-resolution.md`.
 

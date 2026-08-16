@@ -75,6 +75,16 @@ import {
 } from "../../domain/caseProofSyntheticTrialFollowUpRecoveryStore";
 import { deriveCaseProofSyntheticTrialWorkspaceReadout } from "../../domain/caseProofSyntheticTrialWorkspaceReadout";
 import {
+  bindCaseProofSyntheticTrialSetupInspection,
+  canRecordCaseProofSyntheticTrialSetupStep,
+  deriveCaseProofSyntheticTrialSetupInspectionAction,
+  EMPTY_CASEPROOF_SYNTHETIC_TRIAL_SETUP_INSPECTION_STATE,
+  getCaseProofSyntheticTrialSetupInspectionStep,
+  getCaseProofSyntheticTrialSetupInspectionStepForTarget,
+  recordCaseProofSyntheticTrialSetupInspection,
+  scopedCaseProofSyntheticTrialSetupInspection
+} from "../../domain/caseProofSyntheticTrialSetupInspection";
+import {
   advanceCaseProofSyntheticTrialEvaluationRun,
   createCaseProofSyntheticTrialEvaluationRun,
   resolveCaseProofSyntheticTrialEvaluationRun,
@@ -239,6 +249,14 @@ type CaseProofTrialWorkspaceContinuation =
         | "open_readout";
       label: string;
       disabled: boolean;
+    }
+  | {
+      kind: "inspect_setup_step" | "record_setup_step";
+      label: string;
+      disabled: boolean;
+      stepId: CaseProofSyntheticTrialOnboardingStepId;
+      targetId: string;
+      phase: "demo" | "status";
     }
   | {
       kind: "open_follow_up";
@@ -1129,6 +1147,10 @@ export function CaseProofPage({
   const [moduleView, setModuleView] = useState<CaseProofModuleView>(initialView);
   const [activeTrialSectionTarget, setActiveTrialSectionTarget] = useState<string | null>(null);
   const [pendingModuleSectionTarget, setPendingModuleSectionTarget] = useState<string | null>(null);
+  const [setupInspectionState, setSetupInspectionState] = useState(
+    EMPTY_CASEPROOF_SYNTHETIC_TRIAL_SETUP_INSPECTION_STATE
+  );
+  const previousSetupInspectionTargetRef = useRef<string | null>(null);
   useEffect(() => {
     syntheticTrialEvaluationReceiptGenerationRef.current += 1;
     setActiveTrialSectionTarget(null);
@@ -1203,6 +1225,51 @@ export function CaseProofPage({
     section.scrollIntoView?.({ behavior: "smooth", block: "start" });
     setPendingModuleSectionTarget(null);
   }, [activeModulePhase, activeTrialSectionTarget, moduleView, pendingModuleSectionTarget]);
+  useEffect(() => {
+    setSetupInspectionState((current) =>
+      bindCaseProofSyntheticTrialSetupInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId
+      )
+    );
+  }, [trialWorkspaceActorKey, activeTrialWorkspaceId]);
+  useEffect(() => {
+    const previousTarget = previousSetupInspectionTargetRef.current;
+    previousSetupInspectionTargetRef.current = activeTrialSectionTarget;
+    if (
+      !internalSyntheticTestMode ||
+      activeTrialWorkspaceMembershipRole !== "operator" ||
+      !trialWorkspaceActorKey ||
+      !activeTrialWorkspaceId ||
+      setupInspectionState.actorKey !== trialWorkspaceActorKey ||
+      setupInspectionState.workspaceId !== activeTrialWorkspaceId ||
+      !activeTrialSectionTarget ||
+      activeTrialSectionTarget === previousTarget
+    ) {
+      return;
+    }
+    const inspectedStep = getCaseProofSyntheticTrialSetupInspectionStepForTarget(activeTrialSectionTarget);
+    if (!inspectedStep) {
+      return;
+    }
+    setSetupInspectionState((current) =>
+      recordCaseProofSyntheticTrialSetupInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId,
+        inspectedStep.stepId
+      )
+    );
+  }, [
+    activeTrialSectionTarget,
+    activeTrialWorkspaceId,
+    activeTrialWorkspaceMembershipRole,
+    internalSyntheticTestMode,
+    setupInspectionState.actorKey,
+    setupInspectionState.workspaceId,
+    trialWorkspaceActorKey
+  ]);
   const actorScopedTrialCaseSummariesRuntime: CaseProofTrialCaseSummaryRuntimeState =
     trialCaseSummariesRuntime.status === "ready" &&
     (trialCaseSummariesRuntime.actorKey !== trialWorkspaceActorKey ||
@@ -3358,6 +3425,15 @@ export function CaseProofPage({
       ? currentOnboardingProgressRuntime.progress.completedStepIds
       : [];
   const onboardingCompletedCount = onboardingCompletedStepIds.length;
+  const setupInspectionRequired =
+    internalSyntheticTestMode &&
+    canManageTrialWorkspace &&
+    activeTrialWorkspaceMembershipRole === "operator";
+  const scopedSetupInspectedStepIds = scopedCaseProofSyntheticTrialSetupInspection(
+    setupInspectionState,
+    trialWorkspaceActorKey,
+    activeTrialWorkspaceId
+  );
   const onboardingChecklistDisabled =
     !activeTrialWorkspaceStateVerified ||
     currentOnboardingProgressRuntime.status !== "ready" ||
@@ -3504,6 +3580,21 @@ export function CaseProofPage({
       return { kind: "blocked", label: "Onboarding progress unavailable", disabled: true };
     }
     if (onboardingCompletedCount < caseProofOnboardingSteps.length) {
+      const setupInspectionAction = deriveCaseProofSyntheticTrialSetupInspectionAction({
+        enabled: setupInspectionRequired,
+        completedStepIds: onboardingCompletedStepIds,
+        inspectedStepIds: scopedSetupInspectedStepIds
+      });
+      if (setupInspectionAction) {
+        return {
+          kind: setupInspectionAction.kind,
+          label: setupInspectionAction.actionLabel,
+          disabled: continuationBusy || onboardingProgressBusy,
+          stepId: setupInspectionAction.stepId,
+          targetId: setupInspectionAction.targetId,
+          phase: setupInspectionAction.phase
+        };
+      }
       return { kind: "open_onboarding", label: "Continue onboarding", disabled: continuationBusy };
     }
     if (
@@ -7521,9 +7612,15 @@ export function CaseProofPage({
         "Synthetic trial workspace joined with operator access. No public link, delivery channel, or identity data was created."
       );
       setJoinClaimCodeInput("");
-      setJoinClaimFeedback("Synthetic trial code accepted. Continue in Getting Started for this workspace.");
+      setJoinClaimFeedback(
+        internalSyntheticTestMode
+          ? "Synthetic trial code accepted. Inspect the first setup surface next."
+          : "Synthetic trial code accepted. Continue in Getting Started for this workspace."
+      );
       setActiveModulePhase("start");
-      openTrialModuleSection("caseproof-getting-started");
+      if (!internalSyntheticTestMode) {
+        openTrialModuleSection("caseproof-getting-started");
+      }
       try {
         await onRefreshReadiness?.({ preserveAuthorization: true });
       } catch {
@@ -7593,6 +7690,13 @@ export function CaseProofPage({
     }
 
     switch (workspaceContinuation.kind) {
+      case "inspect_setup_step":
+        setActiveModulePhase(workspaceContinuation.phase);
+        openTrialModuleSection(workspaceContinuation.targetId);
+        return;
+      case "record_setup_step":
+        void toggleOnboardingStep(workspaceContinuation.stepId);
+        return;
       case "open_onboarding":
         if (
           currentFollowUpRetest &&
@@ -7821,6 +7925,21 @@ export function CaseProofPage({
     const expectedProgress = currentOnboardingProgressRuntime.progress;
     const expectedWorkspaceId = expectedProgress.workspaceId;
     if (expectedWorkspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId) {
+      return;
+    }
+    const isRemovingStep = expectedProgress.completedStepIds.includes(stepId);
+    if (
+      !isRemovingStep &&
+      setupInspectionRequired &&
+      !canRecordCaseProofSyntheticTrialSetupStep(
+        stepId,
+        expectedProgress.completedStepIds,
+        scopedSetupInspectedStepIds
+      )
+    ) {
+      setOnboardingProgressFeedback(
+        "Open the matching setup surface in this session before recording this step."
+      );
       return;
     }
     const nextCompletedStepIds = CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS.filter((id) =>
@@ -9167,6 +9286,22 @@ export function CaseProofPage({
         }
         const continuationCopy: { title: string; detail: string; tone: CaseProofTone } = (() => {
           switch (workspaceContinuation.kind) {
+            case "inspect_setup_step": {
+              const setupStep = getCaseProofSyntheticTrialSetupInspectionStep(workspaceContinuation.stepId);
+              return {
+                title: setupStep.inspectTitle,
+                detail: setupStep.inspectDetail,
+                tone: "good"
+              };
+            }
+            case "record_setup_step": {
+              const setupStep = getCaseProofSyntheticTrialSetupInspectionStep(workspaceContinuation.stepId);
+              return {
+                title: setupStep.recordTitle,
+                detail: setupStep.recordDetail,
+                tone: "good"
+              };
+            }
             case "open_onboarding":
               return {
                 title: currentFollowUpRetest
@@ -11024,18 +11159,30 @@ export function CaseProofPage({
             <fieldset disabled={onboardingChecklistDisabled} aria-describedby="caseproof-onboarding-status">
               <legend>Onboarding checklist</legend>
               <div className="caseproof-onboarding-step-list">
-                {caseProofOnboardingSteps.map((step) => (
-                  <label key={step.id} className="caseproof-onboarding-step">
-                    <input
-                      type="checkbox"
-                      checked={onboardingCompletedStepIds.includes(step.id)}
-                      onChange={() => {
-                        void toggleOnboardingStep(step.id);
-                      }}
-                    />
-                    <span>{step.label}</span>
-                  </label>
-                ))}
+                {caseProofOnboardingSteps.map((step) => {
+                  const stepRecorded = onboardingCompletedStepIds.includes(step.id);
+                  const stepRecordable = canRecordCaseProofSyntheticTrialSetupStep(
+                    step.id,
+                    onboardingCompletedStepIds,
+                    scopedSetupInspectedStepIds
+                  );
+                  return (
+                    <label key={step.id} className="caseproof-onboarding-step">
+                      <input
+                        type="checkbox"
+                        checked={stepRecorded}
+                        disabled={
+                          onboardingChecklistDisabled ||
+                          (setupInspectionRequired && !stepRecorded && !stepRecordable)
+                        }
+                        onChange={() => {
+                          void toggleOnboardingStep(step.id);
+                        }}
+                      />
+                      <span>{step.label}</span>
+                    </label>
+                  );
+                })}
               </div>
             </fieldset>
             <span id="caseproof-onboarding-status" className="caseproof-onboarding-status">

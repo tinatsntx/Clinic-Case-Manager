@@ -1,9 +1,15 @@
 # CaseProof Onboarding And Trial Readiness
 
 Generated: 2026-07-07
-Updated: 2026-08-14
+Updated: 2026-08-16
 
 ## Current Milestone
+
+The Internal Synthetic Test now requires Guided Setup Inspection. The accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and reuses the current onboarding write. See `docs/caseproof-synthetic-setup-inspection.md`.
+
+This makes Setup a real inspection exercise without claiming identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. Verify tester access was inspected and not built.
+
+## Published Prior Milestone
 
 The Internal Synthetic Test now gives the accepted tester a visible missing-information resolution exercise inside Review. After the first three canonical checkpoints for the exact missing-information packet, the tester records one fixed marker; later Review, handoff, Report-Back, and Readout remain closed until backend truth confirms it. The owner sees only the minimized stage and receives no participant identity or resolution payload. See `docs/caseproof-synthetic-missing-information-resolution.md`.
 

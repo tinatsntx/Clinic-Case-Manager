@@ -1,6 +1,10 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Participant Missing-Information Resolution
+## Current Milestone: Guided Setup Inspection
+
+The Internal Synthetic Test now requires inspect-then-record Setup. Each existing onboarding step is recordable only after the accepted tester opens the matching existing surface in this session. Box-only clicks cannot reach `4/4`. Inspection is session-only and reuses the current onboarding GET/PUT. See `docs/caseproof-synthetic-setup-inspection.md`. This is controlled internal synthetic usability capability, not identity proof or production readiness. Verify tester access was inspected and not built.
+
+## Published Prior Milestone: Participant Missing-Information Resolution
 
 The Phase 2 visible product ladder now includes a participant-owned missing-information resolution exercise within the published Internal Synthetic Test. The accepted tester records one fixed marker after the first three Review checkpoints for the exact missing-information packet. Server-side ETag, account, membership, invitation, summary, and checkpoint checks keep later Review, handoff, Report-Back, and Readout stages closed until the marker is current. The owner sees only the existing minimized stage, which remains `review` when the marker is absent. See `docs/caseproof-synthetic-missing-information-resolution.md`.
 

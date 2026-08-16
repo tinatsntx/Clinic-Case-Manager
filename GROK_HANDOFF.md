@@ -21,6 +21,10 @@ The product is not complete until a new lab can enter a controlled trial workspa
 
 The first feature CI run, `31821631324`, found a Linux-only lazy-route race in the mobile viewer browser proof. The repair binds Trial selection to `/caseproof/trial`, waits for the newly mounted active control, and has a static regression assertion. Do not remove this route-bound wait or mistake the failed superseded run for current status.
 
+## Current Product Candidate
+
+The Internal Synthetic Test Setup path is now an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current onboarding checkbox can be saved. Inspection is session-only. The existing onboarding write remains the only persistence. Verify tester access was inspected and not built because join, snapshot, and Trial Home already prove access. See `docs/caseproof-synthetic-setup-inspection.md`.
+
 ## Published Product Capability
 
 The Internal Synthetic Test now includes a participant-owned missing-information resolution exercise:
@@ -76,11 +80,7 @@ Never turn committed contract evidence into a claim of live provider, ingress, i
 
 ## Next Safe Mission Selection
 
-Start with a short multi-agent audit and select the highest-value runnable safe mission. Prefer a visible workflow over another passive panel or docs-only guard.
-
-The leading local product candidate is a participant-controlled `Verify tester access` step in the existing Internal Synthetic Test. It may use only the participant's backend-verified `/v1/me` session, synthetic runtime posture, and existing fail-closed join contracts. It must not expose actor IDs, tokens, claim codes, provider facts, or identity claims, and it must not pretend the owner can verify a separate participant from the owner's browser. If repository inspection shows this duplicates existing behavior or cannot add honest user value, do not build it.
-
-A bounded safety fallback is to pin mutable third-party action tags in `.github/workflows/caseproof-hosted-admission.yml` and add a regression guard. That is useful hardening but lower product value, so choose it only when no honest visible local capability is ready.
+After Guided Setup Inspection is published, continue the master loop. Prefer the next honest visible participant exercise, such as a participant-owned synthetic production-hold choice after the published missing-information resolution. Do not rebuild Verify tester access. Do not treat SHA pinning as a product milestone unless no honest visible local capability remains.
 
 Actual internal-user observations supersede these defaults. Record them as human observations, never fabricated completion evidence.
 

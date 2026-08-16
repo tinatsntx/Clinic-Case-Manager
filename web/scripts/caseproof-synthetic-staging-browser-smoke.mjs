@@ -808,11 +808,22 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
         packetLabel,
         INTERNAL_SYNTHETIC_REVIEW_INSPECTION_STEPS[step - 1]
       );
-      await page.getByRole("button", { name: "Trial", exact: true }).click();
+      const trialHome = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+      stage.value = `${packetLabel} record inspected review checkpoint ${step}`;
+      await assertSingleTrialHomeAction(trialHome, "Record this review checkpoint");
+      await trialHome.getByRole("button", { name: "Record this review checkpoint", exact: true }).click();
+      const reopenReview = page.getByRole("button", {
+        name: /^(?:Begin guided review|Continue saved review|Continue selected packet review)$/u,
+        exact: true
+      });
+      if ((await reopenReview.count()) > 0) {
+        await reopenReview.first().click();
+      }
       await waitForVisible(guidedReview);
+    } else {
+      await waitForEnabled(checkpoint);
+      if (!(await checkpoint.isChecked())) await checkpoint.click();
     }
-    await waitForEnabled(checkpoint);
-    if (!(await checkpoint.isChecked())) await checkpoint.click();
     stage.value = `${packetLabel} checkpoint ${step} after record`;
     await waitForVisible(
       guidedReview.getByText(

@@ -6345,6 +6345,43 @@ export function CaseProofPage({
     setActiveTrialSectionTarget(target);
     changeModuleView("guided");
     setPendingModuleSectionTarget(target);
+    if (
+      !internalSyntheticTestMode ||
+      activeTrialWorkspaceMembershipRole !== "operator" ||
+      !trialWorkspaceActorKey ||
+      !activeTrialWorkspaceId
+    ) {
+      return;
+    }
+    const setupStep = getCaseProofSyntheticTrialSetupInspectionStepForTarget(target);
+    if (setupStep) {
+      setSetupInspectionState((current) =>
+        recordCaseProofSyntheticTrialSetupInspection(
+          current,
+          trialWorkspaceActorKey,
+          activeTrialWorkspaceId,
+          setupStep.stepId
+        )
+      );
+    }
+    const nextDisplayOrder = syntheticTrialReviewQueue?.firstIncompletePacketDisplayOrder ?? null;
+    const nextCheckpointId = syntheticTrialReviewQueue?.firstMissingCheckpoint ?? null;
+    const reviewCheckpoint = reviewInspectionCheckpointForOpenedTarget({
+      targetId: target,
+      displayOrder: nextDisplayOrder,
+      checkpointId: nextCheckpointId
+    });
+    if (reviewCheckpoint && nextDisplayOrder !== null) {
+      setReviewInspectionState((current) =>
+        recordCaseProofSyntheticTrialReviewInspection(
+          current,
+          trialWorkspaceActorKey,
+          activeTrialWorkspaceId,
+          nextDisplayOrder,
+          reviewCheckpoint
+        )
+      );
+    }
   };
   const openTrialWorkbench = () => {
     setActiveTrialSectionTarget(null);

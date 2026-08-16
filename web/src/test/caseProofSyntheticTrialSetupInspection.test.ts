@@ -37,7 +37,7 @@ describe("CaseProof synthetic trial setup inspection", () => {
   });
 
   it("returns the first unrecorded setup step and nothing after 4/4", () => {
-    expect(nextCaseProofSyntheticTrialSetupInspectionStep([]).stepId).toBe("review-demo-workflow");
+    expect(nextCaseProofSyntheticTrialSetupInspectionStep([])?.stepId).toBe("review-demo-workflow");
     expect(
       nextCaseProofSyntheticTrialSetupInspectionStep(["review-demo-workflow"])?.stepId
     ).toBe("inspect-packet-readiness");

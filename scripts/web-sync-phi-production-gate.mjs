@@ -348,6 +348,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
   validateFalseFlag(
     env,
     failures,
+    "CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED=false; synthetic trial production-hold choices are not permitted in PHI production."
+  );
+  validateFalseFlag(
+    env,
+    failures,
     "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
     "Set CASEPROOF_SYNTHETIC_STAGING_ENABLED=false; synthetic staging mode is never a PHI production runtime."
   );

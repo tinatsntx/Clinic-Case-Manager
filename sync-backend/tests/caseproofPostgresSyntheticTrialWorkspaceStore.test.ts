@@ -459,6 +459,26 @@ function missingInformationResolutionRow(
   };
 }
 
+function productionHoldChoiceRow(
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    workspace_id: workspaceId,
+    account_kind: "demo",
+    synthetic: true,
+    user_id: participantActorId,
+    summary_id: caseSummaryRow(1).summary_id,
+    schema_version: 1,
+    revision: 1,
+    choice: "continue_human_review",
+    source_review_revision: 3,
+    source_resolution_revision: 1,
+    recorded_at: now,
+    updated_at: now,
+    ...overrides
+  };
+}
+
 function handoffRehearsalRow(
   displayOrder: number,
   overrides: Record<string, unknown> = {}
@@ -670,6 +690,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "getMissingInformationResolutionForParticipantActor",
       "getOnboardingProgressForActor",
       "getParticipantReportBackForOwnerActor",
+      "getProductionHoldChoiceForParticipantActor",
       "getReportBackForActor",
       "getSnapshotForActor",
       "listCaseSummariesForActor",
@@ -684,6 +705,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "saveMissingInformationResolutionForParticipantActor",
       "saveObservationForOwnerActor",
       "saveOnboardingProgressForActor",
+      "saveProductionHoldChoiceForParticipantActor",
       "saveReportBackForActor",
       "saveReviewProgressForActor"
     ]);
@@ -1026,6 +1048,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [{ table_exists: false }],
       [{ table_exists: false }],
       [],
+      [{ table_exists: false }],
       [{ table_exists: false }],
       [{ table_exists: false }],
       [{ id: membershipId, user_id: actorId, role: "owner" }],
@@ -1622,6 +1645,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [{ table_exists: false }],
       [{ table_exists: false }],
+      [{ table_exists: false }],
       [{ id: membershipId, user_id: actorId, role: "owner" }],
       [{ id: workspaceId }],
       []
@@ -1640,20 +1664,20 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(pool.queries[4].text)).toContain("to_regclass");
     expect(normalizedSql(pool.queries[5].text)).toContain("to_regclass");
     expect(normalizedSql(pool.queries[7].text)).toContain("to_regclass");
-    const membershipUpdate = normalizedSql(pool.queries[9].text);
+    const membershipUpdate = normalizedSql(pool.queries[10].text);
     expect(membershipUpdate).toContain("UPDATE caseproof_account_memberships");
     expect(membershipUpdate).toContain("SET status = 'revoked'");
     expect(membershipUpdate).toContain("WHERE account_id = $1");
     expect(membershipUpdate).toContain("role IN ('owner', 'operator')");
-    expect(pool.queries[9].values).toEqual([workspaceId]);
-    const accountUpdate = normalizedSql(pool.queries[10].text);
+    expect(pool.queries[10].values).toEqual([workspaceId]);
+    const accountUpdate = normalizedSql(pool.queries[11].text);
     expect(accountUpdate).toContain("UPDATE caseproof_accounts");
     expect(accountUpdate).toContain("SET status = 'disabled'");
     expect(accountUpdate).toContain("WHERE id = $1");
     expect(accountUpdate).toContain("AND kind = 'demo'");
     expect(accountUpdate).toContain("AND environment = 'demo'");
     expect(accountUpdate).toContain("AND synthetic = TRUE");
-    expect(normalizedSql(pool.queries[11].text)).toBe("COMMIT");
+    expect(normalizedSql(pool.queries[12].text)).toBe("COMMIT");
   });
 
   it("deletes observations before receipts and report-back during an atomic workspace reset", async () => {
@@ -1671,6 +1695,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [{ user_id: actorId }],
       [{ user_id: actorId }],
       [{ user_id: actorId }],
+      [{ table_exists: false }],
       [{ table_exists: false }],
       [{ table_exists: false }],
       [{ id: membershipId, user_id: actorId, role: "owner" }],
@@ -1717,6 +1742,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [],
       [{ table_exists: false }],
       [{ table_exists: false }],
+      [{ table_exists: false }],
       summaryRows,
       [{ id: membershipId, user_id: actorId, role: "owner" }],
       [{ id: workspaceId }],
@@ -1727,12 +1753,12 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     });
 
     await expect(store.resetForActor(actorId, workspaceId)).resolves.toEqual({ status: "reset" });
-    const summaryUpdate = normalizedSql(pool.queries[9].text);
+    const summaryUpdate = normalizedSql(pool.queries[10].text);
     expect(summaryUpdate).toContain("UPDATE caseproof_synthetic_trial_case_summaries");
     expect(summaryUpdate).toContain("SET summary_status = 'revoked'");
     expect(summaryUpdate).toContain("deleted_at = CURRENT_TIMESTAMP");
-    expect(pool.queries[9].values).toEqual([workspaceId]);
-    expect(normalizedSql(pool.queries[12].text)).toBe("COMMIT");
+    expect(pool.queries[10].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[13].text)).toBe("COMMIT");
   });
 
   it("removes participant state workspace-wide and revokes any current invitation during reset", async () => {
@@ -1757,6 +1783,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [{ user_id: actorId }],
       [{ table_exists: true }],
       [{ table_exists: true }],
+      [{ table_exists: false }],
       [{ user_id: participantActorId, summary_id: caseSummaryRow(1).summary_id }],
       reviewRows,
       summaryRows,
@@ -1781,30 +1808,30 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       "DELETE FROM caseproof_synthetic_trial_onboarding_progress"
     );
     expect(pool.queries[7].values).toEqual([workspaceId]);
-    expect(normalizedSql(pool.queries[10].text)).toContain(
-      "DELETE FROM caseproof_synthetic_trial_missing_information_resolutions"
-    );
-    expect(pool.queries[10].values).toEqual([workspaceId]);
     expect(normalizedSql(pool.queries[11].text)).toContain(
-      "DELETE FROM caseproof_synthetic_trial_review_progress"
+      "DELETE FROM caseproof_synthetic_trial_missing_information_resolutions"
     );
     expect(pool.queries[11].values).toEqual([workspaceId]);
     expect(normalizedSql(pool.queries[12].text)).toContain(
+      "DELETE FROM caseproof_synthetic_trial_review_progress"
+    );
+    expect(pool.queries[12].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[13].text)).toContain(
       "UPDATE caseproof_synthetic_trial_case_summaries"
     );
-    expect(normalizedSql(pool.queries[13].text)).toContain(
+    expect(normalizedSql(pool.queries[14].text)).toContain(
       "UPDATE caseproof_synthetic_trial_invitations"
     );
-    expect(normalizedSql(pool.queries[13].text)).toContain("accepted_by_user_id = NULL");
-    expect(normalizedSql(pool.queries[13].text)).toContain("accepted_at = NULL");
-    expect(normalizedSql(pool.queries[13].text)).toContain(
+    expect(normalizedSql(pool.queries[14].text)).toContain("accepted_by_user_id = NULL");
+    expect(normalizedSql(pool.queries[14].text)).toContain("accepted_at = NULL");
+    expect(normalizedSql(pool.queries[14].text)).toContain(
       "invitation_status IN ('pending', 'accepted')"
     );
-    expect(pool.queries[13].values).toEqual([workspaceId]);
-    expect(normalizedSql(pool.queries[14].text)).toContain(
+    expect(pool.queries[14].values).toEqual([workspaceId]);
+    expect(normalizedSql(pool.queries[15].text)).toContain(
       "UPDATE caseproof_account_memberships"
     );
-    expect(normalizedSql(pool.queries[16].text)).toBe("COMMIT");
+    expect(normalizedSql(pool.queries[17].text)).toBe("COMMIT");
   });
 
   it("returns stale, not found, or ambiguous without mutating and rolls back failed connected transactions", async () => {
@@ -1829,6 +1856,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [{ table_exists: false }],
       [{ table_exists: false }],
       [],
+      [{ table_exists: false }],
       [{ table_exists: false }],
       [{ table_exists: false }]
     ]);
@@ -2409,6 +2437,252 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
     expect(normalizedSql(prerequisitePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
   });
 
+  it("reads only the accepted participant's bounded production-hold choice", async () => {
+    const pool = new ConnectedQueueingPool([
+      [],
+      [participantCandidateRow()],
+      participantWorkspaceMembershipRows(),
+      [acceptedParticipantInvitationRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [participantMissingInformationReviewRow()],
+      [productionHoldChoiceRow()],
+      []
+    ]);
+    const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      missingInformationResolutionEnabled: true,
+      productionHoldChoiceEnabled: true
+    });
+
+    await expect(
+      store.getProductionHoldChoiceForParticipantActor(participantActorId)
+    ).resolves.toEqual({
+      status: "ready",
+      workspaceId,
+      productionHoldChoice: {
+        workspaceId,
+        summaryId: caseSummaryRow(1).summary_id,
+        displayOrder: 1,
+        choice: "continue_human_review",
+        revision: 1,
+        sourceReviewRevision: 3,
+        sourceResolutionRevision: 1
+      }
+    });
+    expect(normalizedSql(pool.transactionClient.queries[0].text)).toBe(
+      "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+    );
+    expect(normalizedSql(pool.transactionClient.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+    expect(JSON.stringify(await store.getProductionHoldChoiceForParticipantActor("bad actor id")))
+      .not.toContain(participantActorId);
+  });
+
+  it("fails production-hold reads closed for owners and duplicate records", async () => {
+    const ownerPool = new ConnectedQueueingPool([[], [candidateRow()], []]);
+    const ownerStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(ownerPool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      missingInformationResolutionEnabled: true,
+      productionHoldChoiceEnabled: true
+    });
+    await expect(
+      ownerStore.getProductionHoldChoiceForParticipantActor(actorId)
+    ).resolves.toEqual({ status: "not_found" });
+    expect(normalizedSql(ownerPool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const duplicatePool = new ConnectedQueueingPool([
+      [],
+      [participantCandidateRow()],
+      participantWorkspaceMembershipRows(),
+      [acceptedParticipantInvitationRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [participantMissingInformationReviewRow()],
+      [productionHoldChoiceRow(), productionHoldChoiceRow()],
+      []
+    ]);
+    const duplicateStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(duplicatePool, {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      missingInformationResolutionEnabled: true,
+      productionHoldChoiceEnabled: true
+    });
+    await expect(
+      duplicateStore.getProductionHoldChoiceForParticipantActor(participantActorId)
+    ).resolves.toEqual({ status: "ambiguous" });
+    expect(normalizedSql(duplicatePool.transactionClient.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("records a participant continue choice once and treats an exact retry as idempotent", async () => {
+    const baseScopeRows = [
+      [],
+      [],
+      [participantCandidateRow()],
+      participantWorkspaceMembershipRows(),
+      [acceptedParticipantInvitationRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [participantMissingInformationReviewRow()],
+      [missingInformationResolutionRow()]
+    ];
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      missingInformationResolutionEnabled: true,
+      productionHoldChoiceEnabled: true
+    };
+    const savedPool = new QueueingPool([
+      ...baseScopeRows,
+      [],
+      [productionHoldChoiceRow()],
+      []
+    ]);
+    const savedStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(savedPool, options);
+    await expect(
+      savedStore.saveProductionHoldChoiceForParticipantActor(
+        participantActorId,
+        String(caseSummaryRow(1).summary_id),
+        "continue_human_review",
+        workspaceId,
+        0
+      )
+    ).resolves.toMatchObject({
+      status: "saved",
+      productionHoldChoice: {
+        workspaceId,
+        displayOrder: 1,
+        choice: "continue_human_review",
+        revision: 1,
+        sourceReviewRevision: 3
+      }
+    });
+    expect(normalizedSql(savedPool.queries[1].text)).toContain("pg_advisory_xact_lock");
+    expect(normalizedSql(savedPool.queries[9].text)).toContain(
+      "INSERT INTO caseproof_synthetic_trial_production_hold_choices"
+    );
+    expect(savedPool.queries[9].values).toEqual([
+      workspaceId,
+      participantActorId,
+      caseSummaryRow(1).summary_id,
+      "continue_human_review",
+      3
+    ]);
+    expect(normalizedSql(savedPool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+
+    const existingPool = new QueueingPool([
+      ...baseScopeRows,
+      [productionHoldChoiceRow()],
+      []
+    ]);
+    const existingStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(existingPool, options);
+    await expect(
+      existingStore.saveProductionHoldChoiceForParticipantActor(
+        participantActorId,
+        String(caseSummaryRow(1).summary_id),
+        "continue_human_review",
+        workspaceId,
+        1
+      )
+    ).resolves.toMatchObject({ status: "existing" });
+    expect(
+      existingPool.queries.some((query) =>
+        /(?:INSERT\s+INTO|UPDATE)\s+caseproof_synthetic_trial_production_hold_choices/iu.test(query.text)
+      )
+    ).toBe(false);
+    expect(normalizedSql(existingPool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+  });
+
+  it("allows hold-to-continue and rejects continue-to-hold or a missing resolution", async () => {
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      missingInformationResolutionEnabled: true,
+      productionHoldChoiceEnabled: true
+    };
+    const baseScopeRows = [
+      [],
+      [],
+      [participantCandidateRow()],
+      participantWorkspaceMembershipRows(),
+      [acceptedParticipantInvitationRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [participantMissingInformationReviewRow()],
+      [missingInformationResolutionRow()]
+    ];
+    const continuePool = new QueueingPool([
+      ...baseScopeRows,
+      [productionHoldChoiceRow({ choice: "hold_for_missing_information" })],
+      [productionHoldChoiceRow({ choice: "continue_human_review", revision: 2 })],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(continuePool, options)
+        .saveProductionHoldChoiceForParticipantActor(
+          participantActorId,
+          String(caseSummaryRow(1).summary_id),
+          "continue_human_review",
+          workspaceId,
+          1
+        )
+    ).resolves.toMatchObject({
+      status: "saved",
+      productionHoldChoice: { choice: "continue_human_review", revision: 2 }
+    });
+    expect(normalizedSql(continuePool.queries[9].text)).toContain(
+      "UPDATE caseproof_synthetic_trial_production_hold_choices"
+    );
+    expect(normalizedSql(continuePool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
+
+    const reversePool = new QueueingPool([
+      ...baseScopeRows,
+      [productionHoldChoiceRow()],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(reversePool, options)
+        .saveProductionHoldChoiceForParticipantActor(
+          participantActorId,
+          String(caseSummaryRow(1).summary_id),
+          "hold_for_missing_information",
+          workspaceId,
+          1
+        )
+    ).resolves.toEqual({ status: "invalid_transition" });
+    expect(
+      reversePool.queries.some((query) =>
+        /UPDATE\s+caseproof_synthetic_trial_production_hold_choices/iu.test(query.text)
+      )
+    ).toBe(false);
+    expect(normalizedSql(reversePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+
+    const prerequisitePool = new QueueingPool([
+      [],
+      [],
+      [participantCandidateRow()],
+      participantWorkspaceMembershipRows(),
+      [acceptedParticipantInvitationRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [participantMissingInformationReviewRow()],
+      [],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(prerequisitePool, options)
+        .saveProductionHoldChoiceForParticipantActor(
+          participantActorId,
+          String(caseSummaryRow(1).summary_id),
+          "continue_human_review",
+          workspaceId,
+          0
+        )
+    ).resolves.toEqual({ status: "prerequisite_required" });
+    expect(
+      prerequisitePool.queries.some((query) =>
+        /INSERT\s+INTO\s+caseproof_synthetic_trial_production_hold_choices/iu.test(query.text)
+      )
+    ).toBe(false);
+    expect(normalizedSql(prerequisitePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
   it("keeps participant report-back closed until the missing-information resolution exists", async () => {
     const options = {
       caseSummariesEnabled: true,
@@ -2446,6 +2720,60 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
       [participantMissingInformationReviewRow()],
       [],
+      []
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(savePool, options)
+        .saveReportBackForActor(participantActorId, choices, workspaceId, 0)
+    ).resolves.toEqual({ status: "prerequisite_required" });
+    expect(
+      savePool.queries.some((query) =>
+        /(?:INSERT\s+INTO|UPDATE)\s+caseproof_synthetic_trial_report_back/iu.test(query.text)
+      )
+    ).toBe(false);
+    expect(normalizedSql(savePool.queries.at(-1)?.text ?? "")).toBe("ROLLBACK");
+  });
+
+  it("keeps participant report-back closed until continue human review is recorded", async () => {
+    const options = {
+      caseSummariesEnabled: true,
+      reviewProgressEnabled: true,
+      missingInformationResolutionEnabled: true,
+      productionHoldChoiceEnabled: true
+    };
+    const readPool = new QueueingPool([
+      [participantCandidateRow()],
+      [participantCandidateRow()],
+      participantWorkspaceMembershipRows(),
+      [acceptedParticipantInvitationRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [participantMissingInformationReviewRow()],
+      [missingInformationResolutionRow()],
+      [productionHoldChoiceRow({ choice: "hold_for_missing_information" })]
+    ]);
+    await expect(
+      new PostgresCaseProofSyntheticTrialWorkspaceStore(readPool, options)
+        .getReportBackForActor(participantActorId)
+    ).resolves.toEqual({ status: "prerequisite_required" });
+
+    const choices = {
+      workflowClarity: "clear",
+      packetEvidenceClarity: "clear",
+      missingInformationClarity: "clear",
+      routeOwnerClarity: "clear",
+      trialReadoutClarity: "clear"
+    } as const;
+    const savePool = new QueueingPool([
+      [],
+      [],
+      [participantCandidateRow()],
+      [participantCandidateRow()],
+      participantWorkspaceMembershipRows(),
+      [acceptedParticipantInvitationRow()],
+      [caseSummaryRow(1), caseSummaryRow(2), caseSummaryRow(3)],
+      [participantMissingInformationReviewRow()],
+      [missingInformationResolutionRow()],
+      [productionHoldChoiceRow({ choice: "hold_for_missing_information" })],
       []
     ]);
     await expect(
@@ -3021,7 +3349,8 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       handoffRehearsalEnabled: true,
       evaluationReceiptEnabled: true,
       observationEnabled: true,
-      missingInformationResolutionEnabled: true
+      missingInformationResolutionEnabled: true,
+      productionHoldChoiceEnabled: true
     };
     const acceptedInvitation = invitationRow({
       invitation_status: "accepted",
@@ -3071,6 +3400,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       participantRows,
       participantRows,
       [{ user_id: participantActorId, summary_id: caseSummaryRow(1).summary_id }],
+      [{ user_id: participantActorId, summary_id: caseSummaryRow(1).summary_id }],
       participantReviewRows,
       participantHandoffRows,
       []
@@ -3106,11 +3436,14 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       false,
       true
     ]);
-    for (const query of pool.queries.slice(12, 18)) {
+    for (const query of pool.queries.slice(12, 19)) {
       expect(query.values).toEqual([workspaceId, participantActorId]);
       expect(normalizedSql(query.text)).toContain("user_id = $2");
     }
     expect(normalizedSql(pool.queries[15].text)).toContain(
+      "caseproof_synthetic_trial_production_hold_choices"
+    );
+    expect(normalizedSql(pool.queries[16].text)).toContain(
       "caseproof_synthetic_trial_missing_information_resolutions"
     );
     expect(normalizedSql(pool.queries.at(-1)?.text ?? "")).toBe("COMMIT");
@@ -3879,6 +4212,7 @@ describe("Postgres CaseProof synthetic trial workspace store", () => {
       [{ table_exists: false }],
       [{ table_exists: false }],
       [],
+      [{ table_exists: false }],
       [{ table_exists: false }],
       [{ table_exists: false }],
       [

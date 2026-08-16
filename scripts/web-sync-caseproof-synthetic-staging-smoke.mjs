@@ -36,6 +36,7 @@ const CASE_SUMMARIES_PATH = `${WORKSPACE_PATH}/case-summaries`;
 const LAB_ROUTE_PATH = `${WORKSPACE_PATH}/lab-route`;
 const REVIEW_PROGRESS_PATH = `${WORKSPACE_PATH}/review-progress`;
 const MISSING_INFORMATION_RESOLUTION_PATH = `${WORKSPACE_PATH}/missing-information-resolution`;
+const PRODUCTION_HOLD_CHOICE_PATH = `${WORKSPACE_PATH}/production-hold-choice`;
 const HANDOFF_REHEARSALS_PATH = `${WORKSPACE_PATH}/handoff-rehearsals`;
 const REPORT_BACK_PATH = `${WORKSPACE_PATH}/report-back`;
 const PARTICIPANT_REPORT_BACK_PATH = `${WORKSPACE_PATH}/participant-report-back`;
@@ -53,6 +54,7 @@ export const SYNTHETIC_STAGING_HOSTED_MUTATIONS = Object.freeze([
   `PUT ${ONBOARDING_PATH}`,
   `PUT ${REVIEW_PROGRESS_PATH}/:uuid`,
   `PUT ${MISSING_INFORMATION_RESOLUTION_PATH}/:uuid`,
+  `PUT ${PRODUCTION_HOLD_CHOICE_PATH}/:uuid`,
   `PUT ${HANDOFF_REHEARSALS_PATH}/:uuid`,
   `PUT ${REPORT_BACK_PATH}`,
   `PUT ${EVALUATION_RECEIPT_PATH}`,
@@ -497,6 +499,26 @@ async function saveParticipantPacketReview(
       resolution.json?.resolution?.resolutionState === "recorded" &&
       resolution.json?.resolution?.sourceReviewRevision === 1,
     `${label} synthetic missing-information resolution was not exact.`
+  );
+
+  const productionHold = await authenticatedRequest(
+    fetchImpl,
+    plan,
+    token,
+    `${PRODUCTION_HOLD_CHOICE_PATH}/${entry.summaryId}`,
+    {
+      method: "PUT",
+      headers: { "If-Match": `"${workspaceId}:${entry.summaryId}:0"` },
+      body: JSON.stringify({ choice: "continue_human_review" })
+    }
+  );
+  expectStatus(productionHold, 201, `${label} synthetic production-hold continue`);
+  requireCondition(
+    productionHold.json?.productionHoldChoice?.workspaceId === workspaceId &&
+      productionHold.json?.productionHoldChoice?.summaryId === entry.summaryId &&
+      productionHold.json?.productionHoldChoice?.choice === "continue_human_review" &&
+      productionHold.json?.productionHoldChoice?.revision === 1,
+    `${label} synthetic production-hold continue was not exact.`
   );
 
   return authenticatedRequest(

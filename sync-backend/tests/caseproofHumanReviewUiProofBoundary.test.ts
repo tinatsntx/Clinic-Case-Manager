@@ -57,7 +57,9 @@ describe("CaseProof human-review UI proof boundary", () => {
       "web/src/styles/app.css"
     ]);
     expect(matchingFiles(backendRuntimeFiles, /CaseProof human review|caseProofHumanReview|settings-human-review/u)).toEqual([]);
-    expect(readRepoFile("web/src/api/client.ts")).not.toMatch(/human[-_]?review|caseProofHumanReview/iu);
+    expect(readRepoFile("web/src/api/client.ts").replaceAll("continue_human_review", "")).not.toMatch(
+      /human[-_]?review|caseProofHumanReview/iu
+    );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/human[-_]?review|caseProofHumanReview/iu);
   });
 

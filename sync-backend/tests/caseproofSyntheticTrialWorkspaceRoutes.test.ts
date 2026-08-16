@@ -18,6 +18,7 @@ const caseSummariesEndpoint = `${endpoint}/case-summaries`;
 const labRouteEndpoint = `${endpoint}/lab-route`;
 const reviewProgressEndpoint = `${endpoint}/review-progress`;
 const missingInformationResolutionEndpoint = `${endpoint}/missing-information-resolution`;
+const productionHoldChoiceEndpoint = `${endpoint}/production-hold-choice`;
 const handoffRehearsalsEndpoint = `${endpoint}/handoff-rehearsals`;
 const reportBackEndpoint = `${endpoint}/report-back`;
 const participantReportBackEndpoint = `${endpoint}/participant-report-back`;
@@ -125,6 +126,16 @@ const missingInformationResolutionRecord = (extra: Record<string, unknown> = {})
   resolutionState: "recorded" as const,
   revision: 1 as const,
   sourceReviewRevision: 3,
+  ...extra
+});
+const productionHoldChoiceRecord = (extra: Record<string, unknown> = {}) => ({
+  workspaceId,
+  summaryId: caseSummaryRecord(1).summaryId,
+  displayOrder: 1,
+  choice: "continue_human_review" as const,
+  revision: 1,
+  sourceReviewRevision: 3,
+  sourceResolutionRevision: 1 as const,
   ...extra
 });
 const handoffRehearsalRecord = (displayOrder: number, extra: Record<string, unknown> = {}) => ({
@@ -350,6 +361,23 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     status: "saved",
     resolution: missingInformationResolutionRecord()
   };
+  productionHoldChoiceLookupResult: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["getProductionHoldChoiceForParticipantActor"]
+      >
+    >
+  > = { status: "ready", workspaceId, productionHoldChoice: null };
+  productionHoldChoiceSaveResult: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["saveProductionHoldChoiceForParticipantActor"]
+      >
+    >
+  > = {
+    status: "saved",
+    productionHoldChoice: productionHoldChoiceRecord()
+  };
   handoffRehearsalLookupResult: Awaited<
     ReturnType<CaseProofSyntheticTrialWorkspaceStore["listHandoffRehearsalsForActor"]>
   > = { status: "ready", workspaceId, rehearsals: handoffRehearsalRecords() as never };
@@ -532,6 +560,29 @@ class FakeStore implements CaseProofSyntheticTrialWorkspaceStore {
     return this.missingInformationResolutionSaveResult;
   }
 
+  async getProductionHoldChoiceForParticipantActor(actorId: string) {
+    this.calls.push({ method: "get-production-hold-choice", actorId });
+    return this.productionHoldChoiceLookupResult;
+  }
+
+  async saveProductionHoldChoiceForParticipantActor(
+    actorId: string,
+    summaryId: string,
+    choice: string,
+    expectedWorkspaceId: string,
+    expectedChoiceRevision: number
+  ) {
+    this.calls.push({
+      method: "save-production-hold-choice",
+      actorId,
+      summaryId,
+      choice,
+      expectedWorkspaceId,
+      expectedChoiceRevision
+    });
+    return this.productionHoldChoiceSaveResult;
+  }
+
   async listHandoffRehearsalsForActor(actorId: string) {
     this.calls.push({ method: "list-handoff-rehearsals", actorId });
     return this.handoffRehearsalLookupResult;
@@ -652,6 +703,7 @@ const baseConfig = (): AppConfig & {
   caseProofSyntheticCaseSummariesEnabled: true,
   caseProofSyntheticTrialReviewProgressEnabled: true,
   caseProofSyntheticTrialMissingInformationResolutionEnabled: true,
+  caseProofSyntheticTrialProductionHoldChoiceEnabled: true,
   caseProofSyntheticTrialHandoffRehearsalEnabled: true,
   caseProofLabDirectoryEnabled: true
 });
@@ -2945,6 +2997,141 @@ describe("CaseProof synthetic trial workspace routes", () => {
       expect(response.statusCode).toBe(expectedCode);
       expect(response.json()).toEqual(expectedBody);
     }
+  });
+
+  it("reads only the participant synthetic production-hold projection", async () => {
+    const emptyStore = new FakeStore();
+    const emptyApp = buildRouteApp(emptyStore);
+    apps.push(emptyApp);
+    const empty = await emptyApp.inject({
+      method: "GET",
+      url: productionHoldChoiceEndpoint,
+      headers: authHeaders("operator")
+    });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual({ workspaceId, productionHoldChoice: null });
+
+    const recordedStore = new FakeStore();
+    recordedStore.productionHoldChoiceLookupResult = {
+      status: "ready",
+      workspaceId,
+      productionHoldChoice: productionHoldChoiceRecord({
+        actorId: "hidden",
+        note: "hidden"
+      }) as never
+    };
+    const recordedApp = buildRouteApp(recordedStore);
+    apps.push(recordedApp);
+    const recorded = await recordedApp.inject({
+      method: "GET",
+      url: productionHoldChoiceEndpoint,
+      headers: authHeaders("operator")
+    });
+    expect(recorded.statusCode).toBe(200);
+    expect(recorded.json()).toEqual({
+      workspaceId,
+      productionHoldChoice: productionHoldChoiceRecord()
+    });
+    expect(recorded.headers["cache-control"]).toBe("no-store, private");
+    expect(JSON.stringify(recorded.json())).not.toMatch(/actor|note|claim|patient|free.?text/iu);
+  });
+
+  it("records the participant synthetic continue choice with a constrained body and choice ETag", async () => {
+    const store = new FakeStore();
+    const app = buildRouteApp(store);
+    apps.push(app);
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+
+    const response = await app.inject({
+      method: "PUT",
+      url: `${productionHoldChoiceEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${workspaceId}:${summaryId}:0"`,
+        "content-type": "application/json",
+        "x-caseproof-actor-id": "spoofed"
+      },
+      payload: JSON.stringify({ choice: "continue_human_review" })
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({ productionHoldChoice: productionHoldChoiceRecord() });
+    expect(response.headers.etag).toBe(`"${workspaceId}:${summaryId}:1"`);
+    expect(store.calls).toEqual([
+      {
+        method: "save-production-hold-choice",
+        actorId,
+        summaryId,
+        choice: "continue_human_review",
+        expectedWorkspaceId: workspaceId,
+        expectedChoiceRevision: 0
+      }
+    ]);
+  });
+
+  it("fails synthetic production-hold closed for disabled, viewer, extra body, and reverse transitions", async () => {
+    const summaryId = String(caseSummaryRecord(1).summaryId);
+    const disabledStore = new FakeStore();
+    const disabledApp = buildRouteApp(disabledStore, {
+      caseProofSyntheticTrialProductionHoldChoiceEnabled: false
+    });
+    apps.push(disabledApp);
+    const disabled = await disabledApp.inject({
+      method: "GET",
+      url: productionHoldChoiceEndpoint,
+      headers: authHeaders("operator")
+    });
+    expect(disabled.statusCode).toBe(404);
+    expect(disabledStore.calls).toEqual([]);
+
+    const viewerStore = new FakeStore();
+    const viewerApp = buildRouteApp(viewerStore);
+    apps.push(viewerApp);
+    const viewerWrite = await viewerApp.inject({
+      method: "PUT",
+      url: `${productionHoldChoiceEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("viewer"),
+        "if-match": `"${workspaceId}:${summaryId}:0"`,
+        "content-type": "application/json"
+      },
+      payload: JSON.stringify({ choice: "continue_human_review" })
+    });
+    expect(viewerWrite.statusCode).toBe(403);
+    expect(viewerStore.calls).toEqual([]);
+
+    const invalidStore = new FakeStore();
+    const invalidApp = buildRouteApp(invalidStore);
+    apps.push(invalidApp);
+    const extraBody = await invalidApp.inject({
+      method: "PUT",
+      url: `${productionHoldChoiceEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${workspaceId}:${summaryId}:0"`,
+        "content-type": "application/json"
+      },
+      payload: JSON.stringify({ choice: "continue_human_review", note: "no" })
+    });
+    expect(extraBody.statusCode).toBe(400);
+    expect(invalidStore.calls).toEqual([]);
+
+    const reverseStore = new FakeStore();
+    reverseStore.productionHoldChoiceSaveResult = { status: "invalid_transition" };
+    const reverseApp = buildRouteApp(reverseStore);
+    apps.push(reverseApp);
+    const reverse = await reverseApp.inject({
+      method: "PUT",
+      url: `${productionHoldChoiceEndpoint}/${summaryId}`,
+      headers: {
+        ...authHeaders("operator"),
+        "if-match": `"${workspaceId}:${summaryId}:1"`,
+        "content-type": "application/json"
+      },
+      payload: JSON.stringify({ choice: "hold_for_missing_information" })
+    });
+    expect(reverse.statusCode).toBe(409);
+    expect(reverse.json()).toEqual({ error: "invalid_transition" });
   });
 
   it("reads exactly three minimized handoff rehearsals and saves one exact transition", async () => {

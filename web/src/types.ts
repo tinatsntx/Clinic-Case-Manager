@@ -43,6 +43,7 @@ export interface CaseProofRuntimePosture {
     syntheticCaseSummariesEnabled: boolean;
     syntheticTrialReviewProgressEnabled: boolean;
     syntheticTrialMissingInformationResolutionEnabled: boolean;
+    syntheticTrialProductionHoldChoiceEnabled: boolean;
     syntheticTrialHandoffRehearsalEnabled: boolean;
     packetReadinessEnabled: boolean;
     productionEnabled: false;
@@ -280,6 +281,24 @@ export interface CaseProofSyntheticTrialMissingInformationResolution {
   resolutionState: "recorded";
   revision: 1;
   sourceReviewRevision: number;
+}
+
+export const CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES = [
+  "hold_for_missing_information",
+  "continue_human_review"
+] as const;
+
+export type CaseProofSyntheticTrialProductionHoldChoiceValue =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES)[number];
+
+export interface CaseProofSyntheticTrialProductionHoldChoice {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: 1;
+  choice: CaseProofSyntheticTrialProductionHoldChoiceValue;
+  revision: number;
+  sourceReviewRevision: number;
+  sourceResolutionRevision: 1;
 }
 
 export const CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES = [

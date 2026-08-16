@@ -21,6 +21,8 @@ import type {
   CaseProofSyntheticTrialFollowUpRetest,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialMissingInformationResolution,
+  CaseProofSyntheticTrialProductionHoldChoice,
+  CaseProofSyntheticTrialProductionHoldChoiceValue,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
   CaseProofSyntheticTrialObservation,
@@ -169,6 +171,16 @@ export interface ApiClient {
   saveCaseProofSyntheticTrialMissingInformationResolution?(
     expectedProgress: CaseProofSyntheticTrialReviewProgress
   ): Promise<CaseProofSyntheticTrialMissingInformationResolution>;
+  getCaseProofSyntheticTrialProductionHoldChoice?(): Promise<{
+    available: boolean;
+    workspaceId: string | null;
+    productionHoldChoice: CaseProofSyntheticTrialProductionHoldChoice | null;
+  }>;
+  saveCaseProofSyntheticTrialProductionHoldChoice?(
+    choice: CaseProofSyntheticTrialProductionHoldChoiceValue,
+    expectedProgress: CaseProofSyntheticTrialReviewProgress,
+    expectedChoiceRevision: number
+  ): Promise<CaseProofSyntheticTrialProductionHoldChoice>;
   getCaseProofSyntheticTrialHandoffRehearsals?(): Promise<{
     available: boolean;
     workspaceId: string | null;
@@ -366,6 +378,8 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
     typeof (gates as Record<string, unknown>).syntheticTrialReviewProgressEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>)
       .syntheticTrialMissingInformationResolutionEnabled !== "boolean" ||
+    typeof (gates as Record<string, unknown>).syntheticTrialProductionHoldChoiceEnabled !==
+      "boolean" ||
     typeof (gates as Record<string, unknown>).syntheticTrialHandoffRehearsalEnabled !== "boolean" ||
     typeof (gates as Record<string, unknown>).packetReadinessEnabled !== "boolean" ||
     (gates as Record<string, unknown>).productionEnabled !== false ||
@@ -400,6 +414,8 @@ function parseCaseProofRuntimePosture(value: unknown): CaseProofRuntimePosture {
       syntheticTrialReviewProgressEnabled: typedGates.syntheticTrialReviewProgressEnabled,
       syntheticTrialMissingInformationResolutionEnabled:
         typedGates.syntheticTrialMissingInformationResolutionEnabled,
+      syntheticTrialProductionHoldChoiceEnabled:
+        typedGates.syntheticTrialProductionHoldChoiceEnabled,
       syntheticTrialHandoffRehearsalEnabled: typedGates.syntheticTrialHandoffRehearsalEnabled,
       packetReadinessEnabled: typedGates.packetReadinessEnabled,
       productionEnabled: false
@@ -1231,6 +1247,47 @@ function parseCaseProofSyntheticTrialMissingInformationResolution(
     resolutionState: "recorded",
     revision: 1,
     sourceReviewRevision: source.sourceReviewRevision
+  };
+}
+
+function parseCaseProofSyntheticTrialProductionHoldChoice(
+  value: unknown
+): CaseProofSyntheticTrialProductionHoldChoice {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Malformed synthetic trial production-hold choice response");
+  }
+  const source = value as Record<string, unknown>;
+  if (
+    Object.keys(source).length !== 7 ||
+    typeof source.workspaceId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+      source.workspaceId
+    ) ||
+    typeof source.summaryId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+      source.summaryId
+    ) ||
+    source.displayOrder !== 1 ||
+    (source.choice !== "hold_for_missing_information" &&
+      source.choice !== "continue_human_review") ||
+    typeof source.revision !== "number" ||
+    !Number.isSafeInteger(source.revision) ||
+    source.revision < 1 ||
+    typeof source.sourceReviewRevision !== "number" ||
+    !Number.isSafeInteger(source.sourceReviewRevision) ||
+    source.sourceReviewRevision < 1 ||
+    source.sourceResolutionRevision !== 1
+  ) {
+    throw new Error("Malformed synthetic trial production-hold choice response");
+  }
+  return {
+    workspaceId: source.workspaceId,
+    summaryId: source.summaryId,
+    displayOrder: 1,
+    choice: source.choice,
+    revision: source.revision,
+    sourceReviewRevision: source.sourceReviewRevision,
+    sourceResolutionRevision: 1
   };
 }
 
@@ -2379,6 +2436,88 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         saved.sourceReviewRevision !== expected.revision
       ) {
         throw new Error("Malformed synthetic trial missing-information resolution response");
+      }
+      return saved;
+    },
+    getCaseProofSyntheticTrialProductionHoldChoice: async () => {
+      try {
+        const response = await request<unknown>(
+          "/v1/caseproof/synthetic-trial-workspace/production-hold-choice"
+        );
+        if (typeof response !== "object" || response === null || Array.isArray(response)) {
+          throw new Error("Malformed synthetic trial production-hold choice response");
+        }
+        const source = response as Record<string, unknown>;
+        if (
+          Object.keys(source).length !== 2 ||
+          typeof source.workspaceId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+            source.workspaceId
+          ) ||
+          !Object.prototype.hasOwnProperty.call(source, "productionHoldChoice")
+        ) {
+          throw new Error("Malformed synthetic trial production-hold choice response");
+        }
+        const productionHoldChoice =
+          source.productionHoldChoice === null
+            ? null
+            : parseCaseProofSyntheticTrialProductionHoldChoice(source.productionHoldChoice);
+        if (productionHoldChoice !== null && productionHoldChoice.workspaceId !== source.workspaceId) {
+          throw new Error("Malformed synthetic trial production-hold choice response");
+        }
+        return { available: true, workspaceId: source.workspaceId, productionHoldChoice };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false, workspaceId: null, productionHoldChoice: null };
+        }
+        throw error;
+      }
+    },
+    saveCaseProofSyntheticTrialProductionHoldChoice: async (
+      choice,
+      expectedProgress,
+      expectedChoiceRevision
+    ) => {
+      const expected = parseCaseProofSyntheticTrialReviewProgress(expectedProgress);
+      if (
+        expected.displayOrder !== 1 ||
+        expected.revision < 1 ||
+        !Number.isSafeInteger(expectedChoiceRevision) ||
+        expectedChoiceRevision < 0 ||
+        !CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.slice(0, 3).every(
+          (checkpointId, index) => expected.completedCheckpointIds[index] === checkpointId
+        )
+      ) {
+        throw new Error("Invalid synthetic trial production-hold choice request");
+      }
+      const response = await request<unknown>(
+        `/v1/caseproof/synthetic-trial-workspace/production-hold-choice/${encodeURIComponent(expected.summaryId)}`,
+        {
+          method: "PUT",
+          headers: {
+            "If-Match": `"${expected.workspaceId}:${expected.summaryId}:${expectedChoiceRevision}"`
+          },
+          body: JSON.stringify({ choice })
+        }
+      );
+      if (
+        typeof response !== "object" ||
+        response === null ||
+        Array.isArray(response) ||
+        Object.keys(response).length !== 1 ||
+        !Object.prototype.hasOwnProperty.call(response, "productionHoldChoice")
+      ) {
+        throw new Error("Malformed synthetic trial production-hold choice response");
+      }
+      const saved = parseCaseProofSyntheticTrialProductionHoldChoice(
+        (response as Record<string, unknown>).productionHoldChoice
+      );
+      if (
+        saved.workspaceId !== expected.workspaceId ||
+        saved.summaryId !== expected.summaryId ||
+        saved.choice !== choice
+      ) {
+        throw new Error("Malformed synthetic trial production-hold choice response");
       }
       return saved;
     },

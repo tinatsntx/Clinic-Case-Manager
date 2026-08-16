@@ -54,6 +54,7 @@ const localCaseProofRuntimePosture: CaseProofRuntimePosture = {
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
     syntheticTrialMissingInformationResolutionEnabled: true,
+    syntheticTrialProductionHoldChoiceEnabled: false,
     syntheticTrialHandoffRehearsalEnabled: true,
     packetReadinessEnabled: false,
     productionEnabled: false

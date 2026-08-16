@@ -18,7 +18,7 @@ const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-stagi
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([
-  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33
+  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34
 ]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
@@ -47,6 +47,7 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["synthetic", "trial", "follow", "up", "retests"]),
   Object.freeze(["synthetic", "trial", "invitations"]),
   Object.freeze(["synthetic", "trial", "missing", "information", "resolutions"]),
+  Object.freeze(["synthetic", "trial", "production", "hold", "choices"]),
   Object.freeze(["synthetic", "trial", "handoff", "rehearsals"]),
   Object.freeze(["synthetic", "trial", "handoff", "rehearsal", "events"]),
   Object.freeze(["synthetic", "trial", "onboarding", "progress"]),

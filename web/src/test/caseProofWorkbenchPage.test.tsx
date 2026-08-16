@@ -56,6 +56,8 @@ type TrialWorkspaceClient = Pick<
       | "saveCaseProofSyntheticTrialReviewProgress"
       | "getCaseProofSyntheticTrialMissingInformationResolution"
       | "saveCaseProofSyntheticTrialMissingInformationResolution"
+      | "getCaseProofSyntheticTrialProductionHoldChoice"
+      | "saveCaseProofSyntheticTrialProductionHoldChoice"
       | "getCaseProofSyntheticTrialHandoffRehearsals"
       | "saveCaseProofSyntheticTrialHandoffRehearsal"
       | "revokeCaseProofSyntheticTrialInvitation"
@@ -178,6 +180,7 @@ const handoffEnabledRuntimePosture: CaseProofRuntimePosture = {
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
     syntheticTrialMissingInformationResolutionEnabled: true,
+    syntheticTrialProductionHoldChoiceEnabled: false,
     syntheticTrialHandoffRehearsalEnabled: true,
     packetReadinessEnabled: false,
     productionEnabled: false
@@ -4516,6 +4519,211 @@ describe("CaseProof synthetic trial workbench page", () => {
       within(guidedReview).getByRole("checkbox", { name: "Record route draft as reviewed" })
     ).toBeEnabled();
     expect(JSON.stringify(saveResolution.mock.calls)).not.toMatch(/claimCode|patient|note/iu);
+  });
+
+  it("records a synthetic continue choice before later Review can advance", async () => {
+    const participantWorkspace = {
+      ...activeWorkspace,
+      membershipRole: "operator" as const
+    };
+    const participantProgress = reviewProgressRecords({
+      1: ["intake", "evidence", "missing"]
+    }).map((entry) =>
+      entry.displayOrder === 1 ? { ...entry, revision: 3 } : entry
+    );
+    const getResolution = vi.fn().mockResolvedValue({
+      available: true,
+      workspaceId: activeWorkspace.workspaceId,
+      resolution: {
+        workspaceId: activeWorkspace.workspaceId,
+        summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+        displayOrder: 1,
+        resolutionState: "recorded",
+        revision: 1,
+        sourceReviewRevision: 3
+      }
+    });
+    const getHold = vi.fn().mockResolvedValue({
+      available: true,
+      workspaceId: activeWorkspace.workspaceId,
+      productionHoldChoice: null
+    });
+    const saveHold = vi.fn().mockResolvedValue({
+      workspaceId: activeWorkspace.workspaceId,
+      summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+      displayOrder: 1,
+      choice: "continue_human_review",
+      revision: 1,
+      sourceReviewRevision: 3,
+      sourceResolutionRevision: 1
+    });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress:
+        mockActiveWorkspaceReviewProgressRead(participantProgress),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn(),
+      getCaseProofSyntheticTrialMissingInformationResolution: getResolution,
+      getCaseProofSyntheticTrialProductionHoldChoice: getHold,
+      saveCaseProofSyntheticTrialProductionHoldChoice: saveHold,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      trialWorkspaceActorKey: "synthetic-participant",
+      runtimePosture: {
+        ...handoffEnabledRuntimePosture,
+        gates: {
+          ...handoffEnabledRuntimePosture.gates,
+          syntheticTrialProductionHoldChoiceEnabled: true
+        }
+      }
+    });
+
+    const workbench = screen.getByRole("region", {
+      name: "CaseProof synthetic trial workbench"
+    });
+    await within(workbench).findByText("Current workspace");
+    await waitFor(() => expect(getHold).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Continue saved review" }));
+
+    const guidedReview = within(workbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    expect(
+      within(guidedReview).getByRole("checkbox", { name: "Record route draft as reviewed" })
+    ).toBeDisabled();
+    const hold = within(guidedReview).getByRole("region", {
+      name: "Synthetic production-hold choice"
+    });
+    fireEvent.click(within(hold).getByRole("button", { name: "Continue human review" }));
+
+    await waitFor(() => expect(saveHold).toHaveBeenCalledTimes(1));
+    expect(saveHold).toHaveBeenCalledWith(
+      "continue_human_review",
+      expect.objectContaining({
+        workspaceId: activeWorkspace.workspaceId,
+        summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+        revision: 3
+      }),
+      0
+    );
+    expect(
+      await within(hold).findByText(
+        "Synthetic continue recorded. You may record route and human-ownership review for this packet."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(guidedReview).getByRole("checkbox", { name: "Record route draft as reviewed" })
+    ).toBeEnabled();
+  });
+
+  it("keeps later Review closed after a synthetic hold for missing information", async () => {
+    const participantWorkspace = {
+      ...activeWorkspace,
+      membershipRole: "operator" as const
+    };
+    const participantProgress = reviewProgressRecords({
+      1: ["intake", "evidence", "missing"]
+    }).map((entry) =>
+      entry.displayOrder === 1 ? { ...entry, revision: 3 } : entry
+    );
+    const getResolution = vi.fn().mockResolvedValue({
+      available: true,
+      workspaceId: activeWorkspace.workspaceId,
+      resolution: {
+        workspaceId: activeWorkspace.workspaceId,
+        summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+        displayOrder: 1,
+        resolutionState: "recorded",
+        revision: 1,
+        sourceReviewRevision: 3
+      }
+    });
+    const getHold = vi.fn().mockResolvedValue({
+      available: true,
+      workspaceId: activeWorkspace.workspaceId,
+      productionHoldChoice: null
+    });
+    const saveHold = vi.fn().mockResolvedValue({
+      workspaceId: activeWorkspace.workspaceId,
+      summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+      displayOrder: 1,
+      choice: "hold_for_missing_information",
+      revision: 1,
+      sourceReviewRevision: 3,
+      sourceResolutionRevision: 1
+    });
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress:
+        mockActiveWorkspaceReviewProgressRead(participantProgress),
+      saveCaseProofSyntheticTrialReviewProgress: vi.fn(),
+      getCaseProofSyntheticTrialMissingInformationResolution: getResolution,
+      getCaseProofSyntheticTrialProductionHoldChoice: getHold,
+      saveCaseProofSyntheticTrialProductionHoldChoice: saveHold,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      referenceView: false,
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      trialWorkspaceActorKey: "synthetic-participant",
+      runtimePosture: {
+        ...handoffEnabledRuntimePosture,
+        gates: {
+          ...handoffEnabledRuntimePosture.gates,
+          syntheticTrialProductionHoldChoiceEnabled: true
+        }
+      }
+    });
+
+    const workbench = screen.getByRole("region", {
+      name: "CaseProof synthetic trial workbench"
+    });
+    await within(workbench).findByText("Current workspace");
+    await waitFor(() => expect(getHold).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Continue saved review" }));
+
+    const guidedReview = within(workbench).getByRole("region", {
+      name: "Guided synthetic packet review"
+    });
+    const hold = within(guidedReview).getByRole("region", {
+      name: "Synthetic production-hold choice"
+    });
+    fireEvent.click(within(hold).getByRole("button", { name: "Hold for missing information" }));
+
+    await waitFor(() => expect(saveHold).toHaveBeenCalledTimes(1));
+    expect(saveHold).toHaveBeenCalledWith(
+      "hold_for_missing_information",
+      expect.objectContaining({
+        workspaceId: activeWorkspace.workspaceId,
+        summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+        revision: 3
+      }),
+      0
+    );
+    expect(
+      await within(hold).findByText(
+        "Synthetic hold recorded. Route and human-ownership review stay closed until you choose Continue human review."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(guidedReview).getByRole("checkbox", { name: "Record route draft as reviewed" })
+    ).toBeDisabled();
   });
 
   it("keeps missing-information resolution controls out of the owner experience", async () => {

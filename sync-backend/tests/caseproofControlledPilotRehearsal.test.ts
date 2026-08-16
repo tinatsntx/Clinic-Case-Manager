@@ -38,6 +38,7 @@ const caseProofTables = [
   "caseproof_synthetic_trial_missing_information_resolutions",
   "caseproof_synthetic_trial_observations",
   "caseproof_synthetic_trial_onboarding_progress",
+  "caseproof_synthetic_trial_production_hold_choices",
   "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_review_progress"
 ];
@@ -283,6 +284,7 @@ function healthyBaseFetch(input: URL | RequestInfo, init: RequestInit = {}) {
             syntheticCaseSummariesEnabled: true,
             syntheticTrialReviewProgressEnabled: true,
             syntheticTrialMissingInformationResolutionEnabled: true,
+            syntheticTrialProductionHoldChoiceEnabled: true,
             syntheticTrialHandoffRehearsalEnabled: true,
             productionEnabled: false
           },
@@ -328,7 +330,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     });
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 16)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 17)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -344,7 +346,8 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "030_caseproof_synthetic_trial_observations.sql",
       "031_caseproof_synthetic_trial_follow_up_retests.sql",
       "032_caseproof_synthetic_trial_observation_context.sql",
-      "033_caseproof_synthetic_trial_missing_information_resolutions.sql"
+      "033_caseproof_synthetic_trial_missing_information_resolutions.sql",
+      "034_caseproof_synthetic_trial_production_hold_choices.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",

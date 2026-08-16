@@ -112,6 +112,7 @@ describe("CaseProof hosted synthetic browser plan", () => {
         "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
         "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
         "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId": 1,
+        "PUT /v1/caseproof/synthetic-trial-workspace/production-hold-choice/:summaryId": 1,
         "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
         "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1,
         "PUT /v1/caseproof/synthetic-trial-workspace/evaluation-receipt": 1
@@ -122,6 +123,7 @@ describe("CaseProof hosted synthetic browser plan", () => {
         ...Array(4).fill("PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress"),
         ...Array(3).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
         "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId",
+        "PUT /v1/caseproof/synthetic-trial-workspace/production-hold-choice/:summaryId",
         ...Array(12).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
         ...Array(6).fill("PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"),
         "PUT /v1/caseproof/synthetic-trial-workspace/report-back",

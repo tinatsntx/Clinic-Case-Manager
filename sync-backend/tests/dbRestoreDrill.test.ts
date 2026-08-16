@@ -50,6 +50,10 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredCaseProofMissingInformationResolutionCount: "0",
     sourceCaseProofMissingInformationResolutionAssociationFingerprint: associationFingerprint,
     restoredCaseProofMissingInformationResolutionAssociationFingerprint: associationFingerprint,
+    sourceCaseProofProductionHoldChoiceCount: "0",
+    restoredCaseProofProductionHoldChoiceCount: "0",
+    sourceCaseProofProductionHoldChoiceAssociationFingerprint: associationFingerprint,
+    restoredCaseProofProductionHoldChoiceAssociationFingerprint: associationFingerprint,
     sourceCaseProofSyntheticTrialHandoffRehearsalCount: "0",
     restoredCaseProofSyntheticTrialHandoffRehearsalCount: "0",
     sourceCaseProofHandoffRehearsalAssociationFingerprint: associationFingerprint,
@@ -381,6 +385,10 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceCaseProofMissingInformationResolutionAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofMissingInformationResolutionCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofMissingInformationResolutionAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofProductionHoldChoiceCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofProductionHoldChoiceAssociationFingerprint" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofProductionHoldChoiceCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofProductionHoldChoiceAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "sourceCaseProofSyntheticTrialHandoffRehearsalCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofHandoffRehearsalAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialHandoffRehearsalCount" }),
@@ -436,6 +444,8 @@ describe("web sync database restore drill", () => {
       restoredCaseProofSyntheticTrialReviewProgressCount: "5",
       sourceCaseProofMissingInformationResolutionCount: "1",
       restoredCaseProofMissingInformationResolutionCount: "1",
+      sourceCaseProofProductionHoldChoiceCount: "1",
+      restoredCaseProofProductionHoldChoiceCount: "1",
       sourceCaseProofSyntheticTrialHandoffRehearsalCount: "6",
       restoredCaseProofSyntheticTrialHandoffRehearsalCount: "6",
       sourceCaseProofSyntheticTrialHandoffRehearsalEventCount: "12",
@@ -471,6 +481,9 @@ describe("web sync database restore drill", () => {
       "CaseProof missing-information resolution count 1"
     );
     expect(formatRestoreVerificationResult(result)).toContain(
+      "CaseProof production-hold choice count 1"
+    );
+    expect(formatRestoreVerificationResult(result)).toContain(
       "CaseProof synthetic trial handoff rehearsal count 6"
     );
     expect(formatRestoreVerificationResult(result)).toContain(
@@ -500,7 +513,7 @@ describe("web sync database restore drill", () => {
       "metadata-only audit action summary create:1,update:2"
     );
     expect(formatRestoreVerificationResult(result)).toContain(
-      "privacy-safe membership/onboarding/review-progress/missing-information-resolution/handoff-rehearsal/handoff-event/case-summary/report-back/evaluation-receipt/observation/follow-up-retest/invitation/audit association fingerprints"
+      "privacy-safe membership/onboarding/review-progress/missing-information-resolution/production-hold-choice/handoff-rehearsal/handoff-event/case-summary/report-back/evaluation-receipt/observation/follow-up-retest/invitation/audit association fingerprints"
     );
   });
 

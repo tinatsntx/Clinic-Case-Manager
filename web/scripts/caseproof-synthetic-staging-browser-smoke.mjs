@@ -112,6 +112,7 @@ export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
     "PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress": 4,
     "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId": 15,
     "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId": 1,
+    "PUT /v1/caseproof/synthetic-trial-workspace/production-hold-choice/:summaryId": 1,
     "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId": 6,
     "PUT /v1/caseproof/synthetic-trial-workspace/report-back": 1,
     [SYNTHETIC_TRIAL_EVALUATION_RECEIPT_MUTATION]: 1
@@ -122,6 +123,7 @@ export const UNFAMILIAR_EVALUATOR_EVIDENCE_CONTRACT = Object.freeze({
     ...Array(4).fill("PUT /v1/caseproof/synthetic-trial-workspace/onboarding-progress"),
     ...Array(3).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
     "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId",
+    "PUT /v1/caseproof/synthetic-trial-workspace/production-hold-choice/:summaryId",
     ...Array(12).fill("PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"),
     ...Array(6).fill("PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"),
     "PUT /v1/caseproof/synthetic-trial-workspace/report-back",
@@ -241,6 +243,8 @@ const ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/review-progress\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/missing-information-resolution\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const ALLOWED_PRODUCTION_HOLD_CHOICE_MUTATION_PATTERN =
+  /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/production-hold-choice\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN =
   /^PUT \/v1\/caseproof\/synthetic-trial-workspace\/handoff-rehearsals\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 let activeWebOrigin = SYNTHETIC_STAGING_WEB_URL;
@@ -281,6 +285,7 @@ function isAllowedBrowserMutation(request) {
     ALLOWED_BROWSER_MUTATIONS.has(signature) ||
     ALLOWED_REVIEW_PROGRESS_MUTATION_PATTERN.test(signature) ||
     ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN.test(signature) ||
+    ALLOWED_PRODUCTION_HOLD_CHOICE_MUTATION_PATTERN.test(signature) ||
     ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
   );
 }
@@ -786,11 +791,31 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
         await waitForEnabled(recordResolution);
         await recordResolution.click();
         await waitForVisible(
-          resolution.getByText("Synthetic resolution recorded. Continue packet review.", {
-            exact: true
-          })
+          resolution.getByText(
+            /Synthetic resolution recorded\. (?:Continue packet review\.|Choose a synthetic production-hold action before route review\.)/u
+          )
         );
         await assertNoHorizontalOverflow(page, resolution);
+        const productionHold = guidedReview.getByRole("region", {
+          name: "Synthetic production-hold choice",
+          exact: true
+        });
+        if ((await productionHold.count()) === 1) {
+          stage.value = `${packetLabel} synthetic production-hold continue`;
+          const continueHumanReview = productionHold.getByRole("button", {
+            name: "Continue human review",
+            exact: true
+          });
+          await waitForEnabled(continueHumanReview);
+          await continueHumanReview.click();
+          await waitForVisible(
+            productionHold.getByText(
+              "Synthetic continue recorded. You may record route and human-ownership review for this packet.",
+              { exact: true }
+            )
+          );
+          await assertNoHorizontalOverflow(page, productionHold);
+        }
       }
     }
     if (step < REVIEW_CHECKPOINT_LABELS.length) {
@@ -3652,6 +3677,9 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     const packetResolutionMutations = packetMutations.filter((signature) =>
       ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN.test(signature)
     );
+    const packetProductionHoldMutations = packetMutations.filter((signature) =>
+      ALLOWED_PRODUCTION_HOLD_CHOICE_MUTATION_PATTERN.test(signature)
+    );
     assert.equal(
       packetReviewMutations.length,
       REVIEW_CHECKPOINT_LABELS.length,
@@ -3671,6 +3699,11 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
       packetResolutionMutations.length,
       packetLabel === "SYN-TRIAL-001" ? 1 : 0,
       `${packetLabel} issued an unexpected missing-information resolution mutation count.`
+    );
+    assert.equal(
+      packetProductionHoldMutations.length,
+      packetLabel === "SYN-TRIAL-001" ? 1 : 0,
+      `${packetLabel} issued an unexpected production-hold choice mutation count.`
     );
     participantReviewMutationPathByPacket[packetLabel] = packetReviewMutations[0];
     await waitForVisible(reviewQueue.getByText(`${(index + 1) * 5} of 15 recorded`, { exact: true }));
@@ -3845,6 +3878,8 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
       ? "PUT /v1/caseproof/synthetic-trial-workspace/review-progress/:summaryId"
       : ALLOWED_MISSING_INFORMATION_RESOLUTION_MUTATION_PATTERN.test(signature)
         ? "PUT /v1/caseproof/synthetic-trial-workspace/missing-information-resolution/:summaryId"
+      : ALLOWED_PRODUCTION_HOLD_CHOICE_MUTATION_PATTERN.test(signature)
+        ? "PUT /v1/caseproof/synthetic-trial-workspace/production-hold-choice/:summaryId"
       : ALLOWED_HANDOFF_REHEARSAL_MUTATION_PATTERN.test(signature)
         ? "PUT /v1/caseproof/synthetic-trial-workspace/handoff-rehearsals/:summaryId"
         : signature

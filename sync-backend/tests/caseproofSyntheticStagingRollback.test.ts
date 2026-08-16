@@ -21,7 +21,7 @@ function safeEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 const sourceSnapshot = {
-  contractVersion: 8,
+  contractVersion: 9,
   cdlCases: 3,
   auditEvents: 7,
   caseProofAccounts: 2,
@@ -34,6 +34,7 @@ const sourceSnapshot = {
   caseProofOnboardingRows: 0,
   caseProofReviewProgressRows: 0,
   caseProofMissingInformationResolutionRows: 0,
+  caseProofProductionHoldChoiceRows: 0,
   caseProofHandoffRehearsalRows: 0,
   caseProofHandoffRehearsalEventRows: 72,
   caseProofValidHandoffRehearsalEventRows: 72,
@@ -55,6 +56,7 @@ const sourceSnapshot = {
   onboardingFingerprint: "44444444444444444444444444444444",
   reviewProgressFingerprint: "77777777777777777777777777777777",
   missingInformationResolutionFingerprint: "12121212121212121212121212121212",
+  productionHoldChoiceFingerprint: "13131313131313131313131313131313",
   handoffRehearsalFingerprint: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   handoffRehearsalEventFingerprint: "cccccccccccccccccccccccccccccccc",
   reportBackFingerprint: "88888888888888888888888888888888",
@@ -76,6 +78,7 @@ const requiredArchiveTables = [
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_review_progress",
   "caseproof_synthetic_trial_missing_information_resolutions",
+  "caseproof_synthetic_trial_production_hold_choices",
   "caseproof_synthetic_trial_handoff_rehearsals",
   "caseproof_synthetic_trial_handoff_rehearsal_events",
   "caseproof_synthetic_trial_report_back",
@@ -307,13 +310,20 @@ describe("CaseProof synthetic staging rollback", () => {
     ]));
     expect(kinds.indexOf("backup-promote")).toBeLessThan(kinds.indexOf("terminate"));
     expect(kinds.indexOf("restart")).toBeLessThan(kinds.indexOf("backup-cleanup"));
-    expect(snapshotSql).toContain("'contractVersion', 8");
+    expect(snapshotSql).toContain("'contractVersion', 9");
     expect(snapshotSql).toContain(
       "'caseProofMissingInformationResolutionRows', (SELECT count(*) FROM caseproof_synthetic_trial_missing_information_resolutions)"
     );
     expect(snapshotSql).toContain("'missingInformationResolutionFingerprint'");
     expect(snapshotSql).toContain(
       "FROM caseproof_synthetic_trial_missing_information_resolutions"
+    );
+    expect(snapshotSql).toContain(
+      "'caseProofProductionHoldChoiceRows', (SELECT count(*) FROM caseproof_synthetic_trial_production_hold_choices)"
+    );
+    expect(snapshotSql).toContain("'productionHoldChoiceFingerprint'");
+    expect(snapshotSql).toContain(
+      "FROM caseproof_synthetic_trial_production_hold_choices"
     );
     expect(snapshotSql).toContain(
       "'caseProofEvaluationReceiptRows', (SELECT count(*) FROM caseproof_synthetic_trial_evaluation_receipts)"

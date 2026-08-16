@@ -233,6 +233,46 @@ export type CaseProofSyntheticTrialMissingInformationResolutionSaveResult =
   | { status: "ambiguous" }
   | { status: "unavailable" };
 
+export const CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES = [
+  "hold_for_missing_information",
+  "continue_human_review"
+] as const;
+
+export type CaseProofSyntheticTrialProductionHoldChoiceValue =
+  (typeof CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES)[number];
+
+export interface CaseProofSyntheticTrialProductionHoldChoice {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  choice: CaseProofSyntheticTrialProductionHoldChoiceValue;
+  revision: number;
+  sourceReviewRevision: number;
+  sourceResolutionRevision: 1;
+}
+
+export type CaseProofSyntheticTrialProductionHoldChoiceLookupResult =
+  | {
+      status: "ready";
+      workspaceId: string;
+      productionHoldChoice: CaseProofSyntheticTrialProductionHoldChoice | null;
+    }
+  | { status: "not_found" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
+export type CaseProofSyntheticTrialProductionHoldChoiceSaveResult =
+  | {
+      status: "saved" | "existing";
+      productionHoldChoice: CaseProofSyntheticTrialProductionHoldChoice;
+    }
+  | { status: "not_found" }
+  | { status: "prerequisite_required" }
+  | { status: "invalid_transition" }
+  | { status: "stale" }
+  | { status: "ambiguous" }
+  | { status: "unavailable" };
+
 export const CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_STATES = [
   "not_started",
   "rehearsal_prepared",
@@ -547,6 +587,16 @@ export interface CaseProofSyntheticTrialWorkspaceStore {
     expectedWorkspaceId: string,
     expectedReviewRevision: number
   ): Promise<CaseProofSyntheticTrialMissingInformationResolutionSaveResult>;
+  getProductionHoldChoiceForParticipantActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialProductionHoldChoiceLookupResult>;
+  saveProductionHoldChoiceForParticipantActor?(
+    actorId: string,
+    summaryId: string,
+    choice: CaseProofSyntheticTrialProductionHoldChoiceValue,
+    expectedWorkspaceId: string,
+    expectedChoiceRevision: number
+  ): Promise<CaseProofSyntheticTrialProductionHoldChoiceSaveResult>;
   listHandoffRehearsalsForActor(
     actorId: string
   ): Promise<CaseProofSyntheticTrialHandoffRehearsalLookupResult>;

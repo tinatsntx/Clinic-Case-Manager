@@ -214,6 +214,7 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   caseSummariesEnabled: boolean,
   reviewProgressEnabled: boolean,
   missingInformationResolutionEnabled: boolean,
+  productionHoldChoiceEnabled: boolean,
   syntheticLabRouteEnabled: boolean,
   handoffRehearsalEnabled: boolean
 ): ClosableCaseProofSyntheticTrialWorkspaceStore {
@@ -227,6 +228,7 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
       caseSummariesEnabled,
       reviewProgressEnabled,
       missingInformationResolutionEnabled,
+      productionHoldChoiceEnabled,
       syntheticLabRouteEnabled,
       handoffRehearsalEnabled,
       evaluationReceiptEnabled:
@@ -287,6 +289,7 @@ export function buildApp({
           config.caseProofSyntheticCaseSummariesEnabled,
           config.caseProofSyntheticTrialReviewProgressEnabled,
           config.caseProofSyntheticTrialMissingInformationResolutionEnabled,
+          config.caseProofSyntheticTrialProductionHoldChoiceEnabled,
           (config.caseProofSyntheticStagingEnabled ||
             config.caseProofSyntheticTrialHandoffRehearsalEnabled) &&
             config.caseProofLabDirectoryEnabled,

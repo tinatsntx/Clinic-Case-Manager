@@ -148,6 +148,8 @@ import type {
   CaseProofSyntheticTrialFacilitatedSessionContext,
   CaseProofSyntheticTrialLabRoute,
   CaseProofSyntheticTrialMissingInformationResolution,
+  CaseProofSyntheticTrialProductionHoldChoice,
+  CaseProofSyntheticTrialProductionHoldChoiceValue,
   CaseProofSyntheticTrialWorkspace,
   CaseProofSyntheticTrialOnboardingProgress,
   CaseProofSyntheticTrialOnboardingStepId,
@@ -363,6 +365,19 @@ type CaseProofTrialMissingInformationResolutionRuntimeState =
       actorKey: string | null;
       workspaceId: string;
       resolution: CaseProofSyntheticTrialMissingInformationResolution | null;
+    };
+
+type CaseProofTrialProductionHoldChoiceRuntimeState =
+  | {
+      status: "disabled" | "unavailable" | "loading" | "no_workspace" | "not_participant" | "error";
+      workspaceId: null;
+      productionHoldChoice: null;
+    }
+  | {
+      status: "ready";
+      actorKey: string | null;
+      workspaceId: string;
+      productionHoldChoice: CaseProofSyntheticTrialProductionHoldChoice | null;
     };
 
 type CaseProofTrialHandoffRehearsalRuntimeState =
@@ -1032,6 +1047,15 @@ export function CaseProofPage({
     useState(false);
   const [trialMissingInformationResolutionFeedback, setTrialMissingInformationResolutionFeedback] =
     useState<string | null>(null);
+  const [trialProductionHoldChoiceRuntime, setTrialProductionHoldChoiceRuntime] =
+    useState<CaseProofTrialProductionHoldChoiceRuntimeState>({
+      status: "disabled",
+      workspaceId: null,
+      productionHoldChoice: null
+    });
+  const [trialProductionHoldChoiceBusy, setTrialProductionHoldChoiceBusy] = useState(false);
+  const [trialProductionHoldChoiceFeedback, setTrialProductionHoldChoiceFeedback] =
+    useState<string | null>(null);
   const [trialHandoffRehearsalRuntime, setTrialHandoffRehearsalRuntime] =
     useState<CaseProofTrialHandoffRehearsalRuntimeState>({
       status: "disabled",
@@ -1081,6 +1105,9 @@ export function CaseProofPage({
     runtimePosture.gates.syntheticTrialReviewProgressEnabled === true &&
     runtimePosture.gates.syntheticTrialMissingInformationResolutionEnabled === true &&
     runtimePosture.gates.productionEnabled === false;
+  const syntheticTrialProductionHoldChoiceGateEnabled =
+    syntheticTrialMissingInformationResolutionGateEnabled &&
+    runtimePosture?.gates.syntheticTrialProductionHoldChoiceEnabled === true;
   const trialWorkspaceRuntimeMatchesCurrentScope =
     trialWorkspaceRuntimeScope.client === trialWorkspaceClient &&
     trialWorkspaceRuntimeScope.actorKey === trialWorkspaceActorKey;
@@ -1292,6 +1319,13 @@ export function CaseProofPage({
       trialMissingInformationResolutionRuntime.workspaceId !== activeTrialWorkspaceId)
       ? { status: "loading", workspaceId: null, resolution: null }
       : trialMissingInformationResolutionRuntime;
+  const actorScopedTrialProductionHoldChoiceRuntime: CaseProofTrialProductionHoldChoiceRuntimeState =
+    trialProductionHoldChoiceRuntime.status === "ready" &&
+    (trialProductionHoldChoiceRuntime.actorKey !== trialWorkspaceActorKey ||
+      activeTrialWorkspaceId === null ||
+      trialProductionHoldChoiceRuntime.workspaceId !== activeTrialWorkspaceId)
+      ? { status: "loading", workspaceId: null, productionHoldChoice: null }
+      : trialProductionHoldChoiceRuntime;
   const actorScopedTrialHandoffRehearsalRuntime: CaseProofTrialHandoffRehearsalRuntimeState =
     trialHandoffRehearsalRuntime.status === "ready" &&
     (trialHandoffRehearsalRuntime.actorKey !== trialWorkspaceActorKey ||
@@ -1524,6 +1558,11 @@ export function CaseProofPage({
     activeTrialWorkspaceMembershipRole === "operator" &&
     actorScopedTrialMissingInformationResolutionRuntime.status === "ready"
       ? actorScopedTrialMissingInformationResolutionRuntime.resolution
+      : null;
+  const participantProductionHoldChoice =
+    activeTrialWorkspaceMembershipRole === "operator" &&
+    actorScopedTrialProductionHoldChoiceRuntime.status === "ready"
+      ? actorScopedTrialProductionHoldChoiceRuntime.productionHoldChoice
       : null;
   const selectedTrialHandoffRehearsal = syntheticTrialHandoffRehearsalQueue
     ? syntheticTrialHandoffRehearsalQueue.rehearsals.find(
@@ -2133,13 +2172,22 @@ export function CaseProofPage({
     participantMissingInformationResolution.workspaceId ===
       selectedActorScopedReviewProgress.workspaceId &&
     participantMissingInformationResolution.summaryId === selectedActorScopedReviewProgress.summaryId;
+  const selectedProductionHoldChoiceRecorded =
+    participantProductionHoldChoice !== null &&
+    selectedActorScopedReviewProgress !== null &&
+    participantProductionHoldChoice.workspaceId === selectedActorScopedReviewProgress.workspaceId &&
+    participantProductionHoldChoice.summaryId === selectedActorScopedReviewProgress.summaryId;
+  const selectedProductionHoldContinueRecorded =
+    selectedProductionHoldChoiceRecorded &&
+    participantProductionHoldChoice?.choice === "continue_human_review";
   const selectedReviewCheckpointRequiresMissingInformationResolution =
     syntheticTrialMissingInformationResolutionGateEnabled &&
     activeTrialWorkspaceMembershipRole === "operator" &&
     selectedSyntheticPacketDisplayOrder === 1 &&
     (activeReviewCheckpointId === "route" || activeReviewCheckpointId === "review") &&
     (!selectedMissingInformationCheckpointRecorded ||
-      !selectedMissingInformationResolutionRecorded);
+      !selectedMissingInformationResolutionRecorded ||
+      (syntheticTrialProductionHoldChoiceGateEnabled && !selectedProductionHoldContinueRecorded));
   const selectedPacketReviewActionLabel = !canManageTrialWorkspace
     ? "View selected packet review"
     : selectedReviewCheckpointCount === 0
@@ -2166,6 +2214,8 @@ export function CaseProofPage({
     !canManageTrialWorkspace ||
     selectedReviewCheckpointRequiresMissingInformationResolution ||
     trialReviewProgressBusy ||
+    trialMissingInformationResolutionBusy ||
+    trialProductionHoldChoiceBusy ||
     trialHandoffRehearsalBusy ||
     reportBackBusy;
   const selectedPacketReviewFullyRecorded =
@@ -2969,6 +3019,104 @@ export function CaseProofPage({
     activeTrialWorkspace,
     currentTrialWorkspaceRuntime.status,
     syntheticTrialMissingInformationResolutionGateEnabled,
+    trialStateRefreshCount,
+    trialWorkspaceActorKey,
+    trialWorkspaceClient
+  ]);
+  useEffect(() => {
+    const loadProductionHoldChoice =
+      trialWorkspaceClient?.getCaseProofSyntheticTrialProductionHoldChoice;
+    if (!syntheticTrialProductionHoldChoiceGateEnabled) {
+      setTrialProductionHoldChoiceBusy(false);
+      setTrialProductionHoldChoiceFeedback(null);
+      setTrialProductionHoldChoiceRuntime({
+        status: "disabled",
+        workspaceId: null,
+        productionHoldChoice: null
+      });
+      return;
+    }
+    if (!activeTrialWorkspace) {
+      setTrialProductionHoldChoiceBusy(false);
+      setTrialProductionHoldChoiceRuntime({
+        status:
+          currentTrialWorkspaceRuntime.status === "loading"
+            ? "loading"
+            : currentTrialWorkspaceRuntime.status === "error"
+              ? "error"
+              : "no_workspace",
+        workspaceId: null,
+        productionHoldChoice: null
+      });
+      return;
+    }
+    if (activeTrialWorkspace.membershipRole !== "operator") {
+      setTrialProductionHoldChoiceBusy(false);
+      setTrialProductionHoldChoiceFeedback(null);
+      setTrialProductionHoldChoiceRuntime({
+        status: "not_participant",
+        workspaceId: null,
+        productionHoldChoice: null
+      });
+      return;
+    }
+    if (!loadProductionHoldChoice) {
+      setTrialProductionHoldChoiceRuntime({
+        status: "unavailable",
+        workspaceId: null,
+        productionHoldChoice: null
+      });
+      return;
+    }
+
+    const actorKey = trialWorkspaceActorKey;
+    let cancelled = false;
+    setTrialProductionHoldChoiceBusy(false);
+    setTrialProductionHoldChoiceFeedback(null);
+    setTrialProductionHoldChoiceRuntime({
+      status: "loading",
+      workspaceId: null,
+      productionHoldChoice: null
+    });
+    void loadProductionHoldChoice()
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (!result.available || result.workspaceId !== activeTrialWorkspace.workspaceId) {
+          setTrialProductionHoldChoiceRuntime({
+            status: "error",
+            workspaceId: null,
+            productionHoldChoice: null
+          });
+          return;
+        }
+        setTrialProductionHoldChoiceRuntime({
+          status: "ready",
+          actorKey,
+          workspaceId: result.workspaceId,
+          productionHoldChoice: result.productionHoldChoice
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrialProductionHoldChoiceRuntime({
+            status: "error",
+            workspaceId: null,
+            productionHoldChoice: null
+          });
+          setTrialProductionHoldChoiceFeedback(
+            "Synthetic production-hold state could not be verified. Later Review stays closed."
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTrialWorkspace,
+    currentTrialWorkspaceRuntime.status,
+    syntheticTrialProductionHoldChoiceGateEnabled,
     trialStateRefreshCount,
     trialWorkspaceActorKey,
     trialWorkspaceClient
@@ -8264,6 +8412,7 @@ export function CaseProofPage({
       !activeTrialWorkspaceStateVerified ||
       trialReviewProgressBusy ||
       trialMissingInformationResolutionBusy ||
+      trialProductionHoldChoiceBusy ||
       trialHandoffRehearsalBusy ||
       reportBackBusy ||
       currentTrialWorkspaceRuntime.status !== "ready" ||
@@ -8282,6 +8431,20 @@ export function CaseProofPage({
     ) {
       setTrialReviewProgressFeedback(
         "Record the synthetic missing-information resolution before continuing this packet review."
+      );
+      return;
+    }
+    if (
+      syntheticTrialProductionHoldChoiceGateEnabled &&
+      activeTrialWorkspaceMembershipRole === "operator" &&
+      selectedSyntheticPacketDisplayOrder === 1 &&
+      (checkpointId === "route" || checkpointId === "review") &&
+      !selectedProductionHoldContinueRecorded
+    ) {
+      setTrialReviewProgressFeedback(
+        participantProductionHoldChoice?.choice === "hold_for_missing_information"
+          ? "A synthetic hold is recorded. Choose Continue human review to reopen later Review."
+          : "Record a synthetic continue choice before continuing this packet review."
       );
       return;
     }
@@ -8468,7 +8631,9 @@ export function CaseProofPage({
         resolution: saved
       });
       setTrialMissingInformationResolutionFeedback(
-        "Synthetic resolution recorded. Continue packet review."
+        syntheticTrialProductionHoldChoiceGateEnabled
+          ? "Synthetic resolution recorded. Choose a synthetic production-hold action before route review."
+          : "Synthetic resolution recorded. Continue packet review."
       );
     } catch {
       try {
@@ -8505,6 +8670,106 @@ export function CaseProofPage({
     } finally {
       if (operationIsCurrent()) {
         setTrialMissingInformationResolutionBusy(false);
+      }
+    }
+  };
+  const recordSelectedProductionHoldChoice = async (
+    choice: CaseProofSyntheticTrialProductionHoldChoiceValue
+  ) => {
+    const saveChoice = trialWorkspaceClient?.saveCaseProofSyntheticTrialProductionHoldChoice;
+    const loadChoice = trialWorkspaceClient?.getCaseProofSyntheticTrialProductionHoldChoice;
+    if (
+      !syntheticTrialProductionHoldChoiceGateEnabled ||
+      activeTrialWorkspaceMembershipRole !== "operator" ||
+      !activeTrialWorkspaceStateVerified ||
+      !trialWorkspaceClient ||
+      !saveChoice ||
+      !loadChoice ||
+      !selectedActorScopedReviewProgress ||
+      !selectedMissingInformationResolutionRecorded ||
+      trialProductionHoldChoiceBusy ||
+      trialReviewProgressBusy
+    ) {
+      return;
+    }
+    if (participantProductionHoldChoice?.choice === "continue_human_review") {
+      return;
+    }
+    if (
+      participantProductionHoldChoice?.choice === "hold_for_missing_information" &&
+      choice !== "continue_human_review"
+    ) {
+      return;
+    }
+
+    const operationClient = trialWorkspaceClient;
+    const operationActorKey = trialWorkspaceActorKey;
+    const expectedProgress = selectedActorScopedReviewProgress;
+    const expectedChoiceRevision = participantProductionHoldChoice?.revision ?? 0;
+    const operationIsCurrent = () =>
+      isCurrentTrialWorkspaceOperation(operationClient, operationActorKey) &&
+      currentTrialWorkspaceRuntime.status === "ready" &&
+      currentTrialWorkspaceRuntime.workspace.workspaceId === expectedProgress.workspaceId;
+    setTrialProductionHoldChoiceBusy(true);
+    setTrialProductionHoldChoiceFeedback(null);
+    try {
+      const saved = await saveChoice(choice, expectedProgress, expectedChoiceRevision);
+      if (!operationIsCurrent()) {
+        return;
+      }
+      if (
+        saved.workspaceId !== expectedProgress.workspaceId ||
+        saved.summaryId !== expectedProgress.summaryId ||
+        saved.choice !== choice
+      ) {
+        throw new Error("Mismatched synthetic production-hold state");
+      }
+      setTrialProductionHoldChoiceRuntime({
+        status: "ready",
+        actorKey: operationActorKey,
+        workspaceId: saved.workspaceId,
+        productionHoldChoice: saved
+      });
+      setTrialProductionHoldChoiceFeedback(
+        saved.choice === "continue_human_review"
+          ? "Synthetic continue recorded. You may record route and human-ownership review for this packet."
+          : "Synthetic hold recorded. Route and human-ownership review stay closed until you choose Continue human review."
+      );
+    } catch {
+      try {
+        const refreshed = await loadChoice();
+        if (!operationIsCurrent()) {
+          return;
+        }
+        if (!refreshed.available || refreshed.workspaceId !== expectedProgress.workspaceId) {
+          throw new Error("Production-hold state unavailable");
+        }
+        setTrialProductionHoldChoiceRuntime({
+          status: "ready",
+          actorKey: operationActorKey,
+          workspaceId: refreshed.workspaceId,
+          productionHoldChoice: refreshed.productionHoldChoice
+        });
+        setTrialProductionHoldChoiceFeedback(
+          refreshed.productionHoldChoice?.summaryId === expectedProgress.summaryId
+            ? "Backend truth was refreshed. The synthetic production-hold choice is recorded."
+            : "Backend truth was restored. The synthetic production-hold choice was not recorded."
+        );
+      } catch {
+        if (operationIsCurrent()) {
+          setTrialProductionHoldChoiceRuntime({
+            status: "error",
+            workspaceId: null,
+            productionHoldChoice: null
+          });
+          setTrialProductionHoldChoiceFeedback(
+            "The synthetic production-hold choice could not be recorded or verified. Later Review stays closed."
+          );
+        }
+      }
+    } finally {
+      if (operationIsCurrent()) {
+        setTrialProductionHoldChoiceBusy(false);
       }
     }
   };
@@ -10581,12 +10846,90 @@ export function CaseProofPage({
                       <small role="status" aria-live="polite">
                         {trialMissingInformationResolutionFeedback ??
                           (selectedMissingInformationResolutionRecorded
-                            ? "Synthetic resolution recorded. Continue packet review."
+                            ? syntheticTrialProductionHoldChoiceGateEnabled
+                              ? "Synthetic resolution recorded. Choose a synthetic production-hold action before route review."
+                              : "Synthetic resolution recorded. Continue packet review."
                             : actorScopedTrialMissingInformationResolutionRuntime.status === "loading"
                               ? "Checking backend resolution state..."
                               : actorScopedTrialMissingInformationResolutionRuntime.status === "error"
                                 ? "Resolution state is unavailable. Review remains closed."
                                 : "This completion record contains fixed synthetic metadata only.")}
+                      </small>
+                    </section>
+                  ) : null}
+                  {syntheticTrialProductionHoldChoiceGateEnabled &&
+                  activeTrialWorkspaceMembershipRole === "operator" &&
+                  selectedSyntheticPacketDisplayOrder === 1 &&
+                  selectedMissingInformationResolutionRecorded ? (
+                    <section
+                      className="caseproof-missing-information-resolution"
+                      aria-label="Synthetic production-hold choice"
+                    >
+                      <div>
+                        <span>Participant exercise</span>
+                        <h4>Synthetic production-hold choice</h4>
+                        <p>
+                          Choose one fixed synthetic exercise action. This does not change packet
+                          data, place a real clinical hold, send anything, contact a lab, or
+                          approve the case.
+                        </p>
+                      </div>
+                      {participantProductionHoldChoice?.choice === "continue_human_review" ? (
+                        <StatusPill tone="good">Continue recorded</StatusPill>
+                      ) : participantProductionHoldChoice?.choice ===
+                        "hold_for_missing_information" ? (
+                        <StatusPill tone="warn">Held</StatusPill>
+                      ) : null}
+                      {participantProductionHoldChoice?.choice !== "continue_human_review" ? (
+                        <div className="caseproof-onboarding-step-list">
+                          {participantProductionHoldChoice?.choice !==
+                          "hold_for_missing_information" ? (
+                            <button
+                              type="button"
+                              disabled={
+                                trialProductionHoldChoiceBusy ||
+                                actorScopedTrialProductionHoldChoiceRuntime.status !== "ready"
+                              }
+                              onClick={() =>
+                                void recordSelectedProductionHoldChoice(
+                                  "hold_for_missing_information"
+                                )
+                              }
+                            >
+                              {trialProductionHoldChoiceBusy
+                                ? "Recording..."
+                                : "Hold for missing information"}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="primary-button"
+                            disabled={
+                              trialProductionHoldChoiceBusy ||
+                              actorScopedTrialProductionHoldChoiceRuntime.status !== "ready"
+                            }
+                            onClick={() =>
+                              void recordSelectedProductionHoldChoice("continue_human_review")
+                            }
+                          >
+                            {trialProductionHoldChoiceBusy
+                              ? "Recording..."
+                              : "Continue human review"}
+                          </button>
+                        </div>
+                      ) : null}
+                      <small role="status" aria-live="polite">
+                        {trialProductionHoldChoiceFeedback ??
+                          (participantProductionHoldChoice?.choice === "continue_human_review"
+                            ? "Synthetic continue recorded. You may record route and human-ownership review for this packet."
+                            : participantProductionHoldChoice?.choice ===
+                                "hold_for_missing_information"
+                              ? "Synthetic hold recorded. Route and human-ownership review stay closed until you choose Continue human review."
+                              : actorScopedTrialProductionHoldChoiceRuntime.status === "loading"
+                                ? "Checking backend production-hold state..."
+                                : actorScopedTrialProductionHoldChoiceRuntime.status === "error"
+                                  ? "Production-hold state is unavailable. Later Review remains closed."
+                                  : "This choice contains fixed synthetic metadata only.")}
                       </small>
                     </section>
                   ) : null}

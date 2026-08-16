@@ -12,6 +12,7 @@ import {
   CASEPROOF_SYNTHETIC_TRIAL_INVITATION_STATUSES,
   CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
+  CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS
 } from "./caseProofSyntheticTrialWorkspaceStore";
@@ -48,6 +49,10 @@ import type {
   CaseProofSyntheticTrialObservation,
   CaseProofSyntheticTrialObservationFrictionCategory,
   CaseProofSyntheticTrialObservationSaveResult,
+  CaseProofSyntheticTrialProductionHoldChoice,
+  CaseProofSyntheticTrialProductionHoldChoiceLookupResult,
+  CaseProofSyntheticTrialProductionHoldChoiceSaveResult,
+  CaseProofSyntheticTrialProductionHoldChoiceValue,
   CaseProofSyntheticTrialParticipantReportBack,
   CaseProofSyntheticTrialParticipantReportBackLookupResult,
   CaseProofSyntheticTrialReportBack,
@@ -94,6 +99,7 @@ const HANDOFF_REHEARSAL_TABLE = "caseproof_synthetic_trial_handoff_rehearsals";
 const REVIEW_PROGRESS_TABLE = "caseproof_synthetic_trial_review_progress";
 const MISSING_INFORMATION_RESOLUTION_TABLE =
   "caseproof_synthetic_trial_missing_information_resolutions";
+const PRODUCTION_HOLD_CHOICE_TABLE = "caseproof_synthetic_trial_production_hold_choices";
 const REPORT_BACK_TABLE = "caseproof_synthetic_trial_report_back";
 const EVALUATION_RECEIPT_TABLE = "caseproof_synthetic_trial_evaluation_receipts";
 const OBSERVATION_TABLE = "caseproof_synthetic_trial_observations";
@@ -184,6 +190,20 @@ const MISSING_INFORMATION_RESOLUTION_COLUMNS = [
   "resolution_state",
   "source_review_revision",
   "recorded_at"
+].join(", ");
+const PRODUCTION_HOLD_CHOICE_COLUMNS = [
+  "workspace_id",
+  "account_kind",
+  "synthetic",
+  "user_id",
+  "summary_id",
+  "schema_version",
+  "revision",
+  "choice",
+  "source_review_revision",
+  "source_resolution_revision",
+  "recorded_at",
+  "updated_at"
 ].join(", ");
 const HANDOFF_REHEARSAL_COLUMNS = [
   "workspace_id",
@@ -337,6 +357,7 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       handoffRehearsalEnabled?: boolean;
       reviewProgressEnabled?: boolean;
       missingInformationResolutionEnabled?: boolean;
+      productionHoldChoiceEnabled?: boolean;
       syntheticLabRouteEnabled?: boolean;
       evaluationReceiptEnabled?: boolean;
       observationEnabled?: boolean;
@@ -345,7 +366,8 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       caseSummariesEnabled: false,
       handoffRehearsalEnabled: false,
       reviewProgressEnabled: false,
-      missingInformationResolutionEnabled: false
+      missingInformationResolutionEnabled: false,
+      productionHoldChoiceEnabled: false
     }
   ) {}
 
@@ -855,6 +877,35 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
       );
       if (resolutionTablePresent === null) {
         return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      const productionHoldTableRows = await transactionClient.query(
+        productionHoldChoiceTablePresenceSql()
+      );
+      const productionHoldTablePresent = mapProductionHoldChoiceTablePresence(
+        productionHoldTableRows.rows
+      );
+      if (productionHoldTablePresent === null) {
+        return rollbackTransaction(resetResult("ambiguous"));
+      }
+
+      if (productionHoldTablePresent) {
+        const removedProductionHoldChoices = await transactionClient.query(
+          `DELETE FROM ${PRODUCTION_HOLD_CHOICE_TABLE}
+           WHERE workspace_id = $1
+             AND account_kind = 'demo'
+             AND synthetic = TRUE
+           RETURNING user_id, summary_id`,
+          [ownerAccess.workspace.workspaceId]
+        );
+        if (
+          !matchesWorkspaceScopedReviewRows(
+            removedProductionHoldChoices.rows,
+            membershipSet.userIds
+          )
+        ) {
+          return rollbackTransaction(resetResult("ambiguous"));
+        }
       }
 
       if (resolutionTablePresent) {
@@ -1590,6 +1641,26 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         ) {
           return rollbackTransaction(reviewProgressSaveResult("prerequisite_required"));
         }
+        if (this.options.productionHoldChoiceEnabled) {
+          const productionHoldChoice = mapProductionHoldChoiceRows(
+            (
+              await transactionClient.query(productionHoldChoiceSelectSql(), [
+                lookup.workspace.workspaceId,
+                actorId
+              ])
+            ).rows,
+            lookup.workspace.workspaceId,
+            actorId,
+            summary,
+            existingProgress.revision
+          );
+          if (productionHoldChoice === undefined) {
+            return rollbackTransaction(reviewProgressSaveResult("ambiguous"));
+          }
+          if (productionHoldChoice?.choice !== "continue_human_review") {
+            return rollbackTransaction(reviewProgressSaveResult("prerequisite_required"));
+          }
+        }
       }
 
       const savedRows = expectedRevision === 0
@@ -1758,6 +1829,179 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         ? rollbackTransaction(missingInformationResolutionSaveResult("ambiguous"))
         : commitTransaction(missingInformationResolutionSaveResult("saved", saved));
     }, missingInformationResolutionSaveResult("unavailable"));
+  }
+
+  async getProductionHoldChoiceForParticipantActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticTrialProductionHoldChoiceLookupResult> {
+    if (!this.options.productionHoldChoiceEnabled) {
+      return productionHoldChoiceLookupResult("not_found");
+    }
+    if (!isSafeActorId(actorId)) {
+      return productionHoldChoiceLookupResult("ambiguous");
+    }
+    if (!hasConnectionProvider(this.client)) {
+      return productionHoldChoiceLookupResult("unavailable");
+    }
+
+    return withRepeatableReadOnlyTransaction(
+      this.client,
+      async (transactionClient) => {
+        const scope = await loadParticipantMissingInformationResolutionScope(
+          transactionClient,
+          actorId,
+          false
+        );
+        if (scope.status !== "ready") {
+          return rollbackTransaction(productionHoldChoiceLookupResult(scope.status));
+        }
+        const productionHoldChoice = mapProductionHoldChoiceRows(
+          (
+            await transactionClient.query(productionHoldChoiceSelectSql(), [
+              scope.workspaceId,
+              actorId
+            ])
+          ).rows,
+          scope.workspaceId,
+          actorId,
+          scope.summary,
+          scope.reviewProgress.revision
+        );
+        return productionHoldChoice === undefined
+          ? rollbackTransaction(productionHoldChoiceLookupResult("ambiguous"))
+          : commitTransaction(
+              productionHoldChoiceLookupResult("ready", scope.workspaceId, productionHoldChoice)
+            );
+      },
+      productionHoldChoiceLookupResult("unavailable")
+    );
+  }
+
+  async saveProductionHoldChoiceForParticipantActor(
+    actorId: string,
+    summaryId: string,
+    choice: CaseProofSyntheticTrialProductionHoldChoiceValue,
+    expectedWorkspaceId: string,
+    expectedChoiceRevision: number
+  ): Promise<CaseProofSyntheticTrialProductionHoldChoiceSaveResult> {
+    if (!this.options.productionHoldChoiceEnabled) {
+      return productionHoldChoiceSaveResult("not_found");
+    }
+    if (
+      !isSafeActorId(actorId) ||
+      !UUID_PATTERN.test(summaryId) ||
+      !UUID_PATTERN.test(expectedWorkspaceId) ||
+      !CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES.includes(choice) ||
+      !isValidExpectedRevision(expectedChoiceRevision)
+    ) {
+      return productionHoldChoiceSaveResult("ambiguous");
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      await acquireActorWorkspaceLocks(transactionClient, actorId, expectedWorkspaceId);
+      const scope = await loadParticipantMissingInformationResolutionScope(
+        transactionClient,
+        actorId,
+        true
+      );
+      if (scope.status !== "ready") {
+        return rollbackTransaction(productionHoldChoiceSaveResult(scope.status));
+      }
+      if (scope.workspaceId !== expectedWorkspaceId || scope.summary.summaryId !== summaryId) {
+        return rollbackTransaction(productionHoldChoiceSaveResult("stale"));
+      }
+      if (!reviewProgressSupportsMissingInformationResolution(scope.reviewProgress)) {
+        return rollbackTransaction(productionHoldChoiceSaveResult("prerequisite_required"));
+      }
+      const resolution = mapMissingInformationResolutionRows(
+        (
+          await transactionClient.query(missingInformationResolutionSelectSql(), [
+            scope.workspaceId,
+            actorId
+          ])
+        ).rows,
+        scope.workspaceId,
+        actorId,
+        scope.summary,
+        scope.reviewProgress.revision
+      );
+      if (resolution === undefined) {
+        return rollbackTransaction(productionHoldChoiceSaveResult("ambiguous"));
+      }
+      if (resolution === null) {
+        return rollbackTransaction(productionHoldChoiceSaveResult("prerequisite_required"));
+      }
+
+      const existing = mapProductionHoldChoiceRows(
+        (
+          await transactionClient.query(productionHoldChoiceSelectSql(), [
+            scope.workspaceId,
+            actorId
+          ])
+        ).rows,
+        scope.workspaceId,
+        actorId,
+        scope.summary,
+        scope.reviewProgress.revision
+      );
+      if (existing === undefined) {
+        return rollbackTransaction(productionHoldChoiceSaveResult("ambiguous"));
+      }
+      if (existing === null) {
+        if (expectedChoiceRevision !== 0) {
+          return rollbackTransaction(productionHoldChoiceSaveResult("stale"));
+        }
+        const saved = mapProductionHoldChoiceRows(
+          (
+            await transactionClient.query(productionHoldChoiceInsertSql(), [
+              scope.workspaceId,
+              actorId,
+              summaryId,
+              choice,
+              scope.reviewProgress.revision
+            ])
+          ).rows,
+          scope.workspaceId,
+          actorId,
+          scope.summary,
+          scope.reviewProgress.revision
+        );
+        return saved === null || saved === undefined
+          ? rollbackTransaction(productionHoldChoiceSaveResult("ambiguous"))
+          : commitTransaction(productionHoldChoiceSaveResult("saved", saved));
+      }
+      if (existing.revision !== expectedChoiceRevision) {
+        return rollbackTransaction(productionHoldChoiceSaveResult("stale"));
+      }
+      if (existing.choice === choice) {
+        return commitTransaction(productionHoldChoiceSaveResult("existing", existing));
+      }
+      if (
+        existing.choice !== "hold_for_missing_information" ||
+        choice !== "continue_human_review"
+      ) {
+        return rollbackTransaction(productionHoldChoiceSaveResult("invalid_transition"));
+      }
+      const updated = mapProductionHoldChoiceRows(
+        (
+          await transactionClient.query(productionHoldChoiceUpdateSql(), [
+            scope.workspaceId,
+            actorId,
+            summaryId,
+            expectedChoiceRevision,
+            choice,
+            scope.reviewProgress.revision
+          ])
+        ).rows,
+        scope.workspaceId,
+        actorId,
+        scope.summary,
+        scope.reviewProgress.revision
+      );
+      return updated === null || updated === undefined
+        ? rollbackTransaction(productionHoldChoiceSaveResult("stale"))
+        : commitTransaction(productionHoldChoiceSaveResult("saved", updated));
+    }, productionHoldChoiceSaveResult("unavailable"));
   }
 
   async listHandoffRehearsalsForActor(
@@ -2003,6 +2247,26 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         if (resolution === null) {
           return reportBackLookupResult("prerequisite_required");
         }
+        if (this.options.productionHoldChoiceEnabled) {
+          const productionHoldChoice = mapProductionHoldChoiceRows(
+            (
+              await this.client.query(productionHoldChoiceSelectSql(), [
+                resolutionScope.workspaceId,
+                actorId
+              ])
+            ).rows,
+            resolutionScope.workspaceId,
+            actorId,
+            resolutionScope.summary,
+            resolutionScope.reviewProgress.revision
+          );
+          if (productionHoldChoice === undefined) {
+            return reportBackLookupResult("ambiguous");
+          }
+          if (productionHoldChoice?.choice !== "continue_human_review") {
+            return reportBackLookupResult("prerequisite_required");
+          }
+        }
       }
 
       const prerequisites = mapReportBackPrerequisitesRows(
@@ -2185,6 +2449,25 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         }
         if (resolution === null) {
           participantStage = "review";
+        } else if (this.options.productionHoldChoiceEnabled) {
+          const productionHoldChoice = mapProductionHoldChoiceRows(
+            (
+              await transactionClient.query(productionHoldChoiceSelectSql(), [
+                resolutionScope.workspaceId,
+                participantActorId
+              ])
+            ).rows,
+            resolutionScope.workspaceId,
+            participantActorId,
+            resolutionScope.summary,
+            resolutionScope.reviewProgress.revision
+          );
+          if (productionHoldChoice === undefined) {
+            return rollbackTransaction(participantReportBackLookupResult("ambiguous"));
+          }
+          if (productionHoldChoice?.choice !== "continue_human_review") {
+            participantStage = "review";
+          }
         }
       }
       const participantReportRows = (
@@ -2384,6 +2667,26 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         }
         if (resolution === null) {
           return rollbackTransaction(reportBackSaveResult("prerequisite_required"));
+        }
+        if (this.options.productionHoldChoiceEnabled) {
+          const productionHoldChoice = mapProductionHoldChoiceRows(
+            (
+              await transactionClient.query(productionHoldChoiceSelectSql(), [
+                resolutionScope.workspaceId,
+                actorId
+              ])
+            ).rows,
+            resolutionScope.workspaceId,
+            actorId,
+            resolutionScope.summary,
+            resolutionScope.reviewProgress.revision
+          );
+          if (productionHoldChoice === undefined) {
+            return rollbackTransaction(reportBackSaveResult("ambiguous"));
+          }
+          if (productionHoldChoice?.choice !== "continue_human_review") {
+            return rollbackTransaction(reportBackSaveResult("prerequisite_required"));
+          }
         }
       }
 
@@ -3113,6 +3416,17 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
          RETURNING user_id`,
         [expectedWorkspaceId, participantActorId]
       );
+      const removedProductionHoldChoices = this.options.productionHoldChoiceEnabled
+        ? await transactionClient.query(
+            `DELETE FROM ${PRODUCTION_HOLD_CHOICE_TABLE}
+             WHERE workspace_id = $1
+               AND user_id = $2
+               AND account_kind = 'demo'
+               AND synthetic = TRUE
+             RETURNING user_id, summary_id`,
+            [expectedWorkspaceId, participantActorId]
+          )
+        : null;
       const removedMissingInformationResolutions = this.options.missingInformationResolutionEnabled
         ? await transactionClient.query(
             `DELETE FROM ${MISSING_INFORMATION_RESOLUTION_TABLE}
@@ -3147,6 +3461,12 @@ export class PostgresCaseProofSyntheticTrialWorkspaceStore
         !matchesWorkspaceScopedUserRows(removedReceipts.rows, participantIds) ||
         !matchesWorkspaceScopedUserRows(removedReportBack.rows, participantIds) ||
         !matchesWorkspaceScopedUserRows(removedOnboarding.rows, participantIds) ||
+        (removedProductionHoldChoices !== null &&
+          (removedProductionHoldChoices.rows.length !== 1 ||
+            !matchesWorkspaceScopedReviewRows(
+              removedProductionHoldChoices.rows,
+              participantIds
+            ))) ||
         (removedMissingInformationResolutions !== null &&
           (removedMissingInformationResolutions.rows.length !== 1 ||
             !matchesWorkspaceScopedReviewRows(
@@ -3883,6 +4203,10 @@ function missingInformationResolutionTablePresenceSql(): string {
   return `SELECT to_regclass('public.${MISSING_INFORMATION_RESOLUTION_TABLE}') IS NOT NULL AS table_exists`;
 }
 
+function productionHoldChoiceTablePresenceSql(): string {
+  return `SELECT to_regclass('public.${PRODUCTION_HOLD_CHOICE_TABLE}') IS NOT NULL AS table_exists`;
+}
+
 function invitationTablePresenceSql(): string {
   return `SELECT to_regclass('public.${INVITATION_TABLE}') IS NOT NULL AS table_exists`;
 }
@@ -4397,6 +4721,52 @@ function missingInformationResolutionInsertSql(): string {
           RETURNING ${MISSING_INFORMATION_RESOLUTION_COLUMNS}`;
 }
 
+function productionHoldChoiceSelectSql(): string {
+  return `SELECT ${PRODUCTION_HOLD_CHOICE_COLUMNS}
+          FROM ${PRODUCTION_HOLD_CHOICE_TABLE}
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+          ORDER BY summary_id ASC`;
+}
+
+function productionHoldChoiceInsertSql(): string {
+  return `INSERT INTO ${PRODUCTION_HOLD_CHOICE_TABLE} (
+            workspace_id,
+            account_kind,
+            synthetic,
+            user_id,
+            summary_id,
+            schema_version,
+            revision,
+            choice,
+            source_review_revision,
+            source_resolution_revision,
+            recorded_at,
+            updated_at
+          ) VALUES ($1, 'demo', TRUE, $2, $3, 1, 1, $4, $5, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          ON CONFLICT (workspace_id, user_id, summary_id) DO NOTHING
+          RETURNING ${PRODUCTION_HOLD_CHOICE_COLUMNS}`;
+}
+
+function productionHoldChoiceUpdateSql(): string {
+  return `UPDATE ${PRODUCTION_HOLD_CHOICE_TABLE}
+          SET choice = $5,
+              revision = revision + 1,
+              source_review_revision = $6,
+              source_resolution_revision = 1,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+            AND user_id = $2
+            AND summary_id = $3
+            AND revision = $4
+            AND account_kind = 'demo'
+            AND synthetic = TRUE
+            AND schema_version = 1
+          RETURNING ${PRODUCTION_HOLD_CHOICE_COLUMNS}`;
+}
+
 function reviewProgressValues(
   workspaceId: string,
   actorId: string,
@@ -4701,6 +5071,56 @@ function mapMissingInformationResolutionRows(
   );
 }
 
+function mapProductionHoldChoiceRows(
+  rows: readonly QueryRow[],
+  workspaceId: string,
+  actorId: string,
+  summary: CaseProofSyntheticTrialCaseSummary,
+  currentReviewRevision: number
+): CaseProofSyntheticTrialProductionHoldChoice | null | undefined {
+  if (rows.length === 0) {
+    return null;
+  }
+  if (rows.length !== 1) {
+    return undefined;
+  }
+  const row = rows[0];
+  const choice = row.choice;
+  if (
+    summary.readinessStatus !== "missing_information" ||
+    row.workspace_id !== workspaceId ||
+    row.account_kind !== "demo" ||
+    row.synthetic !== true ||
+    row.user_id !== actorId ||
+    row.summary_id !== summary.summaryId ||
+    row.schema_version !== 1 ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 1 ||
+    typeof choice !== "string" ||
+    !CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES.includes(
+      choice as CaseProofSyntheticTrialProductionHoldChoiceValue
+    ) ||
+    typeof row.source_review_revision !== "number" ||
+    !Number.isSafeInteger(row.source_review_revision) ||
+    row.source_review_revision < 1 ||
+    row.source_review_revision > currentReviewRevision ||
+    row.source_resolution_revision !== 1 ||
+    !isTimestamp(row.recorded_at) ||
+    !isTimestamp(row.updated_at)
+  ) {
+    return undefined;
+  }
+  return productionHoldChoice(
+    workspaceId,
+    summary.summaryId,
+    summary.displayOrder,
+    choice as CaseProofSyntheticTrialProductionHoldChoiceValue,
+    row.revision,
+    row.source_review_revision
+  );
+}
+
 function mapReviewProgressTablePresence(rows: readonly QueryRow[]): boolean | null {
   if (rows.length !== 1 || typeof rows[0].table_exists !== "boolean") {
     return null;
@@ -4715,6 +5135,10 @@ function mapHandoffRehearsalTablePresence(rows: readonly QueryRow[]): boolean | 
 function mapMissingInformationResolutionTablePresence(
   rows: readonly QueryRow[]
 ): boolean | null {
+  return mapReviewProgressTablePresence(rows);
+}
+
+function mapProductionHoldChoiceTablePresence(rows: readonly QueryRow[]): boolean | null {
   return mapReviewProgressTablePresence(rows);
 }
 
@@ -6110,6 +6534,25 @@ function missingInformationResolution(
   });
 }
 
+function productionHoldChoice(
+  workspaceId: string,
+  summaryId: string,
+  displayOrder: number,
+  choice: CaseProofSyntheticTrialProductionHoldChoiceValue,
+  revision: number,
+  sourceReviewRevision: number
+): CaseProofSyntheticTrialProductionHoldChoice {
+  return Object.freeze({
+    workspaceId,
+    summaryId,
+    displayOrder,
+    choice,
+    revision,
+    sourceReviewRevision,
+    sourceResolutionRevision: 1
+  });
+}
+
 function canonicalPersistedHandoffRehearsalState(
   value: unknown
 ): Exclude<CaseProofSyntheticTrialHandoffRehearsalState, "not_started"> | null {
@@ -7049,6 +7492,51 @@ function missingInformationResolutionSaveResult(
           resolution.summaryId,
           resolution.displayOrder,
           resolution.sourceReviewRevision
+        )
+      })
+    : Object.freeze({
+        status: status === "saved" || status === "existing" ? "ambiguous" : status
+      });
+}
+
+function productionHoldChoiceLookupResult(
+  status: CaseProofSyntheticTrialProductionHoldChoiceLookupResult["status"],
+  workspaceId?: string,
+  productionHoldChoiceValue?: CaseProofSyntheticTrialProductionHoldChoice | null
+): CaseProofSyntheticTrialProductionHoldChoiceLookupResult {
+  return status === "ready" && workspaceId !== undefined && productionHoldChoiceValue !== undefined
+    ? Object.freeze({
+        status,
+        workspaceId,
+        productionHoldChoice:
+          productionHoldChoiceValue === null
+            ? null
+            : productionHoldChoice(
+                productionHoldChoiceValue.workspaceId,
+                productionHoldChoiceValue.summaryId,
+                productionHoldChoiceValue.displayOrder,
+                productionHoldChoiceValue.choice,
+                productionHoldChoiceValue.revision,
+                productionHoldChoiceValue.sourceReviewRevision
+              )
+      })
+    : Object.freeze({ status: status === "ready" ? "ambiguous" : status });
+}
+
+function productionHoldChoiceSaveResult(
+  status: CaseProofSyntheticTrialProductionHoldChoiceSaveResult["status"],
+  recorded?: CaseProofSyntheticTrialProductionHoldChoice
+): CaseProofSyntheticTrialProductionHoldChoiceSaveResult {
+  return (status === "saved" || status === "existing") && recorded !== undefined
+    ? Object.freeze({
+        status,
+        productionHoldChoice: productionHoldChoice(
+          recorded.workspaceId,
+          recorded.summaryId,
+          recorded.displayOrder,
+          recorded.choice,
+          recorded.revision,
+          recorded.sourceReviewRevision
         )
       })
     : Object.freeze({

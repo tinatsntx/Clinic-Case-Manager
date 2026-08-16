@@ -60,6 +60,7 @@ export interface AppConfig {
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
   caseProofSyntheticTrialMissingInformationResolutionEnabled: boolean;
+  caseProofSyntheticTrialProductionHoldChoiceEnabled: boolean;
   caseProofSyntheticTrialHandoffRehearsalEnabled: boolean;
   caseProofSyntheticStagingEnabled: boolean;
   caseProofSyntheticStagingProfile: CaseProofSyntheticStagingProfile;
@@ -423,6 +424,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED,
     false
   );
+  const caseProofSyntheticTrialProductionHoldChoiceEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED,
+    false
+  );
   const caseProofSyntheticTrialHandoffRehearsalEnabled = boolEnv(
     env.CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED,
     false
@@ -522,6 +527,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!caseProofSyntheticTrialMissingInformationResolutionEnabled) {
       throw new Error(
         "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED=true."
+      );
+    }
+    if (!caseProofSyntheticTrialProductionHoldChoiceEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_STAGING_ENABLED requires CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED=true."
       );
     }
     if (!caseProofSyntheticTrialHandoffRehearsalEnabled) {
@@ -702,6 +712,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  if (caseProofSyntheticTrialProductionHoldChoiceEnabled) {
+    if (!caseProofSyntheticTrialMissingInformationResolutionEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED requires the synthetic missing-information resolution runtime gate."
+      );
+    }
+    if (!databaseUrl) {
+      throw new Error(
+        "DATABASE_URL is required when CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED=true."
+      );
+    }
+    if (nodeEnv === "production") {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED must be false in production."
+      );
+    }
+  }
+
   if (caseProofSyntheticTrialHandoffRehearsalEnabled) {
     if (!caseProofSyntheticTrialWorkspaceEnabled) {
       throw new Error(
@@ -814,6 +842,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticCaseSummariesEnabled,
     caseProofSyntheticTrialReviewProgressEnabled,
     caseProofSyntheticTrialMissingInformationResolutionEnabled,
+    caseProofSyntheticTrialProductionHoldChoiceEnabled,
     caseProofSyntheticTrialHandoffRehearsalEnabled,
     caseProofSyntheticStagingEnabled,
     caseProofSyntheticStagingProfile,
@@ -875,6 +904,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticCaseSummariesEnabled: false,
     caseProofSyntheticTrialReviewProgressEnabled: false,
     caseProofSyntheticTrialMissingInformationResolutionEnabled: false,
+    caseProofSyntheticTrialProductionHoldChoiceEnabled: false,
     caseProofSyntheticTrialHandoffRehearsalEnabled: false,
     caseProofSyntheticStagingEnabled: false,
     caseProofSyntheticStagingProfile: "exact_local",

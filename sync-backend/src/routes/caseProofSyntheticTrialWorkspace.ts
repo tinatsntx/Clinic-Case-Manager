@@ -7,6 +7,7 @@ import {
   CASEPROOF_SYNTHETIC_TRIAL_OBSERVATION_FRICTION_CATEGORIES,
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_PARTICIPANT_STAGES,
+  CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
   CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS,
   type CaseProofSyntheticTrialWorkspaceStore
@@ -21,6 +22,7 @@ const CASE_SUMMARIES_ROUTE = `${ROUTE}/case-summaries`;
 const LAB_ROUTE = `${ROUTE}/lab-route`;
 const REVIEW_PROGRESS_ROUTE = `${ROUTE}/review-progress`;
 const MISSING_INFORMATION_RESOLUTION_ROUTE = `${ROUTE}/missing-information-resolution`;
+const PRODUCTION_HOLD_CHOICE_ROUTE = `${ROUTE}/production-hold-choice`;
 const HANDOFF_REHEARSALS_ROUTE = `${ROUTE}/handoff-rehearsals`;
 const REPORT_BACK_ROUTE = `${ROUTE}/report-back`;
 const PARTICIPANT_REPORT_BACK_ROUTE = `${ROUTE}/participant-report-back`;
@@ -51,6 +53,7 @@ type SyntheticTrialWorkspaceConfig = AppConfig & {
   caseProofSyntheticCaseSummariesEnabled: boolean;
   caseProofSyntheticTrialReviewProgressEnabled: boolean;
   caseProofSyntheticTrialMissingInformationResolutionEnabled: boolean;
+  caseProofSyntheticTrialProductionHoldChoiceEnabled: boolean;
   caseProofSyntheticTrialHandoffRehearsalEnabled: boolean;
   caseProofLabDirectoryEnabled: boolean;
 };
@@ -126,6 +129,16 @@ export type MinimizedSyntheticTrialMissingInformationResolution = {
   resolutionState: "recorded";
   revision: 1;
   sourceReviewRevision: number;
+};
+
+export type MinimizedSyntheticTrialProductionHoldChoice = {
+  workspaceId: string;
+  summaryId: string;
+  displayOrder: number;
+  choice: "hold_for_missing_information" | "continue_human_review";
+  revision: number;
+  sourceReviewRevision: number;
+  sourceResolutionRevision: 1;
 };
 
 export type MinimizedSyntheticTrialHandoffRehearsal = {
@@ -565,6 +578,46 @@ function minimizeMissingInformationResolution(
     resolutionState: "recorded",
     revision: 1,
     sourceReviewRevision: candidate.sourceReviewRevision
+  };
+}
+
+function minimizeProductionHoldChoice(
+  productionHoldChoice: unknown
+): MinimizedSyntheticTrialProductionHoldChoice | null {
+  if (
+    typeof productionHoldChoice !== "object" ||
+    productionHoldChoice === null ||
+    Array.isArray(productionHoldChoice)
+  ) {
+    return null;
+  }
+  const candidate = productionHoldChoice as Record<string, unknown>;
+  if (
+    typeof candidate.workspaceId !== "string" ||
+    !UUID_PATTERN.test(candidate.workspaceId) ||
+    typeof candidate.summaryId !== "string" ||
+    !UUID_PATTERN.test(candidate.summaryId) ||
+    candidate.displayOrder !== 1 ||
+    (candidate.choice !== "hold_for_missing_information" &&
+      candidate.choice !== "continue_human_review") ||
+    typeof candidate.revision !== "number" ||
+    !Number.isSafeInteger(candidate.revision) ||
+    candidate.revision < 1 ||
+    typeof candidate.sourceReviewRevision !== "number" ||
+    !Number.isSafeInteger(candidate.sourceReviewRevision) ||
+    candidate.sourceReviewRevision < 1 ||
+    candidate.sourceResolutionRevision !== 1
+  ) {
+    return null;
+  }
+  return {
+    workspaceId: candidate.workspaceId,
+    summaryId: candidate.summaryId,
+    displayOrder: 1,
+    choice: candidate.choice,
+    revision: candidate.revision,
+    sourceReviewRevision: candidate.sourceReviewRevision,
+    sourceResolutionRevision: 1
   };
 }
 
@@ -1258,6 +1311,85 @@ function sendMissingInformationResolutionSaveResult(
     return reply.code(409).send({ error: "conflict" });
   }
   return reply.code(result.status === "saved" ? 201 : 200).send({ resolution });
+}
+
+function productionHoldChoiceEtag(productionHoldChoice: MinimizedSyntheticTrialProductionHoldChoice): string {
+  return `"${productionHoldChoice.workspaceId}:${productionHoldChoice.summaryId}:${productionHoldChoice.revision}"`;
+}
+
+function sendProductionHoldChoiceLookupResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["getProductionHoldChoiceForParticipantActor"]
+      >
+    >
+  >
+) {
+  if (result.status === "unavailable") {
+    return reply.code(503).send({
+      error: "synthetic_trial_production_hold_choice_store_unavailable"
+    });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  if (result.status !== "ready") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (!UUID_PATTERN.test(result.workspaceId)) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const productionHoldChoice =
+    result.productionHoldChoice === null
+      ? null
+      : minimizeProductionHoldChoice(result.productionHoldChoice);
+  if (
+    result.productionHoldChoice !== null &&
+    (productionHoldChoice === null || productionHoldChoice.workspaceId !== result.workspaceId)
+  ) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  return reply.send({ workspaceId: result.workspaceId, productionHoldChoice });
+}
+
+function sendProductionHoldChoiceSaveResult(
+  reply: FastifyReply,
+  result: Awaited<
+    ReturnType<
+      NonNullable<
+        CaseProofSyntheticTrialWorkspaceStore["saveProductionHoldChoiceForParticipantActor"]
+      >
+    >
+  >
+) {
+  if (result.status === "not_found") {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (result.status === "prerequisite_required") {
+    return reply.code(409).send({ error: "prerequisite_required" });
+  }
+  if (result.status === "invalid_transition") {
+    return reply.code(409).send({ error: "invalid_transition" });
+  }
+  if (result.status === "stale") {
+    return reply.code(412).send({ error: "precondition_failed" });
+  }
+  if (result.status === "unavailable") {
+    return reply.code(503).send({
+      error: "synthetic_trial_production_hold_choice_store_unavailable"
+    });
+  }
+  if (result.status === "ambiguous") {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  const productionHoldChoice = minimizeProductionHoldChoice(result.productionHoldChoice);
+  if (!productionHoldChoice) {
+    return reply.code(409).send({ error: "conflict" });
+  }
+  reply.header("ETag", productionHoldChoiceEtag(productionHoldChoice));
+  return reply.code(result.status === "saved" ? 201 : 200).send({ productionHoldChoice });
 }
 
 function sendHandoffRehearsalLookupResult(
@@ -1979,6 +2111,23 @@ function reviewSummaryId(request: FastifyRequest): string | null {
     : null;
 }
 
+function productionHoldChoiceBody(
+  request: FastifyRequest
+): (typeof CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES)[number] | null {
+  if (typeof request.body !== "object" || request.body === null || Array.isArray(request.body)) {
+    return null;
+  }
+  const body = request.body as Record<string, unknown>;
+  if (Object.keys(body).length !== 1 || !Object.hasOwn(body, "choice")) {
+    return null;
+  }
+  return CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES.includes(
+    body.choice as (typeof CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES)[number]
+  )
+    ? (body.choice as (typeof CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICES)[number])
+    : null;
+}
+
 function expectedHandoffRehearsalVersion(
   request: FastifyRequest
 ): { workspaceId: string; summaryId: string; revision: number } | null | undefined {
@@ -2544,6 +2693,90 @@ export function registerCaseProofSyntheticTrialWorkspaceRoutes(
           store,
           request.actor!.id,
           summaryId,
+          expected.workspaceId,
+          expected.revision
+        )
+      );
+    }
+  );
+
+  app.get(
+    PRODUCTION_HOLD_CHOICE_ROUTE,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialMissingInformationResolutionEnabled ||
+          !config.caseProofSyntheticTrialProductionHoldChoiceEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request) || hasBody(request)) {
+        return invalidRequest(reply);
+      }
+      const load = store?.getProductionHoldChoiceForParticipantActor;
+      if (!load) {
+        return reply.code(503).send({
+          error: "synthetic_trial_production_hold_choice_store_unavailable"
+        });
+      }
+      return sendProductionHoldChoiceLookupResult(reply, await load.call(store, request.actor!.id));
+    }
+  );
+
+  app.put(
+    `${PRODUCTION_HOLD_CHOICE_ROUTE}/:summaryId`,
+    {
+      onRequest: async (request, reply) => {
+        protectActorScopedResponse(reply);
+        if (
+          !config.caseProofSyntheticTrialWorkspaceEnabled ||
+          !config.caseProofSyntheticCaseSummariesEnabled ||
+          !config.caseProofSyntheticTrialReviewProgressEnabled ||
+          !config.caseProofSyntheticTrialMissingInformationResolutionEnabled ||
+          !config.caseProofSyntheticTrialProductionHoldChoiceEnabled
+        ) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      if (hasQuery(request)) {
+        return invalidRequest(reply);
+      }
+      const summaryId = reviewSummaryId(request);
+      const expected = expectedReviewProgressVersion(request);
+      const choice = productionHoldChoiceBody(request);
+      if (!summaryId || expected === undefined || choice === null) {
+        return invalidRequest(reply);
+      }
+      if (expected === null) {
+        return reply.code(428).send({ error: "precondition_required" });
+      }
+      if (expected.summaryId !== summaryId) {
+        return invalidRequest(reply);
+      }
+      const save = store?.saveProductionHoldChoiceForParticipantActor;
+      if (!save) {
+        return reply.code(503).send({
+          error: "synthetic_trial_production_hold_choice_store_unavailable"
+        });
+      }
+      return sendProductionHoldChoiceSaveResult(
+        reply,
+        await save.call(
+          store,
+          request.actor!.id,
+          summaryId,
+          choice,
           expected.workspaceId,
           expected.revision
         )

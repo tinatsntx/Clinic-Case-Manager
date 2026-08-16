@@ -17,6 +17,7 @@ const localPosture: CaseProofRuntimePosture = {
     syntheticCaseSummariesEnabled: true,
     syntheticTrialReviewProgressEnabled: true,
     syntheticTrialMissingInformationResolutionEnabled: true,
+    syntheticTrialProductionHoldChoiceEnabled: false,
     syntheticTrialHandoffRehearsalEnabled: true,
     packetReadinessEnabled: false,
     productionEnabled: false
@@ -57,6 +58,7 @@ const productionClosedPosture: CaseProofRuntimePosture = {
     syntheticCaseSummariesEnabled: false,
     syntheticTrialReviewProgressEnabled: false,
     syntheticTrialMissingInformationResolutionEnabled: false,
+    syntheticTrialProductionHoldChoiceEnabled: false,
     syntheticTrialHandoffRehearsalEnabled: false
   }
 };

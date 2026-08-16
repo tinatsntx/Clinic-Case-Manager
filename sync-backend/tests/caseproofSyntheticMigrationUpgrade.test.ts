@@ -50,6 +50,12 @@ describe("CaseProof synthetic migration upgrade contract", () => {
           "033_caseproof_synthetic_trial_missing_information_resolutions.sql"
       )
     );
+    const withoutProductionHoldChoice = buildSyntheticMigrationUpgradePlan(
+      migrationFiles().filter(
+        (fileName) =>
+          fileName !== "034_caseproof_synthetic_trial_production_hold_choices.sql"
+      )
+    );
 
     expect(plan.ok).toBe(true);
     expect(plan.migrations.missing).toEqual([]);
@@ -80,6 +86,9 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(plan.migrations.upgrade).toContain(
       "033_caseproof_synthetic_trial_missing_information_resolutions.sql"
     );
+    expect(plan.migrations.upgrade).toContain(
+      "034_caseproof_synthetic_trial_production_hold_choices.sql"
+    );
     expect(withoutEvaluationReceipt.ok).toBe(false);
     expect(withoutEvaluationReceipt.migrations.missing).toContain(29);
     expect(withoutObservation.ok).toBe(false);
@@ -90,6 +99,36 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(withoutObservationContext.migrations.missing).toContain(32);
     expect(withoutMissingInformationResolution.ok).toBe(false);
     expect(withoutMissingInformationResolution.migrations.missing).toContain(33);
+    expect(withoutProductionHoldChoice.ok).toBe(false);
+    expect(withoutProductionHoldChoice.migrations.missing).toContain(34);
+  });
+
+  it("derives the production-hold choice table contract", async () => {
+    const { caseProofSchemaContractFromMigrationSql } = await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+
+    expect(contract.tableNames).toContain(
+      "caseproof_synthetic_trial_production_hold_choices"
+    );
+    expect(contract.columnKeys).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_production_hold_choices.workspace_id",
+        "caseproof_synthetic_trial_production_hold_choices.user_id",
+        "caseproof_synthetic_trial_production_hold_choices.summary_id",
+        "caseproof_synthetic_trial_production_hold_choices.choice",
+        "caseproof_synthetic_trial_production_hold_choices.source_review_revision",
+        "caseproof_synthetic_trial_production_hold_choices.source_resolution_revision"
+      ])
+    );
+    expect(contract.constraintNames).toEqual(
+      expect.arrayContaining([
+        "caseproof_synthetic_trial_production_hold_choice_workspace_fk",
+        "caseproof_synthetic_trial_production_hold_choice_summary_fk"
+      ])
+    );
+    expect(contract.indexNames).not.toContain(
+      "caseproof_synthetic_trial_production_hold_choice_actor_idx"
+    );
   });
 
   it("derives the missing-information resolution table contract", async () => {

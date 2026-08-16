@@ -10,6 +10,8 @@ Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 The Internal Synthetic Test now requires the accepted tester to open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and uses the current onboarding GET/PUT and ETag; no new table or identity field is added. Owners continue to see only the minimized `setup` stage. See `docs/caseproof-synthetic-setup-inspection.md`.
 
+Published at feature commit `0103e52486f59d4de929d31fb3e99cceac486788` with CI-gate repair `85c1cc60bd9b3ce2341bddd716426c7724c7d26d` and Trial Home smoke repair `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b`; exact-SHA Web Sync CI run `31967551596` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
+
 ### Published Prior Milestone: Participant Missing-Information Resolution
 
 The visible Internal Synthetic Test now requires the accepted tester to record one fixed synthetic missing-information resolution after the first three Review checkpoints and before route review, human review, handoff, Report-Back, or Readout can advance. The bodyless write is bound to the current Review ETag, participant/workspace/summary scope is enforced server-side, and duplicate, stale, contradictory, cross-workspace, or incomplete state fails closed. Owners continue to see only the minimized server-derived stage; a missing marker keeps that stage at `review`. See `docs/caseproof-synthetic-missing-information-resolution.md`.

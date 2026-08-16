@@ -2,7 +2,7 @@
 
 ## Synthetic Setup Inspection
 
-In Internal Synthetic Test Setup, the participant must open each matching existing surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot finish Setup. Inspection is session-only and is not identity proof. See `docs/caseproof-synthetic-setup-inspection.md`.
+In Internal Synthetic Test Setup, the participant must open each matching existing surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot finish Setup. Inspection is session-only and is not identity proof. See `docs/caseproof-synthetic-setup-inspection.md`. Published at feature `0103e524` with repairs `85c1cc60` and `f5d1b831`; exact-SHA Web Sync CI run `31967551596` passed all four jobs.
 
 ## Synthetic Resolution Exercise
 

@@ -1,7 +1,9 @@
 # CaseProof Synthetic Setup Inspection
 
 Updated: 2026-08-16
-Status: local publication candidate; controlled internal synthetic usability only
+Status: published; controlled internal synthetic usability only
+
+Published at feature commit `0103e52486f59d4de929d31fb3e99cceac486788` with CI-gate repair `85c1cc60bd9b3ce2341bddd716426c7724c7d26d` and Trial Home smoke repair `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b`; exact-SHA Web Sync CI run `31967551596` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
 
 ## Purpose
 

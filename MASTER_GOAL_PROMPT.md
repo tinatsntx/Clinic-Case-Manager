@@ -10,6 +10,8 @@ The current cohesive slice makes Internal Synthetic Test Setup an inspect-then-r
 
 This is controlled internal synthetic usability capability only. It does not prove identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. After local proof and exact-SHA CI, continue the active beta loop; this milestone never completes the overall goal.
 
+Published at feature commit `0103e52486f59d4de929d31fb3e99cceac486788` with CI-gate repair `85c1cc60bd9b3ce2341bddd716426c7724c7d26d` and Trial Home smoke repair `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b`; exact-SHA Web Sync CI run `31967551596` passed all four jobs. Continue the active master loop; this milestone never completes the overall goal.
+
 ## Published Milestone: Participant Missing-Information Resolution
 
 The current cohesive slice makes the synthetic tester perform one visible, fixed missing-information resolution exercise inside Review. The accepted `operator` can record the bodyless action only after the first three canonical checkpoints for the one exact missing-information packet and only with the current Review ETag. Route review, human review, handoff, Report-Back, and Readout stay closed until the server-authoritative marker exists. Duplicate, stale, contradictory, cross-workspace, or incomplete state fails closed; owner progress remains identity-free and minimized to the existing stage contract. Use `docs/caseproof-synthetic-missing-information-resolution.md` as the source of truth.

@@ -80,11 +80,11 @@ Never turn committed contract evidence into a claim of live provider, ingress, i
 
 ## Current Handoff
 
-Grok paused here and handed the live loop to Claude. Use `CLAUDE_HANDOFF.md` and `CLAUDE_CONTINUATION_PROMPT.md`. Current `main` is `85c1cc60`. Setup Inspection is implemented, not published, until exact-SHA CI run `31966151940` finishes green.
+Guided Setup Inspection is published. Current `main` is `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b` until the publication-docs commit lands. Exact-SHA Web Sync CI run `31967551596` passed all four jobs.
 
 ## Next Safe Mission Selection
 
-After Guided Setup Inspection is published, continue the master loop. Prefer the next honest visible participant exercise, such as a participant-owned synthetic production-hold choice after the published missing-information resolution. Do not rebuild Verify tester access. Do not treat SHA pinning as a product milestone unless no honest visible local capability remains.
+Continue the master loop. Prefer the next honest visible participant exercise: a participant-owned synthetic production-hold choice after the published missing-information resolution. Do not rebuild Verify tester access. Do not treat SHA pinning as a product milestone unless no honest visible local capability remains.
 
 Actual internal-user observations supersede these defaults. Record them as human observations, never fabricated completion evidence.
 

@@ -2,11 +2,11 @@
 
 ## Current Handoff Capsule
 
-Grok paused and handed the live loop to Claude through `CLAUDE_HANDOFF.md` and `CLAUDE_CONTINUATION_PROMPT.md`. Current `main` is `85c1cc60`. Setup Inspection is implemented, not published, until exact-SHA CI `31966151940` is fully green. No PRs. Work on `main`. Use multiple scoped subagents. Continue the master loop.
+Guided Setup Inspection is published at feature `0103e524`, CI-gate repair `85c1cc60`, and Trial Home smoke repair `f5d1b831`; exact-SHA Web Sync CI run `31967551596` passed all four jobs. No PRs. Work on `main`. Use multiple scoped subagents. Continue the master loop with participant-owned synthetic production-hold as the leading next local product candidate.
 
-## Current Milestone Capsule
+## Published Milestone Capsule
 
-The current milestone is Guided Setup Inspection. The Internal Synthetic Test accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Inspection is session-only. The existing onboarding write remains the only persistence. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is internal synthetic usability evidence only. Continue the master loop.
+The published milestone is Guided Setup Inspection. The Internal Synthetic Test accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Inspection is session-only. The existing onboarding write remains the only persistence. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is internal synthetic usability evidence only. Continue the master loop.
 
 ## Published Prior Milestone Capsule
 

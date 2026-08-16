@@ -5,7 +5,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Current Claude Handoff
 
-Grok paused and handed the live CaseProof loop to Claude. Use `CLAUDE_HANDOFF.md` and paste `CLAUDE_CONTINUATION_PROMPT.md`. Current `main` is `85c1cc60bd9b3ce2341bddd716426c7724c7d26d`. Guided Setup Inspection is implemented at `0103e524` plus repair `85c1cc60` and is not published until exact-SHA Web Sync CI run `31966151940` is fully green. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active.
+Guided Setup Inspection is published at feature `0103e524`, CI-gate repair `85c1cc60`, and Trial Home smoke repair `f5d1b831`; exact-SHA Web Sync CI run `31967551596` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next local product candidate: participant-owned synthetic production-hold after published missing-info resolution.
 
 ## Current Guided Setup Inspection Milestone
 

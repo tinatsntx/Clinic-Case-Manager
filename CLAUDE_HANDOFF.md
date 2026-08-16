@@ -11,7 +11,7 @@ The product is not complete until a new lab can enter a controlled trial workspa
 ## Exact Starting State
 
 - Branch: `main`
-- Local `main` equals `origin/main` at `85c1cc60bd9b3ce2341bddd716426c7724c7d26d`
+- Local `main` equals `origin/main` at `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b` until the publication-docs commit lands
 - Do not reset history. Verify current local `main` still equals `origin/main` at startup.
 - Expected worktree after this handoff publication: clean except unrelated untracked `tmp/` artifacts. Preserve them and never stage them.
 - Last last-known-good published product baseline: `310b1118d4ffff2efc41ba89e3d1ad6d92fa9bb8`
@@ -19,7 +19,7 @@ The product is not complete until a new lab can enter a controlled trial workspa
 
 ## What Grok Just Implemented
 
-Guided Setup Inspection is implemented and pushed, but it is **not published** until exact-SHA Web Sync CI for `85c1cc60` is fully green.
+Guided Setup Inspection is **published**. Exact-SHA Web Sync CI run `31967551596` passed all four jobs for `f5d1b831`.
 
 - Feature commit: `0103e52486f59d4de929d31fb3e99cceac486788`
 - CI repair commit / current HEAD: `85c1cc60bd9b3ce2341bddd716426c7724c7d26d`

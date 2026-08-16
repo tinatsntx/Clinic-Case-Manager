@@ -9,6 +9,8 @@ The Internal Synthetic Test now requires Guided Setup Inspection. The accepted t
 
 This makes Setup a real inspection exercise without claiming identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. Verify tester access was inspected and not built.
 
+Published at feature commit `0103e52486f59d4de929d31fb3e99cceac486788` with CI-gate repair `85c1cc60bd9b3ce2341bddd716426c7724c7d26d` and Trial Home smoke repair `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b`; exact-SHA Web Sync CI run `31967551596` passed all four jobs.
+
 ## Published Prior Milestone
 
 The Internal Synthetic Test now gives the accepted tester a visible missing-information resolution exercise inside Review. After the first three canonical checkpoints for the exact missing-information packet, the tester records one fixed marker; later Review, handoff, Report-Back, and Readout remain closed until backend truth confirms it. The owner sees only the minimized stage and receives no participant identity or resolution payload. See `docs/caseproof-synthetic-missing-information-resolution.md`.

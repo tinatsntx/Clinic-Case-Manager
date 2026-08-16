@@ -702,9 +702,10 @@ function schemaFingerprint(value) {
   return createHash("sha256").update(value.trim()).digest("hex");
 }
 
-function assertSchemaFingerprint(name, value, expectedFingerprints) {
-  if (schemaFingerprint(value) !== expectedFingerprints[name]) {
-    throw new Error("caseproof_upgrade_catalog_fingerprint_mismatch");
+function assertSchemaFingerprint(name, value, expectedFingerprints, mismatches = []) {
+  const actual = schemaFingerprint(value);
+  if (actual !== expectedFingerprints[name]) {
+    mismatches.push(`${name}:${actual}`);
   }
 }
 
@@ -1149,13 +1150,14 @@ async function assertCaseProofSchema(
   if (columns.split(/\r?\n/u).filter(Boolean).sort().join("|") !== expectedSchema.columnKeys.join("|")) {
     throw new Error("caseproof_upgrade_column_mismatch");
   }
+  const fingerprintMismatches = [];
   const columnDefinitions = await executeSql(
     executor,
     containerId,
     SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
     "SELECT table_name || '|' || column_name || '|' || data_type || '|' || is_nullable || '|' || COALESCE(column_default, '') FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'caseproof_%' ORDER BY table_name, ordinal_position;"
   );
-  assertSchemaFingerprint("columns", columnDefinitions, expectedFingerprints);
+  assertSchemaFingerprint("columns", columnDefinitions, expectedFingerprints, fingerprintMismatches);
 
   const constraints = await executeSql(
     executor,
@@ -1175,7 +1177,7 @@ async function assertCaseProofSchema(
     SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
     "SELECT c.relname || '|' || p.conname || '|' || p.contype::text || '|' || pg_get_constraintdef(p.oid, true) FROM pg_constraint p JOIN pg_class c ON c.oid = p.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND (c.relname LIKE 'caseproof_%' OR (c.relname = 'cdl_cases' AND p.conname = 'cdl_cases_status_check')) ORDER BY c.relname, p.conname;"
   );
-  assertSchemaFingerprint("constraints", constraintDefinitions, expectedFingerprints);
+  assertSchemaFingerprint("constraints", constraintDefinitions, expectedFingerprints, fingerprintMismatches);
 
   const indexes = await executeSql(
     executor,
@@ -1195,7 +1197,7 @@ async function assertCaseProofSchema(
     SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
     "SELECT tablename || '|' || indexname || '|' || indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename LIKE 'caseproof_%' ORDER BY tablename, indexname;"
   );
-  assertSchemaFingerprint("indexes", indexDefinitions, expectedFingerprints);
+  assertSchemaFingerprint("indexes", indexDefinitions, expectedFingerprints, fingerprintMismatches);
 
   const alteredColumns = await executeSql(
     executor,
@@ -1212,7 +1214,7 @@ async function assertCaseProofSchema(
     SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
     "SELECT table_name || '|' || column_name || '|' || data_type || '|' || is_nullable || '|' || COALESCE(column_default, '') FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cdl_cases' AND column_name = 'cdl_partial_return_records';"
   );
-  assertSchemaFingerprint("altered", alteredDefinition, expectedFingerprints);
+  assertSchemaFingerprint("altered", alteredDefinition, expectedFingerprints, fingerprintMismatches);
 
   const owners = await executeSql(
     executor,
@@ -1220,7 +1222,10 @@ async function assertCaseProofSchema(
     SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
     "SELECT c.relname || '|' || pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'caseproof_%' ORDER BY c.relname;"
   );
-  assertSchemaFingerprint("owners", owners, expectedFingerprints);
+  assertSchemaFingerprint("owners", owners, expectedFingerprints, fingerprintMismatches);
+  if (fingerprintMismatches.length > 0) {
+    throw new Error(`caseproof_upgrade_catalog_fingerprint_mismatch:${fingerprintMismatches.join(",")}`);
+  }
   await assertInvitationConstraints(executor, containerId);
   await assertHandoffEventConstraints(executor, containerId);
   await assertInvitationConcurrency(executor, containerId);
@@ -1321,7 +1326,9 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
     checks.push("failed_migration_rollback");
   } catch (error) {
     failure =
-      error instanceof Error && SAFE_FAILURE_CODES.has(error.message)
+      error instanceof Error &&
+      (SAFE_FAILURE_CODES.has(error.message) ||
+        [...SAFE_FAILURE_CODES].some((code) => error.message.startsWith(`${code}:`)))
         ? error.message
         : "migration_rehearsal_failed";
   } finally {

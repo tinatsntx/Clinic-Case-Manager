@@ -85,6 +85,16 @@ import {
   scopedCaseProofSyntheticTrialSetupInspection
 } from "../../domain/caseProofSyntheticTrialSetupInspection";
 import {
+  bindCaseProofSyntheticTrialReviewInspection,
+  canRecordCaseProofSyntheticTrialReviewCheckpoint,
+  deriveCaseProofSyntheticTrialReviewInspectionAction,
+  EMPTY_CASEPROOF_SYNTHETIC_TRIAL_REVIEW_INSPECTION_STATE,
+  getCaseProofSyntheticTrialReviewInspectionStep,
+  recordCaseProofSyntheticTrialReviewInspection,
+  reviewInspectionCheckpointForOpenedTarget,
+  scopedCaseProofSyntheticTrialReviewInspection
+} from "../../domain/caseProofSyntheticTrialReviewInspection";
+import {
   advanceCaseProofSyntheticTrialEvaluationRun,
   createCaseProofSyntheticTrialEvaluationRun,
   resolveCaseProofSyntheticTrialEvaluationRun,
@@ -259,6 +269,15 @@ type CaseProofTrialWorkspaceContinuation =
       stepId: CaseProofSyntheticTrialOnboardingStepId;
       targetId: string;
       phase: "demo" | "status";
+    }
+  | {
+      kind: "inspect_review_checkpoint" | "record_review_checkpoint";
+      label: string;
+      disabled: boolean;
+      checkpointId: CaseProofSyntheticTrialReviewCheckpointId;
+      displayOrder: 1 | 2 | 3;
+      targetId: string;
+      phase: "demo" | "review";
     }
   | {
       kind: "open_follow_up";
@@ -1177,7 +1196,11 @@ export function CaseProofPage({
   const [setupInspectionState, setSetupInspectionState] = useState(
     EMPTY_CASEPROOF_SYNTHETIC_TRIAL_SETUP_INSPECTION_STATE
   );
+  const [reviewInspectionState, setReviewInspectionState] = useState(
+    EMPTY_CASEPROOF_SYNTHETIC_TRIAL_REVIEW_INSPECTION_STATE
+  );
   const previousSetupInspectionTargetRef = useRef<string | null>(null);
+  const previousReviewInspectionTargetRef = useRef<string | null>(null);
   useEffect(() => {
     syntheticTrialEvaluationReceiptGenerationRef.current += 1;
     setActiveTrialSectionTarget(null);
@@ -1255,6 +1278,13 @@ export function CaseProofPage({
   useEffect(() => {
     setSetupInspectionState((current) =>
       bindCaseProofSyntheticTrialSetupInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId
+      )
+    );
+    setReviewInspectionState((current) =>
+      bindCaseProofSyntheticTrialReviewInspection(
         current,
         trialWorkspaceActorKey,
         activeTrialWorkspaceId
@@ -1407,6 +1437,51 @@ export function CaseProofPage({
           actorScopedTrialReviewProgressRuntime.progress
         )
       : null;
+  useEffect(() => {
+    const previousTarget = previousReviewInspectionTargetRef.current;
+    previousReviewInspectionTargetRef.current = activeTrialSectionTarget;
+    const nextDisplayOrder = syntheticTrialReviewQueue?.firstIncompletePacketDisplayOrder ?? null;
+    const nextCheckpointId = syntheticTrialReviewQueue?.firstMissingCheckpoint ?? null;
+    if (
+      !internalSyntheticTestMode ||
+      activeTrialWorkspaceMembershipRole !== "operator" ||
+      !trialWorkspaceActorKey ||
+      !activeTrialWorkspaceId ||
+      reviewInspectionState.actorKey !== trialWorkspaceActorKey ||
+      reviewInspectionState.workspaceId !== activeTrialWorkspaceId ||
+      !activeTrialSectionTarget ||
+      activeTrialSectionTarget === previousTarget
+    ) {
+      return;
+    }
+    const inspectedCheckpoint = reviewInspectionCheckpointForOpenedTarget({
+      targetId: activeTrialSectionTarget,
+      displayOrder: nextDisplayOrder,
+      checkpointId: nextCheckpointId
+    });
+    if (!inspectedCheckpoint || nextDisplayOrder === null) {
+      return;
+    }
+    setReviewInspectionState((current) =>
+      recordCaseProofSyntheticTrialReviewInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId,
+        nextDisplayOrder,
+        inspectedCheckpoint
+      )
+    );
+  }, [
+    activeTrialSectionTarget,
+    activeTrialWorkspaceId,
+    activeTrialWorkspaceMembershipRole,
+    internalSyntheticTestMode,
+    reviewInspectionState.actorKey,
+    reviewInspectionState.workspaceId,
+    syntheticTrialReviewQueue?.firstIncompletePacketDisplayOrder,
+    syntheticTrialReviewQueue?.firstMissingCheckpoint,
+    trialWorkspaceActorKey
+  ]);
   const syntheticTrialWorkspaceReadout =
     syntheticTrialReviewQueue &&
     actorScopedTrialReviewProgressRuntime.status === "ready" &&
@@ -3577,11 +3652,29 @@ export function CaseProofPage({
     internalSyntheticTestMode &&
     canManageTrialWorkspace &&
     activeTrialWorkspaceMembershipRole === "operator";
+  const reviewInspectionRequired = setupInspectionRequired;
   const scopedSetupInspectedStepIds = scopedCaseProofSyntheticTrialSetupInspection(
     setupInspectionState,
     trialWorkspaceActorKey,
     activeTrialWorkspaceId
   );
+  const scopedReviewInspectedCheckpointKeys = scopedCaseProofSyntheticTrialReviewInspection(
+    reviewInspectionState,
+    trialWorkspaceActorKey,
+    activeTrialWorkspaceId
+  );
+  const selectedReviewCheckpointInspectionClosed =
+    reviewInspectionRequired &&
+    activeReviewCheckpointId !== null &&
+    (selectedSyntheticPacketDisplayOrder === 1 ||
+      selectedSyntheticPacketDisplayOrder === 2 ||
+      selectedSyntheticPacketDisplayOrder === 3) &&
+    !canRecordCaseProofSyntheticTrialReviewCheckpoint(
+      selectedSyntheticPacketDisplayOrder,
+      activeReviewCheckpointId,
+      selectedActorScopedReviewProgress?.completedCheckpointIds ?? [],
+      scopedReviewInspectedCheckpointKeys
+    );
   const onboardingChecklistDisabled =
     !activeTrialWorkspaceStateVerified ||
     currentOnboardingProgressRuntime.status !== "ready" ||
@@ -3755,6 +3848,23 @@ export function CaseProofPage({
       return { kind: "blocked", label: "Review progress unavailable", disabled: true };
     }
     if (!syntheticTrialReviewQueue.allPacketsRecorded) {
+      const reviewInspectionAction = deriveCaseProofSyntheticTrialReviewInspectionAction({
+        enabled: reviewInspectionRequired,
+        displayOrder: syntheticTrialReviewQueue.firstIncompletePacketDisplayOrder,
+        checkpointId: syntheticTrialReviewQueue.firstMissingCheckpoint,
+        inspectedCheckpointKeys: scopedReviewInspectedCheckpointKeys
+      });
+      if (reviewInspectionAction) {
+        return {
+          kind: reviewInspectionAction.kind,
+          label: reviewInspectionAction.actionLabel,
+          disabled: continuationBusy || trialReviewProgressBusy,
+          checkpointId: reviewInspectionAction.checkpointId,
+          displayOrder: reviewInspectionAction.displayOrder,
+          targetId: reviewInspectionAction.targetId,
+          phase: reviewInspectionAction.phase
+        };
+      }
       return {
         kind: "continue_packet_review",
         label: "Continue packet review",
@@ -7845,6 +7955,13 @@ export function CaseProofPage({
       case "record_setup_step":
         void toggleOnboardingStep(workspaceContinuation.stepId);
         return;
+      case "inspect_review_checkpoint":
+        setActiveModulePhase(workspaceContinuation.phase);
+        openTrialModuleSection(workspaceContinuation.targetId);
+        return;
+      case "record_review_checkpoint":
+        void toggleReviewCheckpoint(workspaceContinuation.checkpointId);
+        return;
       case "open_onboarding":
         if (
           currentFollowUpRetest &&
@@ -8463,6 +8580,23 @@ export function CaseProofPage({
         expectedPacketLabel
       );
     if (expectedWorkspaceId !== currentTrialWorkspaceRuntime.workspace.workspaceId) {
+      return;
+    }
+    if (
+      reviewInspectionRequired &&
+      (selectedSyntheticPacketDisplayOrder === 1 ||
+        selectedSyntheticPacketDisplayOrder === 2 ||
+        selectedSyntheticPacketDisplayOrder === 3) &&
+      !canRecordCaseProofSyntheticTrialReviewCheckpoint(
+        selectedSyntheticPacketDisplayOrder,
+        checkpointId,
+        expectedProgress.completedCheckpointIds,
+        scopedReviewInspectedCheckpointKeys
+      )
+    ) {
+      setTrialReviewProgressFeedback(
+        "Open the matching review surface in this session before recording this checkpoint."
+      );
       return;
     }
     const nextCompletedCheckpointIds = CASEPROOF_SYNTHETIC_TRIAL_REVIEW_CHECKPOINT_IDS.filter(
@@ -9564,6 +9698,26 @@ export function CaseProofPage({
               return {
                 title: setupStep.recordTitle,
                 detail: setupStep.recordDetail,
+                tone: "good"
+              };
+            }
+            case "inspect_review_checkpoint": {
+              const reviewStep = getCaseProofSyntheticTrialReviewInspectionStep(
+                workspaceContinuation.checkpointId
+              );
+              return {
+                title: reviewStep.inspectTitle,
+                detail: reviewStep.inspectDetail,
+                tone: "good"
+              };
+            }
+            case "record_review_checkpoint": {
+              const reviewStep = getCaseProofSyntheticTrialReviewInspectionStep(
+                workspaceContinuation.checkpointId
+              );
+              return {
+                title: reviewStep.recordTitle,
+                detail: reviewStep.recordDetail,
                 tone: "good"
               };
             }
@@ -10782,7 +10936,9 @@ export function CaseProofPage({
                   {activeTrialWorkspaceId ? (
                     <fieldset
                       className="caseproof-guided-review-checkpoint"
-                      disabled={reviewCheckpointControlDisabled}
+                      disabled={
+                        reviewCheckpointControlDisabled || selectedReviewCheckpointInspectionClosed
+                      }
                     >
                       <legend>Workspace review checkpoint</legend>
                       <label>

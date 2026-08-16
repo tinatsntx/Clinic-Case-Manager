@@ -6,6 +6,10 @@ Updated: 2026-08-16
 
 The accepted tester can no longer finish Setup by ticking the four existing checkboxes. Each current onboarding step becomes the one authoritative action and is recordable only after the tester opens the matching existing surface in this session: **Open demo workflow**, **Open packet readiness**, **Open closed actions**, then **Open next safe action**. Inspection is session-only. The existing onboarding GET/PUT and ETag remain the only write. See `docs/caseproof-synthetic-setup-inspection.md`. This remains internal synthetic usability evidence, not identity proof, independent human completion, or outside-lab validation.
 
+## Current Review Inspection Milestone
+
+The accepted tester can no longer finish Review by ticking the five existing packet-review checkboxes. Each current checkpoint becomes recordable only after the tester opens the matching existing surface in this session: Case Packets, Missing Info, External Exchange Drafts, then Trial Readout. Inspection is session-only and packet-scoped. The existing review GET/PUT and ETag remain the only write. Published resolution and production-hold gates still close route and human-ownership until continue is current. See `docs/caseproof-synthetic-review-inspection.md`. This remains internal synthetic usability evidence, not identity proof, independent human completion, or outside-lab validation.
+
 ## Current Observation Record Milestone
 
 The visible owner-only observation record now requires one fixed Facilitated Session Context: `unfamiliar_dental_tester_observed` or `assisted_rehearsal`. Automated proof always uses `assisted_rehearsal`; legacy records remain visibly `not_recorded`, and a follow-up retest inherits the source value unchanged. The write remains Report-Back revision-bound, immutable/idempotent on exact retry, and reset-scoped. See `docs/caseproof-facilitated-session-context.md` and `docs/caseproof-internal-synthetic-observation-record.md`. This remains internal facilitated usability evidence, not identity proof, independent human completion, or outside-lab validation.

@@ -1564,6 +1564,113 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(trialWorkspaceClient.saveCaseProofSyntheticTrialOnboardingProgress).not.toHaveBeenCalled();
   });
 
+  it("blocks Internal Synthetic Test box-only Review until the matching surface is opened", async () => {
+    const participantWorkspace = { ...activeWorkspace, membershipRole: "operator" as const };
+    const saveReviewProgress = vi.fn();
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords()
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      internalSyntheticTestMode: true,
+      referenceView: false
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Inspect packet intake evidence" })
+    ).toBeInTheDocument();
+    expect(within(trialHome).getByRole("button", { name: "Open packet evidence" })).toBeInTheDocument();
+    expect(within(trialHome).queryByRole("button", { name: "Continue packet review" })).not.toBeInTheDocument();
+    expect(within(trialHome).queryByRole("button", { name: "Record this review checkpoint" })).not.toBeInTheDocument();
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    fireEvent.click(within(workbench).getByRole("button", { name: "Prepare entry preview" }));
+    fireEvent.click(within(workbench).getByRole("button", { name: "Begin guided review" }));
+    const intake = within(workbench).getByRole("checkbox", { name: "Record intake as reviewed" });
+    expect(intake).toBeDisabled();
+    fireEvent.click(intake);
+    expect(saveReviewProgress).not.toHaveBeenCalled();
+  });
+
+  it("records an Internal Synthetic Test review checkpoint only after the matching surface is opened", async () => {
+    const participantWorkspace = { ...activeWorkspace, membershipRole: "operator" as const };
+    const saveReviewProgress = vi.fn().mockImplementation((checkpointIds, expected) =>
+      Promise.resolve({
+        ...expected,
+        completedCheckpointIds: checkpointIds,
+        revision: expected.revision + 1
+      })
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialOnboardingProgress: vi.fn().mockResolvedValue({
+        available: true,
+        progress: onboardingProgress(activeWorkspace.workspaceId, [
+          "review-demo-workflow",
+          "inspect-packet-readiness",
+          "review-closed-actions",
+          "identify-next-safe-action"
+        ], 4)
+      }),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        reviewProgressRecords()
+      ),
+      saveCaseProofSyntheticTrialReviewProgress: saveReviewProgress,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      internalSyntheticTestMode: true,
+      referenceView: false
+    });
+
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    fireEvent.click(await within(trialHome).findByRole("button", { name: "Open packet evidence" }));
+    const packets = screen.getByRole("region", { name: "CaseProof case packets section" });
+    expect(packets).toHaveFocus();
+    expect(packets).not.toHaveAttribute("hidden");
+
+    fireEvent.click(screen.getByRole("button", { name: "Trial" }));
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Record the intake review checkpoint" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Record this review checkpoint" }));
+
+    await waitFor(() =>
+      expect(saveReviewProgress).toHaveBeenCalledWith(
+        ["intake"],
+        expect.objectContaining({ displayOrder: 1, revision: 0 })
+      )
+    );
+  });
+
   it("persists a full canonical checklist and reloads the saved progress", async () => {
     const savedProgress = onboardingProgress(activeWorkspace.workspaceId, ["review-demo-workflow"], 1);
     const trialWorkspaceClient: TrialWorkspaceClient = {

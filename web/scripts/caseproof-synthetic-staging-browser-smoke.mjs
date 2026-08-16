@@ -26,6 +26,38 @@ const ONBOARDING_LABELS = [
   "Review closed actions",
   "Identify next safe action"
 ];
+const INTERNAL_SYNTHETIC_REVIEW_INSPECTION_STEPS = [
+  {
+    inspectHeading: "Inspect packet intake evidence",
+    inspectAction: "Open packet evidence",
+    recordHeading: "Record the intake review checkpoint",
+    targetName: "CaseProof case packets section"
+  },
+  {
+    inspectHeading: "Inspect packet evidence",
+    inspectAction: "Open packet evidence",
+    recordHeading: "Record the evidence review checkpoint",
+    targetName: "CaseProof case packets section"
+  },
+  {
+    inspectHeading: "Inspect missing information",
+    inspectAction: "Open missing information",
+    recordHeading: "Record the missing-information review checkpoint",
+    targetName: "CaseProof missing info section"
+  },
+  {
+    inspectHeading: "Inspect the route draft",
+    inspectAction: "Open route draft",
+    recordHeading: "Record the route-draft review checkpoint",
+    targetName: "CaseProof external exchange drafts section"
+  },
+  {
+    inspectHeading: "Inspect human-ownership review",
+    inspectAction: "Open trial readout",
+    recordHeading: "Record the human-ownership review checkpoint",
+    targetName: "CaseProof trial readout section"
+  }
+];
 const INTERNAL_SYNTHETIC_SETUP_INSPECTION_STEPS = [
   {
     inspectHeading: "Inspect the synthetic demo workflow",
@@ -769,6 +801,16 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
       name: `Record ${REVIEW_CHECKPOINT_LABELS[step - 1]} as reviewed`,
       exact: true
     });
+    if (await checkpoint.isDisabled()) {
+      await inspectInternalSyntheticReviewCheckpoint(
+        page,
+        stage,
+        packetLabel,
+        INTERNAL_SYNTHETIC_REVIEW_INSPECTION_STEPS[step - 1]
+      );
+      await page.getByRole("button", { name: "Trial", exact: true }).click();
+      await waitForVisible(guidedReview);
+    }
     await waitForEnabled(checkpoint);
     if (!(await checkpoint.isChecked())) await checkpoint.click();
     stage.value = `${packetLabel} checkpoint ${step} after record`;
@@ -1571,10 +1613,29 @@ async function completeInternalSyntheticSetupInspection(page, stage, prefix) {
       );
     } else {
       await waitForVisible(
-        trialEntry.getByRole("button", { name: "Continue packet review", exact: true })
+        trialEntry.getByRole("heading", { name: "Inspect packet intake evidence", exact: true })
       );
     }
   }
+}
+
+async function inspectInternalSyntheticReviewCheckpoint(page, stage, prefix, step) {
+  const caseProofView = page.getByRole("region", { name: "CaseProof view", exact: true });
+  const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  stage.value = `${prefix} inspect review surface ${step.inspectAction}`;
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await waitForVisible(trialEntry.getByRole("heading", { name: step.inspectHeading, exact: true }));
+  await assertSingleTrialHomeAction(trialEntry, step.inspectAction);
+  await runNavigationOnlyAction(
+    page,
+    trialEntry.getByRole("button", { name: step.inspectAction, exact: true }),
+    page.getByRole("region", { name: step.targetName, exact: true }),
+    `${prefix} ${step.inspectAction}`,
+    { expectedPathname: "/caseproof/internal-test" }
+  );
+  stage.value = `${prefix} return after inspect ${step.inspectAction}`;
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await waitForVisible(trialEntry.getByRole("heading", { name: step.recordHeading, exact: true }));
 }
 
 async function assertSyntheticLabDirectoryProof(page, stage) {
@@ -4147,16 +4208,22 @@ async function runFollowUpEvaluatorJourney(page, stage) {
     accessLabel: "Trial participant",
     currentStage: "Review"
   });
-  await assertSingleTrialHomeAction(trialEntry, "Continue packet review");
+  await assertSingleTrialHomeAction(trialEntry, "Open packet evidence");
 
   stage.value = "follow-up participant completes packet Review at 320px";
+  await inspectInternalSyntheticReviewCheckpoint(
+    page,
+    stage,
+    "follow-up participant",
+    INTERNAL_SYNTHETIC_REVIEW_INSPECTION_STEPS[0]
+  );
   const guidedReview = page.getByRole("region", {
     name: "Guided synthetic packet review",
     exact: true
   });
   await runNavigationOnlyAction(
     page,
-    trialEntry.getByRole("button", { name: "Continue packet review", exact: true }),
+    page.getByRole("button", { name: "Begin guided review", exact: true }),
     guidedReview.getByRole("heading", {
       name: "Confirm the synthetic clinic, lab, case type, and intake stage.",
       exact: true

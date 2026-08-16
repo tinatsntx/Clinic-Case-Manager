@@ -30,11 +30,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 export const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "92ec6a12cdac50ad31c057618665e63b49848f2ad875c3b4aef718e820faf117",
-  constraints: "b5e57b7c8c47c03e87aa8a44f2880de0bbd9ad0e0ade11de7fbd2461ec049ac6",
-  indexes: "144fe765e0dc592f94e64a886314d78a77a1c7e0bbd5b52630be953d51d80e84",
+  columns: "57285bc6e399323ea33e4fcb6d231466fcd1effd68de296f473d20c293fc88ed",
+  constraints: "759f448e9eb1acbabe45d1557b73c31cac21cd3937698a743129806889028956",
+  indexes: "7917ee8fd26f7bdf1f2dcf37d9bdb97c6f51b01a506f21f6d669bc6e29de141f",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "2098d08e4a3985874520dde4e84bb4d4fca3b3d42d460526fe8673c5040b3122"
+  owners: "0f998f0c4ef4d81ab011b55d1697c9c7d55ea96c80629a73b4c3acc8f1bdebc7"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),

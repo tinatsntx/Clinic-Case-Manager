@@ -6,7 +6,7 @@ Before an internal tester can finish Review, handoff, Report-Back, or Readout, t
 
 Completion of this action by browser automation, Tina, or an assisted tester remains internal synthetic rehearsal. It does not establish real-world identity, comprehension, independent human completion, unfamiliarity, outside-lab validation, clinical correctness, approval, production readiness, or PHI authority. Only an actually observed participant-controlled session may produce human observations under this protocol.
 
-The implementation has complete local automated proof, including responsive owner/participant browser journeys, but guarded publication and exact-SHA CI remain pending. Automated proof does not satisfy the human-observation requirement in this protocol.
+The implementation is published at exact SHA `310b1118d4ffff2efc41ba89e3d1ad6d92fa9bb8`; Web Sync CI run `31822691407` passed all four jobs. Automated proof, including responsive owner/participant browser journeys, does not satisfy the human-observation requirement in this protocol.
 
 ## Relationship To The Internal Observation Record
 

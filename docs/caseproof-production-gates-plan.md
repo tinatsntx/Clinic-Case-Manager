@@ -5,7 +5,7 @@ Updated: 2026-08-14
 
 Status: `CASEPROOF_ACCOUNTS_ENABLED`, `CASEPROOF_LAB_DIRECTORY_ENABLED`, `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED`, `CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED`, `CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED`, `CASEPROOF_SYNTHETIC_STAGING_ENABLED`, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` are implemented as disabled required-false runtime gates. The synthetic trial-workspace, synthetic case-summary, synthetic trial review-progress, synthetic missing-information resolution, synthetic-staging, and hosted human-trial gates are additionally rejected by backend config in production. This document enables no production behavior.
 
-The missing-information-resolution gate and its synthetic-only lifecycle have complete local automated proof. That proof does not enable the gate in production, grant PHI authority, or replace guarded publication, exact-SHA CI, provider configuration, hosted admission, or human trial evidence.
+The missing-information-resolution gate and its synthetic-only lifecycle are published at exact SHA `310b1118d4ffff2efc41ba89e3d1ad6d92fa9bb8`; Web Sync CI run `31822691407` passed all four jobs. That proof does not enable the gate in production, grant PHI authority, or replace provider configuration, hosted admission, or human trial evidence.
 
 ## Implemented Disabled Flag
 

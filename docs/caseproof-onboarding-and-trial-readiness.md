@@ -9,7 +9,7 @@ The Internal Synthetic Test now gives the accepted tester a visible missing-info
 
 This makes the trial more usable and behaviorally meaningful without claiming identity, independent human completion, outside-lab validation, clinical correctness, approval, production readiness, or PHI authority. The stored internal actor key is used only for authorization and is not exposed by owner or resolution API projections. Production, PHI, deployment, sending, uploads, public links, real exchange, AI, external sharing, and vendor actions remain closed.
 
-Complete local proof is green across the full backend (`1,712` passed plus `2` intentional skips), web (`766` passed), and docs (`438` passed) suites; builds, zero-vulnerability audits, both Compose validations, real migration/concurrency/API/browser rehearsal, 1440px/390px/320px checks, exact `72`-event rollback/restore, restored smoke, privacy review, and teardown. Publication and exact-SHA CI remain pending.
+Published at feature commit `bfa87aa8e13d743b2718073e64e2ef4e9f96098e` with browser-proof repair `310b1118d4ffff2efc41ba89e3d1ad6d92fa9bb8`; exact-SHA Web Sync CI run `31822691407` passed all four jobs. Complete local proof remains green across the full backend (`1,712` passed plus `2` intentional skips), web (`766` passed), and docs (`438` passed) suites; builds, zero-vulnerability audits, both Compose validations, real migration/concurrency/API/browser rehearsal, 1440px/390px/320px checks, exact `72`-event rollback/restore, restored smoke, privacy review, and teardown.
 
 ## Published Prior Milestone
 

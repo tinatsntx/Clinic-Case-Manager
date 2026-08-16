@@ -78,6 +78,10 @@ The remaining hosted P0 blocker is factual external state: a configured provider
 
 Never turn committed contract evidence into a claim of live provider, ingress, identity, or outside-lab proof.
 
+## Current Handoff
+
+Grok paused here and handed the live loop to Claude. Use `CLAUDE_HANDOFF.md` and `CLAUDE_CONTINUATION_PROMPT.md`. Current `main` is `85c1cc60`. Setup Inspection is implemented, not published, until exact-SHA CI run `31966151940` finishes green.
+
 ## Next Safe Mission Selection
 
 After Guided Setup Inspection is published, continue the master loop. Prefer the next honest visible participant exercise, such as a participant-owned synthetic production-hold choice after the published missing-information resolution. Do not rebuild Verify tester access. Do not treat SHA pinning as a product milestone unless no honest visible local capability remains.

@@ -1,5 +1,9 @@
 # Vision Goal Loop Status
 
+## Current Handoff
+
+Grok paused and handed the live loop to Claude. Read `CLAUDE_HANDOFF.md` and paste `CLAUDE_CONTINUATION_PROMPT.md`. Current `main` is `85c1cc60`. Setup Inspection is implemented, not published, until exact-SHA Web Sync CI run `31966151940` is fully green. No PRs. Work on `main`. Use multiple scoped subagents.
+
 ## Current Milestone
 
 The active loop is implementing Guided Setup Inspection defined in `docs/caseproof-synthetic-setup-inspection.md`. In Internal Synthetic Test, each existing onboarding checkbox is recordable only after the accepted tester opens the matching existing surface. Inspection is session-only. The existing onboarding write remains the only persistence. Verify tester access was inspected and not built.

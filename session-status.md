@@ -1,5 +1,9 @@
 # Session Status
 
+## Current Handoff Capsule (2026-08-16)
+
+Grok paused and handed the live CaseProof loop to Claude. Start from `CLAUDE_HANDOFF.md` and paste `CLAUDE_CONTINUATION_PROMPT.md`. Local and remote `main` were `85c1cc60bd9b3ce2341bddd716426c7724c7d26d`. Guided Setup Inspection is implemented but not published until exact-SHA Web Sync CI run `31966151940` is fully green. Preserve untracked `tmp/`. No PRs. Work on `main`. Use multiple scoped subagents with strong/balanced/small models. The master goal stays active.
+
 ## Current Milestone Capsule (2026-08-16)
 
 The active CaseProof milestone is Guided Setup Inspection. In Internal Synthetic Test, the accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and uses the current onboarding GET/PUT. No new table or identity field is added. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is controlled internal synthetic usability capability only. The master goal stays active.

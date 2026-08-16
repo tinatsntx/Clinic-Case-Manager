@@ -3,6 +3,10 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## Current Claude Handoff
+
+Grok paused and handed the live CaseProof loop to Claude. Use `CLAUDE_HANDOFF.md` and paste `CLAUDE_CONTINUATION_PROMPT.md`. Current `main` is `85c1cc60bd9b3ce2341bddd716426c7724c7d26d`. Guided Setup Inspection is implemented at `0103e524` plus repair `85c1cc60` and is not published until exact-SHA Web Sync CI run `31966151940` is fully green. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active.
+
 ## Current Guided Setup Inspection Milestone
 
 The active slice is Guided Setup Inspection. In Internal Synthetic Test, the accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and reuses the current onboarding GET/PUT. No new table or identity field is added. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.

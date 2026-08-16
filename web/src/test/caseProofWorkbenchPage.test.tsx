@@ -1415,6 +1415,7 @@ describe("CaseProof synthetic trial workbench page", () => {
     ).toBeInTheDocument();
     expect(within(trialHome).getByRole("button", { name: "Open demo workflow" })).toBeInTheDocument();
     expect(within(trialHome).queryByRole("button", { name: "Continue onboarding" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Synthetic workspace onboarding progress")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Reference" }));
     const checklist = screen.getByLabelText("Synthetic workspace onboarding progress");

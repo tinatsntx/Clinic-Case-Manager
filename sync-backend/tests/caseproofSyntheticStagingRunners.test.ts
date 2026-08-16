@@ -1269,6 +1269,13 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Participant browser journey did not add exactly six handoff transition events.");
     expect(runner).toContain("Browser rehearsal did not add exactly 18 handoff transition events before rollback.");
     expect(runner).toContain("runFollowUpEvaluatorJourney");
+    expect(runner).toContain("completeInternalSyntheticSetupInspection");
+    expect(runner).toContain("Inspect the synthetic demo workflow");
+    expect(runner).toContain("Record this setup step");
+    expect(runner).toContain("${prefix} inspect setup surface ${index + 1}");
+    expect(runner).not.toContain(
+      "await waitForVisible(page.getByLabel(\"Synthetic workspace onboarding progress\").getByText(\"0 of 4 complete\", { exact: true }));\n  await completeInternalSyntheticSetupInspection"
+    );
     expect(runner).toContain("Follow-Up Retest Comparison");
     expect(runner).toContain("runUnfamiliarEvaluatorJourney");
     expect(runner).toContain("fresh_synthetic_participant");

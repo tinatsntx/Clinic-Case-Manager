@@ -14,8 +14,8 @@ The product is not complete until a new lab can enter a controlled trial workspa
 - Local `main` equals `origin/main` at `4ccbec7730ddae69db34a035657be6d41ba3a51d` until the publication-docs commit lands
 - Do not reset history. Verify current local `main` still equals `origin/main` at startup.
 - Expected worktree after this handoff publication: clean except unrelated untracked `tmp/` artifacts. Preserve them and never stage them.
-- Last last-known-good published product baseline: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
-- Exact-SHA Web Sync CI for that baseline: run `31980748263`, all four jobs passed.
+- Last last-known-good published product baseline: `cf7aac2849c49a014c769e072d27e578c142d7ee`
+- Exact-SHA Web Sync CI for that baseline: run `31982842963`, all four jobs passed.
 
 ## What Grok Just Implemented
 
@@ -68,7 +68,7 @@ Provider-neutral OIDC and restricted-ingress contracts are already published. Do
 
 Prefer a visible participant exercise over another passive panel or docs-only guard.
 
-Review Inspection, Setup Inspection, production-hold, and resolution are published. Select the next strongest safe local product mission. Do not rebuild Verify tester access or those published slices. Third-party action-SHA pinning is a lower-value hardening fallback.
+Handoff Inspection, Review Inspection, Setup Inspection, production-hold, and resolution are published. Select the next strongest safe local product mission. Do not rebuild Verify tester access or those published slices. Third-party action-SHA pinning is a lower-value hardening fallback.
 
 Do not rebuild Verify tester access. Third-party action-SHA pinning in `.github/workflows/caseproof-hosted-admission.yml` is useful hardening but lower product value.
 

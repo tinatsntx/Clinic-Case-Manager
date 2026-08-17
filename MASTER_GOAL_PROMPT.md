@@ -4,7 +4,15 @@ Updated: 2026-08-16. This is the single document to start or restart the autonom
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## Current Milestone: Guided Review Inspection
+## Current Milestone: Guided Handoff Inspection
+
+The current cohesive slice makes Internal Synthetic Test handoff rehearsal an inspect-then-record exercise. After Review is `15/15`, the accepted tester must open External Exchange Drafts before each existing Prepare or Record rehearsal transition can be saved. Inspection is session-only and scoped to packet plus next state. The existing handoff GET/PUT and ETag remain the only write. Regular Trial rehearsal-widget behavior is unchanged. Published Review Inspection, resolution, and production-hold remain in force. Use `docs/caseproof-synthetic-handoff-inspection.md` as the source of truth.
+
+This is controlled internal synthetic usability capability only. It does not prove identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. After local proof and exact-SHA CI, continue the active beta loop; this milestone never completes the overall goal.
+
+Published at feature commit `95300d22b628cb09b875e22270f18a449e1ac8bc` with Trial Home settle repair `cf7aac2849c49a014c769e072d27e578c142d7ee`; exact-SHA Web Sync CI run `31982842963` passed all four jobs. Continue the active master loop; this milestone never completes the overall goal.
+
+## Published Prior Milestone: Guided Review Inspection
 
 The current cohesive slice makes Internal Synthetic Test Review an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current packet-review checkbox can be saved. Inspection is session-only and packet-scoped. The existing review GET/PUT and ETag remain the only write. Published resolution and production-hold gates still close route and human-ownership until continue is current. Regular Trial `/caseproof/trial` checklist behavior is unchanged. Use `docs/caseproof-synthetic-review-inspection.md` as the source of truth.
 

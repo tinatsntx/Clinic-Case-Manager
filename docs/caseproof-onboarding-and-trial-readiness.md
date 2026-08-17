@@ -5,6 +5,14 @@ Updated: 2026-08-16
 
 ## Current Milestone
 
+The Internal Synthetic Test now requires Guided Handoff Inspection. After Review is `15/15`, the accepted tester must open External Exchange Drafts before each existing Prepare or Record rehearsal transition can be recorded. Widget-only clicks cannot finish the Review-stage handoff gate. Inspection is session-only and packet-scoped and reuses the current handoff write. Regular Trial is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`.
+
+This makes the Review-stage handoff gate a real inspection exercise without claiming identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority.
+
+Published at feature commit `95300d22b628cb09b875e22270f18a449e1ac8bc` with Trial Home settle repair `cf7aac2849c49a014c769e072d27e578c142d7ee`; exact-SHA Web Sync CI run `31982842963` passed all four jobs.
+
+## Published Prior Milestone: Guided Review Inspection
+
 The Internal Synthetic Test now requires Guided Review Inspection. The accepted tester must open each matching existing Review surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and reuses the current review write. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`.
 
 This makes Review a real inspection exercise without claiming identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority.

@@ -5,9 +5,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Current Claude Handoff
 
-Guided Review Inspection is published at feature `5f2a5aae`, inspect-on-open repair `4121c773`, and browser-smoke locator repair `4ccbec77`; exact-SHA Web Sync CI run `31980748263` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next: choose the strongest remaining safe local product mission; do not redo published Review Inspection, Setup Inspection, production-hold, or resolution. SHA pinning is a lower-value fallback.
+Guided Handoff Inspection is published at feature `95300d22` and Trial Home settle repair `cf7aac28`; exact-SHA Web Sync CI run `31982842963` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next: choose the strongest remaining safe local product mission; do not redo published Handoff Inspection, Review Inspection, Setup Inspection, production-hold, or resolution. SHA pinning is a lower-value fallback.
 
-## Current Guided Review Inspection Milestone
+## Current Guided Handoff Inspection Milestone
+
+The active published slice is Guided Handoff Inspection. After Review is `15/15`, the accepted tester must open External Exchange Drafts before each existing Prepare or Record rehearsal transition. Inspection is session-only and reuses the current handoff GET/PUT. Regular Trial is unchanged. Published Review Inspection, resolution, and production-hold remain in force. See `docs/caseproof-synthetic-handoff-inspection.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
+
+## Published Prior Guided Review Inspection Milestone
 
 The active published slice is Guided Review Inspection. In Internal Synthetic Test, the accepted tester must open each matching existing Review surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and reuses the current review GET/PUT. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
 

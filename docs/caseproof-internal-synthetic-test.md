@@ -6,7 +6,7 @@ Updated: 2026-08-16
 
 The accepted tester can no longer finish Setup by ticking the four existing checkboxes. Each current onboarding step becomes the one authoritative action and is recordable only after the tester opens the matching existing surface in this session: **Open demo workflow**, **Open packet readiness**, **Open closed actions**, then **Open next safe action**. Inspection is session-only. The existing onboarding GET/PUT and ETag remain the only write. See `docs/caseproof-synthetic-setup-inspection.md`. This remains internal synthetic usability evidence, not identity proof, independent human completion, or outside-lab validation.
 
-## Current Handoff Inspection Candidate
+## Current Handoff Inspection Milestone
 
 The accepted tester can no longer finish the Review-stage manual-handoff gate by clicking Prepare rehearsal or Record rehearsal. Each current rehearsal transition becomes recordable only after the tester opens External Exchange Drafts in this session. Inspection is session-only and scoped to packet plus next state. The existing handoff GET/PUT and ETag remain the only write. Published Review Inspection, resolution, and production-hold gates remain in force. See `docs/caseproof-synthetic-handoff-inspection.md`. This remains internal synthetic usability evidence, not identity proof, independent human completion, or outside-lab validation.
 

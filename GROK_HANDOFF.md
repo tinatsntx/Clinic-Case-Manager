@@ -11,13 +11,13 @@ The product is not complete until a new lab can enter a controlled trial workspa
 ## Exact Starting State
 
 - Branch: `main`
-- Verified product baseline: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
+- Verified product baseline: `cf7aac2849c49a014c769e072d27e578c142d7ee`
 - The handoff itself is published in a later documentation commit. At startup, verify current local `main` equals `origin/main`; do not reset back to the product baseline.
 - Expected worktree after handoff publication: clean except unrelated untracked `tmp/` artifacts. Preserve them and never stage them.
 - Feature commit: `5f2a5aaee8d5baf92295545596b507aaca207a76`
 - Inspect-on-open repair: `4121c773c67586f5ba413e9532be648f4219cab6`
 - Browser-smoke locator repair: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
-- Exact-SHA Web Sync CI: run `31980748263`, all four jobs passed.
+- Exact-SHA Web Sync CI: run `31982842963`, all four jobs passed.
 - CI jobs: `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
 
 The first feature CI run, `31821631324`, found a Linux-only lazy-route race in the mobile viewer browser proof. The repair binds Trial selection to `/caseproof/trial`, waits for the newly mounted active control, and has a static regression assertion. Do not remove this route-bound wait or mistake the failed superseded run for current status.
@@ -81,11 +81,11 @@ Never turn committed contract evidence into a claim of live provider, ingress, i
 
 ## Current Handoff
 
-Guided Review Inspection is published at feature `5f2a5aae`, inspect-on-open repair `4121c773`, and browser-smoke locator repair `4ccbec77`. Exact-SHA Web Sync CI run `31980748263` passed all four jobs.
+Guided Handoff Inspection is published at feature `95300d22` and Trial Home settle repair `cf7aac28`. Exact-SHA Web Sync CI run `31982842963` passed all four jobs.
 
 ## Next Safe Mission Selection
 
-Continue the master loop. Do not rebuild Verify tester access or the published Review Inspection, Setup Inspection, production-hold, or resolution slices. Prefer the next honest visible local product capability. Third-party action-SHA pinning is a lower-value hardening fallback unless no honest visible local capability remains.
+Continue the master loop. Do not rebuild Verify tester access or the published Handoff Inspection, Review Inspection, Setup Inspection, production-hold, or resolution slices. Prefer the next honest visible local product capability. Third-party action-SHA pinning is a lower-value hardening fallback unless no honest visible local capability remains.
 
 Actual internal-user observations supersede these defaults. Record them as human observations, never fabricated completion evidence.
 

@@ -1,7 +1,9 @@
 # CaseProof Synthetic Handoff Inspection
 
 Updated: 2026-08-16
-Status: local implementation candidate; controlled internal synthetic usability only
+Status: published; controlled internal synthetic usability only
+
+Published at feature commit `95300d22b628cb09b875e22270f18a449e1ac8bc` with Trial Home settle repair `cf7aac2849c49a014c769e072d27e578c142d7ee`; exact-SHA Web Sync CI run `31982842963` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
 
 ## Purpose
 

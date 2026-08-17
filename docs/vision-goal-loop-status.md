@@ -2,9 +2,13 @@
 
 ## Current Handoff
 
-Guided Review Inspection is published at feature `5f2a5aae`, inspect-on-open repair `4121c773`, and browser-smoke locator repair `4ccbec77`; exact-SHA Web Sync CI run `31980748263` passed all four jobs. No PRs. Work on `main`. Use multiple scoped subagents. Next: choose the strongest remaining safe local product mission; do not redo published Review Inspection, Setup Inspection, production-hold, or resolution. SHA pinning is a lower-value fallback.
+Guided Handoff Inspection is published at feature `95300d22` and Trial Home settle repair `cf7aac28`; exact-SHA Web Sync CI run `31982842963` passed all four jobs. No PRs. Work on `main`. Use multiple scoped subagents. Next: choose the strongest remaining safe local product mission; do not redo published Handoff Inspection, Review Inspection, Setup Inspection, production-hold, or resolution. SHA pinning is a lower-value fallback.
 
 ## Published Milestone
+
+The published loop implemented Guided Handoff Inspection defined in `docs/caseproof-synthetic-handoff-inspection.md`. After Review is `15/15`, each existing Prepare or Record rehearsal transition is recordable only after the accepted tester opens External Exchange Drafts. Inspection is session-only. The existing handoff write remains the only persistence. Regular Trial is unchanged.
+
+## Published Prior Milestone
 
 The published loop implemented Guided Review Inspection defined in `docs/caseproof-synthetic-review-inspection.md`. In Internal Synthetic Test, each existing packet-review checkbox is recordable only after the accepted tester opens the matching existing surface. Inspection is session-only and packet-scoped. The existing review write remains the only persistence. Regular Trial is unchanged.
 

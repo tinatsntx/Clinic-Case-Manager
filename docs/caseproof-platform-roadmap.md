@@ -1,6 +1,12 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Guided Review Inspection
+## Current Milestone: Guided Handoff Inspection
+
+The Internal Synthetic Test now requires inspect-then-record handoff rehearsal. After Review is `15/15`, each existing Prepare or Record rehearsal transition is recordable only after the accepted tester opens External Exchange Drafts. Inspection is session-only and reuses the current handoff GET/PUT. Regular Trial is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`. This is controlled internal synthetic usability capability, not identity proof or production readiness.
+
+Published at feature commit `95300d22b628cb09b875e22270f18a449e1ac8bc` with Trial Home settle repair `cf7aac2849c49a014c769e072d27e578c142d7ee`; exact-SHA Web Sync CI run `31982842963` passed all four jobs.
+
+## Published Prior Milestone: Guided Review Inspection
 
 The Internal Synthetic Test now requires inspect-then-record Review. Each existing packet-review checkpoint is recordable only after the accepted tester opens the matching existing surface in this session. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and reuses the current review GET/PUT. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`. This is controlled internal synthetic usability capability, not identity proof or production readiness.
 

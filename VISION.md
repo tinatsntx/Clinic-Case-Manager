@@ -6,7 +6,13 @@ Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Guided Review Inspection
+### Current Milestone: Guided Handoff Inspection
+
+After Review is `15/15`, the Internal Synthetic Test now requires the accepted tester to open External Exchange Drafts before each existing Prepare or Record rehearsal transition can be saved. Widget-only clicks cannot finish the Review-stage handoff gate. Inspection is session-only and uses the current handoff GET/PUT and ETag. Regular Trial rehearsal-widget behavior is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`.
+
+Published at feature commit `95300d22b628cb09b875e22270f18a449e1ac8bc` with Trial Home settle repair `cf7aac2849c49a014c769e072d27e578c142d7ee`; exact-SHA Web Sync CI run `31982842963` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
+
+### Published Prior Milestone: Guided Review Inspection
 
 The Internal Synthetic Test now requires the accepted tester to open each matching existing Review surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and uses the current review GET/PUT and ETag; no new table or identity field is added. Published resolution and production-hold gates still close route and human-ownership until continue is current. Regular Trial `/caseproof/trial` checklist behavior is unchanged. Owners continue to see only the minimized `review` stage. See `docs/caseproof-synthetic-review-inspection.md`.
 

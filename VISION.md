@@ -1,12 +1,18 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-08-16
+Updated: 2026-08-17
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Guided Handoff Inspection
+### Current Milestone: Guided Report-Back Inspection
+
+After Review is `15/15` and all three manual-handoff rehearsals are recorded, the Internal Synthetic Test now requires the accepted tester to open the matching existing surface before each unanswered report-back choice can be answered. Radio-only clicks cannot finish Report-Back. Inspection is session-only and uses the current report-back GET/PUT and ETag. Regular Trial report-back-widget behavior is unchanged. See `docs/caseproof-synthetic-report-back-inspection.md`.
+
+Published at feature commit `6acc20654012832ac2c446d16cc37e3be4dbd1e7` with choice-focus repair `11efeee7a97e5969129dad63d0f7b94772cb1907`; exact-SHA Web Sync CI run `32046536981` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
+
+### Published Prior Milestone: Guided Handoff Inspection
 
 After Review is `15/15`, the Internal Synthetic Test now requires the accepted tester to open External Exchange Drafts before each existing Prepare or Record rehearsal transition can be saved. Widget-only clicks cannot finish the Review-stage handoff gate. Inspection is session-only and uses the current handoff GET/PUT and ETag. Regular Trial rehearsal-widget behavior is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`.
 

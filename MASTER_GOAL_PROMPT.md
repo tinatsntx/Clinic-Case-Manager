@@ -1,10 +1,18 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-08-16. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-08-17. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## Current Milestone: Guided Handoff Inspection
+## Current Milestone: Guided Report-Back Inspection
+
+The current cohesive slice makes Internal Synthetic Test Report-Back an inspect-then-answer exercise. After Review is `15/15` and all three rehearsals are recorded, the accepted tester must open the matching existing surface before each unanswered report-back choice can be saved. Inspection is session-only and category-scoped. The existing report-back GET/PUT and ETag remain the only write. Regular Trial report-back-widget behavior is unchanged. Published Handoff Inspection, Review Inspection, Setup Inspection, resolution, and production-hold remain in force. Use `docs/caseproof-synthetic-report-back-inspection.md` as the source of truth.
+
+This is controlled internal synthetic usability capability only. It does not prove identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. After local proof and exact-SHA CI, continue the active beta loop; this milestone never completes the overall goal.
+
+Published at feature commit `6acc20654012832ac2c446d16cc37e3be4dbd1e7` with choice-focus repair `11efeee7a97e5969129dad63d0f7b94772cb1907`; exact-SHA Web Sync CI run `32046536981` passed all four jobs. Continue the active master loop; this milestone never completes the overall goal.
+
+## Published Prior Milestone: Guided Handoff Inspection
 
 The current cohesive slice makes Internal Synthetic Test handoff rehearsal an inspect-then-record exercise. After Review is `15/15`, the accepted tester must open External Exchange Drafts before each existing Prepare or Record rehearsal transition can be saved. Inspection is session-only and scoped to packet plus next state. The existing handoff GET/PUT and ETag remain the only write. Regular Trial rehearsal-widget behavior is unchanged. Published Review Inspection, resolution, and production-hold remain in force. Use `docs/caseproof-synthetic-handoff-inspection.md` as the source of truth.
 

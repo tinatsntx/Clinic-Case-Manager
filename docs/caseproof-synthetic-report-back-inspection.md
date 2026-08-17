@@ -1,9 +1,9 @@
 # CaseProof Synthetic Report-Back Inspection
 
 Updated: 2026-08-17
-Status: candidate; controlled internal synthetic usability only
+Status: published; controlled internal synthetic usability only
 
-This contract is implemented locally and is not published until exact-SHA Web Sync CI passes on the feature commit.
+Published at feature commit `6acc20654012832ac2c446d16cc37e3be4dbd1e7` with choice-focus repair `11efeee7a97e5969129dad63d0f7b94772cb1907`; exact-SHA Web Sync CI run `32046536981` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
 
 ## Purpose
 

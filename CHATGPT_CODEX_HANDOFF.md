@@ -5,11 +5,15 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Current Claude Handoff
 
-Participant-owned synthetic production-hold is published at feature `7b3bc118`, fingerprint diagnostic `da24c8dd`, and catalog pin `7ad4092a`; exact-SHA Web Sync CI run `31974508026` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next: choose the strongest remaining safe local product mission; SHA pinning is a lower-value fallback.
+Guided Review Inspection is published at feature `5f2a5aae`, inspect-on-open repair `4121c773`, and browser-smoke locator repair `4ccbec77`; exact-SHA Web Sync CI run `31980748263` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next: choose the strongest remaining safe local product mission; do not redo published Review Inspection, Setup Inspection, production-hold, or resolution. SHA pinning is a lower-value fallback.
 
-## Current Synthetic Production-Hold Milestone
+## Current Guided Review Inspection Milestone
 
-The active published slice is the participant-owned Synthetic Production-Hold Choice. After the published resolution marker is current for the exact missing-information packet, the tester records one fixed `hold_for_missing_information` or `continue_human_review` choice. Later Review, handoff, Report-Back, and Readout stay closed until continue is current. Hold-to-continue is allowed; continue-to-hold fails closed. Owners see no hold payload or identity. See `docs/caseproof-synthetic-production-hold.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
+The active published slice is Guided Review Inspection. In Internal Synthetic Test, the accepted tester must open each matching existing Review surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and reuses the current review GET/PUT. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
+
+## Published Prior Synthetic Production-Hold Milestone
+
+The published slice is the participant-owned Synthetic Production-Hold Choice. After the published resolution marker is current for the exact missing-information packet, the tester records one fixed `hold_for_missing_information` or `continue_human_review` choice. Later Review, handoff, Report-Back, and Readout stay closed until continue is current. Hold-to-continue is allowed; continue-to-hold fails closed. Owners see no hold payload or identity. See `docs/caseproof-synthetic-production-hold.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
 
 ## Published Prior Guided Setup Inspection Milestone
 

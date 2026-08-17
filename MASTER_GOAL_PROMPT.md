@@ -4,11 +4,19 @@ Updated: 2026-08-16. This is the single document to start or restart the autonom
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## Current Milestone: Guided Setup Inspection
+## Current Milestone: Guided Review Inspection
 
-The current cohesive slice makes Internal Synthetic Test Setup an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current onboarding checkbox can be saved. Inspection is session-only. The existing onboarding GET/PUT and ETag remain the only write. No new table, actor ID, token, claim code, or provider fact is added. Verify tester access was inspected and not built. Use `docs/caseproof-synthetic-setup-inspection.md` as the source of truth.
+The current cohesive slice makes Internal Synthetic Test Review an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current packet-review checkbox can be saved. Inspection is session-only and packet-scoped. The existing review GET/PUT and ETag remain the only write. Published resolution and production-hold gates still close route and human-ownership until continue is current. Regular Trial `/caseproof/trial` checklist behavior is unchanged. Use `docs/caseproof-synthetic-review-inspection.md` as the source of truth.
 
 This is controlled internal synthetic usability capability only. It does not prove identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. After local proof and exact-SHA CI, continue the active beta loop; this milestone never completes the overall goal.
+
+Published at feature commit `5f2a5aaee8d5baf92295545596b507aaca207a76` with inspect-on-open repair `4121c773c67586f5ba413e9532be648f4219cab6` and browser-smoke locator repair `4ccbec7730ddae69db34a035657be6d41ba3a51d`; exact-SHA Web Sync CI run `31980748263` passed all four jobs. Continue the active master loop; this milestone never completes the overall goal.
+
+## Published Prior Milestone: Guided Setup Inspection
+
+The Internal Synthetic Test Setup path is an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current onboarding checkbox can be saved. Inspection is session-only. The existing onboarding GET/PUT and ETag remain the only write. No new table, actor ID, token, claim code, or provider fact is added. Verify tester access was inspected and not built. Use `docs/caseproof-synthetic-setup-inspection.md` as the source of truth.
+
+This is controlled internal synthetic usability capability only. It does not prove identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority.
 
 Published at feature commit `0103e52486f59d4de929d31fb3e99cceac486788` with CI-gate repair `85c1cc60bd9b3ce2341bddd716426c7724c7d26d` and Trial Home smoke repair `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b`; exact-SHA Web Sync CI run `31967551596` passed all four jobs. Continue the active master loop; this milestone never completes the overall goal.
 

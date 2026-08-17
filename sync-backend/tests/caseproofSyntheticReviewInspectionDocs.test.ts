@@ -14,6 +14,8 @@ describe("CaseProof synthetic review-inspection docs", () => {
     const contract = readRepoFile("docs/caseproof-synthetic-review-inspection.md");
     const internalTest = readRepoFile("docs/caseproof-internal-synthetic-test.md");
 
+    expect(contract).toContain("Status: published");
+    expect(contract).toContain("31980748263");
     expect(contract).toContain("session-only");
     expect(contract).toContain("Internal Synthetic Test");
     expect(contract).toContain("ordinary Trial path is unchanged");

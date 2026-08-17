@@ -5,6 +5,14 @@ Updated: 2026-08-16
 
 ## Current Milestone
 
+The Internal Synthetic Test now requires Guided Review Inspection. The accepted tester must open each matching existing Review surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and reuses the current review write. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`.
+
+This makes Review a real inspection exercise without claiming identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority.
+
+Published at feature commit `5f2a5aaee8d5baf92295545596b507aaca207a76` with inspect-on-open repair `4121c773c67586f5ba413e9532be648f4219cab6` and browser-smoke locator repair `4ccbec7730ddae69db34a035657be6d41ba3a51d`; exact-SHA Web Sync CI run `31980748263` passed all four jobs.
+
+## Published Prior Milestone: Guided Setup Inspection
+
 The Internal Synthetic Test now requires Guided Setup Inspection. The accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and reuses the current onboarding write. See `docs/caseproof-synthetic-setup-inspection.md`.
 
 This makes Setup a real inspection exercise without claiming identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. Verify tester access was inspected and not built.

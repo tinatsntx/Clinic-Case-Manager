@@ -1,5 +1,9 @@
 # First Human Trial Protocol
 
+## Synthetic Review Inspection
+
+In Internal Synthetic Test Review, the participant must open each matching existing surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only, packet-scoped, and is not identity proof. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`. Published at feature `5f2a5aae` with repairs `4121c773` and `4ccbec77`; exact-SHA Web Sync CI run `31980748263` passed all four jobs.
+
 ## Synthetic Setup Inspection
 
 In Internal Synthetic Test Setup, the participant must open each matching existing surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot finish Setup. Inspection is session-only and is not identity proof. See `docs/caseproof-synthetic-setup-inspection.md`. Published at feature `0103e524` with repairs `85c1cc60` and `f5d1b831`; exact-SHA Web Sync CI run `31967551596` passed all four jobs.

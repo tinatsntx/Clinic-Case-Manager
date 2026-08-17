@@ -6,7 +6,13 @@ Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Guided Setup Inspection
+### Current Milestone: Guided Review Inspection
+
+The Internal Synthetic Test now requires the accepted tester to open each matching existing Review surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and uses the current review GET/PUT and ETag; no new table or identity field is added. Published resolution and production-hold gates still close route and human-ownership until continue is current. Regular Trial `/caseproof/trial` checklist behavior is unchanged. Owners continue to see only the minimized `review` stage. See `docs/caseproof-synthetic-review-inspection.md`.
+
+Published at feature commit `5f2a5aaee8d5baf92295545596b507aaca207a76` with inspect-on-open repair `4121c773c67586f5ba413e9532be648f4219cab6` and browser-smoke locator repair `4ccbec7730ddae69db34a035657be6d41ba3a51d`; exact-SHA Web Sync CI run `31980748263` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
+
+### Published Prior Milestone: Guided Setup Inspection
 
 The Internal Synthetic Test now requires the accepted tester to open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Box-only clicks cannot reach `4/4`. Inspection is session-only and uses the current onboarding GET/PUT and ETag; no new table or identity field is added. Owners continue to see only the minimized `setup` stage. See `docs/caseproof-synthetic-setup-inspection.md`.
 

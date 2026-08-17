@@ -1,7 +1,9 @@
 # CaseProof Synthetic Review Inspection
 
 Updated: 2026-08-16
-Status: local implementation candidate; controlled internal synthetic usability only
+Status: published; controlled internal synthetic usability only
+
+Published at feature commit `5f2a5aaee8d5baf92295545596b507aaca207a76` with inspect-on-open repair `4121c773c67586f5ba413e9532be648f4219cab6` and browser-smoke locator repair `4ccbec7730ddae69db34a035657be6d41ba3a51d`; exact-SHA Web Sync CI run `31980748263` passed `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
 
 ## Purpose
 

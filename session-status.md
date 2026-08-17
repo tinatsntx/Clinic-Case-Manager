@@ -2,9 +2,13 @@
 
 ## Current Handoff Capsule (2026-08-16)
 
-Participant-owned synthetic production-hold is published on `main` at feature `7b3bc118`, fingerprint diagnostic `da24c8dd`, and catalog pin `7ad4092a`. Exact-SHA Web Sync CI run `31974508026` passed `backend`, `web`, `security-scan`, and `synthetic-staging`. Preserve untracked `tmp/`. No PRs. Work on `main`. Use multiple scoped subagents with strong/balanced/small models. The master goal stays active. Next: choose the strongest remaining safe local product mission; third-party action-SHA pinning is a lower-value hardening fallback.
+Guided Review Inspection is published on `main` at feature `5f2a5aae`, inspect-on-open repair `4121c773`, and browser-smoke locator repair `4ccbec77`. Exact-SHA Web Sync CI run `31980748263` passed `backend`, `web`, `security-scan`, and `synthetic-staging`. Preserve untracked `tmp/`. No PRs. Work on `main`. Use multiple scoped subagents with strong/balanced/small models. The master goal stays active. Next: choose the strongest remaining safe local product mission; do not redo published Review Inspection, Setup Inspection, production-hold, or resolution. Third-party action-SHA pinning is a lower-value hardening fallback.
 
 ## Published Milestone Capsule (2026-08-16)
+
+The published CaseProof milestone is Guided Review Inspection. In Internal Synthetic Test, the accepted tester must open each matching existing Review surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and uses the current review GET/PUT. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`. This is controlled internal synthetic usability capability only. The master goal stays active.
+
+## Published Prior Milestone Capsule (2026-08-16)
 
 The published CaseProof milestone is the participant-owned Synthetic Production-Hold Choice. After the published missing-information resolution is current, the accepted tester records `hold_for_missing_information` or `continue_human_review` before later Review, handoff, Report-Back, or Readout can advance. Hold is real until replaced by continue. Owners stay identity-free. See `docs/caseproof-synthetic-production-hold.md`. This is controlled internal synthetic usability capability only. The master goal stays active.
 

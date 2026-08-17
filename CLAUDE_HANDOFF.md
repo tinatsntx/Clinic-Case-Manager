@@ -11,59 +11,52 @@ The product is not complete until a new lab can enter a controlled trial workspa
 ## Exact Starting State
 
 - Branch: `main`
-- Local `main` equals `origin/main` at `f5d1b831aba42bad71e33a3d10e3ecec19a90b4b` until the publication-docs commit lands
+- Local `main` equals `origin/main` at `4ccbec7730ddae69db34a035657be6d41ba3a51d` until the publication-docs commit lands
 - Do not reset history. Verify current local `main` still equals `origin/main` at startup.
 - Expected worktree after this handoff publication: clean except unrelated untracked `tmp/` artifacts. Preserve them and never stage them.
-- Last last-known-good published product baseline: `310b1118d4ffff2efc41ba89e3d1ad6d92fa9bb8`
-- Exact-SHA Web Sync CI for that baseline: run `31822691407`, all four jobs passed.
+- Last last-known-good published product baseline: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
+- Exact-SHA Web Sync CI for that baseline: run `31980748263`, all four jobs passed.
 
 ## What Grok Just Implemented
 
-Guided Setup Inspection is **published**. Exact-SHA Web Sync CI run `31967551596` passed all four jobs for `f5d1b831`.
+Guided Review Inspection is **published**. Exact-SHA Web Sync CI run `31980748263` passed all four jobs for `4ccbec77`.
 
-- Feature commit: `0103e52486f59d4de929d31fb3e99cceac486788`
-- CI repair commit / current HEAD: `85c1cc60bd9b3ce2341bddd716426c7724c7d26d`
-- Contract: `docs/caseproof-synthetic-setup-inspection.md`
+- Feature commit: `5f2a5aaee8d5baf92295545596b507aaca207a76`
+- Inspect-on-open repair: `4121c773c67586f5ba413e9532be648f4219cab6`
+- Browser-smoke locator repair / current HEAD: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
+- Contract: `docs/caseproof-synthetic-review-inspection.md`
 
-In Internal Synthetic Test only, an accepted operator participant cannot finish Setup by ticking the four existing onboarding checkboxes. Each current step becomes the one authoritative Trial Home action and is recordable only after that tester opens the matching existing surface in this verified actor/workspace browser session:
+In Internal Synthetic Test only, an accepted operator participant cannot finish Review by ticking the five existing packet-review checkboxes. Each current checkpoint becomes the one authoritative Trial Home action and is recordable only after that tester opens the matching existing surface in this verified actor/workspace browser session:
 
-- `review-demo-workflow` → Synthetic Demo Workflow (`caseproof-demo-workflow`)
-- `inspect-packet-readiness` → Synthetic Trial Workbench (`caseproof-synthetic-workbench`)
-- `review-closed-actions` → Workflow Boundaries (`caseproof-workflow-boundaries`)
-- `identify-next-safe-action` → Next Safe Action (`caseproof-next-safe-action`)
+- `intake` / `evidence` → Case Packets (`caseproof-case-packets`)
+- `missing` → Missing Info (`caseproof-missing-info`)
+- `route` → External Exchange Drafts (`caseproof-exchange-drafts`)
+- `review` → Trial Readout (`caseproof-trial-readout`)
 
-Inspection is session-only React state. Reload, actor change, and workspace change clear it. Already saved onboarding steps remain saved. The existing onboarding GET/PUT and ETag remain the only write. Regular `/caseproof/trial` checkbox behavior is unchanged.
+Inspection is session-only React state and packet-scoped. Reload, actor change, workspace change, and a later packet do not inherit a prior packet's inspection. Already saved Review checkpoints remain saved. The existing review GET/PUT and ETag remain the only write. Regular `/caseproof/trial` checkbox behavior is unchanged. Published resolution and production-hold still gate route and human-ownership.
 
 `Verify tester access` was audited by three agents and **not built**. Join, snapshot, and Trial Home already prove access. Using `/v1/me` as a display source would leak identity.
 
 ## First Required Action
 
-Do not start a new product mission until you have verified exact-SHA Web Sync CI for `85c1cc60bd9b3ce2341bddd716426c7724c7d26d`.
+Guided Review Inspection is already published. Do not rebuild it. Continue the master loop from current `main`.
 
-- Current candidate run: `31966151940`
-- URL: https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/31966151940
-- Snapshot at handoff write time: `backend` success, `security-scan` success, `web` tests success and production build in progress, `synthetic-staging` stack start/OIDC/concurrency success and browser rehearsal in progress.
-- Do not treat that snapshot as completion. Confirm all four jobs on the exact SHA before calling Setup Inspection published.
+- Feature: `5f2a5aaee8d5baf92295545596b507aaca207a76`
+- Inspect-on-open repair: `4121c773c67586f5ba413e9532be648f4219cab6`
+- Browser-smoke locator repair / current product baseline: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
+- Exact-SHA Web Sync CI: `31980748263` passed `backend`, `web`, `security-scan`, and `synthetic-staging`
+- Contract: `docs/caseproof-synthetic-review-inspection.md`
 
-Superseded failed run `31965927285` on feature SHA `0103e524` is **not** current status. It failed for three reasons:
-
-1. Backend static allowlist `sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` needed the new domain file. Fixed in `85c1cc60`.
-2. Web production `tsc -b` failed on `Object is possibly 'null'` in `web/src/test/caseProofSyntheticTrialSetupInspection.test.ts`. Fixed in `85c1cc60`.
-3. `synthetic-staging` failed while starting the isolated stack; later log review then saw empty logs. That start later succeeded on run `31966151940`. Do not treat the failed start as a product defect unless the new run reproduces it.
-
-If `31966151940` is green, record the exact SHA and run ID in the authoritative docs, then continue the master loop. If it fails, fix the real defect on `main`, do not weaken tests, and do not start a second product mission.
+Superseded failed Review Inspection runs `31975664048` on `5f2a5aae` and `31975952863` on `4121c773` are **not** current status. The remaining smoke defect was a `region` lookup for `CaseProof view` plus a follow-up Begin guided review without Prepare entry preview. Both are repaired in `4ccbec77`.
 
 ## Local Evidence Already Collected
 
-These are local or partial CI facts, not publication:
+These are local and exact-SHA CI facts for the published Review Inspection slice:
 
-- Web suite after the feature: `54` files, `774` then `775` passed.
-- Focused workbench plus domain after isolation repair: `133` passed.
-- Web production typecheck `npx tsc -b` passed after the CI repair.
-- Focused backend docs/static tests passed, including `caseproofAccountScopesEndpointStaticBoundary.test.ts` and `caseproofSyntheticSetupInspectionDocs.test.ts`.
-- Full backend was not re-run locally after the repair; CI `backend` on `85c1cc60` passed.
-- Independent correctness review: no remaining issue.
-- Independent security review found one same-tab inspect re-credit after actor/workspace change. That was repaired before push by recording inspection only when the focused target newly changes and the inspection state is already bound to the current actor/workspace. A same-tab actor-change test covers it.
+- Full web: `55` files, `783` passed.
+- Full backend: `162` files, `1,724` passed plus `2` intentional skips.
+- Focused Review Inspection domain, docs, and workbench tests passed.
+- Exact-SHA Web Sync CI run `31980748263` passed `backend`, `web`, `security-scan`, and `synthetic-staging`.
 
 ## Published Product Capability Still In Force
 
@@ -75,7 +68,7 @@ Provider-neutral OIDC and restricted-ingress contracts are already published. Do
 
 Prefer a visible participant exercise over another passive panel or docs-only guard.
 
-Production-hold is published. Select the next strongest safe local product mission. Do not rebuild Verify tester access or the published hold, resolution, or Setup Inspection slices. Third-party action-SHA pinning is a lower-value hardening fallback.
+Review Inspection, Setup Inspection, production-hold, and resolution are published. Select the next strongest safe local product mission. Do not rebuild Verify tester access or those published slices. Third-party action-SHA pinning is a lower-value hardening fallback.
 
 Do not rebuild Verify tester access. Third-party action-SHA pinning in `.github/workflows/caseproof-hosted-admission.yml` is useful hardening but lower product value.
 

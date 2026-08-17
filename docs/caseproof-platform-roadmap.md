@@ -1,6 +1,12 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Guided Setup Inspection
+## Current Milestone: Guided Review Inspection
+
+The Internal Synthetic Test now requires inspect-then-record Review. Each existing packet-review checkpoint is recordable only after the accepted tester opens the matching existing surface in this session. Box-only clicks cannot finish Review. Inspection is session-only and packet-scoped and reuses the current review GET/PUT. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`. This is controlled internal synthetic usability capability, not identity proof or production readiness.
+
+Published at feature commit `5f2a5aaee8d5baf92295545596b507aaca207a76` with inspect-on-open repair `4121c773c67586f5ba413e9532be648f4219cab6` and browser-smoke locator repair `4ccbec7730ddae69db34a035657be6d41ba3a51d`; exact-SHA Web Sync CI run `31980748263` passed all four jobs.
+
+## Published Prior Milestone: Guided Setup Inspection
 
 The Internal Synthetic Test now requires inspect-then-record Setup. Each existing onboarding step is recordable only after the accepted tester opens the matching existing surface in this session. Box-only clicks cannot reach `4/4`. Inspection is session-only and reuses the current onboarding GET/PUT. See `docs/caseproof-synthetic-setup-inspection.md`. This is controlled internal synthetic usability capability, not identity proof or production readiness. Verify tester access was inspected and not built.
 

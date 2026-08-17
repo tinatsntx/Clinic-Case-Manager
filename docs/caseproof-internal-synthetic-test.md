@@ -22,7 +22,7 @@ The Internal Synthetic Test lets Tina prepare a bounded CaseProof usability sess
 
 1. Open CaseProof and choose **Run Internal Synthetic Test**.
 2. The owner follows exactly one primary action at a time: prepare or resume the workspace, review the fixed tester setup, create the one-time code, copy the bounded tester handoff, wait for or refresh the tester stage, review the bounded Readout, or recover stale state. The handoff contains only the internal-test route, separate-browser instruction, distinct operator-test-user instruction, join choice, current one-time code, and synthetic-only warning.
-3. The tester joins from a separate authenticated browser with the manual code and follows **Setup -> Review -> Report-Back -> Readout**. In Setup, each existing checkbox is recorded only after the tester opens the matching existing surface.
+3. The tester joins from a separate authenticated browser with the manual code and follows **Setup -> Review -> Report-Back -> Readout**. In Setup and Review, each existing checkbox is recorded only after the tester opens the matching existing surface.
 4. The owner sees only the minimized stage and bounded fixed-choice result. Participant identity, actor IDs, detailed checkpoint activity, claim codes, and free text are not returned by the owner status API.
 5. The owner resets the workspace after the session. Reset retires access and invalidates the code.
 

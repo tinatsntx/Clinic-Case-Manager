@@ -11,19 +11,20 @@ The product is not complete until a new lab can enter a controlled trial workspa
 ## Exact Starting State
 
 - Branch: `main`
-- Verified product baseline: `310b1118d4ffff2efc41ba89e3d1ad6d92fa9bb8`
+- Verified product baseline: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
 - The handoff itself is published in a later documentation commit. At startup, verify current local `main` equals `origin/main`; do not reset back to the product baseline.
 - Expected worktree after handoff publication: clean except unrelated untracked `tmp/` artifacts. Preserve them and never stage them.
-- Feature commit: `bfa87aa8e13d743b2718073e64e2ef4e9f96098e`
-- Browser-proof repair: `310b1118d4ffff2efc41ba89e3d1ad6d92fa9bb8`
-- Exact-SHA Web Sync CI: run `31822691407`, all four jobs passed.
+- Feature commit: `5f2a5aaee8d5baf92295545596b507aaca207a76`
+- Inspect-on-open repair: `4121c773c67586f5ba413e9532be648f4219cab6`
+- Browser-smoke locator repair: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
+- Exact-SHA Web Sync CI: run `31980748263`, all four jobs passed.
 - CI jobs: `backend`, `web`, `security-scan`, and the complete `synthetic-staging` lifecycle.
 
 The first feature CI run, `31821631324`, found a Linux-only lazy-route race in the mobile viewer browser proof. The repair binds Trial selection to `/caseproof/trial`, waits for the newly mounted active control, and has a static regression assertion. Do not remove this route-bound wait or mistake the failed superseded run for current status.
 
 ## Current Product Candidate
 
-The Internal Synthetic Test Setup path is now an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current onboarding checkbox can be saved. Inspection is session-only. The existing onboarding write remains the only persistence. Verify tester access was inspected and not built because join, snapshot, and Trial Home already prove access. See `docs/caseproof-synthetic-setup-inspection.md`.
+The Internal Synthetic Test Review path is now an inspect-then-record exercise. The accepted tester must open the matching existing surface before each current packet-review checkbox can be saved. Inspection is session-only and packet-scoped. The existing review write remains the only persistence. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`.
 
 ## Published Product Capability
 
@@ -46,8 +47,8 @@ This is controlled internal synthetic usability capability only. It is not ident
 
 ## Verification Evidence
 
-- Full backend: `161` test files, `1,712` passed, `2` intentional skips.
-- Full web: `53` test files, `766` passed.
+- Full backend: `162` test files, `1,724` passed, `2` intentional skips.
+- Full web: `55` test files, `783` passed.
 - Documentation contracts: `65` files, `438` passed.
 - Backend and web production builds passed.
 - Both npm audits reported zero vulnerabilities.
@@ -80,11 +81,11 @@ Never turn committed contract evidence into a claim of live provider, ingress, i
 
 ## Current Handoff
 
-Participant-owned synthetic production-hold is published at feature `7b3bc118`, fingerprint diagnostic `da24c8dd`, and catalog pin `7ad4092a`. Exact-SHA Web Sync CI run `31974508026` passed all four jobs.
+Guided Review Inspection is published at feature `5f2a5aae`, inspect-on-open repair `4121c773`, and browser-smoke locator repair `4ccbec77`. Exact-SHA Web Sync CI run `31980748263` passed all four jobs.
 
 ## Next Safe Mission Selection
 
-Continue the master loop. Do not rebuild Verify tester access or the published production-hold, resolution, or Setup Inspection slices. Prefer the next honest visible local product capability. Third-party action-SHA pinning is a lower-value hardening fallback unless no honest visible local capability remains.
+Continue the master loop. Do not rebuild Verify tester access or the published Review Inspection, Setup Inspection, production-hold, or resolution slices. Prefer the next honest visible local product capability. Third-party action-SHA pinning is a lower-value hardening fallback unless no honest visible local capability remains.
 
 Actual internal-user observations supersede these defaults. Record them as human observations, never fabricated completion evidence.
 

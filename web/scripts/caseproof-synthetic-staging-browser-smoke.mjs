@@ -1761,20 +1761,25 @@ async function inspectInternalSyntheticReportBackChoice(page, stage, prefix, ste
     );
     stage.value = `${prefix} return after inspect report-back ${step.prompt}`;
     await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
-    await waitForVisible(recordHeadingLocator);
-  } else {
-    await waitForVisible(recordHeadingLocator);
   }
+  const recordDeadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (Date.now() < recordDeadline) {
+    if (await recordHeadingLocator.isVisible().catch(() => false)) {
+      break;
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  await waitForVisible(recordHeadingLocator);
   await assertSingleTrialHomeAction(trialEntry, step.recordHeading);
+  const promptGroup = reportBack.getByRole("group", { name: step.prompt, exact: true });
+  stage.value = `${prefix} answer inspected report-back ${step.prompt}`;
   await runNavigationOnlyAction(
     page,
     trialEntry.getByRole("button", { name: step.recordHeading, exact: true }),
-    reportBack,
+    promptGroup,
     `${prefix} answer ${step.prompt}`,
     { expectedPathname: "/caseproof/internal-test" }
   );
-  const promptGroup = reportBack.getByRole("group", { name: step.prompt, exact: true });
-  await waitForVisible(promptGroup);
   await (await waitForEnabled(
     promptGroup.getByRole("radio", { name: choice, exact: true })
   )).click();

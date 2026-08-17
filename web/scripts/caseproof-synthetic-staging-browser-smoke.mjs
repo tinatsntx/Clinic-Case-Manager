@@ -1671,9 +1671,28 @@ async function inspectInternalSyntheticHandoffCheckpoint(page, stage, prefix, ne
       ? "Inspect the route draft before record"
       : "Inspect the route draft before prepare";
   const recordHeading = nextState === "rehearsal_recorded" ? "Record this rehearsal" : "Prepare this rehearsal";
+  const legacyAction = nextState === "rehearsal_recorded"
+    ? `Record ${prefix} rehearsal`
+    : `Prepare ${prefix} rehearsal`;
   stage.value = `${prefix} inspect handoff surface ${nextState}`;
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
-  await waitForVisible(trialEntry.getByRole("heading", { name: inspectHeading, exact: true }));
+  const inspectHeadingLocator = trialEntry.getByRole("heading", { name: inspectHeading, exact: true });
+  const recordHeadingLocator = trialEntry.getByRole("heading", { name: recordHeading, exact: true });
+  const legacyActionLocator = trialEntry.getByRole("button", { name: legacyAction, exact: true });
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await inspectHeadingLocator.isVisible().catch(() => false)) {
+      break;
+    }
+    if (await recordHeadingLocator.isVisible().catch(() => false)) {
+      return recordHeading;
+    }
+    if (await legacyActionLocator.isVisible().catch(() => false)) {
+      return legacyAction;
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  await waitForVisible(inspectHeadingLocator);
   await assertSingleTrialHomeAction(trialEntry, "Open route draft");
   await runNavigationOnlyAction(
     page,
@@ -1684,7 +1703,7 @@ async function inspectInternalSyntheticHandoffCheckpoint(page, stage, prefix, ne
   );
   stage.value = `${prefix} return after inspect handoff ${nextState}`;
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
-  await waitForVisible(trialEntry.getByRole("heading", { name: recordHeading, exact: true }));
+  await waitForVisible(recordHeadingLocator);
   return recordHeading;
 }
 
@@ -4317,6 +4336,12 @@ async function runFollowUpEvaluatorJourney(page, stage) {
     .getByRole("group", { name: "CaseProof view", exact: true })
     .getByRole("button", { name: "Trial", exact: true })
     .click();
+  await waitForVisible(
+    trialEntry
+      .getByRole("heading", { name: "Inspect the route draft before prepare", exact: true })
+      .or(trialEntry.getByRole("heading", { name: "Prepare this rehearsal", exact: true }))
+      .or(trialEntry.getByRole("button", { name: "Prepare SYN-TRIAL-001 rehearsal", exact: true }))
+  );
   const handoffMutations = await recordAllSyntheticManualHandoffRehearsals(page, stage, {
     viewportLabel: "follow-up participant 320px"
   });

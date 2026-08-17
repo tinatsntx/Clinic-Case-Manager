@@ -1344,6 +1344,7 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("inspectInternalSyntheticHandoffCheckpoint");
     expect(runner).toContain("Inspect the route draft before prepare");
     expect(runner).toContain("Inspect the route draft before record");
+    expect(runner).toContain("return after inspect handoff ${nextState}");
     expect(runner).toContain("${prefix} inspect review surface ${step.inspectAction}");
     expect(runner).toContain(
       'page.getByRole("group", { name: "CaseProof view", exact: true });'

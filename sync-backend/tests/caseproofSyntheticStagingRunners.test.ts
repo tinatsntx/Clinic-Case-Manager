@@ -1340,6 +1340,21 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("Inspect the synthetic demo workflow");
     expect(runner).toContain("Record this setup step");
     expect(runner).toContain("${prefix} inspect setup surface ${index + 1}");
+    expect(runner).toContain("inspectInternalSyntheticReviewCheckpoint");
+    expect(runner).toContain("${prefix} inspect review surface ${step.inspectAction}");
+    expect(runner).toContain(
+      'page.getByRole("group", { name: "CaseProof view", exact: true });'
+    );
+    expect(runner).not.toMatch(
+      /inspectInternalSyntheticReviewCheckpoint[\s\S]{0,240}getByRole\("region", \{ name: "CaseProof view"/
+    );
+    expect(runner).toContain('stage.value = "follow-up participant completes packet Review at 320px"');
+    expect(runner).toMatch(
+      /follow-up participant completes packet Review at 320px[\s\S]{0,400}Prepare entry preview/
+    );
+    expect(runner).not.toMatch(
+      /inspectInternalSyntheticReviewCheckpoint\(\s*page,\s*stage,\s*"follow-up participant"/
+    );
     expect(runner).not.toContain(
       "await waitForVisible(page.getByLabel(\"Synthetic workspace onboarding progress\").getByText(\"0 of 4 complete\", { exact: true }));\n  await completeInternalSyntheticSetupInspection"
     );

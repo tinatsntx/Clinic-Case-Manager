@@ -1631,7 +1631,7 @@ async function completeInternalSyntheticSetupInspection(page, stage, prefix) {
 }
 
 async function inspectInternalSyntheticReviewCheckpoint(page, stage, prefix, step) {
-  const caseProofView = page.getByRole("region", { name: "CaseProof view", exact: true });
+  const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
   const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
   stage.value = `${prefix} inspect review surface ${step.inspectAction}`;
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
@@ -4222,16 +4222,11 @@ async function runFollowUpEvaluatorJourney(page, stage) {
   await assertSingleTrialHomeAction(trialEntry, "Open packet evidence");
 
   stage.value = "follow-up participant completes packet Review at 320px";
-  await inspectInternalSyntheticReviewCheckpoint(
-    page,
-    stage,
-    "follow-up participant",
-    INTERNAL_SYNTHETIC_REVIEW_INSPECTION_STEPS[0]
-  );
   const guidedReview = page.getByRole("region", {
     name: "Guided synthetic packet review",
     exact: true
   });
+  await page.getByRole("button", { name: "Prepare entry preview", exact: true }).click();
   await runNavigationOnlyAction(
     page,
     page.getByRole("button", { name: "Begin guided review", exact: true }),

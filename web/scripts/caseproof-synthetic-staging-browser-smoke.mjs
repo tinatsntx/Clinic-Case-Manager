@@ -903,6 +903,7 @@ async function recordAllSyntheticManualHandoffRehearsals(
     exact: true
   });
   const rehearsalPathname = new URL(page.url()).pathname;
+  const usesInternalTestRoute = rehearsalPathname === "/caseproof/internal-test";
   page.on("request", recordMutation);
   try {
     for (const packetLabel of packetLabels) {
@@ -915,13 +916,29 @@ async function recordAllSyntheticManualHandoffRehearsals(
         name: "Synthetic manual-handoff rehearsal",
         exact: true
       });
-      await runNavigationOnlyAction(
-        page,
-        trialEntry.getByRole("button", { name: `Prepare ${packetLabel} rehearsal`, exact: true }),
-        terminalReadout,
-        `${packetLabel} handoff rehearsal continuation`,
-        { expectedPathname: rehearsalPathname }
-      );
+      if (usesInternalTestRoute) {
+        const prepareHeading = await inspectInternalSyntheticHandoffCheckpoint(
+          page,
+          stage,
+          packetLabel,
+          "rehearsal_prepared"
+        );
+        await runNavigationOnlyAction(
+          page,
+          trialEntry.getByRole("button", { name: prepareHeading, exact: true }),
+          terminalReadout,
+          `${packetLabel} handoff rehearsal continuation`,
+          { expectedPathname: rehearsalPathname }
+        );
+      } else {
+        await runNavigationOnlyAction(
+          page,
+          trialEntry.getByRole("button", { name: `Prepare ${packetLabel} rehearsal`, exact: true }),
+          terminalReadout,
+          `${packetLabel} handoff rehearsal continuation`,
+          { expectedPathname: rehearsalPathname }
+        );
+      }
       await waitForVisible(rehearsal);
       await waitForVisible(
         page
@@ -961,6 +978,22 @@ async function recordAllSyntheticManualHandoffRehearsals(
       );
 
       stage.value = `${packetLabel} manual-handoff rehearsal recorded ${viewportLabel}`;
+      if (usesInternalTestRoute) {
+        const recordHeading = await inspectInternalSyntheticHandoffCheckpoint(
+          page,
+          stage,
+          packetLabel,
+          "rehearsal_recorded"
+        );
+        await runNavigationOnlyAction(
+          page,
+          trialEntry.getByRole("button", { name: recordHeading, exact: true }),
+          terminalReadout,
+          `${packetLabel} handoff rehearsal record continuation`,
+          { expectedPathname: rehearsalPathname }
+        );
+        await waitForVisible(rehearsal);
+      }
       await (await waitForEnabled(
         rehearsal.getByRole("button", { name: "Record rehearsal", exact: true })
       )).click();
@@ -1628,6 +1661,31 @@ async function completeInternalSyntheticSetupInspection(page, stage, prefix) {
       );
     }
   }
+}
+
+async function inspectInternalSyntheticHandoffCheckpoint(page, stage, prefix, nextState) {
+  const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
+  const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  const inspectHeading =
+    nextState === "rehearsal_recorded"
+      ? "Inspect the route draft before record"
+      : "Inspect the route draft before prepare";
+  const recordHeading = nextState === "rehearsal_recorded" ? "Record this rehearsal" : "Prepare this rehearsal";
+  stage.value = `${prefix} inspect handoff surface ${nextState}`;
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await waitForVisible(trialEntry.getByRole("heading", { name: inspectHeading, exact: true }));
+  await assertSingleTrialHomeAction(trialEntry, "Open route draft");
+  await runNavigationOnlyAction(
+    page,
+    trialEntry.getByRole("button", { name: "Open route draft", exact: true }),
+    page.getByRole("region", { name: "CaseProof external exchange drafts section", exact: true }),
+    `${prefix} Open route draft`,
+    { expectedPathname: "/caseproof/internal-test" }
+  );
+  stage.value = `${prefix} return after inspect handoff ${nextState}`;
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  await waitForVisible(trialEntry.getByRole("heading", { name: recordHeading, exact: true }));
+  return recordHeading;
 }
 
 async function inspectInternalSyntheticReviewCheckpoint(page, stage, prefix, step) {

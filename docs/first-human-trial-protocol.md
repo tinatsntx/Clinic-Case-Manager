@@ -1,5 +1,9 @@
 # First Human Trial Protocol
 
+## Synthetic Handoff Inspection Candidate
+
+In Internal Synthetic Test, after Review is complete the participant must open External Exchange Drafts before each existing Prepare rehearsal or Record rehearsal transition can be saved. Widget-only clicks cannot finish the Review-stage handoff gate. Inspection is session-only and is not identity proof. Regular Trial is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`.
+
 ## Synthetic Review Inspection
 
 In Internal Synthetic Test Review, the participant must open each matching existing surface before the existing packet-review checkbox can be recorded. Box-only clicks cannot finish Review. Inspection is session-only, packet-scoped, and is not identity proof. Regular Trial is unchanged. Published resolution and production-hold still gate route and human-ownership. See `docs/caseproof-synthetic-review-inspection.md`. Published at feature `5f2a5aae` with repairs `4121c773` and `4ccbec77`; exact-SHA Web Sync CI run `31980748263` passed all four jobs.

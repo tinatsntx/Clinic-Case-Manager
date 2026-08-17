@@ -95,6 +95,17 @@ import {
   scopedCaseProofSyntheticTrialReviewInspection
 } from "../../domain/caseProofSyntheticTrialReviewInspection";
 import {
+  bindCaseProofSyntheticTrialHandoffInspection,
+  canRecordCaseProofSyntheticTrialHandoffRehearsal,
+  deriveCaseProofSyntheticTrialHandoffInspectionAction,
+  EMPTY_CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_INSPECTION_STATE,
+  getCaseProofSyntheticTrialHandoffInspectionStep,
+  handoffInspectionTransitionForOpenedTarget,
+  recordCaseProofSyntheticTrialHandoffInspection,
+  scopedCaseProofSyntheticTrialHandoffInspection,
+  type CaseProofSyntheticTrialHandoffInspectionTransition
+} from "../../domain/caseProofSyntheticTrialHandoffInspection";
+import {
   advanceCaseProofSyntheticTrialEvaluationRun,
   createCaseProofSyntheticTrialEvaluationRun,
   resolveCaseProofSyntheticTrialEvaluationRun,
@@ -278,6 +289,15 @@ type CaseProofTrialWorkspaceContinuation =
       displayOrder: 1 | 2 | 3;
       targetId: string;
       phase: "demo" | "review";
+    }
+  | {
+      kind: "inspect_handoff_rehearsal" | "record_handoff_rehearsal";
+      label: string;
+      disabled: boolean;
+      displayOrder: 1 | 2 | 3;
+      nextState: CaseProofSyntheticTrialHandoffInspectionTransition;
+      targetId: string;
+      phase: "demo";
     }
   | {
       kind: "open_follow_up";
@@ -1199,8 +1219,12 @@ export function CaseProofPage({
   const [reviewInspectionState, setReviewInspectionState] = useState(
     EMPTY_CASEPROOF_SYNTHETIC_TRIAL_REVIEW_INSPECTION_STATE
   );
+  const [handoffInspectionState, setHandoffInspectionState] = useState(
+    EMPTY_CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_INSPECTION_STATE
+  );
   const previousSetupInspectionTargetRef = useRef<string | null>(null);
   const previousReviewInspectionTargetRef = useRef<string | null>(null);
+  const previousHandoffInspectionTargetRef = useRef<string | null>(null);
   useEffect(() => {
     syntheticTrialEvaluationReceiptGenerationRef.current += 1;
     setActiveTrialSectionTarget(null);
@@ -1285,6 +1309,13 @@ export function CaseProofPage({
     );
     setReviewInspectionState((current) =>
       bindCaseProofSyntheticTrialReviewInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId
+      )
+    );
+    setHandoffInspectionState((current) =>
+      bindCaseProofSyntheticTrialHandoffInspection(
         current,
         trialWorkspaceActorKey,
         activeTrialWorkspaceId
@@ -1669,6 +1700,58 @@ export function CaseProofPage({
   const firstPendingTrialHandoffPacket = firstPendingTrialHandoffRehearsal
     ? syntheticTrialPackets[firstPendingTrialHandoffRehearsal.displayOrder - 1] ?? null
     : null;
+  const firstPendingTrialHandoffDisplayOrder =
+    firstPendingTrialHandoffRehearsal?.displayOrder === 1 ||
+    firstPendingTrialHandoffRehearsal?.displayOrder === 2 ||
+    firstPendingTrialHandoffRehearsal?.displayOrder === 3
+      ? firstPendingTrialHandoffRehearsal.displayOrder
+      : null;
+  const firstPendingTrialHandoffNextState = firstPendingTrialHandoffRehearsal
+    ? getCaseProofSyntheticTrialHandoffRehearsalNextState(firstPendingTrialHandoffRehearsal.state)
+    : null;
+  useEffect(() => {
+    const previousTarget = previousHandoffInspectionTargetRef.current;
+    previousHandoffInspectionTargetRef.current = activeTrialSectionTarget;
+    if (
+      !internalSyntheticTestMode ||
+      activeTrialWorkspaceMembershipRole !== "operator" ||
+      !trialWorkspaceActorKey ||
+      !activeTrialWorkspaceId ||
+      handoffInspectionState.actorKey !== trialWorkspaceActorKey ||
+      handoffInspectionState.workspaceId !== activeTrialWorkspaceId ||
+      !activeTrialSectionTarget ||
+      activeTrialSectionTarget === previousTarget
+    ) {
+      return;
+    }
+    const inspectedTransition = handoffInspectionTransitionForOpenedTarget({
+      targetId: activeTrialSectionTarget,
+      displayOrder: firstPendingTrialHandoffDisplayOrder,
+      nextState: firstPendingTrialHandoffNextState
+    });
+    if (!inspectedTransition || firstPendingTrialHandoffDisplayOrder === null) {
+      return;
+    }
+    setHandoffInspectionState((current) =>
+      recordCaseProofSyntheticTrialHandoffInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId,
+        firstPendingTrialHandoffDisplayOrder,
+        inspectedTransition
+      )
+    );
+  }, [
+    activeTrialSectionTarget,
+    activeTrialWorkspaceId,
+    activeTrialWorkspaceMembershipRole,
+    firstPendingTrialHandoffDisplayOrder,
+    firstPendingTrialHandoffNextState,
+    handoffInspectionState.actorKey,
+    handoffInspectionState.workspaceId,
+    internalSyntheticTestMode,
+    trialWorkspaceActorKey
+  ]);
   const syntheticTrialWorkspaceReadoutContinuation = (() => {
     if (!syntheticTrialWorkspaceReadout) {
       return null;
@@ -2299,6 +2382,24 @@ export function CaseProofPage({
     selectedTrialHandoffRehearsal !== null &&
     syntheticTrialHandoffRehearsalQueue?.firstPendingDisplayOrder ===
       selectedTrialHandoffRehearsal.displayOrder;
+  const selectedTrialHandoffInspectionClosed =
+    internalSyntheticTestMode &&
+    canManageTrialWorkspace &&
+    activeTrialWorkspaceMembershipRole === "operator" &&
+    selectedTrialHandoffRehearsal !== null &&
+    (selectedTrialHandoffRehearsal.displayOrder === 1 ||
+      selectedTrialHandoffRehearsal.displayOrder === 2 ||
+      selectedTrialHandoffRehearsal.displayOrder === 3) &&
+    selectedTrialHandoffNextState !== null &&
+    !canRecordCaseProofSyntheticTrialHandoffRehearsal(
+      selectedTrialHandoffRehearsal.displayOrder,
+      selectedTrialHandoffNextState,
+      scopedCaseProofSyntheticTrialHandoffInspection(
+        handoffInspectionState,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId
+      )
+    );
   const selectedTrialHandoffControlsDisabled =
     !activeTrialWorkspaceStateVerified ||
     !canManageTrialWorkspace ||
@@ -2309,6 +2410,7 @@ export function CaseProofPage({
     !selectedManualLabRoute ||
     !selectedTrialHandoffRehearsal ||
     selectedTrialHandoffNextState === null ||
+    selectedTrialHandoffInspectionClosed ||
     trialReviewProgressBusy ||
     trialHandoffRehearsalBusy ||
     reportBackBusy ||
@@ -3653,6 +3755,7 @@ export function CaseProofPage({
     canManageTrialWorkspace &&
     activeTrialWorkspaceMembershipRole === "operator";
   const reviewInspectionRequired = setupInspectionRequired;
+  const handoffInspectionRequired = setupInspectionRequired;
   const scopedSetupInspectedStepIds = scopedCaseProofSyntheticTrialSetupInspection(
     setupInspectionState,
     trialWorkspaceActorKey,
@@ -3660,6 +3763,11 @@ export function CaseProofPage({
   );
   const scopedReviewInspectedCheckpointKeys = scopedCaseProofSyntheticTrialReviewInspection(
     reviewInspectionState,
+    trialWorkspaceActorKey,
+    activeTrialWorkspaceId
+  );
+  const scopedHandoffInspectedTransitionKeys = scopedCaseProofSyntheticTrialHandoffInspection(
+    handoffInspectionState,
     trialWorkspaceActorKey,
     activeTrialWorkspaceId
   );
@@ -3893,6 +4001,23 @@ export function CaseProofPage({
           : null;
         if (!firstPendingTrialHandoffPacket || !nextState) {
           return { kind: "blocked", label: "Rehearsal progress unavailable", disabled: true };
+        }
+        const handoffInspectionAction = deriveCaseProofSyntheticTrialHandoffInspectionAction({
+          enabled: handoffInspectionRequired,
+          displayOrder: firstPendingTrialHandoffDisplayOrder,
+          nextState,
+          inspectedTransitionKeys: scopedHandoffInspectedTransitionKeys
+        });
+        if (handoffInspectionAction) {
+          return {
+            kind: handoffInspectionAction.kind,
+            label: handoffInspectionAction.actionLabel,
+            disabled: continuationBusy || trialHandoffRehearsalBusy,
+            displayOrder: handoffInspectionAction.displayOrder,
+            nextState: handoffInspectionAction.nextState,
+            targetId: handoffInspectionAction.targetId,
+            phase: handoffInspectionAction.phase
+          };
         }
         return {
           kind: "continue_handoff_rehearsal",
@@ -6382,6 +6507,22 @@ export function CaseProofPage({
         )
       );
     }
+    const handoffTransition = handoffInspectionTransitionForOpenedTarget({
+      targetId: target,
+      displayOrder: firstPendingTrialHandoffDisplayOrder,
+      nextState: firstPendingTrialHandoffNextState
+    });
+    if (handoffTransition && firstPendingTrialHandoffDisplayOrder !== null) {
+      setHandoffInspectionState((current) =>
+        recordCaseProofSyntheticTrialHandoffInspection(
+          current,
+          trialWorkspaceActorKey,
+          activeTrialWorkspaceId,
+          firstPendingTrialHandoffDisplayOrder,
+          handoffTransition
+        )
+      );
+    }
   };
   const openTrialWorkbench = () => {
     setActiveTrialSectionTarget(null);
@@ -8024,6 +8165,15 @@ export function CaseProofPage({
       case "continue_packet_review":
         continueWorkspacePacketReview();
         return;
+      case "inspect_handoff_rehearsal":
+        setActiveModulePhase(workspaceContinuation.phase);
+        openTrialModuleSection(workspaceContinuation.targetId);
+        return;
+      case "record_handoff_rehearsal":
+        if (syntheticTrialHandoffRehearsalQueue?.firstPendingDisplayOrder) {
+          openTrialHandoffRehearsal(syntheticTrialHandoffRehearsalQueue.firstPendingDisplayOrder);
+        }
+        return;
       case "continue_handoff_rehearsal":
         if (syntheticTrialHandoffRehearsalQueue?.firstPendingDisplayOrder) {
           openTrialHandoffRehearsal(
@@ -8973,6 +9123,7 @@ export function CaseProofPage({
       selectedTrialHandoffControlsDisabled ||
       !selectedTrialHandoffRehearsal ||
       !selectedTrialHandoffNextState ||
+      selectedTrialHandoffInspectionClosed ||
       !selectedManualLabRoute ||
       !syntheticTrialHandoffRehearsalQueue ||
       actorScopedTrialCaseSummariesRuntime.status !== "ready" ||
@@ -9755,6 +9906,26 @@ export function CaseProofPage({
               return {
                 title: reviewStep.recordTitle,
                 detail: reviewStep.recordDetail,
+                tone: "good"
+              };
+            }
+            case "inspect_handoff_rehearsal": {
+              const handoffStep = getCaseProofSyntheticTrialHandoffInspectionStep(
+                workspaceContinuation.nextState
+              );
+              return {
+                title: handoffStep.inspectTitle,
+                detail: handoffStep.inspectDetail,
+                tone: "good"
+              };
+            }
+            case "record_handoff_rehearsal": {
+              const handoffStep = getCaseProofSyntheticTrialHandoffInspectionStep(
+                workspaceContinuation.nextState
+              );
+              return {
+                title: handoffStep.recordTitle,
+                detail: handoffStep.recordDetail,
                 tone: "good"
               };
             }

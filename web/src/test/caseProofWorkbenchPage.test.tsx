@@ -7991,4 +7991,82 @@ describe("CaseProof synthetic trial workbench page", () => {
     expect(await within(checklist).findByText("Only these five fixed synthetic choices can be saved. No note, approval, or decision is captured.")).toBeInTheDocument();
     expect(within(checklist).getByRole("button", { name: "Save report-back" })).toBeEnabled();
   });
+
+  it("records an Internal Synthetic Test rehearsal only after External Exchange Drafts is opened", async () => {
+    const participantWorkspace = { ...activeWorkspace, membershipRole: "operator" as const };
+    const saveHandoffRehearsal = vi.fn().mockImplementation(
+      (
+        state: "rehearsal_prepared" | "rehearsal_recorded",
+        followUpRequired: boolean,
+        expected: CaseProofSyntheticTrialHandoffRehearsal
+      ) =>
+        Promise.resolve({
+          ...expected,
+          state,
+          followUpRequired,
+          revision: expected.revision + 1
+        })
+    );
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialOnboardingProgress: mockCompletedOnboardingProgressRead(),
+      getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(
+        handoffRehearsalRecords()
+      ),
+      saveCaseProofSyntheticTrialHandoffRehearsal: saveHandoffRehearsal,
+      getCaseProofSyntheticTrialMissingInformationResolution: vi.fn().mockResolvedValue({
+        available: true,
+        workspaceId: activeWorkspace.workspaceId,
+        resolution: {
+          workspaceId: activeWorkspace.workspaceId,
+          summaryId: activeWorkspaceCaseSummaries[0].summaryId,
+          displayOrder: 1,
+          resolutionState: "recorded",
+          revision: 1,
+          sourceReviewRevision: 5
+        }
+      }),
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      internalSyntheticTestMode: true,
+      trialWorkspaceActorKey: "synthetic-participant",
+      runtimePosture: handoffEnabledRuntimePosture,
+      referenceView: false
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Current workspace");
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Inspect the route draft before prepare" })
+    ).toBeInTheDocument();
+    expect(within(trialHome).getByRole("button", { name: "Open route draft" })).toBeInTheDocument();
+    expect(within(trialHome).queryByRole("button", { name: "Prepare SYN-TRIAL-001 rehearsal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Prepare rehearsal" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Open route draft" }));
+    const drafts = screen.getByRole("region", { name: "CaseProof external exchange drafts section" });
+    expect(drafts).toHaveFocus();
+    expect(drafts).not.toHaveAttribute("hidden");
+
+    fireEvent.click(screen.getByRole("button", { name: "Trial" }));
+    expect(await within(trialHome).findByRole("heading", { name: "Prepare this rehearsal" })).toBeInTheDocument();
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Prepare this rehearsal" }));
+    const guidedReview = screen.getByRole("region", { name: "Guided synthetic packet review" });
+    const prepare = await within(guidedReview).findByRole("button", { name: "Prepare rehearsal" });
+    await waitFor(() => expect(prepare).toBeEnabled());
+    fireEvent.click(prepare);
+    await waitFor(() => expect(saveHandoffRehearsal).toHaveBeenCalledTimes(1));
+  });
 });

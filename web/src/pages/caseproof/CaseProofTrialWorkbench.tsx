@@ -106,6 +106,20 @@ import {
   type CaseProofSyntheticTrialHandoffInspectionTransition
 } from "../../domain/caseProofSyntheticTrialHandoffInspection";
 import {
+  bindCaseProofSyntheticTrialReportBackInspection,
+  canChangeCaseProofSyntheticTrialReportBackChoice,
+  canSaveCaseProofSyntheticTrialReportBackChoices,
+  deriveCaseProofSyntheticTrialReportBackInspectionAction,
+  EMPTY_CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_INSPECTION_STATE,
+  getCaseProofSyntheticTrialReportBackInspectionStep,
+  nextReportBackInspectionChoiceKey,
+  recordCaseProofSyntheticTrialReportBackInspection,
+  reportBackChoiceFocusTarget,
+  reportBackInspectionChoiceForOpenedTarget,
+  scopedCaseProofSyntheticTrialReportBackInspection,
+  type CaseProofSyntheticTrialReportBackInspectionChoiceKey
+} from "../../domain/caseProofSyntheticTrialReportBackInspection";
+import {
   advanceCaseProofSyntheticTrialEvaluationRun,
   createCaseProofSyntheticTrialEvaluationRun,
   resolveCaseProofSyntheticTrialEvaluationRun,
@@ -298,6 +312,14 @@ type CaseProofTrialWorkspaceContinuation =
       nextState: CaseProofSyntheticTrialHandoffInspectionTransition;
       targetId: string;
       phase: "demo";
+    }
+  | {
+      kind: "inspect_report_back_choice" | "record_report_back_choice";
+      label: string;
+      disabled: boolean;
+      choiceKey: CaseProofSyntheticTrialReportBackInspectionChoiceKey;
+      targetId: string;
+      phase: "demo" | "review";
     }
   | {
       kind: "open_follow_up";
@@ -1222,9 +1244,13 @@ export function CaseProofPage({
   const [handoffInspectionState, setHandoffInspectionState] = useState(
     EMPTY_CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_INSPECTION_STATE
   );
+  const [reportBackInspectionState, setReportBackInspectionState] = useState(
+    EMPTY_CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_INSPECTION_STATE
+  );
   const previousSetupInspectionTargetRef = useRef<string | null>(null);
   const previousReviewInspectionTargetRef = useRef<string | null>(null);
   const previousHandoffInspectionTargetRef = useRef<string | null>(null);
+  const previousReportBackInspectionTargetRef = useRef<string | null>(null);
   useEffect(() => {
     syntheticTrialEvaluationReceiptGenerationRef.current += 1;
     setActiveTrialSectionTarget(null);
@@ -1316,6 +1342,13 @@ export function CaseProofPage({
     );
     setHandoffInspectionState((current) =>
       bindCaseProofSyntheticTrialHandoffInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId
+      )
+    );
+    setReportBackInspectionState((current) =>
+      bindCaseProofSyntheticTrialReportBackInspection(
         current,
         trialWorkspaceActorKey,
         activeTrialWorkspaceId
@@ -1750,6 +1783,50 @@ export function CaseProofPage({
     handoffInspectionState.actorKey,
     handoffInspectionState.workspaceId,
     internalSyntheticTestMode,
+    trialWorkspaceActorKey
+  ]);
+  useEffect(() => {
+    const previousTarget = previousReportBackInspectionTargetRef.current;
+    previousReportBackInspectionTargetRef.current = activeTrialSectionTarget;
+    const reportBackStageOpen =
+      reportBackPrerequisitesMet &&
+      (!syntheticTrialHandoffRehearsalGateEnabled ||
+        syntheticTrialHandoffRehearsalQueue?.allRecorded === true);
+    if (
+      !internalSyntheticTestMode ||
+      activeTrialWorkspaceMembershipRole !== "operator" ||
+      !trialWorkspaceActorKey ||
+      !activeTrialWorkspaceId ||
+      reportBackInspectionState.actorKey !== trialWorkspaceActorKey ||
+      reportBackInspectionState.workspaceId !== activeTrialWorkspaceId ||
+      !reportBackStageOpen ||
+      !activeTrialSectionTarget ||
+      activeTrialSectionTarget === previousTarget
+    ) {
+      return;
+    }
+    const inspectedChoice = reportBackInspectionChoiceForOpenedTarget(activeTrialSectionTarget);
+    if (!inspectedChoice) {
+      return;
+    }
+    setReportBackInspectionState((current) =>
+      recordCaseProofSyntheticTrialReportBackInspection(
+        current,
+        trialWorkspaceActorKey,
+        activeTrialWorkspaceId,
+        inspectedChoice
+      )
+    );
+  }, [
+    activeTrialSectionTarget,
+    activeTrialWorkspaceId,
+    activeTrialWorkspaceMembershipRole,
+    internalSyntheticTestMode,
+    reportBackInspectionState.actorKey,
+    reportBackInspectionState.workspaceId,
+    reportBackPrerequisitesMet,
+    syntheticTrialHandoffRehearsalGateEnabled,
+    syntheticTrialHandoffRehearsalQueue?.allRecorded,
     trialWorkspaceActorKey
   ]);
   const syntheticTrialWorkspaceReadoutContinuation = (() => {
@@ -3756,6 +3833,7 @@ export function CaseProofPage({
     activeTrialWorkspaceMembershipRole === "operator";
   const reviewInspectionRequired = setupInspectionRequired;
   const handoffInspectionRequired = setupInspectionRequired;
+  const reportBackInspectionRequired = setupInspectionRequired;
   const scopedSetupInspectedStepIds = scopedCaseProofSyntheticTrialSetupInspection(
     setupInspectionState,
     trialWorkspaceActorKey,
@@ -3768,6 +3846,11 @@ export function CaseProofPage({
   );
   const scopedHandoffInspectedTransitionKeys = scopedCaseProofSyntheticTrialHandoffInspection(
     handoffInspectionState,
+    trialWorkspaceActorKey,
+    activeTrialWorkspaceId
+  );
+  const scopedReportBackInspectedChoiceKeys = scopedCaseProofSyntheticTrialReportBackInspection(
+    reportBackInspectionState,
     trialWorkspaceActorKey,
     activeTrialWorkspaceId
   );
@@ -4038,6 +4121,22 @@ export function CaseProofPage({
     }
     if (!persistedReportBackReadout) {
       return { kind: "blocked", label: "Report-back unavailable", disabled: true };
+    }
+    const nextReportBackChoice = nextReportBackInspectionChoiceKey(reportBackChoices);
+    const reportBackInspectionAction = deriveCaseProofSyntheticTrialReportBackInspectionAction({
+      enabled: reportBackInspectionRequired,
+      choiceKey: nextReportBackChoice,
+      inspectedChoiceKeys: scopedReportBackInspectedChoiceKeys
+    });
+    if (reportBackInspectionAction) {
+      return {
+        kind: reportBackInspectionAction.kind,
+        label: reportBackInspectionAction.actionLabel,
+        disabled: continuationBusy || reportBackBusy,
+        choiceKey: reportBackInspectionAction.choiceKey,
+        targetId: reportBackInspectionAction.targetId,
+        phase: reportBackInspectionAction.phase
+      };
     }
     if (!persistedReportBackReadout.persisted) {
       return {
@@ -6523,6 +6622,21 @@ export function CaseProofPage({
         )
       );
     }
+    const reportBackStageOpen =
+      reportBackPrerequisitesMet &&
+      (!syntheticTrialHandoffRehearsalGateEnabled ||
+        syntheticTrialHandoffRehearsalQueue?.allRecorded === true);
+    const reportBackChoice = reportBackInspectionChoiceForOpenedTarget(target);
+    if (reportBackStageOpen && reportBackChoice) {
+      setReportBackInspectionState((current) =>
+        recordCaseProofSyntheticTrialReportBackInspection(
+          current,
+          trialWorkspaceActorKey,
+          activeTrialWorkspaceId,
+          reportBackChoice
+        )
+      );
+    }
   };
   const openTrialWorkbench = () => {
     setActiveTrialSectionTarget(null);
@@ -8181,6 +8295,14 @@ export function CaseProofPage({
           );
         }
         return;
+      case "inspect_report_back_choice":
+        setActiveModulePhase(workspaceContinuation.phase);
+        openTrialModuleSection(workspaceContinuation.targetId);
+        return;
+      case "record_report_back_choice":
+        setActiveModulePhase("review");
+        openTrialModuleSection(reportBackChoiceFocusTarget(workspaceContinuation.choiceKey));
+        return;
       case "open_report_back":
         openTrialReportBackFromReadout();
         return;
@@ -8493,7 +8615,9 @@ export function CaseProofPage({
     if (
       reportBackControlsDisabled ||
       !trialWorkspaceClient ||
-      currentReportBackRuntime.status !== "ready"
+      currentReportBackRuntime.status !== "ready" ||
+      (reportBackInspectionRequired &&
+        !canChangeCaseProofSyntheticTrialReportBackChoice(key, scopedReportBackInspectedChoiceKeys))
     ) {
       return;
     }
@@ -8519,7 +8643,19 @@ export function CaseProofPage({
       reportBackBusy ||
       currentReportBackRuntime.status !== "ready" ||
       !save ||
-      !load
+      !load ||
+      (reportBackInspectionRequired &&
+        !canSaveCaseProofSyntheticTrialReportBackChoices(
+          {
+            workflowClarity: currentReportBackRuntime.reportBack.workflowClarity,
+            packetEvidenceClarity: currentReportBackRuntime.reportBack.packetEvidenceClarity,
+            missingInformationClarity: currentReportBackRuntime.reportBack.missingInformationClarity,
+            routeOwnerClarity: currentReportBackRuntime.reportBack.routeOwnerClarity,
+            trialReadoutClarity: currentReportBackRuntime.reportBack.trialReadoutClarity
+          },
+          reportBackChoices,
+          scopedReportBackInspectedChoiceKeys
+        ))
     ) {
       return;
     }
@@ -9926,6 +10062,26 @@ export function CaseProofPage({
               return {
                 title: handoffStep.recordTitle,
                 detail: handoffStep.recordDetail,
+                tone: "good"
+              };
+            }
+            case "inspect_report_back_choice": {
+              const reportBackStep = getCaseProofSyntheticTrialReportBackInspectionStep(
+                workspaceContinuation.choiceKey
+              );
+              return {
+                title: reportBackStep.inspectTitle,
+                detail: reportBackStep.inspectDetail,
+                tone: "good"
+              };
+            }
+            case "record_report_back_choice": {
+              const reportBackStep = getCaseProofSyntheticTrialReportBackInspectionStep(
+                workspaceContinuation.choiceKey
+              );
+              return {
+                title: reportBackStep.recordTitle,
+                detail: reportBackStep.recordDetail,
                 tone: "good"
               };
             }
@@ -14767,6 +14923,15 @@ export function CaseProofPage({
                           then save.
                         </span>
                       ) : null}
+                      {reportBackInspectionRequired &&
+                      !canChangeCaseProofSyntheticTrialReportBackChoice(
+                        prompt.key,
+                        scopedReportBackInspectedChoiceKeys
+                      ) ? (
+                        <span className="caseproof-follow-up-prompt" role="status">
+                          Open the matching existing surface from Trial Home before this choice can be answered.
+                        </span>
+                      ) : null}
                       {caseProofReportBackChoiceLabels.map((choice) => (
                         <label key={choice.value}>
                           <input
@@ -14774,6 +14939,13 @@ export function CaseProofPage({
                             name={`caseproof-report-back-${prompt.key}`}
                             value={choice.value}
                             checked={reportBackChoices?.[prompt.key] === choice.value}
+                            disabled={
+                              reportBackInspectionRequired &&
+                              !canChangeCaseProofSyntheticTrialReportBackChoice(
+                                prompt.key,
+                                scopedReportBackInspectedChoiceKeys
+                              )
+                            }
                             onChange={() => updateReportBackChoice(prompt.key, choice.value)}
                           />
                           <span>{choice.label}</span>
@@ -14793,7 +14965,23 @@ export function CaseProofPage({
                 ref={reportBackSaveButtonRef}
                 type="submit"
                 className="primary-button"
-                disabled={reportBackControlsDisabled}
+                disabled={
+                  reportBackControlsDisabled ||
+                  (reportBackInspectionRequired &&
+                    currentReportBackRuntime.status === "ready" &&
+                    !canSaveCaseProofSyntheticTrialReportBackChoices(
+                      {
+                        workflowClarity: currentReportBackRuntime.reportBack.workflowClarity,
+                        packetEvidenceClarity: currentReportBackRuntime.reportBack.packetEvidenceClarity,
+                        missingInformationClarity:
+                          currentReportBackRuntime.reportBack.missingInformationClarity,
+                        routeOwnerClarity: currentReportBackRuntime.reportBack.routeOwnerClarity,
+                        trialReadoutClarity: currentReportBackRuntime.reportBack.trialReadoutClarity
+                      },
+                      reportBackChoices,
+                      scopedReportBackInspectedChoiceKeys
+                    ))
+                }
               >
                 <Save size={17} aria-hidden="true" />
                 {reportBackBusy ? "Saving report-back" : "Save report-back"}

@@ -1342,6 +1342,10 @@ describe("CaseProof synthetic staging runners", () => {
     expect(runner).toContain("${prefix} inspect setup surface ${index + 1}");
     expect(runner).toContain("inspectInternalSyntheticReviewCheckpoint");
     expect(runner).toContain("inspectInternalSyntheticHandoffCheckpoint");
+    expect(runner).toContain("inspectInternalSyntheticReportBackChoice");
+    expect(runner).toContain("completeInternalSyntheticReportBackInspection");
+    expect(runner).toContain("Inspect the synthetic workflow entry");
+    expect(runner).toContain("Answer this report-back choice");
     expect(runner).toContain("Inspect the route draft before prepare");
     expect(runner).toContain("Inspect the route draft before record");
     expect(runner).toContain("return after inspect handoff ${nextState}");

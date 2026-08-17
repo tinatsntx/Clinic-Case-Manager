@@ -8069,4 +8069,77 @@ describe("CaseProof synthetic trial workbench page", () => {
     fireEvent.click(prepare);
     await waitFor(() => expect(saveHandoffRehearsal).toHaveBeenCalledTimes(1));
   });
+
+  it("answers an Internal Synthetic Test report-back choice only after the matching surface is opened", async () => {
+    let persisted = reportBack();
+    const getReportBack = vi.fn().mockImplementation(() =>
+      Promise.resolve({ available: true, reportBack: persisted })
+    );
+    const saveReportBack = vi.fn().mockImplementation((choices, expected) => {
+      persisted = { ...expected, ...choices, revision: expected.revision + 1 };
+      return Promise.resolve(persisted);
+    });
+    const participantWorkspace = { ...activeWorkspace, membershipRole: "operator" as const };
+    const trialWorkspaceClient: TrialWorkspaceClient = {
+      getCaseProofSyntheticTrialWorkspace: vi.fn().mockResolvedValue({
+        available: true,
+        workspace: participantWorkspace
+      }),
+      getCaseProofSyntheticTrialCaseSummaries: mockActiveWorkspaceCaseSummaryRead(),
+      getCaseProofSyntheticTrialReviewProgress: mockActiveWorkspaceReviewProgressRead(
+        fullyRecordedReviewProgress()
+      ),
+      getCaseProofSyntheticTrialOnboardingProgress: mockCompletedOnboardingProgressRead(),
+      getCaseProofSyntheticTrialHandoffRehearsals: mockActiveWorkspaceHandoffRehearsalRead(
+        handoffRehearsalRecords(["rehearsal_recorded", "rehearsal_recorded", "rehearsal_recorded"])
+      ),
+      getCaseProofSyntheticTrialReportBack: getReportBack,
+      saveCaseProofSyntheticTrialReportBack: saveReportBack,
+      createCaseProofSyntheticTrialWorkspace: vi.fn(),
+      resetCaseProofSyntheticTrialWorkspace: vi.fn()
+    };
+    renderCaseProofPage({
+      trialWorkspaceClient,
+      canManageTrialWorkspace: true,
+      internalSyntheticTestMode: true,
+      trialWorkspaceActorKey: "synthetic-participant",
+      runtimePosture: handoffEnabledRuntimePosture,
+      referenceView: false
+    });
+
+    const workbench = screen.getByRole("region", { name: "CaseProof synthetic trial workbench" });
+    await within(workbench).findByText("Current workspace");
+    const trialHome = screen.getByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Inspect the synthetic workflow entry" })
+    ).toBeInTheDocument();
+    expect(within(trialHome).getByRole("button", { name: "Open workflow entry" })).toBeInTheDocument();
+    expect(within(trialHome).queryByRole("button", { name: "Continue report-back" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Open workflow entry" }));
+    expect(workbench).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Trial" }));
+    expect(
+      await within(trialHome).findByRole("heading", { name: "Answer this report-back choice" })
+    ).toBeInTheDocument();
+    fireEvent.click(within(trialHome).getByRole("button", { name: "Answer this report-back choice" }));
+    const checklist = await screen.findByRole("region", { name: "CaseProof trial report-back checklist" });
+    const workflow = within(checklist).getByRole("group", { name: "Synthetic workflow entry" });
+    expect(workflow).toHaveFocus();
+    expect(within(workflow).getByRole("radio", { name: "Needs follow-up" })).toBeEnabled();
+    expect(
+      within(within(checklist).getByRole("group", { name: "Packet evidence" })).getByRole("radio", {
+        name: "Clear"
+      })
+    ).toBeDisabled();
+
+    fireEvent.click(within(workflow).getByRole("radio", { name: "Needs follow-up" }));
+    fireEvent.click(within(checklist).getByRole("button", { name: "Save report-back" }));
+    await waitFor(() => expect(saveReportBack).toHaveBeenCalledTimes(1));
+    expect(saveReportBack.mock.calls[0][0]).toMatchObject({
+      workflowClarity: "needs_follow_up",
+      packetEvidenceClarity: "unanswered"
+    });
+  });
 });

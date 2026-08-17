@@ -130,6 +130,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/domain/caseProofSyntheticTrialFollowUpWorklist.ts",
       "web/src/domain/caseProofSyntheticTrialHandoffInspection.ts",
       "web/src/domain/caseProofSyntheticTrialInvitePreview.ts",
+      "web/src/domain/caseProofSyntheticTrialReportBackInspection.ts",
       "web/src/domain/caseProofSyntheticTrialReviewInspection.ts",
       "web/src/domain/caseProofSyntheticTrialSetupInspection.ts",
       "web/src/domain/caseProofSyntheticTrialWorkspaceDraftStore.ts",

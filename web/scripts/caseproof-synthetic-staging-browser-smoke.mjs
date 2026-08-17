@@ -91,6 +91,43 @@ const REPORT_BACK_PROMPT_LABELS = [
   "Route and owner posture",
   "Trial readout"
 ];
+const INTERNAL_SYNTHETIC_REPORT_BACK_INSPECTION_STEPS = [
+  {
+    prompt: "Synthetic workflow entry",
+    inspectHeading: "Inspect the synthetic workflow entry",
+    inspectAction: "Open workflow entry",
+    recordHeading: "Answer this report-back choice",
+    targetName: "CaseProof synthetic trial workbench"
+  },
+  {
+    prompt: "Packet evidence",
+    inspectHeading: "Inspect packet evidence",
+    inspectAction: "Open packet evidence",
+    recordHeading: "Answer this report-back choice",
+    targetName: "CaseProof case packets section"
+  },
+  {
+    prompt: "Missing-information cue",
+    inspectHeading: "Inspect the missing-information cue",
+    inspectAction: "Open missing information",
+    recordHeading: "Answer this report-back choice",
+    targetName: "CaseProof missing info section"
+  },
+  {
+    prompt: "Route and owner posture",
+    inspectHeading: "Inspect the route and owner posture",
+    inspectAction: "Open route draft",
+    recordHeading: "Answer this report-back choice",
+    targetName: "CaseProof external exchange drafts section"
+  },
+  {
+    prompt: "Trial readout",
+    inspectHeading: "Inspect the trial readout",
+    inspectAction: "Open trial readout",
+    recordHeading: "Answer this report-back choice",
+    targetName: "CaseProof trial readout section"
+  }
+];
 const REVIEW_CHECKPOINT_LABELS = [
   "intake",
   "packet evidence",
@@ -1661,6 +1698,101 @@ async function completeInternalSyntheticSetupInspection(page, stage, prefix) {
       );
     }
   }
+}
+
+async function inspectInternalSyntheticReportBackChoice(page, stage, prefix, step, choice) {
+  const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
+  const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
+  const reportBack = page.getByRole("region", {
+    name: "CaseProof trial report-back checklist",
+    exact: true
+  });
+  const inspectHeadingLocator = trialEntry.getByRole("heading", {
+    name: step.inspectHeading,
+    exact: true
+  });
+  const recordHeadingLocator = trialEntry.getByRole("heading", {
+    name: step.recordHeading,
+    exact: true
+  });
+  const legacyActionLocator = trialEntry.getByRole("button", {
+    name: /^(?:Continue report-back|Review report-back status)$/u
+  });
+  stage.value = `${prefix} inspect report-back surface ${step.prompt}`;
+  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  let openedLegacy = false;
+  while (Date.now() < deadline) {
+    if (await inspectHeadingLocator.isVisible().catch(() => false)) {
+      break;
+    }
+    if (await recordHeadingLocator.isVisible().catch(() => false)) {
+      break;
+    }
+    if (await legacyActionLocator.isVisible().catch(() => false)) {
+      openedLegacy = true;
+      break;
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  if (openedLegacy) {
+    await runNavigationOnlyAction(
+      page,
+      legacyActionLocator,
+      reportBack,
+      `${prefix} legacy report-back continuation`,
+      { expectedPathname: "/caseproof/internal-test" }
+    );
+    await waitForVisible(reportBack.getByRole("group", { name: step.prompt, exact: true }));
+    await reportBack
+      .getByRole("group", { name: step.prompt, exact: true })
+      .getByRole("radio", { name: choice, exact: true })
+      .click();
+    return;
+  }
+  if (await inspectHeadingLocator.isVisible().catch(() => false)) {
+    await assertSingleTrialHomeAction(trialEntry, step.inspectAction);
+    await runNavigationOnlyAction(
+      page,
+      trialEntry.getByRole("button", { name: step.inspectAction, exact: true }),
+      page.getByRole("region", { name: step.targetName, exact: true }),
+      `${prefix} ${step.inspectAction}`,
+      { expectedPathname: "/caseproof/internal-test" }
+    );
+    stage.value = `${prefix} return after inspect report-back ${step.prompt}`;
+    await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+    await waitForVisible(recordHeadingLocator);
+  } else {
+    await waitForVisible(recordHeadingLocator);
+  }
+  await assertSingleTrialHomeAction(trialEntry, step.recordHeading);
+  await runNavigationOnlyAction(
+    page,
+    trialEntry.getByRole("button", { name: step.recordHeading, exact: true }),
+    reportBack,
+    `${prefix} answer ${step.prompt}`,
+    { expectedPathname: "/caseproof/internal-test" }
+  );
+  const promptGroup = reportBack.getByRole("group", { name: step.prompt, exact: true });
+  await waitForVisible(promptGroup);
+  await (await waitForEnabled(
+    promptGroup.getByRole("radio", { name: choice, exact: true })
+  )).click();
+}
+
+async function completeInternalSyntheticReportBackInspection(page, stage, prefix, choice = "Clear") {
+  for (const step of INTERNAL_SYNTHETIC_REPORT_BACK_INSPECTION_STEPS) {
+    await inspectInternalSyntheticReportBackChoice(page, stage, prefix, step, choice);
+  }
+  const reportBack = page.getByRole("region", {
+    name: "CaseProof trial report-back checklist",
+    exact: true
+  });
+  stage.value = `${prefix} save inspected report-back`;
+  await (await waitForEnabled(
+    reportBack.getByRole("button", { name: "Save report-back", exact: true })
+  )).click();
+  await waitForVisible(reportBack.getByText(/Synthetic report-back choices were saved\./u));
 }
 
 async function inspectInternalSyntheticHandoffCheckpoint(page, stage, prefix, nextState) {
@@ -4362,28 +4494,13 @@ async function runFollowUpEvaluatorJourney(page, stage) {
   );
 
   stage.value = "follow-up participant completes Report-Back at 320px";
-  const reportBack = page.getByRole("region", {
-    name: "CaseProof trial report-back checklist",
-    exact: true
-  });
-  await runNavigationOnlyAction(
-    page,
-    trialEntry.getByRole("button", { name: /^(?:Continue report-back|Review report-back status)$/u }),
-    reportBack,
-    "Follow-up participant report-back",
-    { expectedPathname: "/caseproof/internal-test" }
+  await waitForVisible(
+    trialEntry
+      .getByRole("heading", { name: "Inspect the synthetic workflow entry", exact: true })
+      .or(trialEntry.getByRole("heading", { name: "Answer this report-back choice", exact: true }))
+      .or(trialEntry.getByRole("button", { name: /^(?:Continue report-back|Review report-back status)$/u }))
   );
-  await waitForVisible(reportBack.getByText("0 of 5 answered", { exact: true }));
-  for (const prompt of REPORT_BACK_PROMPT_LABELS) {
-    await reportBack
-      .getByRole("group", { name: prompt, exact: true })
-      .getByRole("radio", { name: "Clear", exact: true })
-      .click();
-  }
-  await (await waitForEnabled(
-    reportBack.getByRole("button", { name: "Save report-back", exact: true })
-  )).click();
-  await waitForVisible(reportBack.getByText(/Synthetic report-back choices were saved\./u));
+  await completeInternalSyntheticReportBackInspection(page, stage, "follow-up participant");
   await assertTrialHomeStageState(trialEntry, "Report-Back", "complete");
   await assertCaseProofTrialHome(page, {
     accessLabel: "Trial participant",

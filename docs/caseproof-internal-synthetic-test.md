@@ -2,6 +2,10 @@
 
 Updated: 2026-08-16
 
+## Current Report-Back Inspection Milestone
+
+The accepted tester can no longer finish Report-Back by clicking the five existing radios. Each current unanswered category becomes answerable only after the tester opens the matching existing surface in this session: Trial Workbench, Case Packets, Missing Info, External Exchange Drafts, then Trial Readout. Inspection is session-only and category-scoped. The existing report-back GET/PUT and ETag remain the only write. Published Handoff Inspection, Review Inspection, Setup Inspection, resolution, and production-hold gates remain in force. See `docs/caseproof-synthetic-report-back-inspection.md`. This remains internal synthetic usability evidence, not identity proof, independent human completion, or outside-lab validation.
+
 ## Current Setup Inspection Milestone
 
 The accepted tester can no longer finish Setup by ticking the four existing checkboxes. Each current onboarding step becomes the one authoritative action and is recordable only after the tester opens the matching existing surface in this session: **Open demo workflow**, **Open packet readiness**, **Open closed actions**, then **Open next safe action**. Inspection is session-only. The existing onboarding GET/PUT and ETag remain the only write. See `docs/caseproof-synthetic-setup-inspection.md`. This remains internal synthetic usability evidence, not identity proof, independent human completion, or outside-lab validation.
@@ -26,7 +30,7 @@ The Internal Synthetic Test lets Tina prepare a bounded CaseProof usability sess
 
 1. Open CaseProof and choose **Run Internal Synthetic Test**.
 2. The owner follows exactly one primary action at a time: prepare or resume the workspace, review the fixed tester setup, create the one-time code, copy the bounded tester handoff, wait for or refresh the tester stage, review the bounded Readout, or recover stale state. The handoff contains only the internal-test route, separate-browser instruction, distinct operator-test-user instruction, join choice, current one-time code, and synthetic-only warning.
-3. The tester joins from a separate authenticated browser with the manual code and follows **Setup -> Review -> Report-Back -> Readout**. In Setup and Review, each existing checkbox is recorded only after the tester opens the matching existing surface.
+3. The tester joins from a separate authenticated browser with the manual code and follows **Setup -> Review -> Report-Back -> Readout**. In Setup, Review, and Report-Back, each existing checkbox or unanswered choice is recorded only after the tester opens the matching existing surface.
 4. The owner sees only the minimized stage and bounded fixed-choice result. Participant identity, actor IDs, detailed checkpoint activity, claim codes, and free text are not returned by the owner status API.
 5. The owner resets the workspace after the session. Reset retires access and invalidates the code.
 

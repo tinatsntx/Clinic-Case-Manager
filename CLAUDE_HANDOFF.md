@@ -1,6 +1,6 @@
 # Clinic Case Manager / CaseProof Claude Handoff
 
-Updated: 2026-08-16
+Updated: 2026-08-17
 
 ## Mission
 
@@ -11,66 +11,80 @@ The product is not complete until a new lab can enter a controlled trial workspa
 ## Exact Starting State
 
 - Branch: `main`
-- Local `main` equals `origin/main` at `4ccbec7730ddae69db34a035657be6d41ba3a51d` until the publication-docs commit lands
+- Local `main` equals `origin/main` at `3736fc1561319c554b1d02b5cfef0784eac17d75` until this handoff-docs commit lands
 - Do not reset history. Verify current local `main` still equals `origin/main` at startup.
 - Expected worktree after this handoff publication: clean except unrelated untracked `tmp/` artifacts. Preserve them and never stage them.
 - Last last-known-good published product baseline: `cf7aac2849c49a014c769e072d27e578c142d7ee`
-- Exact-SHA Web Sync CI for that baseline: run `31982842963`, all four jobs passed.
+- Exact-SHA Web Sync CI for that baseline: run `31982842963`, all four jobs passed
+- Docs publish for that baseline: `3736fc1561319c554b1d02b5cfef0784eac17d75`; exact-SHA Web Sync CI run `31983251784` passed all four jobs
 
 ## What Grok Just Implemented
 
-Guided Review Inspection is **published**. Exact-SHA Web Sync CI run `31980748263` passed all four jobs for `4ccbec77`.
+Guided Handoff Inspection is **published**. Exact-SHA Web Sync CI run `31982842963` passed all four jobs for `cf7aac28`. Docs publish `3736fc15` / CI `31983251784` also passed.
 
-- Feature commit: `5f2a5aaee8d5baf92295545596b507aaca207a76`
-- Inspect-on-open repair: `4121c773c67586f5ba413e9532be648f4219cab6`
-- Browser-smoke locator repair / current HEAD: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
-- Contract: `docs/caseproof-synthetic-review-inspection.md`
+- Feature commit: `95300d22b628cb09b875e22270f18a449e1ac8bc`
+- Trial Home settle repair / product baseline: `cf7aac2849c49a014c769e072d27e578c142d7ee`
+- Docs publish: `3736fc1561319c554b1d02b5cfef0784eac17d75`
+- Contract: `docs/caseproof-synthetic-handoff-inspection.md`
 
-In Internal Synthetic Test only, an accepted operator participant cannot finish Review by ticking the five existing packet-review checkboxes. Each current checkpoint becomes the one authoritative Trial Home action and is recordable only after that tester opens the matching existing surface in this verified actor/workspace browser session:
+In Internal Synthetic Test only, after Review is `15/15`, an accepted operator participant cannot finish the Review-stage manual-handoff gate by clicking Prepare rehearsal or Record rehearsal. Each current transition becomes the one authoritative Trial Home action and is recordable only after that tester opens External Exchange Drafts in this verified actor/workspace browser session:
 
-- `intake` / `evidence` → Case Packets (`caseproof-case-packets`)
-- `missing` → Missing Info (`caseproof-missing-info`)
-- `route` → External Exchange Drafts (`caseproof-exchange-drafts`)
-- `review` → Trial Readout (`caseproof-trial-readout`)
+- `rehearsal_prepared` → External Exchange Drafts (`caseproof-exchange-drafts`) then **Prepare this rehearsal**
+- `rehearsal_recorded` → External Exchange Drafts (`caseproof-exchange-drafts`) then **Record this rehearsal**
 
-Inspection is session-only React state and packet-scoped. Reload, actor change, workspace change, and a later packet do not inherit a prior packet's inspection. Already saved Review checkpoints remain saved. The existing review GET/PUT and ETag remain the only write. Regular `/caseproof/trial` checkbox behavior is unchanged. Published resolution and production-hold still gate route and human-ownership.
+Inspection is session-only React state, scoped to actor, workspace, packet, and next state. Reload, actor change, workspace change, a later packet, and the other transition do not inherit a prior inspection. Already saved rehearsal states remain saved. The existing handoff GET/PUT and ETag remain the only write. Regular `/caseproof/trial` rehearsal-widget behavior is unchanged. Published Review Inspection, resolution, and production-hold still apply.
+
+Superseded failed Handoff run `31982409874` on feature SHA `95300d22` is **not** current status. The browser smoke timed out at `SYN-TRIAL-001 inspect handoff surface rehearsal_prepared` while Trial Home was still settling. Repair `cf7aac28` waits through that settle and accepts an already-inspected or Regular Trial rehearsal action.
+
+Guided Review Inspection remains published at feature `5f2a5aae` with repairs `4121c773` and `4ccbec77`; exact-SHA Web Sync CI `31980748263` and docs CI `31981247309` passed. Do not rebuild it. Superseded failed Review runs `31975664048` and `31975952863` are not current status.
 
 `Verify tester access` was audited by three agents and **not built**. Join, snapshot, and Trial Home already prove access. Using `/v1/me` as a display source would leak identity.
 
 ## First Required Action
 
-Guided Review Inspection is already published. Do not rebuild it. Continue the master loop from current `main`.
+Guided Handoff Inspection is already published. Do not rebuild it. Continue the master loop from current `main`.
 
-- Feature: `5f2a5aaee8d5baf92295545596b507aaca207a76`
-- Inspect-on-open repair: `4121c773c67586f5ba413e9532be648f4219cab6`
-- Browser-smoke locator repair / current product baseline: `4ccbec7730ddae69db34a035657be6d41ba3a51d`
-- Exact-SHA Web Sync CI: `31980748263` passed `backend`, `web`, `security-scan`, and `synthetic-staging`
-- Contract: `docs/caseproof-synthetic-review-inspection.md`
+1. Verify local `main` equals `origin/main`.
+2. Preserve untracked `tmp/`.
+3. Run a short multi-agent audit and select the next strongest honest, runnable, safe local product mission.
+4. Implement, test, independently review, commit on `main`, guarded push, and wait for exact-SHA Web Sync CI before calling the next slice published.
 
-Superseded failed Review Inspection runs `31975664048` on `5f2a5aae` and `31975952863` on `4121c773` are **not** current status. The remaining smoke defect was a `region` lookup for `CaseProof view` plus a follow-up Begin guided review without Prepare entry preview. Both are repaired in `4ccbec77`.
+Do not start hosted/vendor/DNS/ingress/paid work. Those remain outside the safe local boundary.
 
 ## Local Evidence Already Collected
 
-These are local and exact-SHA CI facts for the published Review Inspection slice:
+These are local and exact-SHA CI facts for the published Handoff Inspection slice:
 
-- Full web: `55` files, `783` passed.
+- Full web: `56` files, `788` passed.
 - Full backend: `162` files, `1,724` passed plus `2` intentional skips.
-- Focused Review Inspection domain, docs, and workbench tests passed.
-- Exact-SHA Web Sync CI run `31980748263` passed `backend`, `web`, `security-scan`, and `synthetic-staging`.
+- Focused Handoff Inspection domain, docs, allowlist, runner, and workbench tests passed.
+- Exact-SHA Web Sync CI run `31982842963` passed `backend`, `web`, `security-scan`, and `synthetic-staging`.
+- Docs publish CI run `31983251784` passed all four jobs.
 
 ## Published Product Capability Still In Force
 
-The Internal Synthetic Test still includes the published missing-information resolution exercise at `310b1118` / CI `31822691407`. Later Review, handoff, Report-Back, and Readout stay closed until that marker is current. Owners see only the minimized stage. See `docs/caseproof-synthetic-missing-information-resolution.md`.
+Do not rebuild these published slices:
 
-Provider-neutral OIDC and restricted-ingress contracts are already published. Do not rebuild them. Hosted P0 remains factual vendor/deployment work outside the safe local boundary.
+- Guided Handoff Inspection — `docs/caseproof-synthetic-handoff-inspection.md`
+- Guided Review Inspection — `docs/caseproof-synthetic-review-inspection.md`
+- Guided Setup Inspection — `docs/caseproof-synthetic-setup-inspection.md`
+- Synthetic production-hold — `docs/caseproof-synthetic-production-hold.md`
+- Missing-information resolution — `docs/caseproof-synthetic-missing-information-resolution.md`
+- Provider-neutral OIDC and restricted-ingress contracts
 
-## Next Safe Mission After CI
+The Internal Synthetic Test still includes the published missing-information resolution exercise at `310b1118` / CI `31822691407`. Later Review, handoff, Report-Back, and Readout stay closed until that marker is current and production-hold is `continue_human_review`. Owners see only the minimized stage.
+
+Hosted P0 remains factual vendor/deployment work outside the safe local boundary. Never turn committed contract evidence into a claim of live provider, ingress, identity, or outside-lab proof.
+
+## Next Safe Mission After This Handoff
 
 Prefer a visible participant exercise over another passive panel or docs-only guard.
 
-Handoff Inspection, Review Inspection, Setup Inspection, production-hold, and resolution are published. Select the next strongest safe local product mission. Do not rebuild Verify tester access or those published slices. Third-party action-SHA pinning is a lower-value hardening fallback.
+A Grok planning pass named **Guided Report-Back Inspection** as a later honest candidate: the five fixed Report-Back choices can still be answered without opening the matching existing surfaces. It is **not** the next action until Handoff Inspection is left alone and a fresh audit confirms it is still the highest-value safe local blocker. Do not start it automatically.
 
-Do not rebuild Verify tester access. Third-party action-SHA pinning in `.github/workflows/caseproof-hosted-admission.yml` is useful hardening but lower product value.
+Do not rebuild Verify tester access. Third-party action-SHA pinning in `.github/workflows/caseproof-hosted-admission.yml` is useful hardening but lower product value unless no honest visible local capability remains.
+
+Actual internal-user observations supersede these defaults. Record them as human observations, never fabricated completion evidence.
 
 ## Hard Boundaries
 
@@ -142,6 +156,9 @@ Read these in full before editing:
 - `docs/caseproof-platform-roadmap.md`
 - `docs/caseproof-onboarding-and-trial-readiness.md`
 - `docs/first-human-trial-protocol.md`
+- `docs/caseproof-synthetic-handoff-inspection.md`
+- `docs/caseproof-synthetic-review-inspection.md`
 - `docs/caseproof-synthetic-setup-inspection.md`
 - `docs/caseproof-internal-synthetic-test.md`
 - `docs/caseproof-synthetic-missing-information-resolution.md`
+- `docs/caseproof-synthetic-production-hold.md`

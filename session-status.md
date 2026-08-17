@@ -2,7 +2,7 @@
 
 ## Current Handoff Capsule (2026-08-16)
 
-Guided Handoff Inspection is published on `main` at feature `95300d22` and Trial Home settle repair `cf7aac28`. Exact-SHA Web Sync CI run `31982842963` passed `backend`, `web`, `security-scan`, and `synthetic-staging`. Preserve untracked `tmp/`. No PRs. Work on `main`. Use multiple scoped subagents with strong/balanced/small models. The master goal stays active. Next: choose the strongest remaining safe local product mission; do not redo published Handoff Inspection, Review Inspection, Setup Inspection, production-hold, or resolution. Third-party action-SHA pinning is a lower-value hardening fallback.
+Guided Handoff Inspection is published on `main` at feature `95300d22` and Trial Home settle repair `cf7aac28`. Exact-SHA Web Sync CI run `31982842963` passed `backend`, `web`, `security-scan`, and `synthetic-staging`. Docs publish `3736fc15` / CI `31983251784` also passed. Claude handoff and continuation prompt are current in `CLAUDE_HANDOFF.md` and `CLAUDE_CONTINUATION_PROMPT.md`. Preserve untracked `tmp/`. No PRs. Work on `main`. Use multiple scoped subagents with strong/balanced/small models. The master goal stays active. Next: choose the strongest remaining safe local product mission; do not redo published Handoff Inspection, Review Inspection, Setup Inspection, production-hold, or resolution. Third-party action-SHA pinning is a lower-value hardening fallback.
 
 ## Published Milestone Capsule (2026-08-16)
 

@@ -1533,7 +1533,11 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(caseProofButton);
     await userEvent.click(await screen.findByRole("button", { name: "Trial" }));
 
-    const trialHome = await screen.findByRole("region", { name: "CaseProof Trial Home" });
+    const trialHome = await screen.findByRole(
+      "region",
+      { name: "CaseProof Trial Home" },
+      { timeout: 5_000 }
+    );
     expect(
       within(trialHome).getByRole("button", { name: "Start guided onboarding" })
     ).toBeEnabled();

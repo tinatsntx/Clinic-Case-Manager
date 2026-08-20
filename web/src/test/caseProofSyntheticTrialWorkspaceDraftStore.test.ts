@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { caseProofSyntheticDraftPersistenceEnabledFromEnv } from "../config";
+import {
+  caseProofBrowserDemoEnabledFromEnv,
+  caseProofSyntheticDraftPersistenceEnabledFromEnv
+} from "../config";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY,
   CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_SCHEMA_VERSION,
@@ -40,6 +43,13 @@ class MemoryStorage implements Storage {
 const savedAt = "2026-07-09T21:30:00.000Z";
 
 describe("CaseProof synthetic trial workspace draft storage", () => {
+  it("requires an explicit browser-demo build flag", () => {
+    expect(caseProofBrowserDemoEnabledFromEnv("true")).toBe(true);
+    expect(caseProofBrowserDemoEnabledFromEnv("false")).toBe(false);
+    expect(caseProofBrowserDemoEnabledFromEnv(true)).toBe(false);
+    expect(caseProofBrowserDemoEnabledFromEnv(undefined)).toBe(false);
+  });
+
   it("requires an explicit development-only gate", () => {
     expect(caseProofSyntheticDraftPersistenceEnabledFromEnv("true", true)).toBe(true);
     expect(caseProofSyntheticDraftPersistenceEnabledFromEnv("true", false)).toBe(false);

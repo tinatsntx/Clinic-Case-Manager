@@ -79,6 +79,7 @@ export interface CaseProofPageProps {
   onViewChange?: (view: CaseProofModuleView) => void;
   onOpenReference?: () => void;
   internalSyntheticTestMode?: boolean;
+  browserDemoOnly?: boolean;
 }
 
 export interface CaseProofModulePageProps extends CaseProofPageProps {
@@ -88,4 +89,5 @@ export interface CaseProofModulePageProps extends CaseProofPageProps {
   trialWorkspaceAccess: CaseProofTrialWorkspaceAccess;
   view: CaseProofModuleRouteView;
   onNavigate: CaseProofModuleNavigate;
+  browserDemoEnabled?: boolean;
 }

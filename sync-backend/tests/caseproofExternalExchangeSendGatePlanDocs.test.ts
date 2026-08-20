@@ -216,7 +216,8 @@ describe("CaseProof external exchange and send gate planning docs", () => {
       "sync-backend/.env.example",
       "sync-backend/src/config.ts",
       "sync-backend/src/routes/caseProofExternalExchange.ts",
-      "sync-backend/src/routes/caseProofRuntimePosture.ts"
+      "sync-backend/src/routes/caseProofRuntimePosture.ts",
+      "web/src/domain/caseProofSyntheticTrialHandoffInspection.ts"
     ]);
   });
 });

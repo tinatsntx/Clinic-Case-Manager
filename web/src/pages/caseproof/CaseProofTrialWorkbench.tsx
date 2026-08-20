@@ -934,7 +934,8 @@ export function CaseProofPage({
   initialView = "guided",
   onViewChange,
   onOpenReference,
-  internalSyntheticTestMode = false
+  internalSyntheticTestMode = false,
+  browserDemoOnly = false
 }: CaseProofPageProps) {
   const syntheticDraftPersistenceAllowed =
     import.meta.env.DEV && syntheticDraftPersistenceEnabled;
@@ -10172,6 +10173,23 @@ export function CaseProofPage({
       }
       case "unavailable":
         if (!trialWorkspaceClient) {
+          if (browserDemoOnly) {
+            return {
+              action: "open_local_demo",
+              eyebrowLabel: "Browser-only synthetic demo",
+              title: "Start guided onboarding",
+              detail:
+                "Learn the sample workflow, then review a fixed synthetic packet without creating a workspace or saving progress.",
+              progressLabel: "Ready to explore",
+              actionLabel: "Start guided onboarding",
+              contextLabel: "Demo preset",
+              contextValue: demoEntry.packetLabel,
+              boundaryLabel:
+                "Session only. No workspace or backend changes. Production actions remain closed; no clinic case, invite, route, approval, upload, AI action, or send state is created.",
+              tone: "good",
+              disabled: false
+            };
+          }
           return {
             action: "open_local_demo",
             eyebrowLabel: "Internal Synthetic Test",
@@ -10201,15 +10219,18 @@ export function CaseProofPage({
         };
     }
   })();
-  const trialHomeAccessLabel = !canManageTrialWorkspace
+  const trialHomeAccessLabel = browserDemoOnly
+    ? "Guided browser demo"
+    : !canManageTrialWorkspace
     ? "Read-only viewer"
     : activeTrialWorkspaceMembershipRole === "owner"
       ? "Workspace owner"
       : activeTrialWorkspaceMembershipRole === "operator"
         ? "Trial participant"
         : "Workspace manager";
-  const trialHomeWorkspaceLabel =
-    currentTrialWorkspaceRuntime.status === "ready"
+  const trialHomeWorkspaceLabel = browserDemoOnly
+    ? "No workspace | Session only"
+    : currentTrialWorkspaceRuntime.status === "ready"
       ? trialWorkspaceSnapshotRequired
         ? verifiedTrialWorkspaceSnapshot
           ? "Verified synthetic workspace"
@@ -10331,7 +10352,10 @@ export function CaseProofPage({
           : !trialHomeReportBackComplete
             ? 3
             : 4;
-  const trialHomeStages = caseProofTrialStageLabels.map((label, index) => {
+  const visibleTrialStageLabels = browserDemoOnly
+    ? ["Onboarding", "Sample packet", "Readout"]
+    : caseProofTrialStageLabels;
+  const trialHomeStages = visibleTrialStageLabels.map((label, index) => {
     const completed = index < trialHomeCurrentStageIndex || (index === 4 && syntheticTrialEvaluationRunComplete);
     const current = index === trialHomeCurrentStageIndex && !completed;
     const state = completed
@@ -10392,7 +10416,12 @@ export function CaseProofPage({
         void replaceHiddenInternalClaimCode();
         return;
       case "open_local_demo":
-        openDemoFromEntryCue();
+        if (browserDemoOnly) {
+          setActiveModulePhase("start");
+          openTrialModuleSection("caseproof-guided-onboarding");
+        } else {
+          openDemoFromEntryCue();
+        }
         return;
       default:
         return;
@@ -14642,6 +14671,18 @@ export function CaseProofPage({
             />
           ))}
         </div>
+        {browserDemoOnly ? (
+          <div className="caseproof-labs-action">
+            <button type="button" className="primary-button" onClick={openDemoFromEntryCue}>
+              <Play size={17} aria-hidden="true" />
+              Continue to sample packet
+            </button>
+            <small>
+              Uses fixed synthetic fixtures for this browser session only. Nothing is written, uploaded,
+              shared, or sent.
+            </small>
+          </div>
+        ) : null}
       </section>
 
       <section

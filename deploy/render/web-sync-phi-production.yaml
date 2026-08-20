@@ -151,6 +151,8 @@ services:
         value: oidc
       - key: VITE_DEV_AUTH_ENABLED
         value: "false"
+      - key: VITE_CASEPROOF_BROWSER_DEMO_ENABLED
+        value: "true"
       - key: VITE_API_BASE_URL
         value: https://api.cliniccasemanager.app
       - key: VITE_OIDC_AUTHORITY

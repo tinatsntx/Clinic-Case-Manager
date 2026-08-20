@@ -188,6 +188,42 @@ describe("CaseProof module states", () => {
     expect(client?.getCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
   });
 
+  it("opens the explicitly enabled production-closed Trial as a browser-only guided demo", async () => {
+    const client = trialClient(null);
+    renderModule({
+      actorRole: "admin",
+      view: "trial",
+      runtimePosture: {
+        ...disabledPosture
+      },
+      browserDemoEnabled: true,
+      trialWorkspaceActorKey: "admin-user",
+      trialWorkspaceAccess: { actorKey: "admin-user", status: "unavailable" },
+      trialWorkspaceClient: client
+    });
+
+    const trialHome = await screen.findByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      within(trialHome).getByRole("heading", { name: "Start guided onboarding" })
+    ).toBeInTheDocument();
+    expect(
+      within(trialHome).getByRole("button", { name: "Start guided onboarding" })
+    ).toBeEnabled();
+    expect(client?.getCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      within(trialHome).getByRole("button", { name: "Start guided onboarding" })
+    );
+    expect(
+      screen.getByRole("region", { name: "CaseProof guided onboarding section" })
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Continue to sample packet" }));
+    expect(
+      screen.getByRole("region", { name: "Guided synthetic packet review" })
+    ).toBeInTheDocument();
+    expect(client?.getCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+  });
+
   it("opens the dedicated Internal Synthetic Test from the CaseProof home", async () => {
     const onNavigate = vi.fn();
     renderModule({

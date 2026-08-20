@@ -22,6 +22,10 @@ export function caseProofSyntheticDraftPersistenceEnabledFromEnv(
   return developmentMode && value === "true";
 }
 
+export function caseProofBrowserDemoEnabledFromEnv(value: unknown): boolean {
+  return value === "true";
+}
+
 const defaultRedirectUri =
   typeof window === "undefined" ? "/auth/callback" : `${window.location.origin}/auth/callback`;
 
@@ -33,6 +37,9 @@ export const webConfig = {
   caseProofSyntheticDraftPersistenceEnabled: caseProofSyntheticDraftPersistenceEnabledFromEnv(
     import.meta.env.VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED,
     import.meta.env.DEV
+  ),
+  caseProofBrowserDemoEnabled: caseProofBrowserDemoEnabledFromEnv(
+    import.meta.env.VITE_CASEPROOF_BROWSER_DEMO_ENABLED
   ),
   oidc: {
     authority: import.meta.env.VITE_OIDC_AUTHORITY || "",

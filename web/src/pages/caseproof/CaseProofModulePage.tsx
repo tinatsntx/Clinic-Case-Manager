@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { webConfig } from "../../config";
 import { CaseProofHomePage } from "./CaseProofHomePage";
 import { CaseProofReferencePage } from "./CaseProofReferencePage";
 import { CaseProofStateCard } from "./CaseProofStateCard";
@@ -18,10 +19,14 @@ export function CaseProofModulePage({
   runtimePosture,
   onOpenSettings,
   onRefreshReadiness,
+  browserDemoEnabled = webConfig.caseProofBrowserDemoEnabled,
   ...trialProps
 }: CaseProofModulePageProps) {
   const readinessAvailable = runtimePosture?.gates.packetReadinessEnabled ?? false;
   const trialAvailable = runtimePosture?.gates.syntheticTrialWorkspaceEnabled ?? false;
+  const browserDemoOnly =
+    browserDemoEnabled && runtimePosture?.environment === "production_closed";
+  const trialEntryAvailable = trialAvailable || browserDemoOnly;
   const trialWorkspaceActorKey = trialProps.trialWorkspaceActorKey ?? null;
   const accountScopesCurrent = accountScopesActorKey === trialWorkspaceActorKey;
   const managesCaseProofAccount = Boolean(
@@ -39,7 +44,7 @@ export function CaseProofModulePage({
       : "loading";
   const activeTrialWorkspace = currentWorkspaceStatus === "active";
   const syntheticTrialEntry =
-    trialAvailable &&
+    trialEntryAvailable &&
     actorRole === "operator" &&
     accountScopesCurrent &&
     accountScopesLoaded &&
@@ -61,7 +66,7 @@ export function CaseProofModulePage({
         : !accountScopesLoaded || currentWorkspaceStatus === "loading"
           ? "checking"
           : "denied";
-  const showTrial = trialAvailable && trialAccess === "allowed";
+  const showTrial = trialEntryAvailable && trialAccess === "allowed";
   const clinicAudience = actorRole !== "admin" && trialAccess !== "allowed";
 
   useEffect(() => {
@@ -119,7 +124,7 @@ export function CaseProofModulePage({
     );
   }
 
-  if (!readinessAvailable && !trialAvailable) {
+  if (!readinessAvailable && !trialEntryAvailable) {
     if (clinicAudience) {
       return <CaseProofReferencePage onNavigate={onNavigate} showTrial={false} />;
     }
@@ -138,7 +143,7 @@ export function CaseProofModulePage({
   }
 
   if (view === "trial" || view === "internal-test") {
-    if (!trialAvailable) {
+    if (!trialEntryAvailable) {
       return (
         <CaseProofStateCard
           title="The sample trial is not enabled"
@@ -153,6 +158,8 @@ export function CaseProofModulePage({
         {...trialProps}
         backendConnected={backendConnected}
         runtimePosture={runtimePosture}
+        trialWorkspaceClient={browserDemoOnly ? undefined : trialProps.trialWorkspaceClient}
+        browserDemoOnly={browserDemoOnly}
         onOpenSettings={onOpenSettings}
         onRefreshReadiness={onRefreshReadiness}
         onNavigate={onNavigate}

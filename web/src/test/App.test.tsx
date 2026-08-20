@@ -1513,6 +1513,33 @@ describe("Clinic Case Manager web app", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("keeps the explicit browser-only CaseProof demo reachable for a production admin", async () => {
+    const getCaseProofSyntheticTrialWorkspace = vi.fn();
+    const api = makeApi({
+      getCaseProofRuntimePosture: vi.fn().mockResolvedValue(productionClosedCaseProofRuntimePosture),
+      getCaseProofSyntheticTrialWorkspace
+    });
+
+    render(
+      <App
+        apiClient={api}
+        initialSession={adminSession}
+        caseProofBrowserDemoEnabled
+      />
+    );
+
+    const primaryNavigation = await screen.findByRole("navigation", { name: "Primary" });
+    const caseProofButton = await within(primaryNavigation).findByRole("button", { name: "CaseProof" });
+    await userEvent.click(caseProofButton);
+    await userEvent.click(await screen.findByRole("button", { name: "Trial" }));
+
+    const trialHome = await screen.findByRole("region", { name: "CaseProof Trial Home" });
+    expect(
+      within(trialHome).getByRole("button", { name: "Start guided onboarding" })
+    ).toBeEnabled();
+    expect(getCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
+  });
+
   it("opens the read-only CaseProof readiness panel from Settings navigation", async () => {
     const api = makeApi({
       listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),

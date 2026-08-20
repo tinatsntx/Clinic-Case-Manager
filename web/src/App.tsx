@@ -228,12 +228,14 @@ function AppContent({
   providedApiClient,
   authMode,
   devAuthEnabled,
-  oidcHandlers
+  oidcHandlers,
+  caseProofBrowserDemoEnabled
 }: {
   providedApiClient?: ApiClient;
   authMode: WebAuthMode;
   devAuthEnabled: boolean;
   oidcHandlers: OidcHandlers;
+  caseProofBrowserDemoEnabled: boolean;
 }) {
   const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
   const [route, setRouteState] = useState<AppRoute>(() =>
@@ -286,6 +288,10 @@ function AppContent({
   const [caseProofRuntimePosture, setCaseProofRuntimePosture] = useState<
     CaseProofRuntimePosture | null | undefined
   >(undefined);
+  const caseProofRuntimeEnvironmentRef = useRef<CaseProofRuntimePosture["environment"] | undefined>(
+    undefined
+  );
+  caseProofRuntimeEnvironmentRef.current = caseProofRuntimePosture?.environment;
   const [caseProofSyntheticTrialLabRoute, setCaseProofSyntheticTrialLabRoute] = useState<{
     actorKey: string | null;
     route: CaseProofSyntheticTrialLabRoute | null | undefined;
@@ -918,20 +924,24 @@ function AppContent({
             setCaseProofSyntheticTrialLabRoute({ actorKey, route: null, error: false });
           }
         });
-    const trialWorkspaceAccessRequest = apiClient.getCaseProofSyntheticTrialWorkspace().then(
-      ({ available, workspace }): CaseProofTrialWorkspaceAccess => {
-        if (!available) {
-          return { actorKey, status: "unavailable" };
-        }
-        if (!workspace) return { actorKey, status: "none" };
-        return {
-          actorKey,
-          status: "active",
-          membershipRole: workspace.membershipRole
-        };
-      },
-      (): CaseProofTrialWorkspaceAccess => ({ actorKey, status: "unavailable" })
-    );
+    const browserDemoOnly =
+      caseProofBrowserDemoEnabled && caseProofRuntimeEnvironmentRef.current === "production_closed";
+    const trialWorkspaceAccessRequest: Promise<CaseProofTrialWorkspaceAccess> = browserDemoOnly
+      ? Promise.resolve({ actorKey, status: "unavailable" })
+      : apiClient.getCaseProofSyntheticTrialWorkspace().then(
+          ({ available, workspace }): CaseProofTrialWorkspaceAccess => {
+            if (!available) {
+              return { actorKey, status: "unavailable" };
+            }
+            if (!workspace) return { actorKey, status: "none" };
+            return {
+              actorKey,
+              status: "active",
+              membershipRole: workspace.membershipRole
+            };
+          },
+          (): CaseProofTrialWorkspaceAccess => ({ actorKey, status: "unavailable" })
+        );
     const authorizationRequest = Promise.all([
       accountScopesRequest,
       trialWorkspaceAccessRequest
@@ -947,7 +957,7 @@ function AppContent({
       runtimePostureRequest,
       syntheticTrialLabRouteRequest
     ]);
-  }, [apiClient, session?.userId]);
+  }, [apiClient, caseProofBrowserDemoEnabled, session?.userId]);
 
   useEffect(() => {
     if (!session?.backendVerified) {
@@ -1195,7 +1205,10 @@ function AppContent({
 
   const caseProofEntryEnabled = Boolean(
     caseProofRuntimePosture?.gates.packetReadinessEnabled ||
-    caseProofRuntimePosture?.gates.syntheticTrialWorkspaceEnabled
+    caseProofRuntimePosture?.gates.syntheticTrialWorkspaceEnabled ||
+    (caseProofBrowserDemoEnabled &&
+      caseProofRuntimePosture?.environment === "production_closed" &&
+      session?.role === "admin")
   );
   let page: React.ReactNode;
   if (route.name === "dashboard") {
@@ -1399,6 +1412,7 @@ function AppContent({
           trialWorkspaceActorKey={session?.userId ?? null}
           canManageTrialWorkspace={canEdit}
           onRefreshReadiness={refreshCaseProofReadiness}
+          browserDemoEnabled={caseProofBrowserDemoEnabled}
         />
       </Suspense>
     );
@@ -1566,11 +1580,13 @@ function OidcCallbackPage({
 export default function App({
   apiClient,
   initialSession,
-  authOptions = {}
+  authOptions = {},
+  caseProofBrowserDemoEnabled = webConfig.caseProofBrowserDemoEnabled
 }: {
   apiClient?: ApiClient;
   initialSession?: Session | null;
   authOptions?: AppAuthOptions;
+  caseProofBrowserDemoEnabled?: boolean;
 }) {
   const authMode = authOptions.authMode ?? webConfig.authMode;
   const devAuthEnabled = authMode === "oidc" ? false : (authOptions.devAuthEnabled ?? webConfig.devAuthEnabled);
@@ -1578,7 +1594,13 @@ export default function App({
 
   return (
     <AuthProvider initialSession={initialSession} authMode={authMode} onOidcLogout={oidcHandlers.signOut}>
-      <AppContent providedApiClient={apiClient} authMode={authMode} devAuthEnabled={devAuthEnabled} oidcHandlers={oidcHandlers} />
+      <AppContent
+        providedApiClient={apiClient}
+        authMode={authMode}
+        devAuthEnabled={devAuthEnabled}
+        oidcHandlers={oidcHandlers}
+        caseProofBrowserDemoEnabled={caseProofBrowserDemoEnabled}
+      />
     </AuthProvider>
   );
 }

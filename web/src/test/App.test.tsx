@@ -1516,7 +1516,7 @@ describe("Clinic Case Manager web app", () => {
   it("keeps the explicit browser-only CaseProof demo reachable for a production admin", async () => {
     const getCaseProofSyntheticTrialWorkspace = vi.fn();
     const api = makeApi({
-      getCaseProofRuntimePosture: vi.fn().mockResolvedValue(productionClosedCaseProofRuntimePosture),
+      getCaseProofRuntimePosture: vi.fn().mockRejectedValue(new Error("stale runtime contract")),
       getCaseProofSyntheticTrialWorkspace
     });
 

@@ -25,7 +25,8 @@ export function CaseProofModulePage({
   const readinessAvailable = runtimePosture?.gates.packetReadinessEnabled ?? false;
   const trialAvailable = runtimePosture?.gates.syntheticTrialWorkspaceEnabled ?? false;
   const browserDemoOnly =
-    browserDemoEnabled && runtimePosture?.environment === "production_closed";
+    browserDemoEnabled &&
+    (runtimePosture === null || runtimePosture?.environment === "production_closed");
   const trialEntryAvailable = trialAvailable || browserDemoOnly;
   const trialWorkspaceActorKey = trialProps.trialWorkspaceActorKey ?? null;
   const accountScopesCurrent = accountScopesActorKey === trialWorkspaceActorKey;
@@ -88,7 +89,7 @@ export function CaseProofModulePage({
     return <CaseProofReferencePage onNavigate={onNavigate} showTrial={showTrial} />;
   }
 
-  if (!backendConnected || runtimePosture === null) {
+  if (!backendConnected || (runtimePosture === null && !browserDemoOnly)) {
     return (
       <CaseProofStateCard
         title="CaseProof is temporarily unavailable"

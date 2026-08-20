@@ -288,10 +288,8 @@ function AppContent({
   const [caseProofRuntimePosture, setCaseProofRuntimePosture] = useState<
     CaseProofRuntimePosture | null | undefined
   >(undefined);
-  const caseProofRuntimeEnvironmentRef = useRef<CaseProofRuntimePosture["environment"] | undefined>(
-    undefined
-  );
-  caseProofRuntimeEnvironmentRef.current = caseProofRuntimePosture?.environment;
+  const caseProofRuntimePostureRef = useRef<CaseProofRuntimePosture | null | undefined>(undefined);
+  caseProofRuntimePostureRef.current = caseProofRuntimePosture;
   const [caseProofSyntheticTrialLabRoute, setCaseProofSyntheticTrialLabRoute] = useState<{
     actorKey: string | null;
     route: CaseProofSyntheticTrialLabRoute | null | undefined;
@@ -924,8 +922,10 @@ function AppContent({
             setCaseProofSyntheticTrialLabRoute({ actorKey, route: null, error: false });
           }
         });
+    const currentRuntimePosture = caseProofRuntimePostureRef.current;
     const browserDemoOnly =
-      caseProofBrowserDemoEnabled && caseProofRuntimeEnvironmentRef.current === "production_closed";
+      caseProofBrowserDemoEnabled &&
+      (currentRuntimePosture === null || currentRuntimePosture?.environment === "production_closed");
     const trialWorkspaceAccessRequest: Promise<CaseProofTrialWorkspaceAccess> = browserDemoOnly
       ? Promise.resolve({ actorKey, status: "unavailable" })
       : apiClient.getCaseProofSyntheticTrialWorkspace().then(
@@ -1207,7 +1207,7 @@ function AppContent({
     caseProofRuntimePosture?.gates.packetReadinessEnabled ||
     caseProofRuntimePosture?.gates.syntheticTrialWorkspaceEnabled ||
     (caseProofBrowserDemoEnabled &&
-      caseProofRuntimePosture?.environment === "production_closed" &&
+      (caseProofRuntimePosture === null || caseProofRuntimePosture?.environment === "production_closed") &&
       session?.role === "admin")
   );
   let page: React.ReactNode;

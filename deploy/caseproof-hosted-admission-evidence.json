@@ -5,7 +5,7 @@
   "environmentLabel": "caseproof-synthetic-staging",
   "webOrigin": "https://caseproof-synthetic-staging-web.onrender.com",
   "backendOrigin": "https://caseproof-synthetic-staging-backend.onrender.com",
-  "blueprintSha256": "eddcade7aa3be55340c1f9f6ab9b01b6db9fdf7e7c090a079727595b41adff53",
+  "blueprintSha256": "39b5daf4d5c165ce4b28618896e5d4ab663be1ad753c9600db89ed48671af000",
   "workspacePlan": "unverified",
   "region": "oregon",
   "providerIdentity": {

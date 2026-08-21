@@ -9,6 +9,8 @@ type BrowserSmokeModule = {
     env: Record<string, string>,
     approvedTargets?: { contractVersion: number; targets: Array<Record<string, string>> }
   ) => any;
+  isExpectedBrowserClientResponseStatus: (status: number, url: string) => boolean;
+  isExpectedDisabledImprovementResponseBody: (url: string, contentType: string, body: unknown) => boolean;
   runCaseProofBrowserSmoke: (
     env: Record<string, string>,
     browserType: unknown,
@@ -61,6 +63,31 @@ function approvedTargets() {
 }
 
 describe("CaseProof hosted synthetic browser plan", () => {
+  it("accepts only the known fail-closed improvement responses", async () => {
+    const { isExpectedBrowserClientResponseStatus, isExpectedDisabledImprovementResponseBody } = await loadBrowserSmoke();
+
+    expect(isExpectedBrowserClientResponseStatus(404, `${backendOrigin}/v1/improvement/summary`)).toBe(true);
+    expect(isExpectedBrowserClientResponseStatus(404, `${backendOrigin}/v1/improvement/config`)).toBe(true);
+    expect(isExpectedBrowserClientResponseStatus(500, `${backendOrigin}/v1/improvement/summary`)).toBe(false);
+    expect(isExpectedBrowserClientResponseStatus(404, `${backendOrigin}/v1/improvement/unknown`)).toBe(false);
+    expect(isExpectedBrowserClientResponseStatus(404, `${backendOrigin}/v1/improvement/summary?unexpected=1`)).toBe(false);
+    expect(isExpectedDisabledImprovementResponseBody(
+      `${backendOrigin}/v1/improvement/summary`,
+      "application/json; charset=utf-8",
+      { error: "not_found" }
+    )).toBe(true);
+    expect(isExpectedDisabledImprovementResponseBody(
+      `${backendOrigin}/v1/improvement/summary`,
+      "text/html",
+      { error: "not_found" }
+    )).toBe(false);
+    expect(isExpectedDisabledImprovementResponseBody(
+      `${backendOrigin}/v1/improvement/config`,
+      "application/json",
+      { error: "not_found", detail: "unexpected" }
+    )).toBe(false);
+  });
+
   it("uses the full existing browser journey only for the exact approved pair", async () => {
     const { buildCaseProofBrowserSmokePlan } = await loadBrowserSmoke();
     const accepted = buildCaseProofBrowserSmokePlan(hostedEnv(), approvedTargets());

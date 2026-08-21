@@ -66,6 +66,14 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertEqual(try outbox.dequeueBatch()?.batch.events.map(\.eventId), [freshEvent.eventId])
     }
 
+    func testRetentionBoundaryMatchesBackendWindow() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let cutoff = now.addingTimeInterval(-ImprovementEventOutbox.retention)
+
+        XCTAssertTrue(ImprovementEventOutbox.isExpired(cutoff, now: now))
+        XCTAssertFalse(ImprovementEventOutbox.isExpired(cutoff.addingTimeInterval(1), now: now))
+    }
+
     func testCorruptFileIsDeletedAndReplacedWithEmptyProtectedState() throws {
         let fileURL = directoryURL.appendingPathComponent("events.json")
         try Data("not-json".utf8).write(to: fileURL)
@@ -111,8 +119,34 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertEqual(try retryOutbox.acknowledge(reservationId: reservation.reservationId, eventIDs: eventIDs), .alreadyAcknowledged)
     }
 
+    func testFailedReservationPersistenceRollsBackActiveBatch() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        XCTAssertTrue(outbox.record(try makeEvent()))
+
+        try FileManager.default.removeItem(at: fileURL)
+        try FileManager.default.removeItem(at: directoryURL)
+        try Data("blocked-parent".utf8).write(to: directoryURL)
+
+        XCTAssertThrowsError(try outbox.dequeueBatch())
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 0)
+
+        try FileManager.default.removeItem(at: directoryURL)
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        XCTAssertNotNil(try outbox.dequeueBatch())
+    }
+
+    func testEventTimestampUsesStableISO8601WirePrecision() throws {
+        let input = Date(timeIntervalSince1970: 1_900_000_000.625)
+        let event = try makeEvent(occurredAt: input)
+
+        XCTAssertEqual(event.occurredAt, Date(timeIntervalSince1970: 1_900_000_001))
+        let encoded = try ImprovementEventOutbox.wireEncoder().encode(event)
+        XCTAssertEqual(try ImprovementEventOutbox.wireDecoder().decode(ImprovementEventEnvelopeV1.self, from: encoded), event)
+    }
+
     func testEncodedUploadUsesBackendCompatibleISO8601OccurredAtAndRoundTripsPersistedQueue() throws {
-        let occurredAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let occurredAt = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)).addingTimeInterval(-60)
         let outbox = try makeOutbox()
         XCTAssertTrue(outbox.record(try makeEvent(occurredAt: occurredAt)))
         let reservation = try XCTUnwrap(outbox.dequeueBatch())
@@ -158,6 +192,7 @@ final class ImprovementEventOutboxTests: XCTestCase {
             appVersion: try ImprovementVersionToken("test-1"),
             buildVersion: try ImprovementVersionToken("1"),
             configurationVersion: try ImprovementVersionToken("local-foundation-v1"),
+            outcomeCode: .partial,
             count: 1,
             parserVersion: try ImprovementVersionToken("parser-v1")
         )

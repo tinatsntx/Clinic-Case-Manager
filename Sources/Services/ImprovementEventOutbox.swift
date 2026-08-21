@@ -137,7 +137,12 @@ final class ImprovementEventOutbox {
             batch: try ImprovementEventBatchV1(events: events)
         )
         state.activeReservation = reservation
-        try persistLocked()
+        do {
+            try persistLocked()
+        } catch {
+            state.activeReservation = nil
+            throw error
+        }
         return reservation
     }
 
@@ -217,12 +222,15 @@ final class ImprovementEventOutbox {
 
     @discardableResult
     private func pruneExpiredEvents(now: Date) -> Bool {
-        let cutoff = now.addingTimeInterval(-Self.retention)
-        let expiredIDs = Set(state.events.filter { $0.occurredAt < cutoff }.map(\.eventId))
+        let expiredIDs = Set(state.events.filter { Self.isExpired($0.occurredAt, now: now) }.map(\.eventId))
         guard !expiredIDs.isEmpty else { return false }
         state.events.removeAll { expiredIDs.contains($0.eventId) }
         replaceActiveReservation(afterRemoving: expiredIDs)
         return true
+    }
+
+    static func isExpired(_ occurredAt: Date, now: Date) -> Bool {
+        occurredAt <= now.addingTimeInterval(-retention)
     }
 
     @discardableResult

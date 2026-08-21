@@ -175,7 +175,7 @@ struct ImprovementEventEnvelopeV1: Codable, Equatable, Identifiable, Sendable {
         self.schemaVersion = schemaVersion
         self.eventId = eventId
         self.workflowRunId = workflowRunId
-        self.occurredAt = occurredAt
+        self.occurredAt = Date(timeIntervalSince1970: occurredAt.timeIntervalSince1970.rounded())
         self.appSurface = appSurface
         self.workflow = workflow
         self.stage = stage

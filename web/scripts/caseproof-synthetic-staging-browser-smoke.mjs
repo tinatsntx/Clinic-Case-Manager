@@ -278,6 +278,8 @@ const SELF_GUIDED_EVALUATION_NEXT_STEP_IDS = [
 const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /favicon.ico",
   "403 /v1/caseproof/lab-directory",
+  "404 /v1/improvement/config",
+  "404 /v1/improvement/summary",
   "404 /v1/caseproof/synthetic-trial-workspace/lab-route",
   "409 /v1/caseproof/synthetic-trial-workspace/report-back",
   "404 /v1/sync/doctor-contacts",
@@ -590,9 +592,36 @@ function isExpectedBrowserResourceConsoleError(message) {
   );
 }
 
-function isExpectedBrowserClientResponse(response) {
+export function isExpectedBrowserClientResponseStatus(status, url) {
+  const { pathname, search } = new URL(url);
+  if (search) return false;
+  return EXPECTED_BROWSER_CLIENT_RESPONSES.has(`${status} ${pathname}`);
+}
+
+export function isExpectedDisabledImprovementResponseBody(url, contentType, body) {
+  const { pathname } = new URL(url);
+  if (pathname !== "/v1/improvement/summary" && pathname !== "/v1/improvement/config") return true;
+  return String(contentType ?? "").toLowerCase().includes("application/json") &&
+    body && typeof body === "object" && !Array.isArray(body) &&
+    Object.keys(body).length === 1 && body.error === "not_found";
+}
+
+async function hasExpectedDisabledImprovementBody(response) {
   const { pathname } = new URL(response.url());
-  return EXPECTED_BROWSER_CLIENT_RESPONSES.has(`${response.status()} ${pathname}`);
+  if (pathname !== "/v1/improvement/summary" && pathname !== "/v1/improvement/config") return true;
+  try {
+    return isExpectedDisabledImprovementResponseBody(
+      response.url(),
+      response.headers()["content-type"],
+      await response.json()
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isExpectedBrowserClientResponse(response) {
+  return isExpectedBrowserClientResponseStatus(response.status(), response.url());
 }
 
 function classifyBrowserFailure(error) {
@@ -4852,6 +4881,7 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
   let consoleErrors = 0;
   let pageErrors = 0;
   let serverErrors = 0;
+  const expectedClientResponseChecks = [];
   try {
     await context.route("**/*", async (route) => {
       if (!isAllowedBrowserUrl(route.request().url())) {
@@ -4878,17 +4908,23 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
       }
     });
     page.on("response", (response) => {
-      if (
-        response.status() >= 400 &&
-        response.status() < 500 &&
-        !isExpectedBrowserClientResponse(response)
-      ) {
+      if (response.status() >= 400 && response.status() < 500 && isExpectedBrowserClientResponse(response)) {
+        expectedClientResponseChecks.push(
+          hasExpectedDisabledImprovementBody(response).then((valid) => {
+            if (!valid) {
+              const { pathname } = new URL(response.url());
+              clientErrors.push(`${response.status()} ${pathname} invalid-body`);
+            }
+          })
+        );
+      } else if (response.status() >= 400 && response.status() < 500) {
         const { pathname } = new URL(response.url());
         clientErrors.push(`${response.status()} ${pathname}`);
       }
       if (response.status() >= 500) serverErrors += 1;
     });
     const journeyResult = await journey(page, stage);
+    await Promise.all(expectedClientResponseChecks);
     stage.value = "browser approved-target safety assertion";
     assert.equal(blockedRequests, 0, "Browser attempted a request outside the approved synthetic target.");
     stage.value = "browser mutation-allowlist safety assertion";

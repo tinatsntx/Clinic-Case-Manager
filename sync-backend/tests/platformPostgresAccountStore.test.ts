@@ -258,6 +258,49 @@ describe("Postgres CaseProof account store", () => {
     await expect(store.getMembership(vaAccountId, userId)).resolves.toBeNull();
   });
 
+  it("fails the entire user lookup closed when a duplicate is mixed with another valid account", async () => {
+    const duplicateRows = [
+      joinedRow({}, { id: "membership-duplicate-a", role: "admin" }),
+      joinedRow({}, { id: "membership-duplicate-b", role: "viewer" }),
+      joinedRow(
+        { id: doctorAccountId, kind: "doctor_office" },
+        { id: "membership-other-account", account_id: doctorAccountId, account_kind: "doctor_office" }
+      )
+    ];
+    const pool = new QueueingPool([duplicateRows]);
+    const store = new PostgresCaseProofAccountStore(pool);
+
+    await expect(store.listMembershipsForUser(userId)).resolves.toEqual([]);
+  });
+
+  it("fails the entire user lookup closed when a malformed active membership is mixed with a valid account", async () => {
+    const rows = [
+      joinedRow({}, { id: "membership-malformed", role: "unexpected-role" }),
+      joinedRow(
+        { id: doctorAccountId, kind: "doctor_office" },
+        { id: "membership-valid", account_id: doctorAccountId, account_kind: "doctor_office" }
+      )
+    ];
+    const pool = new QueueingPool([rows]);
+    const store = new PostgresCaseProofAccountStore(pool);
+
+    await expect(store.listMembershipsForUser(userId)).resolves.toEqual([]);
+  });
+
+  it("fails the entire user lookup closed when an active row cannot be grouped", async () => {
+    const rows = [
+      joinedRow({}, { id: "membership-ungrouped", account_id: null }),
+      joinedRow(
+        { id: doctorAccountId, kind: "doctor_office" },
+        { id: "membership-valid", account_id: doctorAccountId, account_kind: "doctor_office" }
+      )
+    ];
+    const pool = new QueueingPool([rows]);
+    const store = new PostgresCaseProofAccountStore(pool);
+
+    await expect(store.listMembershipsForUser(userId)).resolves.toEqual([]);
+  });
+
   it("adds only approved account-scope wiring and no write, seed, migration, or production flag enablement", () => {
     const storeSource = readRepoFile("sync-backend/src/platform/caseProofPostgresAccountStore.ts");
     const boundarySources = [

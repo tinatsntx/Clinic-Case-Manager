@@ -10,11 +10,13 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         let context = ModelContext(container)
         let client = TwoWayFakeWebCDLSyncClient()
         let store = makeTwoWayStateStore()
+        let recorder = CapturingImprovementEventRecorder()
         let workflow = WebCDLSyncTwoWayWorkflow(
             isEnabled: false,
             clientId: "iphone-local-client-id",
             client: client,
-            stateStore: store
+            stateStore: store,
+            improvementRecorder: recorder
         )
 
         let summary = try await workflow.sync(in: context)
@@ -24,6 +26,36 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertTrue(client.pushRequests.isEmpty)
         XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
         XCTAssertEqual(store.load(), .empty)
+        XCTAssertTrue(recorder.events.isEmpty)
+    }
+
+    func testWorkflowFailureEmitsOneControlledSyncFailureWithoutRequestData() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullError = WebCDLSyncError.networkUnavailable
+        let recorder = CapturingImprovementEventRecorder()
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: makeTwoWayStateStore(),
+            now: { makeTwoWayDate(23) },
+            improvementRecorder: recorder
+        )
+
+        do {
+            _ = try await workflow.sync(in: context)
+            XCTFail("Expected sync to fail")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .networkUnavailable)
+        }
+
+        XCTAssertEqual(recorder.events.count, 1)
+        XCTAssertEqual(recorder.events.first?.eventType, .syncFailed)
+        XCTAssertEqual(recorder.events.first?.errorCode, .network)
+        XCTAssertNil(recorder.events.first?.fieldKey)
+        XCTAssertNil(recorder.events.first?.count)
     }
 
     func testWorkflowAppliesServerInsertBeforePushCycleAndDoesNotEchoItBack() async throws {
@@ -62,12 +94,14 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             nextCursor: "push-cursor"
         )
         let store = makeTwoWayStateStore()
+        let recorder = CapturingImprovementEventRecorder()
         let workflow = WebCDLSyncTwoWayWorkflow(
             isEnabled: true,
             clientId: "iphone-local-client-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(23) }
+            now: { makeTwoWayDate(23) },
+            improvementRecorder: recorder
         )
 
         let summary = try await workflow.sync(in: context)
@@ -83,6 +117,9 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.patientId, "SYNTHETIC, S0001")
         XCTAssertEqual(store.load().lastPullCursor, "after-empty-check")
+        XCTAssertEqual(recorder.events.map(\.eventType), [.syncSucceeded])
+        XCTAssertEqual(recorder.events.first?.workflow, .sync)
+        XCTAssertEqual(recorder.events.first?.stage, .transport)
     }
 
     func testWorkflowAppliesServerArchiveBeforePushCycleAndDoesNotEchoItBack() async throws {
@@ -1138,6 +1175,7 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pushRequests: [WebCDLSyncPushRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
+    var pullError: Error?
     var pushResponseHandler: ((WebCDLSyncPushRequest) -> WebCDLSyncPushResponse)?
     var pushResponse = WebCDLSyncPushResponse(
         serverTime: makeTwoWayDate(1),
@@ -1149,6 +1187,7 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         pullRequests.append(request)
+        if let pullError { throw pullError }
         if !pullResponses.isEmpty {
             return pullResponses.removeFirst()
         }

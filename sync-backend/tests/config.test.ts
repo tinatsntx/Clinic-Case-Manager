@@ -65,6 +65,9 @@ function hostedSyntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
 
 describe("app config", () => {
   it("defaults the CaseProof accounts runtime flag to disabled", () => {
+    expect(loadConfig({}).improvementSystemEnabled).toBe(false);
+    expect(testConfig().improvementSystemEnabled).toBe(false);
+    expect(loadConfig({}).improvementHashSecret).toBeUndefined();
     expect(loadConfig({}).caseProofAccountsEnabled).toBe(false);
     expect(testConfig().caseProofAccountsEnabled).toBe(false);
     expect(loadConfig({}).caseProofLabDirectoryEnabled).toBe(false);
@@ -89,6 +92,20 @@ describe("app config", () => {
     expect(testConfig().caseProofSyntheticStagingProfile).toBe("exact_local");
     expect(loadConfig({}).caseProofHostedHumanTrialEnabled).toBe(false);
     expect(testConfig().caseProofHostedHumanTrialEnabled).toBe(false);
+  });
+
+  it("requires a server-only HMAC secret whenever the improvement system is enabled", () => {
+    expect(() => loadConfig({ IMPROVEMENT_SYSTEM_ENABLED: "true" })).toThrow(/IMPROVEMENT_HASH_SECRET/u);
+    expect(() =>
+      loadConfig({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: "too-short" })
+    ).toThrow(/at least 32 characters/u);
+
+    const config = loadConfig({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: "synthetic-improvement-hash-secret-for-tests"
+    });
+    expect(config.improvementSystemEnabled).toBe(true);
+    expect(config.improvementHashSecret).toBe("synthetic-improvement-hash-secret-for-tests");
   });
 
   it("parses the CaseProof accounts runtime flag without enabling runtime behavior", () => {

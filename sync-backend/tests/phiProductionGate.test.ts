@@ -32,6 +32,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     PATIENT_SYNC_ENABLED: "false",
     TASK_ITEM_SYNC_ENABLED: "false",
     OPERATIONAL_ASSET_SYNC_ENABLED: "false",
+    IMPROVEMENT_SYSTEM_ENABLED: "false",
     CASEPROOF_ACCOUNTS_ENABLED: "false",
     CASEPROOF_LAB_DIRECTORY_ENABLED: "false",
     CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false",
@@ -136,6 +137,11 @@ describe("PHI production resource gate", () => {
 
     expect(result.ok).toBe(false);
     expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+  });
+
+  it("fails if the bounded improvement runtime is enabled or unspecified", async () => {
+    expect(failureNames(await run({ IMPROVEMENT_SYSTEM_ENABLED: "true" }))).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    expect(failureNames(await run({ IMPROVEMENT_SYSTEM_ENABLED: undefined }))).toContain("IMPROVEMENT_SYSTEM_ENABLED");
   });
 
   it("requires the backend iPhone bidirectional sync API to be explicitly disabled", async () => {

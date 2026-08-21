@@ -25,6 +25,7 @@ struct WebCDLSyncTwoWayWorkflow {
     private let maxPushChangesPerRequest: Int
     private let maxPushBatchesPerSync: Int
     private let honorRetryBackoff: Bool
+    private let improvementRecorder: any ImprovementEventRecording
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -36,7 +37,8 @@ struct WebCDLSyncTwoWayWorkflow {
         now: @escaping () -> Date = Date.init,
         maxPushChangesPerRequest: Int = 100,
         maxPushBatchesPerSync: Int = 20,
-        honorRetryBackoff: Bool = false
+        honorRetryBackoff: Bool = false,
+        improvementRecorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -51,6 +53,7 @@ struct WebCDLSyncTwoWayWorkflow {
         self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
         self.maxPushBatchesPerSync = max(1, maxPushBatchesPerSync)
         self.honorRetryBackoff = honorRetryBackoff
+        self.improvementRecorder = improvementRecorder
     }
 
     func sync(
@@ -60,6 +63,42 @@ struct WebCDLSyncTwoWayWorkflow {
         guard isEnabled else {
             return .disabled()
         }
+
+        let workflowRunId = UUID()
+        let startedAt = now()
+        do {
+            let summary = try await performSync(
+                in: context,
+                localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
+            )
+            let completedAt = now()
+            if summary.status == .synced {
+                ImprovementInstrumentationService.recordSyncSuccess(
+                    conflictCount: summary.conflicts,
+                    duration: max(0, completedAt.timeIntervalSince(startedAt)),
+                    workflowRunId: workflowRunId,
+                    occurredAt: completedAt,
+                    recorder: improvementRecorder
+                )
+            }
+            return summary
+        } catch {
+            let failedAt = now()
+            ImprovementInstrumentationService.recordSyncFailure(
+                error,
+                duration: max(0, failedAt.timeIntervalSince(startedAt)),
+                workflowRunId: workflowRunId,
+                occurredAt: failedAt,
+                recorder: improvementRecorder
+            )
+            throw error
+        }
+    }
+
+    private func performSync(
+        in context: ModelContext,
+        localCasesAreCompleteSnapshot: Bool
+    ) async throws -> WebCDLSyncSummary {
 
         WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
             in: context,

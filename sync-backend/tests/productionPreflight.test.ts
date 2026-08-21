@@ -31,6 +31,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     PATIENT_SYNC_ENABLED: "false",
     TASK_ITEM_SYNC_ENABLED: "false",
     OPERATIONAL_ASSET_SYNC_ENABLED: "false",
+    IMPROVEMENT_SYSTEM_ENABLED: "false",
     CASEPROOF_ACCOUNTS_ENABLED: "false",
     CASEPROOF_LAB_DIRECTORY_ENABLED: "false",
     CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false",
@@ -100,6 +101,7 @@ describe("web sync production preflight", () => {
       PATIENT_SYNC_ENABLED: undefined,
       TASK_ITEM_SYNC_ENABLED: undefined,
       OPERATIONAL_ASSET_SYNC_ENABLED: undefined,
+      IMPROVEMENT_SYSTEM_ENABLED: undefined,
       CASEPROOF_ACCOUNTS_ENABLED: undefined,
       CASEPROOF_LAB_DIRECTORY_ENABLED: undefined,
       CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: undefined,
@@ -128,6 +130,7 @@ describe("web sync production preflight", () => {
       "PATIENT_SYNC_ENABLED",
       "TASK_ITEM_SYNC_ENABLED",
       "OPERATIONAL_ASSET_SYNC_ENABLED",
+      "IMPROVEMENT_SYSTEM_ENABLED",
       "CASEPROOF_ACCOUNTS_ENABLED",
       "CASEPROOF_LAB_DIRECTORY_ENABLED",
       "CASEPROOF_EXTERNAL_EXCHANGE_ENABLED",
@@ -147,6 +150,13 @@ describe("web sync production preflight", () => {
 
     expect(result.ok).toBe(false);
     expect(failureNames(result)).toContain("EXECUTIVE_REPORT_API_ENABLED");
+  });
+
+  it("fails when the bounded improvement runtime is enabled in production", async () => {
+    const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("IMPROVEMENT_SYSTEM_ENABLED");
   });
 
   it("fails when the backend export flag is enabled in production", async () => {

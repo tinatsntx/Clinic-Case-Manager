@@ -52,6 +52,8 @@ export interface AppConfig {
   patientSyncEnabled: boolean;
   taskItemSyncEnabled: boolean;
   operationalAssetSyncEnabled: boolean;
+  improvementSystemEnabled: boolean;
+  improvementHashSecret?: string;
   caseProofAccountsEnabled: boolean;
   caseProofLabDirectoryEnabled: boolean;
   caseProofExternalExchangeEnabled: boolean;
@@ -428,6 +430,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const patientSyncEnabled = boolEnv(env.PATIENT_SYNC_ENABLED, false);
   const taskItemSyncEnabled = boolEnv(env.TASK_ITEM_SYNC_ENABLED, false);
   const operationalAssetSyncEnabled = boolEnv(env.OPERATIONAL_ASSET_SYNC_ENABLED, false);
+  const improvementSystemEnabled = boolEnv(env.IMPROVEMENT_SYSTEM_ENABLED, false);
+  const improvementHashSecret = env.IMPROVEMENT_HASH_SECRET?.trim() || undefined;
+  if (improvementSystemEnabled && (!improvementHashSecret || improvementHashSecret.length < 32)) {
+    throw new Error("IMPROVEMENT_HASH_SECRET must contain at least 32 characters when IMPROVEMENT_SYSTEM_ENABLED=true.");
+  }
   const caseProofAccountsEnabled = boolEnv(env.CASEPROOF_ACCOUNTS_ENABLED, false);
   const caseProofLabDirectoryEnabled = boolEnv(env.CASEPROOF_LAB_DIRECTORY_ENABLED, false);
   const caseProofExternalExchangeEnabled = boolEnv(env.CASEPROOF_EXTERNAL_EXCHANGE_ENABLED, false);
@@ -876,6 +883,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     patientSyncEnabled,
     taskItemSyncEnabled,
     operationalAssetSyncEnabled,
+    improvementSystemEnabled,
+    improvementHashSecret,
     caseProofAccountsEnabled,
     caseProofLabDirectoryEnabled,
     caseProofExternalExchangeEnabled,
@@ -940,6 +949,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     patientSyncEnabled: false,
     taskItemSyncEnabled: false,
     operationalAssetSyncEnabled: false,
+    improvementSystemEnabled: false,
+    improvementHashSecret: undefined,
     caseProofAccountsEnabled: false,
     caseProofLabDirectoryEnabled: false,
     caseProofExternalExchangeEnabled: false,

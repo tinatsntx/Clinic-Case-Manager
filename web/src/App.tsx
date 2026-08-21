@@ -11,6 +11,11 @@ import { webConfig } from "./config";
 import { openOutbox } from "./offline/caseOutbox";
 import { replayQueued } from "./offline/outboxReplay";
 import {
+  createImprovementWorkflowRunId,
+  SessionImprovementOutbox,
+  type ImprovementEventDraft
+} from "./improvement/sessionImprovementOutbox";
+import {
   loadCdlTurnaroundRuleSettings,
   sanitizeCdlTurnaroundRuleSettings,
   saveCdlTurnaroundRuleSettings,
@@ -142,6 +147,12 @@ function buildLabelFromEnv(value: unknown): string {
 }
 
 const webBuildLabel = buildLabelFromEnv(import.meta.env.VITE_BUILD_COMMIT);
+const improvementBuildVersion = (() => {
+  const candidate = import.meta.env.VITE_BUILD_COMMIT;
+  return typeof candidate === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u.test(candidate)
+    ? candidate
+    : "web.local";
+})();
 
 interface WebBuildMetadata {
   buildId: string;
@@ -387,6 +398,22 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+  const improvementOutbox = useMemo(
+    () => new SessionImprovementOutbox(),
+    [session?.userId, session?.role, session?.backendVerified]
+  );
+  const recordImprovement = useCallback((draft: ImprovementEventDraft) => {
+    const event = improvementOutbox.enqueue(draft);
+    if (!event || !session?.backendVerified || !apiClient.postImprovementEvents) return;
+    const batch = improvementOutbox.batchEnvelope();
+    void apiClient.postImprovementEvents(batch).then((receipt) => {
+      if (receipt.accepted + receipt.duplicates === batch.events.length) {
+        improvementOutbox.acknowledge(batch.events.map((queued) => queued.eventId));
+      }
+    }).catch(() => {
+      // The event is intentionally retained only in this browser session for a truthful retry.
+    });
+  }, [apiClient, improvementOutbox, session?.backendVerified]);
   const caseProofSyntheticVisionClient = useMemo<CaseProofSyntheticVisionDemoClient | undefined>(() => {
     if (
       !apiClient.listCaseProofSyntheticVisionFixtures ||
@@ -1111,6 +1138,19 @@ function AppContent({
   }
 
   async function receiveCase(item: CDLCaseSyncEnvelope, status: "completed" | "rework") {
+    const workflowRunId = createImprovementWorkflowRunId();
+    const recordCaseImprovement = (event: Omit<ImprovementEventDraft, "workflowRunId">) => {
+      if (workflowRunId) recordImprovement({ workflowRunId, ...event });
+    };
+    recordCaseImprovement({
+      appSurface: "web",
+      workflow: "case_management",
+      stage: "persistence",
+      eventType: "workflow_started",
+      appVersion: "ccm-web.v1",
+      buildVersion: improvementBuildVersion,
+      configurationVersion: "builtin.v1"
+    });
     const timestamp = new Date().toISOString();
     const payload: CDLCaseSyncEnvelope = {
       ...item,
@@ -1133,6 +1173,26 @@ function AppContent({
     };
     try {
       const saved = await apiClient.updateCase(item.record.id, payload);
+      recordCaseImprovement({
+        appSurface: "web",
+        workflow: "case_management",
+        stage: "persistence",
+        eventType: status === "rework" ? "case_rework_recorded" : "case_status_changed",
+        appVersion: "ccm-web.v1",
+        buildVersion: improvementBuildVersion,
+        configurationVersion: "builtin.v1",
+        outcomeCode: status === "rework" ? "rework" : "success"
+      });
+      recordCaseImprovement({
+        appSurface: "web",
+        workflow: "case_management",
+        stage: "persistence",
+        eventType: "workflow_completed",
+        appVersion: "ccm-web.v1",
+        buildVersion: improvementBuildVersion,
+        configurationVersion: "builtin.v1",
+        outcomeCode: "success"
+      });
       setSelectedCase(saved);
       try {
         const audit = await apiClient.auditForCase(item.record.id);
@@ -1145,6 +1205,17 @@ function AppContent({
       await refresh();
       setRoute({ name: "detail", id: item.record.id });
     } catch (err) {
+      recordCaseImprovement({
+        appSurface: "web",
+        workflow: "case_management",
+        stage: "persistence",
+        eventType: "workflow_abandoned",
+        appVersion: "ccm-web.v1",
+        buildVersion: improvementBuildVersion,
+        configurationVersion: "builtin.v1",
+        outcomeCode: "retryable_failure",
+        errorCode: err instanceof ApiError && err.status === 409 ? "conflict" : "network"
+      });
       if (err instanceof ApiError && isConflict(err.body)) {
         setConflict(err.body);
         setRoute({ name: "edit", id: item.record.id });
@@ -1434,6 +1505,7 @@ function AppContent({
           browserDemoEnabled={caseProofBrowserDemoEnabled}
           syntheticVisionDemoEnabled={caseProofSyntheticVisionDemoEnabled}
           syntheticVisionClient={caseProofSyntheticVisionClient}
+          onImprovementEvent={recordImprovement}
         />
       </Suspense>
     );
@@ -1456,6 +1528,9 @@ function AppContent({
           caseProofRuntimePosture={caseProofRuntimePosture}
           lastRefreshedAt={lastRefreshedAt}
           webBuildLabel={webBuildLabel}
+          improvementApiClient={apiClient}
+          improvementOutbox={improvementOutbox}
+          improvementCanUpload={Boolean(session.backendVerified)}
         />
       </Suspense>
     );

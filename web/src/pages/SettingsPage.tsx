@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Settings } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
+import type { ApiClient } from "../api/client";
+import { ImprovementSettingsView } from "../improvement/ImprovementSettingsView";
+import type { SessionImprovementOutbox } from "../improvement/sessionImprovementOutbox";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
   getSyntheticCaseProofDemoPacketDetails,
@@ -232,7 +235,10 @@ export function SettingsPage({
   caseProofLabDirectoryError,
   caseProofRuntimePosture,
   lastRefreshedAt,
-  webBuildLabel
+  webBuildLabel,
+  improvementApiClient,
+  improvementOutbox,
+  improvementCanUpload
 }: {
   turnaroundSettings: CdlTurnaroundRuleSettings;
   onOpenReports: () => void;
@@ -249,6 +255,9 @@ export function SettingsPage({
   caseProofRuntimePosture?: CaseProofRuntimePostureState;
   lastRefreshedAt: string | null;
   webBuildLabel: string;
+  improvementApiClient: Pick<ApiClient, "postImprovementEvents" | "getImprovementSummary" | "getImprovementConfig">;
+  improvementOutbox: SessionImprovementOutbox;
+  improvementCanUpload: boolean;
 }) {
   const apiBaseHost = new URL(webConfig.apiBaseUrl).host;
   const authModeLabel = webConfig.authMode === "oidc" ? "OIDC" : "Token";
@@ -1243,6 +1252,15 @@ export function SettingsPage({
             <span>{authModeLabel}</span>
           </div>
         </div>
+      </section>
+
+      <section className="content-band" aria-label="Bounded improvement">
+        <ImprovementSettingsView
+          apiClient={improvementApiClient}
+          outbox={improvementOutbox}
+          backendConnected={backendConnected}
+          canUpload={improvementCanUpload}
+        />
       </section>
 
       <section className="content-band" aria-label="Sync surfaces">

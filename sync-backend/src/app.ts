@@ -21,6 +21,8 @@ import {
 } from "./platform/caseProofPostgresExternalExchangeDraftStore";
 import { PostgresCaseProofSyntheticTrialWorkspaceStore } from "./platform/caseProofPostgresSyntheticTrialWorkspaceStore";
 import type { CaseProofSyntheticTrialWorkspaceStore } from "./platform/caseProofSyntheticTrialWorkspaceStore";
+import type { ImprovementStore } from "./platform/improvementStore";
+import { PostgresImprovementStore } from "./platform/postgresImprovementStore";
 import type { AuditWriter } from "./routes/deviceRecords";
 import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
@@ -41,6 +43,7 @@ import {
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
+import { registerImprovementRoutes } from "./routes/improvement";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
 import { registerReportRoutes } from "./routes/reports";
 import { registerSyncRoutes } from "./routes/sync";
@@ -85,7 +88,9 @@ export const APP_LOG_REDACTION_PATHS = Object.freeze([
   "AI_PROXY_BEARER_TOKEN",
   "aiProxyBearerToken",
   "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
-  "caseProofSyntheticVisionProxyBearerToken"
+  "caseProofSyntheticVisionProxyBearerToken",
+  "IMPROVEMENT_HASH_SECRET",
+  "improvementHashSecret"
 ]);
 
 export interface BuildAppOptions {
@@ -96,6 +101,7 @@ export interface BuildAppOptions {
   caseProofExternalExchangeDraftStore?: ClosableCaseProofExternalExchangeDraftStore;
   caseProofExternalExchangeDraftSourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever;
   caseProofSyntheticTrialWorkspaceStore?: ClosableCaseProofSyntheticTrialWorkspaceStore;
+  improvementStore?: ClosableImprovementStore;
   labWorkLogStore?: LabWorkLogStore;
   fetchFn?: FetchFn;
   caseProofSyntheticVision?: CaseProofSyntheticVisionRouteOptions;
@@ -115,6 +121,12 @@ type ClosableCaseProofExternalExchangeDraftStore = CaseProofExternalExchangeDraf
 
 type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {
   close?: () => Promise<void>;
+};
+
+type ClosableImprovementStore = ImprovementStore & {
+  close?: () => Promise<void>;
+  startMaintenance?: (onError: (error: unknown) => void) => void;
+  stopMaintenance?: () => void;
 };
 
 function hasLabWorkLogStore(store: CaseStore): store is CaseStore & LabWorkLogStore {
@@ -254,6 +266,19 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   return workspaceStore;
 }
 
+function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore {
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+  });
+  const store = new PostgresImprovementStore(pool) as ClosableImprovementStore;
+  store.close = async () => {
+    store.stopMaintenance?.();
+    await pool.end();
+  };
+  return store;
+}
+
 export function buildApp({
   config,
   store,
@@ -262,13 +287,18 @@ export function buildApp({
   caseProofExternalExchangeDraftStore,
   caseProofExternalExchangeDraftSourceRetriever,
   caseProofSyntheticTrialWorkspaceStore,
+  improvementStore,
   labWorkLogStore,
   fetchFn,
   caseProofSyntheticVision
 }: BuildAppOptions) {
+  if (config.improvementSystemEnabled && (!config.improvementHashSecret || config.improvementHashSecret.length < 32)) {
+    throw new Error("IMPROVEMENT_HASH_SECRET must contain at least 32 characters when the improvement system is enabled.");
+  }
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
   const shouldResolveCaseProofAccountStore =
+    config.improvementSystemEnabled ||
     config.caseProofAccountsEnabled ||
     config.caseProofLabDirectoryEnabled ||
     config.caseProofExternalExchangeEnabled ||
@@ -303,6 +333,11 @@ export function buildApp({
             config.caseProofLabDirectoryEnabled,
           config.caseProofSyntheticTrialHandoffRehearsalEnabled
         )
+      : undefined);
+  const resolvedImprovementStore =
+    improvementStore ??
+    (config.improvementSystemEnabled && config.databaseUrl
+      ? postgresImprovementStore(config.databaseUrl)
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
@@ -399,6 +434,10 @@ export function buildApp({
     fetchFn,
     ...caseProofSyntheticVision
   });
+  resolvedImprovementStore?.startMaintenance?.((error) => {
+    app.log.error({ err: error }, "Bounded improvement retention maintenance failed.");
+  });
+  registerImprovementRoutes(app, config, resolvedCaseProofAccountStore, resolvedImprovementStore);
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
@@ -433,6 +472,7 @@ export function buildApp({
     await resolvedCaseProofLabDirectoryStore?.close?.();
     await resolvedCaseProofExternalExchangeDraftStore?.close?.();
     await resolvedCaseProofSyntheticTrialWorkspaceStore?.close?.();
+    await resolvedImprovementStore?.close?.();
   });
 
   return app;

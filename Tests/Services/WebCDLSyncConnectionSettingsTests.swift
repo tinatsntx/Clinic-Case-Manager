@@ -23,6 +23,73 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(settings.hasStoredToken)
     }
 
+    func testImprovementUploadGateRequiresSavedBackendAndRecoverableOIDCButNotSnapshotApprovalOrAccountLabel() throws {
+        let defaults = makeDefaults()
+        defaults.set(WebCDLSyncClient.defaultBackendURLString, forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("verified-account", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "oidc-access-token",
+            refreshToken: "oidc-refresh-token",
+            expiresAt: Date(timeIntervalSince1970: 3_600),
+            tokenType: "Bearer",
+            scope: nil
+        )
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: session.accessToken),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: session),
+            now: { Date(timeIntervalSince1970: 100) },
+            syncFeatureEnabled: true
+        )
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertTrue(settings.hasSavedOIDCConfigurationForImprovementUpload)
+        settings.accountIdentifier = "untrusted-edited-label"
+        XCTAssertTrue(settings.hasSavedOIDCConfigurationForImprovementUpload)
+
+        defaults.removeObject(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        XCTAssertFalse(settings.hasSavedOIDCConfigurationForImprovementUpload)
+        defaults.set(WebCDLSyncClient.defaultBackendURLString, forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+
+        let tokenOnlySettings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "manual-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            now: { Date(timeIntervalSince1970: 100) },
+            syncFeatureEnabled: true
+        )
+        XCTAssertFalse(tokenOnlySettings.hasSavedOIDCConfigurationForImprovementUpload)
+    }
+
+    func testImprovementAccessTokenProviderNeverFallsBackToManualToken() async throws {
+        let tokenOnlySettings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "manual-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            now: { Date(timeIntervalSince1970: 100) },
+            syncFeatureEnabled: true
+        )
+        let tokenOnlyAccessToken = try await tokenOnlySettings.validOIDCAccessTokenForImprovementUpload()
+        XCTAssertNil(tokenOnlyAccessToken)
+
+        let oidcSession = WebCDLSyncOIDCTokenSession(
+            accessToken: "oidc-access-token",
+            refreshToken: "oidc-refresh-token",
+            expiresAt: Date(timeIntervalSince1970: 3_600),
+            tokenType: "Bearer",
+            scope: nil
+        )
+        let oidcSettings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "manual-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: oidcSession),
+            now: { Date(timeIntervalSince1970: 100) },
+            syncFeatureEnabled: true
+        )
+        let oidcAccessToken = try await oidcSettings.validOIDCAccessTokenForImprovementUpload()
+        XCTAssertEqual(oidcAccessToken, "oidc-access-token")
+    }
+
     func testMigratesLegacyProdRehearsalBackendToCustomApiOnLoad() throws {
         let defaults = makeDefaults()
         defaults.set(

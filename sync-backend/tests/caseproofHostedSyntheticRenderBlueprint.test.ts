@@ -15,7 +15,7 @@ type EnvEntry = {
 };
 
 function readBlueprint(): string {
-  return readFileSync(blueprintPath, "utf8");
+  return readFileSync(blueprintPath, "utf8").replace(/\r\n/gu, "\n");
 }
 
 function blockForService(source: string, name: string): string {

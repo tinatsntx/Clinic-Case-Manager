@@ -23,6 +23,7 @@ export function CaseProofModulePage({
   browserDemoEnabled = webConfig.caseProofBrowserDemoEnabled,
   syntheticVisionDemoEnabled = webConfig.caseProofSyntheticVisionDemoEnabled,
   syntheticVisionClient,
+  onImprovementEvent,
   ...trialProps
 }: CaseProofModulePageProps) {
   const readinessAvailable = runtimePosture?.gates.packetReadinessEnabled ?? false;
@@ -162,7 +163,7 @@ export function CaseProofModulePage({
       );
     }
     if (syntheticVisionAvailable && syntheticVisionClient) {
-      return <CaseProofSyntheticVisionDemo client={syntheticVisionClient} />;
+      return <CaseProofSyntheticVisionDemo client={syntheticVisionClient} onImprovementEvent={onImprovementEvent} />;
     }
     return (
       <CaseProofTrialPage

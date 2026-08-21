@@ -220,6 +220,16 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return !refreshToken.isEmpty
     }
 
+    var hasSavedOIDCConfigurationForImprovementUpload: Bool {
+        guard syncFeatureEnabled,
+              hasRecoverableOIDCSession,
+              let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey),
+              let normalizedBackendURL = try? normalizedBackendURL(from: backendURL) else {
+            return false
+        }
+        return savedBackendURL == normalizedBackendURL
+    }
+
     var canApproveCompleteSnapshotSyncTarget: Bool {
         guard let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey),
               let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey),
@@ -379,15 +389,27 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         guard let session = try oidcSessionStore.loadSession() else {
             return rawFallbackToken.isEmpty ? nil : rawFallbackToken
         }
+        if let oidcAccessToken = try await validOIDCAccessToken(from: session) {
+            return oidcAccessToken
+        }
+        if !rawFallbackToken.isEmpty && rawFallbackToken != session.accessToken {
+            return rawFallbackToken
+        }
+        return nil
+    }
+
+    func validOIDCAccessTokenForImprovementUpload() async throws -> String? {
+        guard let session = try oidcSessionStore.loadSession() else { return nil }
+        return try await validOIDCAccessToken(from: session)
+    }
+
+    private func validOIDCAccessToken(from session: WebCDLSyncOIDCTokenSession) async throws -> String? {
         if let accessToken = session.usableAccessToken(now: now()) {
             bearerToken = accessToken
             return accessToken
         }
         guard let refreshToken = session.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
               !refreshToken.isEmpty else {
-            if !rawFallbackToken.isEmpty && rawFallbackToken != session.accessToken {
-                return rawFallbackToken
-            }
             return nil
         }
         do {

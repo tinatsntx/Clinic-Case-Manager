@@ -56,6 +56,13 @@ import type {
   SyntheticVisionFixture,
   SyntheticVisionReview
 } from "../pages/caseproof/CaseProofSyntheticVisionTypes";
+import type {
+  ImprovementBatchReceipt,
+  ImprovementConfig,
+  ImprovementEventBatchV1,
+  ImprovementSummary
+} from "../improvement/contracts";
+import { improvementSummaryEventTypes } from "../improvement/contracts";
 
 export interface ApiClient {
   health(): Promise<HealthResponse>;
@@ -220,6 +227,9 @@ export interface ApiClient {
   listCaseProofSyntheticVisionFixtures?(): Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewCaseProofSyntheticVisionFixture?(fixtureId: string): Promise<SyntheticVisionReview>;
   loadCaseProofSyntheticVisionAsset?(fixtureId: string, assetId: string): Promise<string>;
+  postImprovementEvents?(payload: ImprovementEventBatchV1): Promise<ImprovementBatchReceipt>;
+  getImprovementSummary?(): Promise<ImprovementSummary>;
+  getImprovementConfig?(): Promise<ImprovementConfig>;
 }
 
 export interface BackendExportDocument {
@@ -1145,6 +1155,146 @@ function parseCaseProofSyntheticTrialEvaluationReceipt(
     staging: "not_started",
     production: "closed",
     phi: "excluded"
+  });
+}
+
+function parseImprovementBatchReceipt(value: unknown): ImprovementBatchReceipt {
+  const source = objectRecord(value);
+  if (
+    !source ||
+    !hasExactKeys(source, ["schemaVersion", "accepted", "duplicates", "expiredPruned"]) ||
+    source.schemaVersion !== "ccm.improvementEventBatch.v1" ||
+    !Number.isSafeInteger(source.accepted) || (source.accepted as number) < 0 ||
+    !Number.isSafeInteger(source.duplicates) || (source.duplicates as number) < 0 ||
+    !Number.isSafeInteger(source.expiredPruned) || (source.expiredPruned as number) < 0
+  ) {
+    throw new Error("Malformed improvement event receipt");
+  }
+  return Object.freeze({
+    schemaVersion: "ccm.improvementEventBatch.v1",
+    accepted: source.accepted as number,
+    duplicates: source.duplicates as number,
+    expiredPruned: source.expiredPruned as number
+  });
+}
+
+function parseImprovementSummary(value: unknown): ImprovementSummary {
+  const source = objectRecord(value);
+  const eventsByType = source?.eventsByType;
+  const eventsByRole = source?.eventsByRole;
+  const allowedEventTypes = new Set<string>(improvementSummaryEventTypes);
+  const allowedRoles = new Set(["owner", "admin", "operator", "viewer"]);
+  if (
+    !source ||
+    !hasExactKeys(source, [
+      "schemaVersion", "windowDays", "totalEventCount", "lastEventAt", "eventsByType", "contributorCount",
+      "roleBreakdownSuppressed", "eventsByRole"
+    ]) ||
+    source.schemaVersion !== "1.0.0" || source.windowDays !== 90 ||
+    !Number.isSafeInteger(source.totalEventCount) || (source.totalEventCount as number) < 0 ||
+    !(source.lastEventAt === null || isIsoDateTime(source.lastEventAt)) ||
+    !Array.isArray(eventsByType) ||
+    !Number.isSafeInteger(source.contributorCount) || (source.contributorCount as number) < 0 ||
+    typeof source.roleBreakdownSuppressed !== "boolean" ||
+    !(eventsByRole === null || Array.isArray(eventsByRole))
+  ) {
+    throw new Error("Malformed improvement summary");
+  }
+  if ((source.totalEventCount === 0) !== (source.lastEventAt === null)) {
+    throw new Error("Contradictory improvement summary");
+  }
+  const parsedEvents = eventsByType.map((item) => {
+    const row = objectRecord(item);
+    if (
+      !row || !hasExactKeys(row, ["eventType", "count"]) || !allowedEventTypes.has(String(row.eventType)) ||
+      !Number.isSafeInteger(row.count) || (row.count as number) < 0
+    ) {
+      throw new Error("Malformed improvement summary");
+    }
+    return Object.freeze({ eventType: row.eventType as ImprovementSummary["eventsByType"][number]["eventType"], count: row.count as number });
+  });
+  if (new Set(parsedEvents.map((row) => row.eventType)).size !== parsedEvents.length ||
+      parsedEvents.reduce((total, row) => total + row.count, 0) !== source.totalEventCount) {
+    throw new Error("Contradictory improvement summary");
+  }
+  if (source.roleBreakdownSuppressed && eventsByRole !== null) {
+    throw new Error("Contradictory improvement summary");
+  }
+  if (!source.roleBreakdownSuppressed && (source.contributorCount as number) < 5) {
+    throw new Error("Contradictory improvement summary");
+  }
+  if (!source.roleBreakdownSuppressed && !Array.isArray(eventsByRole)) {
+    throw new Error("Contradictory improvement summary");
+  }
+  const parsedRoles = eventsByRole === null ? null : eventsByRole.map((item) => {
+    const row = objectRecord(item);
+    if (
+      !row || !hasExactKeys(row, ["role", "count"]) || !allowedRoles.has(String(row.role)) ||
+      !Number.isSafeInteger(row.count) || (row.count as number) < 0
+    ) {
+      throw new Error("Malformed improvement summary");
+    }
+    return Object.freeze({ role: row.role as string, count: row.count as number });
+  });
+  if (parsedRoles && (
+    new Set(parsedRoles.map((row) => row.role)).size !== parsedRoles.length ||
+    parsedRoles.reduce((total, row) => total + row.count, 0) !== source.totalEventCount
+  )) {
+    throw new Error("Contradictory improvement summary");
+  }
+  return Object.freeze({
+    schemaVersion: "1.0.0",
+    windowDays: 90,
+    totalEventCount: source.totalEventCount as number,
+    lastEventAt: source.lastEventAt as string | null,
+    eventsByType: Object.freeze(parsedEvents),
+    contributorCount: source.contributorCount as number,
+    roleBreakdownSuppressed: source.roleBreakdownSuppressed,
+    eventsByRole: parsedRoles
+  });
+}
+
+function parseImprovementConfig(value: unknown): ImprovementConfig {
+  const source = objectRecord(value);
+  const shortcuts = source?.optionalShortcuts;
+  const validShortcuts = new Set(["new_case", "scan_packet", "review_queue", "sync_status"]);
+  if (
+    !source ||
+    !hasExactKeys(source, [
+      "schemaVersion", "configVersion", "source", "activeReleaseId", "rollbackAvailable", "layoutDensity",
+      "defaultTab", "defaultSort", "optionalShortcuts", "workflowPresentation"
+    ]) ||
+    source.schemaVersion !== "1.0.0" || !safeSyntheticVisionIdentifier(source.configVersion) ||
+    !["builtin", "release"].includes(String(source.source)) ||
+    !(source.activeReleaseId === null || isUuid(source.activeReleaseId)) ||
+    typeof source.rollbackAvailable !== "boolean" ||
+    !["compact", "comfortable"].includes(String(source.layoutDensity)) ||
+    !["overview", "cases", "tasks", "caseproof"].includes(String(source.defaultTab)) ||
+    !["updated_desc", "due_date_asc", "priority_desc"].includes(String(source.defaultSort)) ||
+    !Array.isArray(shortcuts) || shortcuts.length > 4 ||
+    shortcuts.some((shortcut) => typeof shortcut !== "string" || !validShortcuts.has(shortcut)) ||
+    new Set(shortcuts).size !== shortcuts.length ||
+    !["guided", "standard"].includes(String(source.workflowPresentation))
+  ) {
+    throw new Error("Malformed improvement configuration");
+  }
+  if (
+    (source.source === "builtin" && (source.activeReleaseId !== null || source.rollbackAvailable !== false)) ||
+    (source.source === "release" && (!isUuid(source.activeReleaseId) || source.rollbackAvailable !== true))
+  ) {
+    throw new Error("Contradictory improvement configuration");
+  }
+  return Object.freeze({
+    schemaVersion: "1.0.0",
+    configVersion: source.configVersion as string,
+    source: source.source as ImprovementConfig["source"],
+    activeReleaseId: source.activeReleaseId as string | null,
+    rollbackAvailable: source.rollbackAvailable,
+    layoutDensity: source.layoutDensity as ImprovementConfig["layoutDensity"],
+    defaultTab: source.defaultTab as ImprovementConfig["defaultTab"],
+    defaultSort: source.defaultSort as ImprovementConfig["defaultSort"],
+    optionalShortcuts: Object.freeze([...shortcuts] as ImprovementConfig["optionalShortcuts"][number][]),
+    workflowPresentation: source.workflowPresentation as ImprovementConfig["workflowPresentation"]
   });
 }
 
@@ -2125,6 +2275,25 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         `/v1/internal/caseproof/synthetic-vision/fixtures/${encodeURIComponent(fixtureId)}/assets/${encodeURIComponent(assetId)}`
       );
     },
+    postImprovementEvents: async (payload) => {
+      if (payload.schemaVersion !== "ccm.improvementEventBatch.v1" || !Array.isArray(payload.events) || !payload.events.length) {
+        throw new Error("Invalid improvement event batch");
+      }
+      const receipt = parseImprovementBatchReceipt(
+        await request<unknown>("/v1/improvement/events/batch", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        })
+      );
+      if (receipt.accepted + receipt.duplicates !== payload.events.length) {
+        throw new Error("Incomplete improvement event receipt");
+      }
+      return receipt;
+    },
+    getImprovementSummary: async () =>
+      parseImprovementSummary(await request<unknown>("/v1/improvement/summary")),
+    getImprovementConfig: async () =>
+      parseImprovementConfig(await request<unknown>("/v1/improvement/config")),
     getCaseProofPacketReadiness: async (caseId) => {
       try {
         return parseCaseProofPacketReadiness(

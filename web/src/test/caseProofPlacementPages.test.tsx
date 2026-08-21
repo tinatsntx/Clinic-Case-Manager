@@ -5,6 +5,7 @@ import { DashboardPage } from "../pages/DashboardPage";
 import { CaseProofPage } from "../pages/CaseProofPage";
 import { ExecutiveReportPage } from "../pages/ExecutiveReportPage";
 import { SettingsPage } from "../pages/SettingsPage";
+import { SessionImprovementOutbox } from "../improvement/sessionImprovementOutbox";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
 const accountScopes = [
@@ -338,6 +339,9 @@ describe("CaseProof page placement boundaries", () => {
         caseProofLabDirectoryError={false}
         lastRefreshedAt={null}
         webBuildLabel="test"
+        improvementApiClient={{}}
+        improvementOutbox={new SessionImprovementOutbox()}
+        improvementCanUpload={false}
       />
     );
 

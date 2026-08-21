@@ -1,0 +1,172 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { requireRole } from "../auth/auth";
+import type { AppConfig } from "../config";
+import { accountScopeSchema } from "../platform/accountIsolation";
+import type { CaseProofAccountMembershipRecord } from "../platform/caseProofAccountStoreContract";
+import {
+  improvementCandidateInputSchema,
+  improvementEventBatchSchema,
+  improvementReleaseInputSchema,
+  improvementRollbackInputSchema
+} from "../platform/improvementContracts";
+import {
+  deriveImprovementContributorHash,
+  ImprovementEventReplayConflictError,
+  type ImprovementAccountScope,
+  type ImprovementStore
+} from "../platform/improvementStore";
+import type { CaseProofAccountScopeStore } from "./caseProofAccountScopes";
+
+const emptyQuerySchema = z.object({}).strict();
+const adminMembershipRoles = new Set<CaseProofAccountMembershipRecord["role"]>(["owner", "admin"]);
+
+async function disabled(_request: FastifyRequest, reply: FastifyReply) {
+  return reply.code(404).send({ error: "not_found" });
+}
+
+async function exactScope(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  accountStore: CaseProofAccountScopeStore | undefined
+): Promise<ImprovementAccountScope | null> {
+  if (!accountStore) {
+    await reply.code(503).send({ error: "account_store_unavailable" });
+    return null;
+  }
+  const memberships = await accountStore.listMembershipsForUser(request.actor!.id);
+  if (memberships.length !== 1) {
+    await reply.code(403).send({ error: "exact_active_membership_required" });
+    return null;
+  }
+
+  const membership = memberships[0];
+  const parsed = accountScopeSchema.safeParse({
+    accountId: membership.accountId,
+    accountKind: membership.accountKind,
+    userId: membership.userId,
+    membershipRole: membership.role
+  });
+  if (
+    !parsed.success ||
+    parsed.data.userId !== request.actor!.id ||
+    membership.active !== true ||
+    membership.deleted !== false ||
+    membership.membershipStatus !== "active" ||
+    typeof membership.synthetic !== "boolean"
+  ) {
+    await reply.code(403).send({ error: "exact_active_membership_required" });
+    return null;
+  }
+  return Object.freeze({ ...parsed.data, synthetic: membership.synthetic });
+}
+
+function validEventWindow(occurredAt: string, now = Date.now()): boolean {
+  const timestamp = Date.parse(occurredAt);
+  return timestamp > now - 90 * 24 * 60 * 60 * 1_000 && timestamp <= now + 5 * 60 * 1_000;
+}
+
+function adminAllowed(scope: ImprovementAccountScope, reply: FastifyReply): boolean {
+  if (!adminMembershipRoles.has(scope.membershipRole)) {
+    void reply.code(403).send({ error: "account_admin_required" });
+    return false;
+  }
+  return true;
+}
+
+function writeReply(reply: FastifyReply, result: { status: string; revision: number | null }) {
+  if (result.status === "blocked") {
+    return reply.code(409).send({ error: "improvement_transition_blocked" });
+  }
+  return reply.code(result.status === "created" ? 201 : 200).send(result);
+}
+
+export function registerImprovementRoutes(
+  app: FastifyInstance,
+  config: AppConfig,
+  accountStore: CaseProofAccountScopeStore | undefined,
+  store: ImprovementStore | undefined
+): void {
+  const onRequest = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!config.improvementSystemEnabled) {
+      return disabled(request, reply);
+    }
+  };
+  const preHandler = requireRole(config, "viewer");
+
+  app.post("/v1/improvement/events/batch", { onRequest, preHandler }, async (request, reply) => {
+    const parsed = improvementEventBatchSchema.safeParse(request.body);
+    if (!parsed.success || parsed.data.events.some((event) => !validEventWindow(event.occurredAt))) {
+      return reply.code(400).send({ error: "invalid_improvement_event_batch" });
+    }
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+
+    try {
+      const result = await store.appendEvents(
+        scope,
+        deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id),
+        parsed.data.events
+      );
+      return reply.code(202).send({ schemaVersion: parsed.data.schemaVersion, ...result });
+    } catch (error) {
+      if (error instanceof ImprovementEventReplayConflictError) {
+        return reply.code(409).send({ error: "improvement_event_replay_conflict" });
+      }
+      throw error;
+    }
+  });
+
+  app.get("/v1/improvement/summary", { onRequest, preHandler }, async (request, reply) => {
+    if (!emptyQuerySchema.safeParse(request.query).success) {
+      return reply.code(400).send({ error: "invalid_improvement_query" });
+    }
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+    return reply.send(await store.getSummary(scope));
+  });
+
+  app.get("/v1/improvement/config", { onRequest, preHandler }, async (request, reply) => {
+    if (!emptyQuerySchema.safeParse(request.query).success) {
+      return reply.code(400).send({ error: "invalid_improvement_query" });
+    }
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+    return reply.send(
+      await store.getConfig(
+        scope,
+        deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id)
+      )
+    );
+  });
+
+  app.post("/v1/improvement/admin/candidates", { onRequest, preHandler }, async (request, reply) => {
+    const parsed = improvementCandidateInputSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_improvement_candidate" });
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope || !adminAllowed(scope, reply)) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+    return writeReply(reply, await store.createCandidate(scope, parsed.data));
+  });
+
+  app.post("/v1/improvement/admin/releases", { onRequest, preHandler }, async (request, reply) => {
+    const parsed = improvementReleaseInputSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_improvement_release" });
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope || !adminAllowed(scope, reply)) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+    return writeReply(reply, await store.createRelease(scope, parsed.data));
+  });
+
+  app.post("/v1/improvement/admin/rollbacks", { onRequest, preHandler }, async (request, reply) => {
+    const parsed = improvementRollbackInputSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_improvement_rollback" });
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope || !adminAllowed(scope, reply)) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+    return writeReply(reply, await store.createRollback(scope, parsed.data));
+  });
+}

@@ -8,6 +8,20 @@ Current implementation posture: one committed synthetic crown fixture contains a
 
 Local graduation proof is green: backend `163` files / `1,736` passed plus `2` intentional skips, docs/static `70` files / `444` passed, web `59` files / `811` passed, AI proxy `26` passed, both builds, both Compose validations, locked-app zero-vulnerability audits, privacy-safe proxy logging, and the complete authenticated browser workflow at 1440px/390px/320px through reset and clean reload. Publication, exact-SHA CI, live flag-off fail-closed verification, live flag-on workflow proof, and narration-free Tina plus unfamiliar-tester usability review remain open. Hosted admission is deferred. The overall master goal remains active.
 
+## Current Improvement Direction
+
+M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and narration-free use by Tina plus an unfamiliar tester. This status file must not claim published/live/human validation from mocks, scripted rehearsal, or CI. Hosted admission remains deferred.
+
+The next implementation is the bounded continuous improvement loop, iPhone first, then web, then CaseProof. `ImprovementEventEnvelopeV1` is strict and PHI-free. Clients may emit only UUID event/workflow-run tokens, UTC time, allowlisted app surface/workflow/stage/event type, app/build/configuration versions, and bounded allowlisted field key, disposition, confidence band, outcome/error code, count, duration bucket, and applicable prompt/parser/model/evaluator versions. The backend derives account scope and coarse role class from verified authentication. Client-supplied account IDs, actor names, patient/case identifiers, images, OCR, Rx contents, notes, free text, raw values, raw AI responses, unknown fields, and arbitrary JSON are rejected.
+
+The iPhone outbox is protected, atomic, serial, local-first, bounded at 10,000 events/5 MB, and expires events after 90 days. Collection is default-on with visible opt-out; opt-out clears unsent events. Upload requires exact verified account scope, otherwise events remain local. Backend events are immutable for 90 days; daily aggregates remain 13 months; role cohorts below five users are suppressed. Web and CaseProof expansion is aggregate-only, with CaseProof provenance and fixed human dispositions never storing images or raw output.
+
+Candidate analysis is weekly and quality-first after minimum samples. Canaries move synthetic -> 10% -> 25% -> 100%, each for at least 14 days and 100 completed workflows, with automatic rollback on safety failure, ambiguity, material correction/rework increase, error regression, or abandonment regression. Only exact-schema nonclinical presentation configuration may adapt automatically. Prompt, model, evaluator, code, clinical, privacy, security, account-isolation, audit, retention, notification, readiness, and human-review rules require human promotion and never self-modify. No fine-tuning is included. Keep improvement backend/default production flags closed until separately proven.
+
+### Historical Provenance Notice
+
+Older M1, M3, hosted-admission, and prior milestone paragraphs below are retained for audit history. They are not the active priority and do not establish current publication, live deployment, outside-lab validation, or human validation.
+
 ## Published Prior Milestone
 
 Guided Report-Back Inspection is published at feature `6acc2065` and choice-focus repair `11efeee7`; exact-SHA Web Sync CI run `32046536981` passed all four jobs.

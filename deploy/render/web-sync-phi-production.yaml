@@ -88,6 +88,8 @@ services:
         value: "false"
       - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED
         value: "true"
+      - key: IMPROVEMENT_SYSTEM_ENABLED
+        value: "false"
       - key: AI_PROXY_URL
         value: https://clinic-case-manager-ai-proxy.onrender.com
       - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN

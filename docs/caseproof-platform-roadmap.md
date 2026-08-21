@@ -8,6 +8,21 @@ The first fixture is a single-crown packet with an Rx, lower preparation impress
 
 Local tests, builds, Compose, audits, safe-log review, and authenticated desktop/390px/320px browser rehearsal are green. After direct-main publication and exact-SHA CI, enable only the admin-only synthetic vision demo in the current live app and complete the responsive usability review. M1 closes only when Tina and an unfamiliar tester understand the causal workflow without narration. Hosted admission remains next, not current. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, and clinical behavior remain closed.
 
+## Current Product Ladder: Bounded Continuous Improvement
+
+M1 Capture-to-Vision engineering is versioned and locally green, but it remains open until live provider/browser proof and narration-free use by Tina plus an unfamiliar tester. Hosted admission remains deferred. The next ladder is an implementation path, not a claim that any live or human milestone has passed:
+
+1. iPhone-first `ImprovementEventEnvelopeV1`, protected local outbox, visible opt-out, and aggregate Settings readout.
+2. Authenticated account-scoped backend events, 90-day event retention, 13-month daily aggregates, versioned evaluation receipts, configurations, candidates, releases, and rollback records.
+3. Web instrumentation and aggregate-only improvement readouts.
+4. CaseProof inference provenance and fixed human dispositions without images or raw model output; readiness remains human-derived.
+5. Weekly quality-first candidate analysis after minimum samples, with synthetic evaluation followed by 10%, 25%, and 100% canaries. Every stage requires at least 14 days and 100 completed workflows.
+6. Automatic rollback on safety failure, ambiguity, material correction/rework increase, error regression, or abandonment regression; human promotion for prompts, models, evaluators, and code.
+
+The event contract is strict and PHI-free: client payloads contain only UUID/workflow-run tokens, time, allowlisted surface/workflow/stage/event type, versions, and bounded field/disposition/confidence/outcome/error/count/duration/version values. Account scope and coarse role class are derived server-side. Unknown fields, client scope, identifiers, images, OCR, Rx contents, notes, free text, raw values, raw AI output, and arbitrary JSON are rejected. Role cohorts below five users are suppressed. Automatic configuration can change only exact-schema nonclinical presentation keys such as layout/order, tabs, filters, sorting, optional shortcuts, and optional workflow presentation. Clinical, privacy, security, account isolation, audit, retention, notification, readiness, and human-review controls never self-modify. No fine-tuning is included.
+
+Keep improvement backend/default production flags closed until separately proven. No PHI, real cases, uploads, sending, exchange, public links, VA/external sharing, paid/vendor actions, or production enablement belongs in this ladder. Older M1/M3/hosted-admission paragraphs below are retained and explicitly historical provenance, not active priority or evidence of publication/live/human validation.
+
 ## Published Prior Milestone: Guided Handoff Inspection
 
 The Internal Synthetic Test now requires inspect-then-record handoff rehearsal. After Review is `15/15`, each existing Prepare or Record rehearsal transition is recordable only after the accepted tester opens External Exchange Drafts. Inspection is session-only and reuses the current handoff GET/PUT. Regular Trial is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`. This is controlled internal synthetic usability capability, not identity proof or production readiness.

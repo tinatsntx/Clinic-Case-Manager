@@ -8,6 +8,16 @@ The fixture includes a synthetic Rx, lower preparation impression, upper opposin
 
 Local/full tests, builds, Compose, audits, privacy-safe logs, and the authenticated 1440px/390px/320px browser rehearsal are green. Hosted admission remains deferred until direct-main publication, exact-SHA CI, guarded live rollout, responsive live proof, and narration-free usability review pass. Only the fixture-only synthetic demo may be enabled. PHI, real photos/cases, uploads, persistence, sending, exchange, public links, automatic approval, clinical behavior, and unrelated production flags remain closed.
 
+## Current Improvement Contract
+
+M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use the workflow without narration. This packet must not turn local, mocked, scripted, or CI evidence into a claim of published/live/human validation. Hosted admission remains deferred.
+
+The next bounded loop is iPhone first, then web, then CaseProof. `ImprovementEventEnvelopeV1` is strict and PHI-free: client payloads contain only UUID event/workflow-run tokens, UTC time, allowlisted surface/workflow/stage/event type, app/build/configuration versions, and bounded allowlisted field/disposition/confidence/outcome/error/count/duration/version fields. Verified backend authentication derives account scope and coarse role class. No client account ID, actor name, patient/case identifier, image, OCR, Rx content, note, free text, raw value, raw AI response, unknown field, or arbitrary JSON is allowed.
+
+The iPhone stores events in a protected atomic serial local outbox capped at 10,000 events/5 MB with 90-day expiry, visible default-on opt-out, and no upload when exact scope is absent or ambiguous. Backend immutable events last 90 days; daily aggregates last 13 months; role cohorts below five users are suppressed. Weekly quality-first candidate analysis is sample-gated. Canary stages are synthetic -> 10% -> 25% -> 100%, each at least 14 days and 100 workflows, with automatic rollback on hard safety, ambiguity, correction/rework, error, or abandonment regressions.
+
+Automatic configuration is limited to exact-schema nonclinical presentation keys. Prompts, models, evaluators, code, clinical rules, privacy, security, account isolation, audit, retention, notifications, readiness, and human-review requirements never self-modify and require human promotion. No fine-tuning. Keep improvement backend/default production flags closed until separately proven. No PHI, real cases, uploads, sending, exchange, public links, VA/external sharing, paid/vendor actions, or production enablement. Older M1/M3/hosted-admission paragraphs below are historical provenance only.
+
 ## Published Prior Milestone Capsule
 
 The published milestone is Guided Setup Inspection. The Internal Synthetic Test accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Inspection is session-only. The existing onboarding write remains the only persistence. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is internal synthetic usability evidence only. Continue the master loop.

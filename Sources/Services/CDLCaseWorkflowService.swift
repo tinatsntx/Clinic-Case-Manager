@@ -123,6 +123,20 @@ enum CDLCaseWorkflowService {
         return nil
     }
 
+    static func recordPersistedStatusChange(
+        from previousStatus: String,
+        to currentStatus: String,
+        recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
+    ) {
+        let previous = normalizedStatus(previousStatus)
+        let current = normalizedStatus(currentStatus)
+        guard !previous.isEmpty, !current.isEmpty, previous != current else { return }
+        ImprovementInstrumentationService.recordCaseStatusChange(
+            isRework: current == "rework",
+            recorder: recorder
+        )
+    }
+
     static func notePreview(for row: CDLCaseLog, limit: Int = 90) -> String? {
         let trimmed = trimmed(row.notes)
         guard !trimmed.isEmpty else { return nil }

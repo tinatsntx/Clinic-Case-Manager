@@ -91,6 +91,7 @@ struct CDLCaseDetailView: View {
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                     guard persistContext("Failed to save case") else { return }
+                    CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
                     WebCDLSyncChangeTracker.recordUpsert(row: row)
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
                     if summary.isEmpty {

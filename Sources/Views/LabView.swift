@@ -364,6 +364,7 @@ struct LabView: View {
 
         do {
             try modelContext.save()
+            ImprovementInstrumentationService.recordLabTaskAction(.labTaskCompleted)
             let stepLabel = labSettings.displayName(forTaskKey: stepKey)
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
             LabWorkAuditService.log(
@@ -424,14 +425,19 @@ struct LabView: View {
             )
         }
         row.updateStatus(newStatus, actorName: actorName, timestamp: timestamp)
+        var startedTaskStep = false
         if row.status == .inProgress,
            row.activeTaskStepKeyForTiming == nil,
            let firstStep = row.incompleteTaskStepKeys.first {
             row.startTaskStep(firstStep, actorName: actorName, timestamp: timestamp)
+            startedTaskStep = true
         }
 
         do {
             try modelContext.save()
+            if startedTaskStep {
+                ImprovementInstrumentationService.recordLabTaskAction(.labTaskStarted)
+            }
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
             LabWorkAuditService.log(action: "status-changed", row: row, details: summary.isEmpty ? newStatus.displayName : summary)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
@@ -1198,14 +1204,19 @@ private struct QueueSection: View {
             settings: settings
         )
         row.updateStatus(newStatus, actorName: actorName, timestamp: timestamp)
+        var startedTaskStep = false
         if newStatus == .inProgress,
            row.activeTaskStepKeyForTiming == nil,
            let nextStep = row.incompleteTaskStepKeys.first {
             row.startTaskStep(nextStep, actorName: actorName, timestamp: timestamp)
+            startedTaskStep = true
         }
 
         do {
             try modelContext.save()
+            if startedTaskStep {
+                ImprovementInstrumentationService.recordLabTaskAction(.labTaskStarted)
+            }
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
             LabWorkAuditService.log(action: "status-changed", row: row, details: summary.isEmpty ? newStatus.displayName : summary)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: LabSettingsService.shared.labExportEnabled)
@@ -2235,6 +2246,7 @@ private struct LabWorkDetailView: View {
 
         do {
             try modelContext.save()
+            ImprovementInstrumentationService.recordLabTaskAction(.labTaskStarted)
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
             LabWorkAuditService.log(
                 action: "step-started",
@@ -2267,6 +2279,7 @@ private struct LabWorkDetailView: View {
 
         do {
             try modelContext.save()
+            ImprovementInstrumentationService.recordLabTaskAction(.labTaskCompleted)
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
             LabWorkAuditService.log(
                 action: "step-completed",

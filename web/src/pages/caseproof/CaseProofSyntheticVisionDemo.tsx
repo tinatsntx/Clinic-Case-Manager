@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   CheckCircle2,
@@ -22,6 +22,8 @@ import type {
   SyntheticVisionObservation,
   SyntheticVisionReview
 } from "./CaseProofSyntheticVisionTypes";
+import { durationBucketFor, type ImprovementEventEnvelopeV1 } from "../../improvement/contracts";
+import { createImprovementWorkflowRunId, type ImprovementEventDraft } from "../../improvement/sessionImprovementOutbox";
 import "./CaseProofSyntheticVisionDemo.css";
 
 export type {
@@ -32,6 +34,7 @@ export type {
 
 interface CaseProofSyntheticVisionDemoProps {
   client: CaseProofSyntheticVisionDemoClient;
+  onImprovementEvent?: (event: ImprovementEventDraft) => void;
 }
 
 type DemoStage = "start" | "capture" | "ai_review" | "human_check" | "packet_status" | "readout";
@@ -49,6 +52,22 @@ const decisionLabels: Record<SyntheticVisionHumanDecision, string> = {
   missing: "Missing",
   unclear: "Unclear",
   not_applicable: "Not applicable"
+};
+
+type ImprovementFieldKey = NonNullable<ImprovementEventEnvelopeV1["fieldKey"]>;
+
+const fieldKeys: Record<string, ImprovementFieldKey> = {
+  tooth: "tooth",
+  product: "case_type",
+  shade: "shade"
+};
+
+const requirementFieldKeys: Record<string, ImprovementFieldKey> = {
+  rx_document: "prescription",
+  requested_return_date: "requested_return_date",
+  scan_or_impression: "lower_arch",
+  opposing: "upper_arch",
+  bite: "bite_registration"
 };
 
 function confidenceLabel(confidence: SyntheticVisionConfidenceBand): string {
@@ -203,7 +222,7 @@ function ObservationList({
 }: {
   observations: SyntheticVisionObservation[];
   decisions?: Record<string, SyntheticVisionHumanDecision>;
-  onDecision?: (observationKey: string, decision: SyntheticVisionHumanDecision) => void;
+  onDecision?: (observationKey: string, decision: SyntheticVisionHumanDecision, fieldKey: ImprovementFieldKey) => void;
 }) {
   return (
     <div className="caseproof-vision-observations" aria-label="Packet observations">
@@ -223,7 +242,7 @@ function ObservationList({
             label={observation.label}
             decisionKey={`observation:${observation.observationKey}`}
             decisions={decisions}
-            onDecision={onDecision}
+            onDecision={onDecision ? (decisionKey, decision) => onDecision(decisionKey, decision, requirementFieldKeys[observation.requirementKey]) : undefined}
             confirmLabel="Present"
           />
         </article>
@@ -239,7 +258,7 @@ function FieldSuggestionList({
 }: {
   fields: SyntheticVisionFieldSuggestion[];
   decisions?: Record<string, SyntheticVisionHumanDecision>;
-  onDecision?: (decisionKey: string, decision: SyntheticVisionHumanDecision) => void;
+  onDecision?: (decisionKey: string, decision: SyntheticVisionHumanDecision, fieldKey: ImprovementFieldKey) => void;
 }) {
   return (
     <div className="caseproof-vision-suggestions" aria-label="Field suggestions">
@@ -252,7 +271,7 @@ function FieldSuggestionList({
             label={`${field.label} field`}
             decisionKey={`field:${field.fieldKey}`}
             decisions={decisions}
-            onDecision={onDecision}
+            onDecision={onDecision ? (decisionKey, decision) => onDecision(decisionKey, decision, fieldKeys[field.fieldKey]) : undefined}
             confirmLabel="Confirm value"
             allowConfirm={field.value !== "Not detected"}
           />
@@ -262,7 +281,7 @@ function FieldSuggestionList({
   );
 }
 
-export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisionDemoProps) {
+export function CaseProofSyntheticVisionDemo({ client, onImprovementEvent }: CaseProofSyntheticVisionDemoProps) {
   const [fixtures, setFixtures] = useState<SyntheticVisionFixture[]>([]);
   const [fixtureError, setFixtureError] = useState<string | null>(null);
   const [selectedFixture, setSelectedFixture] = useState<SyntheticVisionFixture | null>(null);
@@ -276,6 +295,25 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
   const [assetReloadKey, setAssetReloadKey] = useState(0);
   const [stage, setStage] = useState<DemoStage>("start");
   const [decisions, setDecisions] = useState<Record<string, SyntheticVisionHumanDecision>>({});
+  const [workflowRunId, setWorkflowRunId] = useState<string | null>(null);
+  const reviewStartedAtRef = useRef<number | null>(null);
+
+  const emit = (
+    event: Pick<ImprovementEventDraft, "stage" | "eventType"> &
+      Partial<Omit<ImprovementEventDraft, "workflowRunId" | "appSurface" | "workflow" | "stage" | "eventType" | "appVersion" | "buildVersion" | "configurationVersion">>,
+    runId = workflowRunId
+  ) => {
+    if (!onImprovementEvent || !runId) return;
+    onImprovementEvent({
+      workflowRunId: runId,
+      appSurface: "caseproof",
+      workflow: "synthetic_vision",
+      appVersion: "caseproof-web.v1",
+      buildVersion: "web.local",
+      configurationVersion: review?.evaluationBaseline.configurationVersion ?? "caseproof.syntheticVisionDemo.v1",
+      ...event
+    });
+  };
 
   const loadFixtures = async () => {
     setLoadingFixtures(true);
@@ -364,6 +402,9 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
   const start = () => {
     const [fixture] = fixtures;
     if (!fixture) return;
+    const nextWorkflowRunId = createImprovementWorkflowRunId();
+    setWorkflowRunId(nextWorkflowRunId);
+    emit({ stage: "capture", eventType: "workflow_started", outcomeCode: "not_measured" }, nextWorkflowRunId);
     setSelectedFixture(fixture);
     setReview(null);
     setReviewError(null);
@@ -376,6 +417,14 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
     if (!selectedFixture || reviewing) return;
     setReviewing(true);
     setReviewError(null);
+    reviewStartedAtRef.current = performance.now();
+    emit({
+      stage: "ai_review",
+      eventType: "ai_requested",
+      promptVersion: "caseproof.syntheticVisionPrompt.v1",
+      evaluatorVersion: "caseproof.packetCompletenessEvaluator.v1",
+      outcomeCode: "not_measured"
+    });
     try {
       const result = await client.reviewFixture(selectedFixture.fixtureId);
       if (
@@ -390,9 +439,27 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
       setReview(result);
       setDecisions({});
       setStage("ai_review");
+      emit({
+        stage: "ai_review",
+        eventType: "ai_succeeded",
+        outcomeCode: "success",
+        durationBucket: durationBucketFor(result.durationMs),
+        promptVersion: result.evaluationBaseline.promptVersion,
+        modelLabel: result.modelLabel,
+        evaluatorVersion: result.evaluationBaseline.evaluatorVersion
+      });
     } catch {
       setReview(null);
       setReviewError("Vision review did not complete. No suggestions were created. Try again.");
+      emit({
+        stage: "ai_review",
+        eventType: "ai_failed",
+        outcomeCode: "retryable_failure",
+        errorCode: "provider_unavailable",
+        durationBucket: durationBucketFor(
+          reviewStartedAtRef.current === null ? null : performance.now() - reviewStartedAtRef.current
+        )
+      });
     } finally {
       setReviewing(false);
     }
@@ -404,7 +471,32 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
     setReviewError(null);
     setDecisions({});
     setAssetReloadKey(0);
+    setWorkflowRunId(null);
     setStage("start");
+  };
+
+  const recordDecision = (decisionKey: string, decision: SyntheticVisionHumanDecision, fieldKey: ImprovementFieldKey) => {
+    setDecisions((current) => ({ ...current, [decisionKey]: decision }));
+    emit({
+      stage: "human_check",
+      eventType: decision === "confirm" ? "ai_suggestion_accepted" : "ai_suggestion_rejected",
+      fieldKey,
+      disposition: decision === "confirm" ? "confirmed" : decision === "not_applicable" ? "not_applicable" : decision,
+      outcomeCode: decision === "confirm" ? "success" : "human_override"
+    });
+  };
+
+  const showPacketStatus = () => {
+    setStage("packet_status");
+  };
+
+  const showReadout = () => {
+    emit({
+      stage: "readout",
+      eventType: "workflow_completed",
+      outcomeCode: readiness === "ready" ? "success" : "partial"
+    });
+    setStage("readout");
   };
 
   return (
@@ -517,16 +609,16 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
           <FieldSuggestionList
             fields={review.fieldSuggestions}
             decisions={decisions}
-            onDecision={(decisionKey, decision) => setDecisions((current) => ({ ...current, [decisionKey]: decision }))}
+            onDecision={recordDecision}
           />
           <h3>Evidence observations</h3>
           <ObservationList
             observations={review.observations}
             decisions={decisions}
-            onDecision={(decisionKey, decision) => setDecisions((current) => ({ ...current, [decisionKey]: decision }))}
+            onDecision={recordDecision}
           />
           <div className="caseproof-vision-actions">
-            <button type="button" onClick={() => setStage("packet_status")} disabled={!allDecided}><ChevronRight size={17} aria-hidden="true" /> Continue to packet status</button>
+            <button type="button" onClick={showPacketStatus} disabled={!allDecided}><ChevronRight size={17} aria-hidden="true" /> Continue to packet status</button>
             <button type="button" className="caseproof-vision-quiet-button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> Reset</button>
           </div>
         </div>
@@ -545,7 +637,7 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
           <FieldSuggestionList fields={review.fieldSuggestions} decisions={decisions} />
           <ObservationList observations={review.observations} decisions={decisions} />
           <div className="caseproof-vision-actions">
-            <button type="button" onClick={() => setStage("readout")}><CheckCircle2 size={17} aria-hidden="true" /> View readout</button>
+            <button type="button" onClick={showReadout}><CheckCircle2 size={17} aria-hidden="true" /> View readout</button>
             <button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("human_check")}><Eye size={16} aria-hidden="true" /> Change decisions</button>
           </div>
         </div>

@@ -308,6 +308,40 @@ struct WebCDLSyncClient {
         }
     }
 
+    func fetchImprovementConfig() async throws -> ImprovementRemoteConfigV1 {
+        let urlRequest = try await buildAuthorizedRequest(path: "/v1/improvement/config", method: "GET")
+        let (data, response) = try await self.data(for: urlRequest)
+        guard response.statusCode == 200 else {
+            try Self.validateSuccess(response)
+            throw WebCDLSyncError.invalidResponse
+        }
+        do {
+            let config = try WebCDLSyncCoding.makeDecoder().decode(ImprovementRemoteConfigV1.self, from: data)
+            guard config.isValidExactScopeResponse else { throw WebCDLSyncError.invalidResponse }
+            return config
+        } catch let error as WebCDLSyncError {
+            throw error
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
+    func postImprovementEventBatch(encodedBatch: Data) async throws -> ImprovementEventUploadReceiptV1 {
+        var urlRequest = try await buildAuthorizedRequest(path: "/v1/improvement/events/batch", method: "POST")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.httpBody = encodedBatch
+        let (data, response) = try await self.data(for: urlRequest)
+        guard response.statusCode == 202 else {
+            try Self.validateSuccess(response)
+            throw WebCDLSyncError.invalidResponse
+        }
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(ImprovementEventUploadReceiptV1.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
     func buildPullURLRequest(_ request: WebCDLSyncPullRequest) async throws -> URLRequest {
         try await buildRequest(path: "/v1/sync/cdl-cases/pull", body: request)
     }

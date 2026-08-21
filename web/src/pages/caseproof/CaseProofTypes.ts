@@ -7,6 +7,7 @@ import type {
   Role
 } from "../../types";
 import type { CaseProofSyntheticVisionDemoClient } from "./CaseProofSyntheticVisionTypes";
+import type { ImprovementEventDraft } from "../../improvement/sessionImprovementOutbox";
 
 export type CaseProofModuleView = "guided" | "reference";
 export type CaseProofModuleRouteView = "home" | "internal-test" | "trial" | "reference";
@@ -93,4 +94,5 @@ export interface CaseProofModulePageProps extends CaseProofPageProps {
   browserDemoEnabled?: boolean;
   syntheticVisionDemoEnabled?: boolean;
   syntheticVisionClient?: CaseProofSyntheticVisionDemoClient;
+  onImprovementEvent?: (event: ImprovementEventDraft) => void;
 }

@@ -114,6 +114,27 @@ final class CDLCaseWorkflowServiceTests: XCTestCase {
         XCTAssertFalse(row.isQueuedForWalkover)
     }
 
+    func testPersistedStatusInstrumentationSkipsNoOpAndRecordsReworkWithoutIdentifiers() {
+        let recorder = CapturingImprovementEventRecorder()
+
+        CDLCaseWorkflowService.recordPersistedStatusChange(
+            from: "at-CDL",
+            to: " AT-CDL ",
+            recorder: recorder
+        )
+        XCTAssertTrue(recorder.events.isEmpty)
+
+        CDLCaseWorkflowService.recordPersistedStatusChange(
+            from: "at-CDL",
+            to: "rework",
+            recorder: recorder
+        )
+
+        XCTAssertEqual(recorder.events.map(\.eventType), [.caseStatusChanged, .caseReworkRecorded])
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)).count, 1)
+        XCTAssertTrue(recorder.events.allSatisfy { $0.fieldKey == nil && $0.count == nil })
+    }
+
     private func makeCase(
         status: String,
         receivedFromCdlAt: Date?,

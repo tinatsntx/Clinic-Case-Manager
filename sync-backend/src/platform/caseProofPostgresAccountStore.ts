@@ -86,13 +86,24 @@ export class PostgresCaseProofAccountStore implements CaseProofAccountStore {
       [userId]
     );
 
-    return Array.from(groupRowsByMembershipAccount(result.rows).values())
-      .filter((rows) => rows.length === 1)
-      .flatMap(([row]) => {
-        const entry = mapJoinedMembershipRow(row);
-        return entry === null ? [] : [cloneRecord(entry.record)];
-      })
-      .sort((left, right) => left.accountId.localeCompare(right.accountId));
+    const groupedRows = Array.from(groupRowsByMembershipAccount(result.rows).values());
+    if (
+      groupedRows.reduce((count, rows) => count + rows.length, 0) !== result.rows.length ||
+      groupedRows.some((rows) => rows.length !== 1)
+    ) {
+      return [];
+    }
+
+    const memberships: CaseProofAccountMembershipRecord[] = [];
+    for (const [row] of groupedRows) {
+      const entry = mapJoinedMembershipRow(row);
+      if (entry === null) {
+        return [];
+      }
+      memberships.push(cloneRecord(entry.record));
+    }
+
+    return memberships.sort((left, right) => left.accountId.localeCompare(right.accountId));
   }
 
   async getMembership(

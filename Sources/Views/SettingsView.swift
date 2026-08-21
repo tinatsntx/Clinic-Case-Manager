@@ -23,6 +23,7 @@ private enum SettingsRoute: String, CaseIterable, Hashable {
     case doctors
     case equipment
     case storageBackup
+    case improvement
     case about
 
     var title: String {
@@ -39,6 +40,8 @@ private enum SettingsRoute: String, CaseIterable, Hashable {
             return "Equipment"
         case .storageBackup:
             return "Storage & Backup"
+        case .improvement:
+            return "Improvement"
         case .about:
             return "About"
         }
@@ -58,6 +61,8 @@ private enum SettingsRoute: String, CaseIterable, Hashable {
             return "Equipment register and reminders"
         case .storageBackup:
             return "Case photos, exports, and restore"
+        case .improvement:
+            return "Local workflow learning controls"
         case .about:
             return "Version and data notes"
         }
@@ -77,6 +82,8 @@ private enum SettingsRoute: String, CaseIterable, Hashable {
             return "wrench.and.screwdriver"
         case .storageBackup:
             return "externaldrive"
+        case .improvement:
+            return "chart.bar.xaxis"
         case .about:
             return "info.circle"
         }
@@ -354,6 +361,9 @@ struct SettingsView: View {
             NavigationLink(value: SettingsRoute.storageBackup) {
                 SettingsDirectoryRow(route: .storageBackup, detail: casePhotoStorageLocation.title)
             }
+            NavigationLink(value: SettingsRoute.improvement) {
+                SettingsDirectoryRow(route: .improvement, detail: ImprovementEventOutbox.shared.status().collectionEnabled ? "Local collection on" : "Collection off")
+            }
             NavigationLink(value: SettingsRoute.about) {
                 SettingsDirectoryRow(route: .about, detail: appVersionLine)
             }
@@ -362,12 +372,17 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func settingsDestination(for route: SettingsRoute) -> some View {
-        Form {
-            settingsSections(for: route)
+        if route == .improvement {
+            ImprovementSettingsView()
+                .clinicScreenSurface()
+        } else {
+            Form {
+                settingsSections(for: route)
+            }
+            .clinicScreenSurface()
+            .navigationTitle(route.title)
+            .navigationBarTitleDisplayMode(.inline)
         }
-        .clinicScreenSurface()
-        .navigationTitle(route.title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
@@ -394,6 +409,8 @@ struct SettingsView: View {
         case .storageBackup:
             casePhotoStorageSection
             dataBackupSection
+        case .improvement:
+            EmptyView()
         case .about:
             aboutSection
         }

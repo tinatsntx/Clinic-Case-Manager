@@ -411,6 +411,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );
+  validateFalseFlag(
+    env,
+    failures,
+    "IMPROVEMENT_SYSTEM_ENABLED",
+    "Set IMPROVEMENT_SYSTEM_ENABLED=false; the bounded improvement runtime is not approved for PHI production."
+  );
   if (!boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
     env,
     failures,

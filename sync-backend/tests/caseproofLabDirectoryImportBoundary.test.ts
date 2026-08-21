@@ -50,6 +50,14 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/app.ts"
   },
   {
+    modulePath: "./platform/improvementStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
+    modulePath: "./platform/postgresImprovementStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
     modulePath: "../platform/accountIsolation",
     relativePath: "sync-backend/src/routes/caseProofAccountScopes.ts"
   },
@@ -160,6 +168,22 @@ const approvedRuntimePlatformImports = [
   {
     modulePath: "../platform/caseRequirementTemplates",
     relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
+  },
+  {
+    modulePath: "../platform/accountIsolation",
+    relativePath: "sync-backend/src/routes/improvement.ts"
+  },
+  {
+    modulePath: "../platform/caseProofAccountStoreContract",
+    relativePath: "sync-backend/src/routes/improvement.ts"
+  },
+  {
+    modulePath: "../platform/improvementContracts",
+    relativePath: "sync-backend/src/routes/improvement.ts"
+  },
+  {
+    modulePath: "../platform/improvementStore",
+    relativePath: "sync-backend/src/routes/improvement.ts"
   }
 ];
 

@@ -33,13 +33,13 @@ const review: SyntheticVisionReview = {
   ],
   status: "needs_human_review",
   providerLabel: "OpenAI",
-  modelLabel: "vision-model",
+  modelLabel: "vision-model.v1",
   durationMs: 245,
   evaluationBaseline: {
     schemaVersion: "caseproof.syntheticVisionReview.v1",
     fixtureVersion: "synthetic-crown-packet.v1",
     promptVersion: "caseproof.syntheticVisionPrompt.v1",
-    modelLabel: "vision-model",
+    modelLabel: "vision-model.v1",
     modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v1",
     evaluatorVersion: "caseproof.packetCompletenessEvaluator.v1",
     configurationVersion: "caseproof.syntheticVisionDemo.v1"
@@ -215,5 +215,31 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await screen.findByRole("button", { name: "Start synthetic packet review" });
     expect(container.querySelectorAll('input[type="file"], input[type="text"], textarea, video, [capture]')).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /upload|camera/i })).not.toBeInTheDocument();
+  });
+
+  it("emits only controlled versioned telemetry and keeps readiness human-derived", async () => {
+    const onImprovementEvent = vi.fn();
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={makeClient()} onImprovementEvent={onImprovementEvent} />);
+    await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
+    await finishSourceLoading();
+    await user.click(screen.getByRole("button", { name: "Run AI review" }));
+    await screen.findByRole("heading", { name: "Suggestions linked to packet evidence" });
+    await user.click(screen.getByRole("button", { name: "Continue to human check" }));
+    await user.click(within(screen.getByRole("article", { name: "Tooth field suggestion" })).getByRole("button", { name: "Confirm value" }));
+    await user.click(within(screen.getByRole("article", { name: "Restoration field suggestion" })).getByRole("button", { name: "Confirm value" }));
+    await user.click(within(screen.getByRole("article", { name: /Prescription/i })).getByRole("button", { name: "Present" }));
+    await user.click(within(screen.getByRole("article", { name: /Requested return date/i })).getByRole("button", { name: "Missing" }));
+    await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
+    await user.click(screen.getByRole("button", { name: "View readout" }));
+
+    const events = onImprovementEvent.mock.calls.map(([event]) => event);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ eventType: "workflow_started", stage: "capture", appSurface: "caseproof" }),
+      expect.objectContaining({ eventType: "ai_requested", promptVersion: "caseproof.syntheticVisionPrompt.v1" }),
+      expect.objectContaining({ eventType: "ai_succeeded", modelLabel: "vision-model.v1", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v1" }),
+      expect.objectContaining({ eventType: "workflow_completed", stage: "readout", outcomeCode: "partial" })
+    ]));
+    expect(JSON.stringify(events)).not.toMatch(/fixtureId|evidenceId|image|#30|single crown/i);
   });
 });

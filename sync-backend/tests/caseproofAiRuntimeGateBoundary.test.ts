@@ -50,7 +50,7 @@ function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
 }
 
 describe("CaseProof AI runtime gate boundary", () => {
-  it("keeps the AI runtime gate pure and runtime-unwired", () => {
+  it("keeps the legacy AI runtime gate unwired outside the approved fixture-only vision path", () => {
     const rootRuntimeAndDeployFiles = [
       "render.yaml",
       "docker-compose.web-sync.yml",
@@ -91,7 +91,12 @@ describe("CaseProof AI runtime gate boundary", () => {
       runtimeFiles,
       /caseProofAiRuntime|CaseProofAiRuntimeGate|AI_RUNTIME_GATE|CASEPROOF_AI_RUNTIME|caseproof_ai_runtime|caseproof_ai_results|CASEPROOF_.*(?:OPENAI|AI_PROXY|MODEL|PROMPT|RESPONSE|RESULT|ROUTE)|caseproof_ai_(?:runtime|results?|prompts?|responses?|jobs?|retention)|CaseProof.*(?:OpenAI|AIProxy|AIExtractionService|extractFieldsViaOpenAI)/u
     ).filter((relativePath) => relativePath !== "sync-backend/src/config.ts");
-    expect(legacyGateRuntimeMatches).toEqual([]);
+    expect(legacyGateRuntimeMatches).toEqual([
+      "ai-proxy/src/caseproof-synthetic-vision.js",
+      "ai-proxy/src/server.js",
+      "ai-proxy/test/caseproof-synthetic-vision.test.js",
+      "sync-backend/src/routes/caseProofSyntheticVision.ts"
+    ]);
     expect(readRepoFile("sync-backend/src/config.ts")).not.toMatch(/CASEPROOF_AI_RUNTIME_ENABLED/u);
   });
 

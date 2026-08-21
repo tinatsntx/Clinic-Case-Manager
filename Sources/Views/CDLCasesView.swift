@@ -774,6 +774,7 @@ struct CDLCasesView: View {
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         do {
             try modelContext.save()
+            CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
             WebCDLSyncChangeTracker.recordUpsert(row: row)
             let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
             CDLCaseAuditService.log(
@@ -1350,6 +1351,7 @@ struct ImportPaperworkSheet: View {
     @State private var aiEnhancementMessage: String?
     @State private var aiFailureMessage: String?
     @State private var aiFieldMetadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
+    @State private var aiSuggestedFieldValues: [AIExtractionField: String] = [:]
     @State private var duplicateCaseNumberForReceive: String?
     @State private var keepImporterOpenAfterSave: Bool = false
     @State private var importedIncomingDisposition: CDLReceiveDisposition = .completed
@@ -1839,6 +1841,8 @@ struct ImportPaperworkSheet: View {
                     }
                     return
                 }
+                CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: existing.status)
+                recordPersistedAIHumanReview()
                 WebCDLSyncChangeTracker.recordUpsert(row: existing)
                 if let savedCasePhoto {
                     CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(savedCasePhoto)")
@@ -1932,6 +1936,7 @@ struct ImportPaperworkSheet: View {
             }
             return
         }
+        recordPersistedAIHumanReview()
         WebCDLSyncChangeTracker.recordUpsert(row: row)
         if let savedCasePhoto {
             let attachmentLabel = isOutgoing ? "Added send photo \(savedCasePhoto)" : "Added receive photo \(savedCasePhoto)"
@@ -2147,6 +2152,8 @@ struct ImportPaperworkSheet: View {
     }
 
     private func applyDraft(from result: CDLParseResult) {
+        aiFieldMetadata = [:]
+        aiSuggestedFieldValues = [:]
         let patientEvidenceText = currentPatientEvidenceText(for: result)
         let patientHint =
             PatientIdentityFormatter.hint(fromPatientID: result.patientId, patientFirstName: result.patientFirstName)
@@ -2306,6 +2313,7 @@ struct ImportPaperworkSheet: View {
                   !value.isEmpty else { return }
             guard assign(value) else { return }
             aiFieldMetadata[field] = result.metadata[field] ?? AIExtractionFieldMetadata(source: .ai, confidence: nil)
+            aiSuggestedFieldValues[field] = currentAIReviewValue(for: field) ?? value
             applied += 1
         }
 
@@ -2340,6 +2348,7 @@ struct ImportPaperworkSheet: View {
                 draftPatientId = draftValue
                 draftPatientIdentityHint = mergedHint
                 aiFieldMetadata[.patientID] = result.patientIdentityMetadata ?? AIExtractionFieldMetadata(source: .ai, confidence: nil)
+                aiSuggestedFieldValues[.patientID] = draftPatientId
                 applied += 1
             }
         }
@@ -2354,6 +2363,33 @@ struct ImportPaperworkSheet: View {
         apply(.shade) { draftShade = normalizedImportedShade($0); return true }
 
         return applied
+    }
+
+    private func currentAIReviewValue(for field: AIExtractionField) -> String? {
+        switch field {
+        case .patientID: return draftPatientId
+        case .doctor: return draftDoctor
+        case .product: return draftProduct
+        case .caseType: return draftCaseType
+        case .tooth: return draftTooth
+        case .shade: return draftShade
+        }
+    }
+
+    private func recordPersistedAIHumanReview() {
+        guard !aiSuggestedFieldValues.isEmpty else { return }
+        var currentValues: [AIExtractionField: String] = [:]
+        for field in AIExtractionField.allCases {
+            currentValues[field] = currentAIReviewValue(for: field) ?? ""
+        }
+        let decisions = AIImportHumanDecisionClassifier.classify(
+            suggestedValues: aiSuggestedFieldValues,
+            currentValues: currentValues,
+            metadata: aiFieldMetadata
+        )
+        aiSuggestedFieldValues = [:]
+        aiFieldMetadata = [:]
+        ImprovementInstrumentationService.recordAIHumanDecisions(decisions)
     }
 
     private func currentPatientEvidenceText(for result: CDLParseResult? = nil) -> String {
@@ -2379,7 +2415,8 @@ struct ImportPaperworkSheet: View {
     private func enhanceWithAIIfNeeded(ocrText: String, image: UIImage) async {
         let requiredFields = fieldsNeedingAIFallback()
         guard !requiredFields.isEmpty else { return }
-        ImportTelemetryService.increment(ImportTelemetryService.parserMissingFields, by: requiredFields.count)
+        let workflowRunId = UUID()
+        ImportTelemetryService.increment(ImportTelemetryService.parserMissingFields, by: requiredFields.count, workflowRunId: workflowRunId)
 
         guard aiProxy.fallbackEnabled else { return }
         guard aiProxy.endpointValidationMessage() == nil else { return }
@@ -2388,7 +2425,7 @@ struct ImportPaperworkSheet: View {
         aiEnhancing = true
         aiEnhancementMessage = nil
         aiFailureMessage = nil
-        ImportTelemetryService.increment(ImportTelemetryService.aiFallbackInvoked)
+        ImportTelemetryService.increment(ImportTelemetryService.aiFallbackInvoked, workflowRunId: workflowRunId)
         defer { aiEnhancing = false }
 
         let startedAt = Date()
@@ -2409,14 +2446,14 @@ struct ImportPaperworkSheet: View {
 
             let appliedCount = applyAIResult(result)
             if appliedCount > 0 {
-                ImportTelemetryService.increment(ImportTelemetryService.aiFieldsApplied, by: appliedCount)
+                ImportTelemetryService.increment(ImportTelemetryService.aiFieldsApplied, by: appliedCount, workflowRunId: workflowRunId)
                 aiEnhancementMessage = "AI enhanced \(appliedCount) field\(appliedCount == 1 ? "" : "s") in \(elapsed)."
             } else {
                 aiEnhancementMessage = "AI responded in \(elapsed), but no usable values were returned."
             }
         } catch {
             guard !Task.isCancelled else { return }
-            ImportTelemetryService.increment(ImportTelemetryService.aiFailed)
+            ImportTelemetryService.increment(ImportTelemetryService.aiFailed, workflowRunId: workflowRunId)
             aiFailureMessage = "\(aiFailureText(for: error)) (after \(aiElapsedLabel(since: startedAt)))"
         }
     }
@@ -2512,6 +2549,7 @@ struct ImportPaperworkSheet: View {
         aiEnhancementMessage = nil
         aiFailureMessage = nil
         aiFieldMetadata = [:]
+        aiSuggestedFieldValues = [:]
         do {
             var ocrPages: [String] = []
             for image in images {
@@ -2648,6 +2686,7 @@ struct ImportPaperworkSheet: View {
         aiEnhancementMessage = nil
         aiFailureMessage = nil
         aiFieldMetadata = [:]
+        aiSuggestedFieldValues = [:]
     }
 }
 
@@ -3266,6 +3305,7 @@ struct ReceiveCDLCaseSheet: View {
             restoreScannerFocus()
             return
         }
+        CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
         WebCDLSyncChangeTracker.recordUpsert(row: row)
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
         CDLCaseAuditService.log(

@@ -304,6 +304,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED),
+    "IMPROVEMENT_SYSTEM_ENABLED",
+    "Set IMPROVEMENT_SYSTEM_ENABLED=false; the bounded improvement runtime is not approved for production."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.AI_EXTRACT_ENABLED) && !boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false),
     "AI_EXTRACT_ENABLED",
     "Set AI_EXTRACT_ENABLED=false until the AI case extraction relay is owner-approved for production."

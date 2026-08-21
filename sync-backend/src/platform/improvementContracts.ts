@@ -1,0 +1,324 @@
+import { z } from "zod";
+import type { AccountScope } from "./accountIsolation";
+
+export const improvementSchemaVersion = "1.0.0" as const;
+export const improvementEventSchemaVersion = "ccm.improvementEvent.v1" as const;
+export const improvementEventBatchSchemaVersion = "ccm.improvementEventBatch.v1" as const;
+
+const versionTokenSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9.:-]*$/u, "Expected a bounded version token.")
+  .refine((value) => /\d/u.test(value) || value === "web.local", "Expected a versioned token.");
+
+const isoTimestampSchema = z.string().datetime({ offset: true });
+
+export const improvementAppSurfaceSchema = z.enum(["iphone", "web", "caseproof", "ai_proxy"]);
+export const improvementWorkflowSchema = z.enum([
+  "case_import",
+  "case_management",
+  "lab_work",
+  "sync",
+  "synthetic_vision",
+  "synthetic_trial"
+]);
+export const improvementStageSchema = z.enum([
+  "capture",
+  "parse",
+  "ai_review",
+  "human_check",
+  "packet_status",
+  "readout",
+  "persistence",
+  "transport"
+]);
+export const improvementEventTypeSchema = z.enum([
+  "workflow_started",
+  "workflow_completed",
+  "workflow_abandoned",
+  "parser_completed",
+  "parser_missed_field",
+  "ai_requested",
+  "ai_succeeded",
+  "ai_failed",
+  "ai_suggestion_accepted",
+  "ai_suggestion_rejected",
+  "field_corrected",
+  "identity_match_confirmed",
+  "identity_match_rejected",
+  "case_status_changed",
+  "case_rework_recorded",
+  "lab_task_started",
+  "lab_task_completed",
+  "sync_succeeded",
+  "sync_failed",
+  "sync_conflict",
+  "configuration_applied",
+  "configuration_rolled_back"
+]);
+export const improvementSafetySignalTypeSchema = z.enum([
+  "configuration_safety_failed",
+  "data_ambiguity_detected",
+  "correction_regression_detected",
+  "rework_regression_detected",
+  "error_regression_detected",
+  "abandonment_regression_detected"
+]);
+export const improvementFieldKeySchema = z.enum([
+  "patient_identifier",
+  "provider",
+  "case_type",
+  "tooth",
+  "shade",
+  "requested_return_date",
+  "upper_arch",
+  "lower_arch",
+  "bite_registration",
+  "prescription"
+]);
+export const improvementDispositionSchema = z.enum([
+  "confirmed",
+  "corrected",
+  "missing",
+  "unclear",
+  "not_applicable",
+  "rejected"
+]);
+export const improvementConfidenceBandSchema = z.enum(["low", "medium", "high", "not_provided"]);
+export const improvementOutcomeCodeSchema = z.enum([
+  "success",
+  "partial",
+  "retryable_failure",
+  "terminal_failure",
+  "human_override",
+  "rework",
+  "not_measured"
+]);
+export const improvementErrorCodeSchema = z.enum([
+  "none",
+  "timeout",
+  "network",
+  "authentication",
+  "authorization",
+  "validation",
+  "provider_unavailable",
+  "malformed_response",
+  "conflict",
+  "storage",
+  "unknown"
+]);
+export const improvementDurationBucketSchema = z.enum([
+  "under_1s",
+  "1s_to_5s",
+  "5s_to_15s",
+  "15s_to_30s",
+  "30s_to_60s",
+  "over_60s",
+  "not_measured"
+]);
+
+export const improvementEventInputSchema = z
+  .object({
+    schemaVersion: z.literal(improvementEventSchemaVersion),
+    eventId: z.string().uuid(),
+    workflowRunId: z.string().uuid(),
+    occurredAt: isoTimestampSchema,
+    appSurface: improvementAppSurfaceSchema,
+    workflow: improvementWorkflowSchema,
+    stage: improvementStageSchema,
+    eventType: improvementEventTypeSchema,
+    appVersion: versionTokenSchema,
+    buildVersion: versionTokenSchema,
+    configurationVersion: versionTokenSchema,
+    fieldKey: improvementFieldKeySchema.optional(),
+    disposition: improvementDispositionSchema.optional(),
+    confidenceBand: improvementConfidenceBandSchema.optional(),
+    outcomeCode: improvementOutcomeCodeSchema.optional(),
+    errorCode: improvementErrorCodeSchema.optional(),
+    count: z.number().int().min(1).max(1_000).optional(),
+    durationBucket: improvementDurationBucketSchema.optional(),
+    promptVersion: versionTokenSchema.optional(),
+    parserVersion: versionTokenSchema.optional(),
+    modelLabel: versionTokenSchema.optional(),
+    evaluatorVersion: versionTokenSchema.optional()
+  })
+  .strict();
+
+export const improvementEventBatchSchema = z
+  .object({
+    schemaVersion: z.literal(improvementEventBatchSchemaVersion),
+    events: z.array(improvementEventInputSchema).min(1).max(100)
+  })
+  .strict();
+
+export const improvementConfigValuesSchema = z
+  .object({
+    layoutDensity: z.enum(["compact", "comfortable"]),
+    defaultTab: z.enum(["overview", "cases", "tasks", "caseproof"]),
+    defaultSort: z.enum(["updated_desc", "due_date_asc", "priority_desc"]),
+    optionalShortcuts: z
+      .array(z.enum(["new_case", "scan_packet", "review_queue", "sync_status"]))
+      .max(4)
+      .refine((values) => new Set(values).size === values.length, "Shortcut values must be unique."),
+    workflowPresentation: z.enum(["guided", "standard"])
+  })
+  .strict();
+
+export const improvementCandidateInputSchema = z
+  .object({
+    schemaVersion: z.literal(improvementSchemaVersion),
+    candidateId: z.string().uuid(),
+    evaluationReceiptId: z.string().uuid(),
+    observedProblemCode: z.enum([
+      "low_completion",
+      "high_correction",
+      "high_rework",
+      "high_abandonment",
+      "high_latency",
+      "reliability_failure",
+      "excessive_cost"
+    ]),
+    hypothesisCode: z.enum([
+      "simplify_layout",
+      "change_default_tab",
+      "change_sort",
+      "add_shortcut",
+      "guided_presentation",
+      "prompt_revision",
+      "model_selection_revision",
+      "code_fix"
+    ]),
+    changeKind: z.enum(["runtime_configuration", "prompt", "model_selection", "code"]),
+    targetMetric: z.enum([
+      "completion_rate",
+      "correction_rate",
+      "rework_rate",
+      "abandonment_rate",
+      "latency",
+      "reliability",
+      "cost"
+    ]),
+    riskClass: z.enum(["nonclinical_runtime", "human_promotion_required"]),
+    baselineConfigVersion: versionTokenSchema,
+    candidateConfigVersion: versionTokenSchema,
+    rollbackConfigVersion: versionTokenSchema,
+    proposedConfig: improvementConfigValuesSchema,
+    baselineMetricBasisPoints: z.number().int().min(0).max(1_000_000),
+    candidateMetricBasisPoints: z.number().int().min(0).max(1_000_000),
+    sampleCount: z.number().int().min(0).max(100_000_000),
+    hardGateStatus: z.enum(["passed", "failed", "not_evaluated"]),
+    dataQualityStatus: z.enum(["clear", "ambiguous", "not_evaluated"]),
+    correctionRegressionStatus: z.enum(["clear", "regression", "not_evaluated"]),
+    reworkRegressionStatus: z.enum(["clear", "regression", "not_evaluated"]),
+    errorRegressionStatus: z.enum(["clear", "regression", "not_evaluated"]),
+    abandonmentRegressionStatus: z.enum(["clear", "regression", "not_evaluated"]),
+    expiresAt: isoTimestampSchema
+  })
+  .strict()
+  .superRefine((candidate, context) => {
+    const runtimeCandidate = candidate.changeKind === "runtime_configuration";
+    if (runtimeCandidate && candidate.riskClass !== "nonclinical_runtime") {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["riskClass"], message: "Runtime configuration must be nonclinical." });
+    }
+    if (!runtimeCandidate && candidate.riskClass !== "human_promotion_required") {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["riskClass"], message: "Prompt, model, and code candidates require human promotion." });
+    }
+    const allowedHypotheses: Record<typeof candidate.changeKind, readonly typeof candidate.hypothesisCode[]> = {
+      runtime_configuration: ["simplify_layout", "change_default_tab", "change_sort", "add_shortcut", "guided_presentation"],
+      prompt: ["prompt_revision"],
+      model_selection: ["model_selection_revision"],
+      code: ["code_fix"]
+    };
+    if (!allowedHypotheses[candidate.changeKind].includes(candidate.hypothesisCode)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["hypothesisCode"], message: "Hypothesis code must match the candidate change kind." });
+    }
+  });
+
+export const improvementReleaseInputSchema = z
+  .object({
+    schemaVersion: z.literal(improvementSchemaVersion),
+    releaseId: z.string().uuid(),
+    candidateId: z.string().uuid(),
+    stage: z.enum(["synthetic", "percent_10", "percent_25", "percent_100"]),
+    expectedCandidateRevision: z.number().int().min(1),
+    expiresAt: isoTimestampSchema
+  })
+  .strict();
+
+export const improvementRollbackInputSchema = z
+  .object({
+    schemaVersion: z.literal(improvementSchemaVersion),
+    rollbackId: z.string().uuid(),
+    releaseId: z.string().uuid(),
+    expectedReleaseRevision: z.number().int().min(1),
+    targetConfigVersion: versionTokenSchema,
+    reasonCode: z.enum([
+      "safety_gate_failed",
+      "data_ambiguity",
+      "correction_regression",
+      "rework_regression",
+      "error_regression",
+      "abandonment_regression",
+      "owner_stop"
+    ])
+  })
+  .strict();
+
+export const improvementSafetySignalSchema = z
+  .object({
+    schemaVersion: z.literal("ccm.improvementSafetySignal.v1"),
+    signalId: z.string().uuid(),
+    occurredAt: isoTimestampSchema,
+    configurationVersion: versionTokenSchema,
+    signalType: improvementSafetySignalTypeSchema,
+    evaluatorVersion: versionTokenSchema
+  })
+  .strict();
+
+export type ImprovementEventInput = z.infer<typeof improvementEventInputSchema>;
+export type ImprovementEventBatch = z.infer<typeof improvementEventBatchSchema>;
+export type ImprovementConfigValues = z.infer<typeof improvementConfigValuesSchema>;
+export type ImprovementCandidateInput = z.infer<typeof improvementCandidateInputSchema>;
+export type ImprovementReleaseInput = z.infer<typeof improvementReleaseInputSchema>;
+export type ImprovementRollbackInput = z.infer<typeof improvementRollbackInputSchema>;
+export type ImprovementSafetySignal = z.infer<typeof improvementSafetySignalSchema>;
+
+export interface ImprovementStoredEvent extends ImprovementEventInput {
+  accountId: string;
+  accountKind: AccountScope["accountKind"];
+  roleClass: AccountScope["membershipRole"];
+  contributorHash: string;
+}
+
+export interface ImprovementSummary {
+  schemaVersion: typeof improvementSchemaVersion;
+  windowDays: 90;
+  totalEventCount: number;
+  lastEventAt: string | null;
+  eventsByType: ReadonlyArray<{ eventType: ImprovementEventInput["eventType"]; count: number }>;
+  contributorCount: number;
+  roleBreakdownSuppressed: boolean;
+  eventsByRole: ReadonlyArray<{ role: AccountScope["membershipRole"]; count: number }> | null;
+}
+
+export interface ImprovementConfigResponse extends ImprovementConfigValues {
+  schemaVersion: typeof improvementSchemaVersion;
+  configVersion: string;
+  source: "builtin" | "release";
+  activeReleaseId: string | null;
+  rollbackAvailable: boolean;
+}
+
+export const builtinImprovementConfig: ImprovementConfigResponse = Object.freeze({
+  schemaVersion: improvementSchemaVersion,
+  configVersion: "builtin.v1",
+  source: "builtin",
+  activeReleaseId: null,
+  rollbackAvailable: false,
+  layoutDensity: "comfortable",
+  defaultTab: "overview",
+  defaultSort: "updated_desc",
+  optionalShortcuts: [],
+  workflowPresentation: "standard"
+});

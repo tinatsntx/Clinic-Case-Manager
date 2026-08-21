@@ -72,6 +72,8 @@ services:
         value: "true"
       - key: SEED_SYNTHETIC_DATA
         value: "true"
+      - key: IMPROVEMENT_SYSTEM_ENABLED
+        value: "false"
       - key: CASEPROOF_ACCOUNTS_ENABLED
         value: "true"
       - key: CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED

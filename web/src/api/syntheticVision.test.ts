@@ -67,6 +67,15 @@ function reviewResponse() {
     },
     review: { status: "insufficient_evidence", observations, issues: [] },
     telemetry: { providerLabel: "openai", modelLabel: "gpt-5.6-sol", durationMs: 1250 },
+    evaluationBaseline: {
+      schemaVersion,
+      fixtureVersion: fixtureId,
+      promptVersion: "caseproof.syntheticVisionPrompt.v1",
+      modelLabel: "gpt-5.6-sol",
+      modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v1",
+      evaluatorVersion: "caseproof.packetCompletenessEvaluator.v1",
+      configurationVersion: "caseproof.syntheticVisionDemo.v1"
+    },
     humanReviewRequired: true,
     autonomousApprovalAllowed: false
   };
@@ -121,6 +130,7 @@ describe("ApiClient CaseProof synthetic vision", () => {
       evidenceIds: ["evidence:image-04"],
       confidenceBand: "medium"
     });
+    expect(review?.evaluationBaseline.configurationVersion).toBe("caseproof.syntheticVisionDemo.v1");
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(String(request.body))).toEqual({ schemaVersion, fixtureId });
     expect((request.headers as Headers).get("X-Dev-Role")).toBe("admin");

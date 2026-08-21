@@ -49,6 +49,15 @@ export interface SyntheticVisionReview {
   providerLabel: string;
   modelLabel: string;
   durationMs: number;
+  evaluationBaseline: {
+    schemaVersion: string;
+    fixtureVersion: string;
+    promptVersion: string;
+    modelLabel: string;
+    modelPolicyVersion: string;
+    evaluatorVersion: string;
+    configurationVersion: string;
+  };
   humanReviewRequired: true;
   autonomousApprovalAllowed: false;
 }

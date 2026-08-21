@@ -2,6 +2,8 @@ import { HttpError } from "./validate.js";
 
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION = "caseproof.syntheticVisionReview.v1";
 export const CASEPROOF_SYNTHETIC_VISION_REVIEW_SET_ID = "synthetic-vision-set-01";
+export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticVisionPrompt.v1";
+export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.syntheticVisionModelPolicy.v1";
 
 const NEUTRAL_EVIDENCE_IDS = Object.freeze([
   "evidence:image-01",

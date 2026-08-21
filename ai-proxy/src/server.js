@@ -6,7 +6,11 @@ import { getConfig } from "./config.js";
 import { createLogger } from "./logging.js";
 import { normalizeExtractionOutput } from "./normalize.js";
 import { extractFieldsViaOpenAI, reviewSyntheticVisionViaOpenAI } from "./openai-client.js";
-import { validateSyntheticVisionReviewRequest } from "./caseproof-synthetic-vision.js";
+import {
+  CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+  CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
+  validateSyntheticVisionReviewRequest
+} from "./caseproof-synthetic-vision.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
 
 function writeJson(res, statusCode, payload) {
@@ -166,6 +170,8 @@ async function handleSyntheticVisionReview(req, res, requestId, config, logger) 
       schemaVersion: reviewed.result.schemaVersion,
       providerLabel: "openai",
       modelLabel: reviewed.model,
+      modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+      promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
       fieldSuggestions: reviewed.result.fieldSuggestions,
       observations: reviewed.result.observations
     });

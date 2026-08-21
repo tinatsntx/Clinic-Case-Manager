@@ -35,6 +35,15 @@ const review: SyntheticVisionReview = {
   providerLabel: "OpenAI",
   modelLabel: "vision-model",
   durationMs: 245,
+  evaluationBaseline: {
+    schemaVersion: "caseproof.syntheticVisionReview.v1",
+    fixtureVersion: "synthetic-crown-packet.v1",
+    promptVersion: "caseproof.syntheticVisionPrompt.v1",
+    modelLabel: "vision-model",
+    modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v1",
+    evaluatorVersion: "caseproof.packetCompletenessEvaluator.v1",
+    configurationVersion: "caseproof.syntheticVisionDemo.v1"
+  },
   humanReviewRequired: true,
   autonomousApprovalAllowed: false
 };

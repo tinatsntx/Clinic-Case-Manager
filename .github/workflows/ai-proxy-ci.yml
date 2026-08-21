@@ -37,6 +37,10 @@ jobs:
         run: npm install
         working-directory: ai-proxy
 
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: ai-proxy
+
       - name: Run tests
         run: npm test
         working-directory: ai-proxy

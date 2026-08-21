@@ -490,6 +490,7 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
             <span><Bot size={15} aria-hidden="true" /> {review.providerLabel}</span>
             <span>{review.modelLabel}</span>
             <span>{review.durationMs} ms</span>
+            <span>{review.evaluationBaseline.configurationVersion}</span>
           </div>
           <FixtureImages fixture={selectedFixture} assetUrls={assetUrls} review={review} />
           <FieldSuggestionList fields={review.fieldSuggestions} />

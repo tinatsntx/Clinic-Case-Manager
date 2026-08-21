@@ -6,7 +6,11 @@ import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import type { FetchFn } from "../src/routes/aiExtract";
 import {
+  CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION,
+  CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION,
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
+  CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+  CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
 } from "../src/routes/caseProofSyntheticVision";
 
@@ -45,6 +49,8 @@ function upstreamResult(overrides: Record<string, unknown> = {}) {
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     providerLabel: "openai",
     modelLabel: "gpt-5.6-sol",
+    modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+    promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
     fieldSuggestions: {
       tooth: { value: "30", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" },
       product: { value: "single_crown", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" },
@@ -278,6 +284,15 @@ describe("CaseProof synthetic vision routes", () => {
     });
     const body = response.json();
     expect(body.review.status).toBe("insufficient_evidence");
+    expect(body.evaluationBaseline).toEqual({
+      schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+      fixtureVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
+      promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
+      modelLabel: "gpt-5.6-sol",
+      modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+      evaluatorVersion: CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION,
+      configurationVersion: CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION
+    });
     expect(body.review.observations.find((item: { requirementKey: string }) => item.requirementKey === "requested_return_date").evidenceIds).toEqual(["evidence:image-01"]);
     expect(body.review.observations.find((item: { requirementKey: string }) => item.requirementKey === "requested_return_date").presence).toBe("appears_missing");
   });

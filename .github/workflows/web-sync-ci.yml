@@ -23,6 +23,8 @@ on:
       - "VISION.md"
       - "docs/caseproof-platform-roadmap.md"
       - "docs/vision-goal-loop-status.md"
+      - "docs/bounded-continuous-improvement.md"
+      - "docs/caseproof-synthetic-vision-demo.md"
       - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/caseproof-hosted-acceptance.yml"
@@ -49,6 +51,8 @@ on:
       - "VISION.md"
       - "docs/caseproof-platform-roadmap.md"
       - "docs/vision-goal-loop-status.md"
+      - "docs/bounded-continuous-improvement.md"
+      - "docs/caseproof-synthetic-vision-demo.md"
       - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/caseproof-hosted-acceptance.yml"
@@ -80,8 +84,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
-      - name: Run documentation contract tests (non-blocking)
-        continue-on-error: true
+      - name: Run documentation contract tests
         run: npm run test:docs
 
   web:

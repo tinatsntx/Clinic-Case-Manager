@@ -429,6 +429,7 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
   const fieldSuggestions = objectRecord(source?.fieldSuggestions);
   const review = objectRecord(source?.review);
   const telemetry = objectRecord(source?.telemetry);
+  const evaluationBaseline = objectRecord(source?.evaluationBaseline);
   if (
     source?.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
     source?.fixtureId !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID ||
@@ -439,12 +440,32 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
     !fieldSuggestions ||
     !review ||
     !telemetry ||
+    !evaluationBaseline ||
     !["draft_only", "requires_human_review", "insufficient_evidence", "blocked_by_policy", "not_run"].includes(review.status as string) ||
     telemetry.providerLabel !== "openai" ||
     !safeSyntheticVisionIdentifier(telemetry.modelLabel) ||
     typeof telemetry.durationMs !== "number" ||
     !Number.isFinite(telemetry.durationMs) ||
     telemetry.durationMs < 0
+  ) {
+    throw new Error("Malformed CaseProof synthetic vision review response");
+  }
+
+  const baselineKeys = [
+    "schemaVersion",
+    "fixtureVersion",
+    "promptVersion",
+    "modelLabel",
+    "modelPolicyVersion",
+    "evaluatorVersion",
+    "configurationVersion"
+  ] as const;
+  if (
+    !hasExactKeys(evaluationBaseline, baselineKeys) ||
+    evaluationBaseline.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
+    evaluationBaseline.fixtureVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID ||
+    evaluationBaseline.modelLabel !== telemetry.modelLabel ||
+    baselineKeys.slice(2).some((key) => !safeSyntheticVisionIdentifier(evaluationBaseline[key]))
   ) {
     throw new Error("Malformed CaseProof synthetic vision review response");
   }
@@ -546,6 +567,7 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
     providerLabel: telemetry.providerLabel === "openai" ? "OpenAI" : telemetry.providerLabel,
     modelLabel: telemetry.modelLabel,
     durationMs: telemetry.durationMs,
+    evaluationBaseline: evaluationBaseline as SyntheticVisionReview["evaluationBaseline"],
     humanReviewRequired: true,
     autonomousApprovalAllowed: false
   };

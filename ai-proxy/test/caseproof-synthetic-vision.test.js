@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+  CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
   syntheticVisionResponseSchema,
   validateSyntheticVisionReviewOutput,
@@ -57,6 +59,8 @@ function proxyConfig(overrides = {}) {
 }
 
 test("accepts only neutral fixture evidence identifiers", () => {
+  assert.equal(CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION, "caseproof.syntheticVisionPrompt.v1");
+  assert.equal(CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION, "caseproof.syntheticVisionModelPolicy.v1");
   const parsed = validateSyntheticVisionReviewRequest(input());
   assert.equal(parsed.images.length, 4);
   assert.throws(() => validateSyntheticVisionReviewRequest({ ...input(), manifest: {} }), /unsupported fields/i);

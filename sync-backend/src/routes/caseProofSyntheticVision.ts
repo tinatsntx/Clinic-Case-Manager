@@ -15,6 +15,10 @@ import type { FetchFn } from "./aiExtract";
 
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID = "synthetic-crown-missing-return-date-v1";
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION = "caseproof.syntheticVisionReview.v1";
+export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticVisionPrompt.v1";
+export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.syntheticVisionModelPolicy.v1";
+export const CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION = "caseproof.packetCompletenessEvaluator.v1";
+export const CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION = "caseproof.syntheticVisionDemo.v1";
 export const CASEPROOF_SYNTHETIC_VISION_TIMEOUT_MS = 45_000;
 export const CASEPROOF_SYNTHETIC_VISION_RATE_LIMIT = 3;
 export const CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS = 15 * 60 * 1000;
@@ -114,6 +118,8 @@ const upstreamResponseSchema = z
     schemaVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION),
     providerLabel: z.literal("openai"),
     modelLabel: z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/u),
+    modelPolicyVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION),
+    promptVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION),
     fieldSuggestions: z
       .object({
         tooth: fieldSuggestionSchema(z.union([toothValueSchema, z.null()])),
@@ -428,6 +434,15 @@ export function registerCaseProofSyntheticVisionRoutes(
             providerLabel: upstream.data.providerLabel,
             modelLabel: upstream.data.modelLabel,
             durationMs: Date.now() - startedAt
+          },
+          evaluationBaseline: {
+            schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+            fixtureVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
+            promptVersion: upstream.data.promptVersion,
+            modelLabel: upstream.data.modelLabel,
+            modelPolicyVersion: upstream.data.modelPolicyVersion,
+            evaluatorVersion: CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION,
+            configurationVersion: CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION
           },
           humanReviewRequired: true,
           autonomousApprovalAllowed: false

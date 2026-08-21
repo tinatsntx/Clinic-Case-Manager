@@ -6,6 +6,7 @@ import type {
   CaseProofSyntheticTrialLabRoute,
   Role
 } from "../../types";
+import type { CaseProofSyntheticVisionDemoClient } from "./CaseProofSyntheticVisionTypes";
 
 export type CaseProofModuleView = "guided" | "reference";
 export type CaseProofModuleRouteView = "home" | "internal-test" | "trial" | "reference";
@@ -90,4 +91,6 @@ export interface CaseProofModulePageProps extends CaseProofPageProps {
   view: CaseProofModuleRouteView;
   onNavigate: CaseProofModuleNavigate;
   browserDemoEnabled?: boolean;
+  syntheticVisionDemoEnabled?: boolean;
+  syntheticVisionClient?: CaseProofSyntheticVisionDemoClient;
 }

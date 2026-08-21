@@ -52,6 +52,7 @@ export function getConfig() {
     port: parseIntSafe(process.env.PORT, 8787, { min: 1, max: 65535 }),
     aiFallbackEnabled: parseBoolean(process.env.AI_IMPORT_FALLBACK_ENABLED, true),
     aiProxyBearerToken: (process.env.AI_PROXY_BEARER_TOKEN ?? "").trim(),
+    caseProofSyntheticVisionProxyBearerToken: (process.env.CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN ?? "").trim(),
     openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
     openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.6-sol").trim(),
     openAIModelFallbacks: parseModelList(process.env.OPENAI_MODEL_FALLBACKS ?? "gpt-5.6-terra,gpt-5.5"),

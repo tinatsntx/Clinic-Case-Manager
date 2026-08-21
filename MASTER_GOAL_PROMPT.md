@@ -1,10 +1,20 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-08-17. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-08-20. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## Current Milestone: Guided Report-Back Inspection
+## Current Milestone: Capture-to-Vision (M1 Reopened)
+
+The previous visible Trial did not demonstrate packet capture or AI analysis and therefore did not satisfy M1. Reopen M1 and replace the live unavailable-workspace/module shell with one causal workflow: `synthetic images -> real vision analysis -> human check -> packet status -> readout`. The source of truth is `docs/caseproof-synthetic-vision-demo.md`.
+
+Use the existing authenticated AI proxy, OpenAI `store:false` transport, CaseProof requirement templates, completeness evaluator, auth, and human-review boundaries. Do not build a parallel AI or readiness system. The first versioned crown fixture contains an Rx, lower preparation impression, upper opposing impression, and bite registration; requested return date is deliberately absent. Impression color is incidental. Proxy-facing source IDs must be neutral so the model must infer arch and evidence type from pixels, then cite the source IDs it used.
+
+The browser may submit only `{schemaVersion, fixtureId}` and may offer only fixed human decisions. AI and human state are session-only. Readiness derives only from human-reviewed evidence. A real provider failure must remain a visible retryable failure; never substitute deterministic fixture answers. This admin-only synthetic live-demo approval permits only the new default-disabled flag and the fixture-only workflow. No uploads, real photos, PHI, persistence, sending, exchange, public links, automatic approval, production case behavior, VA/external sharing, or vendor action.
+
+M1 remains open until Tina and an unfamiliar tester can use the live workflow without narration and explain the image-to-observation provenance, human override, missing requested return date, readiness result, and reset behavior. Hosted admission is deferred until then. Success is a milestone and never master-goal completion.
+
+## Published Prior Milestone: Guided Report-Back Inspection
 
 The current cohesive slice makes Internal Synthetic Test Report-Back an inspect-then-answer exercise. After Review is `15/15` and all three rehearsals are recorded, the accepted tester must open the matching existing surface before each unanswered report-back choice can be saved. Inspection is session-only and category-scoped. The existing report-back GET/PUT and ETag remain the only write. Regular Trial report-back-widget behavior is unchanged. Published Handoff Inspection, Review Inspection, Setup Inspection, resolution, and production-hold remain in force. Use `docs/caseproof-synthetic-report-back-inspection.md` as the source of truth.
 

@@ -22,6 +22,7 @@ import { doctorIdentityKey } from "./domain/doctorIdentity";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import type { CaseProofTrialWorkspaceAccess } from "./pages/caseproof/CaseProofTypes";
+import type { CaseProofSyntheticVisionDemoClient } from "./pages/caseproof/CaseProofSyntheticVisionTypes";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CaseListPage } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
@@ -229,13 +230,15 @@ function AppContent({
   authMode,
   devAuthEnabled,
   oidcHandlers,
-  caseProofBrowserDemoEnabled
+  caseProofBrowserDemoEnabled,
+  caseProofSyntheticVisionDemoEnabled
 }: {
   providedApiClient?: ApiClient;
   authMode: WebAuthMode;
   devAuthEnabled: boolean;
   oidcHandlers: OidcHandlers;
   caseProofBrowserDemoEnabled: boolean;
+  caseProofSyntheticVisionDemoEnabled: boolean;
 }) {
   const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
   const [route, setRouteState] = useState<AppRoute>(() =>
@@ -384,6 +387,20 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+  const caseProofSyntheticVisionClient = useMemo<CaseProofSyntheticVisionDemoClient | undefined>(() => {
+    if (
+      !apiClient.listCaseProofSyntheticVisionFixtures ||
+      !apiClient.reviewCaseProofSyntheticVisionFixture ||
+      !apiClient.loadCaseProofSyntheticVisionAsset
+    ) {
+      return undefined;
+    }
+    return {
+      listFixtures: () => apiClient.listCaseProofSyntheticVisionFixtures!(),
+      reviewFixture: (fixtureId) => apiClient.reviewCaseProofSyntheticVisionFixture!(fixtureId),
+      loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId)
+    };
+  }, [apiClient]);
   const caseProofPacketReadinessEnabled =
     caseProofRuntimePosture?.gates.packetReadinessEnabled === true;
   const loadCaseProofPacketReadiness = useCallback(async (caseId: string) => {
@@ -924,8 +941,9 @@ function AppContent({
         });
     const currentRuntimePosture = caseProofRuntimePostureRef.current;
     const browserDemoOnly =
-      caseProofBrowserDemoEnabled &&
-      (currentRuntimePosture === null || currentRuntimePosture?.environment === "production_closed");
+      (caseProofSyntheticVisionDemoEnabled && session?.role === "admin") ||
+      (caseProofBrowserDemoEnabled &&
+        (currentRuntimePosture === null || currentRuntimePosture?.environment === "production_closed"));
     const trialWorkspaceAccessRequest: Promise<CaseProofTrialWorkspaceAccess> = browserDemoOnly
       ? Promise.resolve({ actorKey, status: "unavailable" })
       : apiClient.getCaseProofSyntheticTrialWorkspace().then(
@@ -957,7 +975,7 @@ function AppContent({
       runtimePostureRequest,
       syntheticTrialLabRouteRequest
     ]);
-  }, [apiClient, caseProofBrowserDemoEnabled, session?.userId]);
+  }, [apiClient, caseProofBrowserDemoEnabled, caseProofSyntheticVisionDemoEnabled, session?.role, session?.userId]);
 
   useEffect(() => {
     if (!session?.backendVerified) {
@@ -1206,6 +1224,7 @@ function AppContent({
   const caseProofEntryEnabled = Boolean(
     caseProofRuntimePosture?.gates.packetReadinessEnabled ||
     caseProofRuntimePosture?.gates.syntheticTrialWorkspaceEnabled ||
+    (caseProofSyntheticVisionDemoEnabled && session?.role === "admin" && caseProofSyntheticVisionClient) ||
     (caseProofBrowserDemoEnabled &&
       (caseProofRuntimePosture === null || caseProofRuntimePosture?.environment === "production_closed") &&
       session?.role === "admin")
@@ -1413,6 +1432,8 @@ function AppContent({
           canManageTrialWorkspace={canEdit}
           onRefreshReadiness={refreshCaseProofReadiness}
           browserDemoEnabled={caseProofBrowserDemoEnabled}
+          syntheticVisionDemoEnabled={caseProofSyntheticVisionDemoEnabled}
+          syntheticVisionClient={caseProofSyntheticVisionClient}
         />
       </Suspense>
     );
@@ -1581,12 +1602,14 @@ export default function App({
   apiClient,
   initialSession,
   authOptions = {},
-  caseProofBrowserDemoEnabled = webConfig.caseProofBrowserDemoEnabled
+  caseProofBrowserDemoEnabled = webConfig.caseProofBrowserDemoEnabled,
+  caseProofSyntheticVisionDemoEnabled = webConfig.caseProofSyntheticVisionDemoEnabled
 }: {
   apiClient?: ApiClient;
   initialSession?: Session | null;
   authOptions?: AppAuthOptions;
   caseProofBrowserDemoEnabled?: boolean;
+  caseProofSyntheticVisionDemoEnabled?: boolean;
 }) {
   const authMode = authOptions.authMode ?? webConfig.authMode;
   const devAuthEnabled = authMode === "oidc" ? false : (authOptions.devAuthEnabled ?? webConfig.devAuthEnabled);
@@ -1600,6 +1623,7 @@ export default function App({
         devAuthEnabled={devAuthEnabled}
         oidcHandlers={oidcHandlers}
         caseProofBrowserDemoEnabled={caseProofBrowserDemoEnabled}
+        caseProofSyntheticVisionDemoEnabled={caseProofSyntheticVisionDemoEnabled}
       />
     </AuthProvider>
   );

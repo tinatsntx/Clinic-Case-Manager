@@ -22,6 +22,8 @@ function readRepoFile(relativePath: string): string {
       "web/src/pages/caseproof/CaseProofModuleNavigation.tsx",
       "web/src/pages/caseproof/CaseProofReferencePage.tsx",
       "web/src/pages/caseproof/CaseProofStateCard.tsx",
+      "web/src/pages/caseproof/CaseProofSyntheticVisionDemo.tsx",
+      "web/src/pages/caseproof/CaseProofSyntheticVisionTypes.ts",
       "web/src/pages/caseproof/CaseProofTrialHome.tsx",
       "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx"
     ]
@@ -142,6 +144,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/pages/caseproof/CaseProofModulePage.tsx",
       "web/src/pages/caseproof/CaseProofReferencePage.tsx",
       "web/src/pages/caseproof/CaseProofStateCard.tsx",
+      "web/src/pages/caseproof/CaseProofSyntheticVisionDemo.tsx",
+      "web/src/pages/caseproof/CaseProofSyntheticVisionTypes.ts",
       "web/src/pages/caseproof/CaseProofTrialHome.tsx",
       "web/src/pages/caseproof/CaseProofTrialWorkbench.tsx",
       "web/src/pages/caseproof/CaseProofTypes.ts",

@@ -52,6 +52,10 @@ import type {
   TaskItemEnvelope,
   WebAuthMode
 } from "../types";
+import type {
+  SyntheticVisionFixture,
+  SyntheticVisionReview
+} from "../pages/caseproof/CaseProofSyntheticVisionTypes";
 
 export interface ApiClient {
   health(): Promise<HealthResponse>;
@@ -213,6 +217,9 @@ export interface ApiClient {
    * This avoids wasting an actual image upload just to probe availability.
    */
   aiExtractAvailable(): Promise<boolean>;
+  listCaseProofSyntheticVisionFixtures?(): Promise<{ fixtures: SyntheticVisionFixture[] }>;
+  reviewCaseProofSyntheticVisionFixture?(fixtureId: string): Promise<SyntheticVisionReview>;
+  loadCaseProofSyntheticVisionAsset?(fixtureId: string, assetId: string): Promise<string>;
 }
 
 export interface BackendExportDocument {
@@ -304,6 +311,244 @@ function hasExactKeys(value: Record<string, unknown>, expectedKeys: readonly str
     Object.keys(value).length === expectedKeys.length &&
     expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
   );
+}
+
+const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION = "caseproof.syntheticVisionReview.v1" as const;
+const CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID = "synthetic-crown-missing-return-date-v1";
+const caseProofSyntheticVisionSources = [
+  ["image-01", "evidence:image-01"],
+  ["image-02", "evidence:image-02"],
+  ["image-03", "evidence:image-03"],
+  ["image-04", "evidence:image-04"]
+] as const;
+const caseProofSyntheticVisionEvidenceIds = new Set<string>(
+  caseProofSyntheticVisionSources.map(([, evidenceId]) => evidenceId)
+);
+const caseProofSyntheticVisionPresence = new Set([
+  "appears_present",
+  "appears_missing",
+  "unclear",
+  "not_applicable",
+  "not_reviewed"
+]);
+const caseProofSyntheticVisionConfidence = new Set(["high", "medium", "low", "not_applicable"]);
+const caseProofSyntheticVisionReasonCodes = new Set([
+  "metadata_match",
+  "category_appears_present",
+  "category_appears_missing",
+  "category_unclear",
+  "human_confirmation_needed",
+  "not_applicable_to_template",
+  "not_reviewed"
+]);
+const caseProofSyntheticVisionRequirementLabels: Record<string, string> = {
+  rx_document: "Laboratory Rx",
+  requested_return_date: "Requested return date",
+  scan_or_impression: "Lower preparation impression",
+  opposing: "Upper opposing impression",
+  bite: "Bite registration"
+};
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function safeSyntheticVisionIdentifier(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9._:-]{1,160}$/u.test(value);
+}
+
+function parseSyntheticVisionEvidenceIds(value: unknown): string[] | null {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > caseProofSyntheticVisionSources.length ||
+    value.some((item) => typeof item !== "string" || !caseProofSyntheticVisionEvidenceIds.has(item)) ||
+    new Set(value).size !== value.length
+  ) {
+    return null;
+  }
+  return [...value] as string[];
+}
+
+function parseCaseProofSyntheticVisionFixtures(value: unknown): { fixtures: SyntheticVisionFixture[] } {
+  const source = objectRecord(value);
+  const fixtures = source?.fixtures;
+  if (source?.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION || !Array.isArray(fixtures) || fixtures.length !== 1) {
+    throw new Error("Malformed CaseProof synthetic vision fixture response");
+  }
+  const fixture = objectRecord(fixtures[0]);
+  const template = objectRecord(fixture?.template);
+  const assets = fixture?.evidenceAssets;
+  if (
+    fixture?.fixtureId !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID ||
+    typeof template?.label !== "string" ||
+    !Array.isArray(assets) ||
+    assets.length !== caseProofSyntheticVisionSources.length
+  ) {
+    throw new Error("Malformed CaseProof synthetic vision fixture response");
+  }
+
+  const parsedAssets = caseProofSyntheticVisionSources.map(([sourceId, evidenceId], index) => {
+    const asset = objectRecord(assets[index]);
+    if (
+      asset?.sourceId !== sourceId ||
+      asset?.sourceLabel !== `Source image ${index + 1}` ||
+      asset?.evidenceId !== evidenceId ||
+      asset?.mediaType !== "image/png"
+    ) {
+      throw new Error("Malformed CaseProof synthetic vision fixture response");
+    }
+    return { assetId: sourceId, evidenceId, mediaType: "image/png" as const };
+  });
+
+  return {
+    fixtures: [{
+      fixtureId: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
+      packetLabel: "Synthetic crown packet",
+      caseTypeLabel: template.label,
+      assetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
+      assets: parsedAssets
+    }]
+  };
+}
+
+function displaySyntheticVisionFieldValue(fieldKey: string, value: string | null): string {
+  if (value === null) return "Not detected";
+  if (fieldKey === "tooth") return `#${value}`;
+  if (fieldKey === "product") {
+    return value.split("_").map((part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`).join(" ");
+  }
+  return value;
+}
+
+function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionReview {
+  const source = objectRecord(value);
+  const evidence = source?.evidence;
+  const fieldSuggestions = objectRecord(source?.fieldSuggestions);
+  const review = objectRecord(source?.review);
+  const telemetry = objectRecord(source?.telemetry);
+  if (
+    source?.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
+    source?.fixtureId !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID ||
+    source.humanReviewRequired !== true ||
+    source.autonomousApprovalAllowed !== false ||
+    !Array.isArray(evidence) ||
+    evidence.length !== caseProofSyntheticVisionSources.length ||
+    !fieldSuggestions ||
+    !review ||
+    !telemetry ||
+    !["draft_only", "requires_human_review", "insufficient_evidence", "blocked_by_policy", "not_run"].includes(review.status as string) ||
+    telemetry.providerLabel !== "openai" ||
+    !safeSyntheticVisionIdentifier(telemetry.modelLabel) ||
+    typeof telemetry.durationMs !== "number" ||
+    !Number.isFinite(telemetry.durationMs) ||
+    telemetry.durationMs < 0
+  ) {
+    throw new Error("Malformed CaseProof synthetic vision review response");
+  }
+
+  for (const [index, [sourceId, evidenceId]] of caseProofSyntheticVisionSources.entries()) {
+    const item = objectRecord(evidence[index]);
+    if (
+      item?.sourceId !== sourceId ||
+      item?.sourceLabel !== `Source image ${index + 1}` ||
+      item?.evidenceId !== evidenceId ||
+      item?.mediaType !== "image/png"
+    ) {
+      throw new Error("Malformed CaseProof synthetic vision review response");
+    }
+  }
+
+  const fieldDefinitions = [
+    ["tooth", "Tooth"],
+    ["product", "Restoration"],
+    ["shade", "Shade"]
+  ] as const;
+  const parsedFields = fieldDefinitions.map(([fieldKey, label]) => {
+    const field = objectRecord(fieldSuggestions[fieldKey]);
+    const evidenceIds = parseSyntheticVisionEvidenceIds(field?.evidenceIds);
+    const fieldValue = field?.value;
+    if (
+      !field ||
+      (fieldValue !== null && (typeof fieldValue !== "string" || !/^[A-Za-z0-9._-]{1,40}$/u.test(fieldValue))) ||
+      !evidenceIds ||
+      !["high", "medium", "low"].includes(field.confidenceBand as string)
+    ) {
+      throw new Error("Malformed CaseProof synthetic vision review response");
+    }
+    return {
+      fieldKey,
+      label,
+      value: displaySyntheticVisionFieldValue(fieldKey, fieldValue as string | null),
+      evidenceId: evidenceIds[0],
+      evidenceIds,
+      confidenceBand: field.confidenceBand as "high" | "medium" | "low",
+      required: true
+    };
+  });
+
+  const observations = review.observations;
+  if (!Array.isArray(observations) || observations.length !== 5) {
+    throw new Error("Malformed CaseProof synthetic vision review response");
+  }
+  const seenRequirements = new Set<string>();
+  const parsedObservations = observations.map((candidate) => {
+    const observation = objectRecord(candidate);
+    const evidenceIds = parseSyntheticVisionEvidenceIds(observation?.evidenceIds);
+    const requirementKey = observation?.requirementKey;
+    const label = typeof requirementKey === "string"
+      ? caseProofSyntheticVisionRequirementLabels[requirementKey]
+      : undefined;
+    if (
+      !observation ||
+      !safeSyntheticVisionIdentifier(observation.observationKey) ||
+      typeof requirementKey !== "string" ||
+      !label ||
+      seenRequirements.has(requirementKey) ||
+      !caseProofSyntheticVisionPresence.has(observation.presence as string) ||
+      !caseProofSyntheticVisionConfidence.has(observation.confidenceBand as string) ||
+      !caseProofSyntheticVisionReasonCodes.has(observation.reasonCode as string) ||
+      !evidenceIds
+    ) {
+      throw new Error("Malformed CaseProof synthetic vision review response");
+    }
+    seenRequirements.add(requirementKey);
+    const presence = {
+      appears_present: "present",
+      appears_missing: "missing",
+      unclear: "unclear",
+      not_applicable: "not_applicable",
+      not_reviewed: "not_reviewed"
+    }[observation.presence as string] as "present" | "missing" | "unclear" | "not_applicable" | "not_reviewed";
+    return {
+      observationKey: observation.observationKey,
+      requirementKey,
+      label,
+      evidenceCategory: requirementKey,
+      evidenceId: evidenceIds[0],
+      evidenceIds,
+      presence,
+      confidenceBand: observation.confidenceBand as "high" | "medium" | "low" | "not_applicable",
+      reasonCode: observation.reasonCode as string,
+      required: true
+    };
+  });
+
+  return {
+    schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+    fixtureId: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
+    assetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
+    fieldSuggestions: parsedFields,
+    observations: parsedObservations,
+    status: review.status as string,
+    providerLabel: telemetry.providerLabel === "openai" ? "OpenAI" : telemetry.providerLabel,
+    modelLabel: telemetry.modelLabel,
+    durationMs: telemetry.durationMs,
+    humanReviewRequired: true,
+    autonomousApprovalAllowed: false
+  };
 }
 
 function parseCaseProofLabDirectoryEntry(value: unknown): CaseProofLabDirectoryEntry | null {
@@ -1608,6 +1853,35 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     return body as T;
   }
 
+  async function requestSyntheticVisionImage(path: string): Promise<string> {
+    const headers = new Headers({ Accept: "image/png" });
+    for (const [key, value] of Object.entries(authHeaders(getSession(), devAuthEnabled, authMode))) {
+      if (value) headers.set(key, value);
+    }
+    const response = await fetch(`${baseUrl}${path}`, {
+      headers,
+      credentials: "omit"
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      let body: unknown = null;
+      try {
+        body = text ? JSON.parse(text) : null;
+      } catch {
+        body = null;
+      }
+      throw new ApiError(response.status, body);
+    }
+    if (response.headers.get("content-type")?.split(";", 1)[0]?.trim() !== "image/png") {
+      throw new Error("Malformed CaseProof synthetic vision asset response");
+    }
+    const blob = await response.blob();
+    if (blob.size < 1 || blob.size > 8 * 1024 * 1024) {
+      throw new Error("Malformed CaseProof synthetic vision asset response");
+    }
+    return URL.createObjectURL(blob);
+  }
+
   return {
     health: () => request<HealthResponse>("/health"),
     me: () => request<AuthenticatedActor>("/v1/me"),
@@ -1802,6 +2076,33 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     getCaseProofRuntimePosture: async () =>
       parseCaseProofRuntimePosture(await request<unknown>("/v1/internal/caseproof/runtime-posture")),
+    listCaseProofSyntheticVisionFixtures: async () =>
+      parseCaseProofSyntheticVisionFixtures(
+        await request<unknown>("/v1/internal/caseproof/synthetic-vision/fixtures")
+      ),
+    reviewCaseProofSyntheticVisionFixture: async (fixtureId) => {
+      if (fixtureId !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID) {
+        throw new Error("Unknown CaseProof synthetic vision fixture");
+      }
+      return parseCaseProofSyntheticVisionReview(
+        await request<unknown>("/v1/internal/caseproof/synthetic-vision/reviews", {
+          method: "POST",
+          body: JSON.stringify({
+            schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+            fixtureId
+          })
+        })
+      );
+    },
+    loadCaseProofSyntheticVisionAsset: async (fixtureId, assetId) => {
+      const allowedAsset = caseProofSyntheticVisionSources.some(([sourceId]) => sourceId === assetId);
+      if (fixtureId !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID || !allowedAsset) {
+        throw new Error("Unknown CaseProof synthetic vision asset");
+      }
+      return requestSyntheticVisionImage(
+        `/v1/internal/caseproof/synthetic-vision/fixtures/${encodeURIComponent(fixtureId)}/assets/${encodeURIComponent(assetId)}`
+      );
+    },
     getCaseProofPacketReadiness: async (caseId) => {
       try {
         return parseCaseProofPacketReadiness(

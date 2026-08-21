@@ -87,12 +87,12 @@ describe("CaseProof AI runtime gate boundary", () => {
       ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"])
     ];
 
-    expect(
-      matchingFiles(
-        runtimeFiles,
-        /caseProofAiRuntime|CaseProofAiRuntimeGate|AI_RUNTIME_GATE|CASEPROOF_AI_RUNTIME|caseproof_ai_runtime|caseproof_ai_results|CASEPROOF_.*(?:OPENAI|AI_PROXY|MODEL|PROMPT|RESPONSE|RESULT|ROUTE)|caseproof_ai_(?:runtime|results?|prompts?|responses?|jobs?|retention)|CaseProof.*(?:OpenAI|AIProxy|AIExtractionService|extractFieldsViaOpenAI)/u
-      )
-    ).toEqual([]);
+    const legacyGateRuntimeMatches = matchingFiles(
+      runtimeFiles,
+      /caseProofAiRuntime|CaseProofAiRuntimeGate|AI_RUNTIME_GATE|CASEPROOF_AI_RUNTIME|caseproof_ai_runtime|caseproof_ai_results|CASEPROOF_.*(?:OPENAI|AI_PROXY|MODEL|PROMPT|RESPONSE|RESULT|ROUTE)|caseproof_ai_(?:runtime|results?|prompts?|responses?|jobs?|retention)|CaseProof.*(?:OpenAI|AIProxy|AIExtractionService|extractFieldsViaOpenAI)/u
+    ).filter((relativePath) => relativePath !== "sync-backend/src/config.ts");
+    expect(legacyGateRuntimeMatches).toEqual([]);
+    expect(readRepoFile("sync-backend/src/config.ts")).not.toMatch(/CASEPROOF_AI_RUNTIME_ENABLED/u);
   });
 
   it("does not implement model calls, route registration, config flags, storage, or UI", () => {

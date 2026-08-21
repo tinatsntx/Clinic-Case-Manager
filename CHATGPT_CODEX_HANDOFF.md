@@ -3,11 +3,15 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## Current Claude Handoff
+## Current Capture-to-Vision Handoff
 
-Guided Handoff Inspection is published at feature `95300d22` and Trial Home settle repair `cf7aac28`; exact-SHA Web Sync CI run `31982842963` passed all four jobs. Work on `main` only. Do not create PRs. Use multiple scoped subagents and assign strong/balanced/small models by task. Preserve untracked `tmp/`. The master goal stays active. Next: choose the strongest remaining safe local product mission; do not redo published Handoff Inspection, Review Inspection, Setup Inspection, production-hold, or resolution. SHA pinning is a lower-value fallback.
+M1 is reopened because the live Trial showed unavailable workspace/module labels without packet capture or a model call. Execute `docs/caseproof-synthetic-vision-demo.md`: one admin-only fixture workflow through Capture -> AI Review -> Human Check -> Packet Status -> Readout. Use the existing AI proxy, `store:false` OpenAI transport, CaseProof templates/evaluator, and auth boundaries. Work on `main` only, no PRs, multiple scoped helpers, preserve untracked `tmp/`, test before push, and keep the master goal active.
 
-## Current Guided Handoff Inspection Milestone
+The crown fixture has a synthetic Rx, lower preparation impression, upper opposing impression, and bite registration; requested return date is absent. Do not encode arch by impression color. Proxy-facing source IDs are neutral, and every field/observation must cite the image evidence used. Browser submissions are limited to schema version plus fixture ID. AI and human choices are session-only, and human decisions alone determine readiness.
+
+Local proof is green across backend `1,736` plus two intentional skips, docs/static `444`, web `811`, AI proxy `26`, both builds, both Compose validations, locked-app audits, safe logs, and the authenticated 1440px/390px/320px browser workflow through reset and clean reload. After direct-main publication and exact-SHA CI, deploy with the backend flag off, verify fail-closed behavior, then enable only the backend/web synthetic-vision demo flags and prove the live workflow at desktop, 390px, and 320px. Do not enable uploads, real photos, PHI, storage, sending, exchange, public links, automatic approval, other CaseProof production capabilities, or paid/vendor actions. Hosted admission waits until live usability review passes.
+
+## Published Prior Guided Handoff Inspection Milestone
 
 The active published slice is Guided Handoff Inspection. After Review is `15/15`, the accepted tester must open External Exchange Drafts before each existing Prepare or Record rehearsal transition. Inspection is session-only and reuses the current handoff GET/PUT. Regular Trial is unchanged. Published Review Inspection, resolution, and production-hold remain in force. See `docs/caseproof-synthetic-handoff-inspection.md`. This is controlled internal synthetic usability capability only. Keep the master goal active.
 

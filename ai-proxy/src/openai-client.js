@@ -1,4 +1,8 @@
 import { HttpError } from "./validate.js";
+import {
+  syntheticVisionResponseSchema,
+  validateSyntheticVisionReviewOutput
+} from "./caseproof-synthetic-vision.js";
 
 const RESPONSE_SCHEMA = {
   type: "object",
@@ -500,4 +504,137 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
     }
     throw error;
   }
+}
+
+function buildSyntheticVisionPrompt() {
+  return [
+    "Review only the fixed synthetic dental crown fixture supplied in this request.",
+    "All images are synthetic demonstration images. Do not infer diagnosis, treatment, clinical correctness, or patient identity.",
+    "Suggest a tooth number from 1 through 32, a product category, and a standard shade only when visible; otherwise use null.",
+    "Treat requested return date only as the required Rx-document observation, not as a scalar field suggestion.",
+    "For the neutral source images, infer lower preparation versus upper opposing impressions only from visible dental anatomy, tooth orientation, and palatal-versus-lingual form.",
+    "Do not use image order, filenames, material color, labels, or assumptions about fixture construction to classify an impression.",
+    "Identify the Rx document and bite registration only from their visible contents and anatomy.",
+    "Output every result as the JSON schema requires. Do not include prose, dates, free text, patient information, or additional fields."
+  ].join("\n");
+}
+
+function buildSyntheticVisionRequestBody({ payload, model, reasoningEffort }) {
+  const body = {
+    model,
+    store: false,
+    messages: [
+      {
+        role: "system",
+        content:
+          "You are a strict synthetic CaseProof evidence classifier. Return only JSON that matches the supplied schema."
+      },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: buildSyntheticVisionPrompt() },
+          ...payload.images.flatMap((image) => [
+            { type: "text", text: `Neutral evidence ID: ${image.evidenceId}` },
+            {
+              type: "image_url",
+              image_url: {
+                url: `data:${image.mediaType};base64,${image.imageBase64}`,
+                detail: "auto"
+              }
+            }
+          ])
+        ]
+      }
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "caseproof_synthetic_vision_review",
+        strict: true,
+        schema: syntheticVisionResponseSchema()
+      }
+    }
+  };
+  if (reasoningEffort) {
+    body.reasoning_effort = reasoningEffort;
+  }
+  return body;
+}
+
+export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId }) {
+  const url = openAIChatCompletionsURL(config.openAIBaseUrl);
+  const models = extractionModels(config);
+  const maxAttempts = Math.min(config.maxRetries + 1, 2);
+  const deadline = Date.now() + 40_000;
+  let lastError;
+
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+    const model = models[modelIndex];
+    const requestBody = buildSyntheticVisionRequestBody({
+      payload,
+      model,
+      reasoningEffort: config.openAIReasoningEffort
+    });
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        lastError = new HttpError(502, "AI provider request timed out.");
+        break;
+      }
+      try {
+        const response = await fetchWithTimeout(
+          url,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${config.openAIApiKey}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(requestBody)
+          },
+          Math.min(config.requestTimeoutMs, remainingMs)
+        );
+        if (!response.ok) {
+          const statusCode = response.status;
+          const providerMessage = extractProviderMessage(await response.text());
+          const error = new HttpError(502, mapProviderFailureMessage({
+            statusCode,
+            providerMessage,
+            model
+          }));
+          error.providerStatusCode = statusCode;
+          error.providerMessage = providerMessage;
+          throw error;
+        }
+        const data = await response.json();
+        const assistantContent = data?.choices?.[0]?.message?.content;
+        const parsed = parseAssistantJson(assistantContent);
+        return { model, result: validateSyntheticVisionReviewOutput(parsed) };
+      } catch (error) {
+        lastError = error;
+        if (attempt < maxAttempts && isRetryableError(error)) {
+          const backoffMs = 250 * attempt;
+          logger.warn("openai.synthetic_vision_retry", { requestId, model, attempt, maxAttempts, backoffMs });
+          await sleep(backoffMs);
+          continue;
+        }
+        break;
+      }
+    }
+    if (modelIndex < models.length - 1 && isModelUnavailableError(lastError)) {
+      logger.warn("openai.synthetic_vision_model_fallback", {
+        requestId,
+        fromModel: model,
+        toModel: models[modelIndex + 1]
+      });
+    } else {
+      break;
+    }
+  }
+
+  logger.error("openai.synthetic_vision_failure", {
+    requestId,
+    providerStatusCode: lastError?.providerStatusCode
+  });
+  throw new HttpError(502, "AI provider request failed.");
 }

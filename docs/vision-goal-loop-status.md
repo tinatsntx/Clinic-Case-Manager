@@ -2,9 +2,15 @@
 
 ## Current Handoff
 
-Guided Report-Back Inspection is published at feature `6acc2065` and choice-focus repair `11efeee7`; exact-SHA Web Sync CI run `32046536981` passed all four jobs. No PRs. Work on `main`. Use multiple scoped subagents. Next: choose the strongest remaining safe local product mission; do not redo published Report-Back Inspection, Handoff Inspection, Review Inspection, Setup Inspection, production-hold, or resolution. SHA pinning is a lower-value fallback.
+M1 is reopened. The active product mission is the fixture-only Capture-to-Vision workflow in `docs/caseproof-synthetic-vision-demo.md`. Replace the live empty/unavailable Trial with one obvious action and the visible sequence Capture -> AI Review -> Human Check -> Packet Status -> Readout. Reuse the existing proxy and completeness evaluator. Work on `main`, use scoped helpers, preserve `tmp/`, and do not create a PR.
 
-## Published Milestone
+Current implementation posture: one committed synthetic crown fixture contains an Rx, lower preparation impression, upper opposing impression, and bite registration; requested return date is absent. Neutral source IDs prevent predetermined classification. The admin-only backend and web flags remain default-disabled until publication and guarded live rollout. This is real AI on synthetic fixtures only, not real-case AI authority.
+
+Local graduation proof is green: backend `163` files / `1,736` passed plus `2` intentional skips, docs/static `70` files / `444` passed, web `59` files / `811` passed, AI proxy `26` passed, both builds, both Compose validations, locked-app zero-vulnerability audits, privacy-safe proxy logging, and the complete authenticated browser workflow at 1440px/390px/320px through reset and clean reload. Publication, exact-SHA CI, live flag-off fail-closed verification, live flag-on workflow proof, and narration-free Tina plus unfamiliar-tester usability review remain open. Hosted admission is deferred. The overall master goal remains active.
+
+## Published Prior Milestone
+
+Guided Report-Back Inspection is published at feature `6acc2065` and choice-focus repair `11efeee7`; exact-SHA Web Sync CI run `32046536981` passed all four jobs.
 
 The published loop implemented Guided Report-Back Inspection defined in `docs/caseproof-synthetic-report-back-inspection.md`. After Review is `15/15` and all three rehearsals are recorded, each unanswered report-back choice is answerable only after the accepted tester opens the matching existing surface. Inspection is session-only. The existing report-back write remains the only persistence. Regular Trial is unchanged.
 

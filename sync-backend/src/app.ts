@@ -34,6 +34,10 @@ import { registerCaseProofLabDirectoryRoutes } from "./routes/caseProofLabDirect
 import { registerCaseProofPacketReadinessRoute } from "./routes/caseProofPacketReadiness";
 import { registerCaseProofRuntimePostureRoute } from "./routes/caseProofRuntimePosture";
 import { registerCaseProofSyntheticTrialWorkspaceRoutes } from "./routes/caseProofSyntheticTrialWorkspace";
+import {
+  registerCaseProofSyntheticVisionRoutes,
+  type CaseProofSyntheticVisionRouteOptions
+} from "./routes/caseProofSyntheticVision";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
@@ -79,7 +83,9 @@ export const APP_LOG_REDACTION_PATHS = Object.freeze([
   "*.access_token",
   "*.id_token",
   "AI_PROXY_BEARER_TOKEN",
-  "aiProxyBearerToken"
+  "aiProxyBearerToken",
+  "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
+  "caseProofSyntheticVisionProxyBearerToken"
 ]);
 
 export interface BuildAppOptions {
@@ -92,6 +98,7 @@ export interface BuildAppOptions {
   caseProofSyntheticTrialWorkspaceStore?: ClosableCaseProofSyntheticTrialWorkspaceStore;
   labWorkLogStore?: LabWorkLogStore;
   fetchFn?: FetchFn;
+  caseProofSyntheticVision?: CaseProofSyntheticVisionRouteOptions;
 }
 
 type ClosableCaseProofAccountStore = CaseProofAccountStore & {
@@ -256,7 +263,8 @@ export function buildApp({
   caseProofExternalExchangeDraftSourceRetriever,
   caseProofSyntheticTrialWorkspaceStore,
   labWorkLogStore,
-  fetchFn
+  fetchFn,
+  caseProofSyntheticVision
 }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
@@ -387,6 +395,10 @@ export function buildApp({
     config,
     resolvedCaseProofSyntheticTrialWorkspaceStore
   );
+  registerCaseProofSyntheticVisionRoutes(app, config, {
+    fetchFn,
+    ...caseProofSyntheticVision
+  });
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),

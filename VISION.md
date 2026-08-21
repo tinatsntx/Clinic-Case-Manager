@@ -1,12 +1,22 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-08-17
+Updated: 2026-08-20
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Guided Report-Back Inspection
+### Current Milestone: Capture-to-Vision (M1 Reopened)
+
+The visible Trial is not complete merely because it renders a module map or predetermined readiness labels. M1 requires a visible causal chain from committed synthetic source images through a real model call, evidence-linked suggestions, fixed human review, derived packet status, and readout. See `docs/caseproof-synthetic-vision-demo.md`.
+
+The first crown fixture includes an Rx, lower preparation impression, upper opposing impression, and bite registration. Requested return date is deliberately absent. Source identities presented to the proxy are neutral; neither filenames, manifest categories, browser labels, nor impression colors may reveal the expected classification. The model must infer evidence role and upper/lower anatomy from image content and cite its neutral evidence IDs. A human remains the readiness authority.
+
+This admin-only synthetic demo reuses the existing AI proxy and CaseProof evaluators. It stores no review or decision state and permits no user image input. M1 remains open until Tina and an unfamiliar tester can understand the live workflow without narration. Hosted admission waits. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, clinical decisions, VA/external sharing, and other production capabilities remain closed.
+
+Local proof is green across the full backend, docs/static, web, and AI-proxy suites; both builds and Compose graphs; locked-app audits; privacy-safe logs; and the authenticated 1440px/390px/320px browser workflow through reset and clean reload. Publication, exact-SHA CI, guarded live enablement, and narration-free unfamiliar-tester review remain required.
+
+### Published Prior Milestone: Guided Report-Back Inspection
 
 After Review is `15/15` and all three manual-handoff rehearsals are recorded, the Internal Synthetic Test now requires the accepted tester to open the matching existing surface before each unanswered report-back choice can be answered. Radio-only clicks cannot finish Report-Back. Inspection is session-only and uses the current report-back GET/PUT and ETag. Regular Trial report-back-widget behavior is unchanged. See `docs/caseproof-synthetic-report-back-inspection.md`.
 

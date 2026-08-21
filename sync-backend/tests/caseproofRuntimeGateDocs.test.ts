@@ -64,6 +64,11 @@ const hostedHumanTrialControls = [
   "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT"
 ];
 
+const syntheticVisionDemoControls = [
+  "CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED",
+  "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN"
+];
+
 const plannedFlags = [
   "CASEPROOF_CASE_PACKETS_ENABLED",
   "CASEPROOF_ROUTING_ENABLED",
@@ -701,9 +706,12 @@ describe("CaseProof runtime gate planning docs", () => {
             ...runtimeOnlyFlags,
             ...(hasProductionAllowedFlags ? productionAllowedFlags : [])
           ];
-      const expected = source.includes(hostedHumanTrialControls[0])
+      const hostedExpected = source.includes(hostedHumanTrialControls[0])
         ? [...expectedFlags, ...hostedHumanTrialControls]
         : expectedFlags;
+      const expected = source.includes(syntheticVisionDemoControls[0])
+        ? [...hostedExpected, ...syntheticVisionDemoControls]
+        : hostedExpected;
       expect(flags.sort(), relativePath).toEqual([...expected].sort());
     }
 
@@ -770,6 +778,7 @@ describe("CaseProof runtime gate planning docs", () => {
       "sync-backend/src/routes/caseProofPacketReadiness.ts",
       "sync-backend/src/routes/caseProofRuntimePosture.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
+      "sync-backend/src/routes/caseProofSyntheticVision.ts",
       "sync-backend/src/routes/syntheticOidcIdp.ts",
       "web/src/App.tsx",
       "web/src/api/client.ts",

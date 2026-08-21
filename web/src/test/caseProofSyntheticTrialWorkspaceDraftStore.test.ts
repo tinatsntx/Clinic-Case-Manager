@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   caseProofBrowserDemoEnabledFromEnv,
-  caseProofSyntheticDraftPersistenceEnabledFromEnv
+  caseProofSyntheticDraftPersistenceEnabledFromEnv,
+  caseProofSyntheticVisionDemoEnabledFromEnv
 } from "../config";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_DRAFT_LEGACY_STORAGE_KEY,
@@ -48,6 +49,13 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
     expect(caseProofBrowserDemoEnabledFromEnv("false")).toBe(false);
     expect(caseProofBrowserDemoEnabledFromEnv(true)).toBe(false);
     expect(caseProofBrowserDemoEnabledFromEnv(undefined)).toBe(false);
+  });
+
+  it("requires an explicit synthetic-vision demo build flag", () => {
+    expect(caseProofSyntheticVisionDemoEnabledFromEnv("true")).toBe(true);
+    expect(caseProofSyntheticVisionDemoEnabledFromEnv("false")).toBe(false);
+    expect(caseProofSyntheticVisionDemoEnabledFromEnv(true)).toBe(false);
+    expect(caseProofSyntheticVisionDemoEnabledFromEnv(undefined)).toBe(false);
   });
 
   it("requires an explicit development-only gate", () => {

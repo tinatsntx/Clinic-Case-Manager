@@ -3,6 +3,7 @@ import { webConfig } from "../../config";
 import { CaseProofHomePage } from "./CaseProofHomePage";
 import { CaseProofReferencePage } from "./CaseProofReferencePage";
 import { CaseProofStateCard } from "./CaseProofStateCard";
+import { CaseProofSyntheticVisionDemo } from "./CaseProofSyntheticVisionDemo";
 import { CaseProofTrialPage } from "./CaseProofTrialPage";
 import type { CaseProofModulePageProps } from "./CaseProofTypes";
 
@@ -20,14 +21,20 @@ export function CaseProofModulePage({
   onOpenSettings,
   onRefreshReadiness,
   browserDemoEnabled = webConfig.caseProofBrowserDemoEnabled,
+  syntheticVisionDemoEnabled = webConfig.caseProofSyntheticVisionDemoEnabled,
+  syntheticVisionClient,
   ...trialProps
 }: CaseProofModulePageProps) {
   const readinessAvailable = runtimePosture?.gates.packetReadinessEnabled ?? false;
   const trialAvailable = runtimePosture?.gates.syntheticTrialWorkspaceEnabled ?? false;
+  const syntheticVisionAvailable = Boolean(
+    syntheticVisionDemoEnabled && actorRole === "admin" && syntheticVisionClient
+  );
   const browserDemoOnly =
+    !syntheticVisionAvailable &&
     browserDemoEnabled &&
     (runtimePosture === null || runtimePosture?.environment === "production_closed");
-  const trialEntryAvailable = trialAvailable || browserDemoOnly;
+  const trialEntryAvailable = trialAvailable || browserDemoOnly || syntheticVisionAvailable;
   const trialWorkspaceActorKey = trialProps.trialWorkspaceActorKey ?? null;
   const accountScopesCurrent = accountScopesActorKey === trialWorkspaceActorKey;
   const managesCaseProofAccount = Boolean(
@@ -89,7 +96,7 @@ export function CaseProofModulePage({
     return <CaseProofReferencePage onNavigate={onNavigate} showTrial={showTrial} />;
   }
 
-  if (!backendConnected || (runtimePosture === null && !browserDemoOnly)) {
+  if (!backendConnected || (runtimePosture === null && !browserDemoOnly && !syntheticVisionAvailable)) {
     return (
       <CaseProofStateCard
         title="CaseProof is temporarily unavailable"
@@ -153,6 +160,9 @@ export function CaseProofModulePage({
           onAction={onOpenSettings}
         />
       );
+    }
+    if (syntheticVisionAvailable && syntheticVisionClient) {
+      return <CaseProofSyntheticVisionDemo client={syntheticVisionClient} />;
     }
     return (
       <CaseProofTrialPage

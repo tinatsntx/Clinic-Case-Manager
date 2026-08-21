@@ -66,9 +66,11 @@ export interface AppConfig {
   caseProofSyntheticStagingProfile: CaseProofSyntheticStagingProfile;
   caseProofHostedHumanTrialEnabled: boolean;
   caseProofHostedHumanTrialWindowExpiresAt?: number;
+  caseProofSyntheticVisionDemoEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
+  caseProofSyntheticVisionProxyBearerToken?: string;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -112,6 +114,31 @@ function requireProductionHttpsUrl(name: string, value: string | undefined): voi
     }
   } catch {
     throw new Error(`${name} must be an HTTPS URL in production.`);
+  }
+}
+
+function requireCaseProofSyntheticVisionProxyUrl(
+  nodeEnv: string,
+  value: string | undefined
+): void {
+  try {
+    const url = new URL(value ?? "");
+    const isExactDevelopmentLoopback =
+      (nodeEnv === "development" || nodeEnv === "test") &&
+      url.protocol === "http:" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+    const valid =
+      (url.protocol === "https:" || isExactDevelopmentLoopback) &&
+      url.username === "" &&
+      url.password === "" &&
+      url.pathname === "/" &&
+      url.search === "" &&
+      url.hash === "";
+    if (!valid) throw new Error();
+  } catch {
+    throw new Error(
+      "AI_PROXY_URL must be an HTTPS origin without credentials, query, or fragment; development and test may use exact localhost or 127.0.0.1 HTTP."
+    );
   }
 }
 
@@ -444,9 +471,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     "CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT",
     env.CASEPROOF_HOSTED_HUMAN_TRIAL_WINDOW_EXPIRES_AT
   );
+  const caseProofSyntheticVisionDemoEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED,
+    false
+  );
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
+  const caseProofSyntheticVisionProxyBearerToken =
+    env.CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN?.trim() || undefined;
+
+  if (caseProofSyntheticVisionDemoEnabled && (!aiProxyUrl || !caseProofSyntheticVisionProxyBearerToken)) {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED requires AI_PROXY_URL and a non-empty CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN."
+    );
+  }
+  if (caseProofSyntheticVisionDemoEnabled) {
+    requireCaseProofSyntheticVisionProxyUrl(nodeEnv, aiProxyUrl);
+  }
 
   if (caseProofSyntheticStagingEnabled && nodeEnv === "production") {
     throw new Error("CASEPROOF_SYNTHETIC_STAGING_ENABLED must be false in production.");
@@ -848,9 +890,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticStagingProfile,
     caseProofHostedHumanTrialEnabled,
     caseProofHostedHumanTrialWindowExpiresAt,
+    caseProofSyntheticVisionDemoEnabled,
     aiExtractEnabled,
     aiProxyUrl,
-    aiProxyBearerToken
+    aiProxyBearerToken,
+    caseProofSyntheticVisionProxyBearerToken
   };
 }
 
@@ -910,6 +954,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticStagingProfile: "exact_local",
     caseProofHostedHumanTrialEnabled: false,
     caseProofHostedHumanTrialWindowExpiresAt: undefined,
+    caseProofSyntheticVisionDemoEnabled: false,
     aiExtractEnabled: false,
     ...overrides
   };

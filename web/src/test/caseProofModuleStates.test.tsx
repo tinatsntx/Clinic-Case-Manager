@@ -224,6 +224,41 @@ describe("CaseProof module states", () => {
     expect(client?.getCaseProofSyntheticTrialWorkspace).not.toHaveBeenCalled();
   });
 
+  it.each(["trial", "internal-test"] as const)(
+    "replaces the production-closed workspace shell with the admin synthetic vision workflow at %s",
+    async (view) => {
+      const syntheticVisionClient = {
+        listFixtures: vi.fn().mockResolvedValue({
+          fixtures: [{
+            fixtureId: "synthetic-crown-missing-return-date-v1",
+            packetLabel: "Synthetic crown packet",
+            caseTypeLabel: "Single Crown",
+            assetVersion: "synthetic-crown-missing-return-date-v1",
+            assets: [
+              { assetId: "image-01", evidenceId: "evidence:image-01", mediaType: "image/png" }
+            ]
+          }]
+        }),
+        reviewFixture: vi.fn(),
+        loadAsset: vi.fn()
+      };
+      renderModule({
+        actorRole: "admin",
+        view,
+        runtimePosture: disabledPosture,
+        browserDemoEnabled: true,
+        syntheticVisionDemoEnabled: true,
+        syntheticVisionClient
+      });
+
+      expect(
+        await screen.findByRole("button", { name: "Start synthetic packet review" })
+      ).toBeEnabled();
+      expect(screen.queryByText(/workspace unavailable/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/start guided onboarding/i)).not.toBeInTheDocument();
+    }
+  );
+
   it("opens the dedicated Internal Synthetic Test from the CaseProof home", async () => {
     const onNavigate = vi.fn();
     renderModule({

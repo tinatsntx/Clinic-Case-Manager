@@ -130,6 +130,7 @@ describe("CaseProof limited pilot gate boundary", () => {
       "sync-backend/src/routes/caseProofLabDirectory.ts",
       "sync-backend/src/routes/caseProofPacketReadiness.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
+      "sync-backend/src/routes/caseProofSyntheticVision.ts",
       "web/src/api/client.ts"
     ]);
     const nonExternalExchangeRouteRuntimeFiles = routeRuntimeFiles.filter(

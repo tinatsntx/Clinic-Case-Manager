@@ -2,9 +2,13 @@
 
 ## Current Handoff Capsule
 
-Guided Setup Inspection is published at feature `0103e524`, CI-gate repair `85c1cc60`, and Trial Home smoke repair `f5d1b831`; exact-SHA Web Sync CI run `31967551596` passed all four jobs. No PRs. Work on `main`. Use multiple scoped subagents. Continue the master loop with participant-owned synthetic production-hold as the leading next local product candidate.
+M1 is reopened. Replace the live empty/unavailable Trial with the causal Capture-to-Vision workflow in `docs/caseproof-synthetic-vision-demo.md`. One admin-only action must lead through authenticated synthetic sources, a real `store:false` vision call, evidence-linked suggestions, fixed human review, human-derived packet status, and readout. Work on `main`, no PRs, use scoped helpers, preserve `tmp/`, and keep the master goal active.
 
-## Published Milestone Capsule
+The fixture includes a synthetic Rx, lower preparation impression, upper opposing impression, and bite registration; requested return date is absent. Source IDs sent to the proxy are neutral. The model must infer arch/evidence role from image content, never color or a hidden label, and cite the source used. Reuse the existing proxy and CaseProof evaluator. Do not create a parallel AI system or deterministic fallback.
+
+Local/full tests, builds, Compose, audits, privacy-safe logs, and the authenticated 1440px/390px/320px browser rehearsal are green. Hosted admission remains deferred until direct-main publication, exact-SHA CI, guarded live rollout, responsive live proof, and narration-free usability review pass. Only the fixture-only synthetic demo may be enabled. PHI, real photos/cases, uploads, persistence, sending, exchange, public links, automatic approval, clinical behavior, and unrelated production flags remain closed.
+
+## Published Prior Milestone Capsule
 
 The published milestone is Guided Setup Inspection. The Internal Synthetic Test accepted tester must open each matching existing Setup surface before the existing onboarding checkbox can be recorded. Inspection is session-only. The existing onboarding write remains the only persistence. Verify tester access was inspected and not built. See `docs/caseproof-synthetic-setup-inspection.md`. This is internal synthetic usability evidence only. Continue the master loop.
 

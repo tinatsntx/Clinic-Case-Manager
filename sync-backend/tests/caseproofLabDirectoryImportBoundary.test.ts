@@ -152,6 +152,14 @@ const approvedRuntimePlatformImports = [
   {
     modulePath: "../platform/caseProofSyntheticTrialWorkspaceStore.js",
     relativePath: "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts"
+  },
+  {
+    modulePath: "../platform/aiCasePacketReview",
+    relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
+  },
+  {
+    modulePath: "../platform/caseRequirementTemplates",
+    relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
   }
 ];
 

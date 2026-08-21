@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import { getConfig } from "./config.js";
 import { createLogger } from "./logging.js";
 import { normalizeExtractionOutput } from "./normalize.js";
-import { extractFieldsViaOpenAI } from "./openai-client.js";
+import { extractFieldsViaOpenAI, reviewSyntheticVisionViaOpenAI } from "./openai-client.js";
+import { validateSyntheticVisionReviewRequest } from "./caseproof-synthetic-vision.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
 
 function writeJson(res, statusCode, payload) {
@@ -132,6 +133,58 @@ async function handleExtract(req, res, requestId, config, logger) {
   }
 }
 
+async function handleSyntheticVisionReview(req, res, requestId, config, logger) {
+  const startedAt = Date.now();
+  if (!config.caseProofSyntheticVisionProxyBearerToken) {
+    errorResponse(res, 503, "Synthetic vision review is unavailable.", requestId);
+    return;
+  }
+  if (!constantTimeEqual(readBearerToken(req), config.caseProofSyntheticVisionProxyBearerToken)) {
+    logger.warn("synthetic_vision.unauthorized", { requestId });
+    unauthorizedResponse(res, requestId);
+    return;
+  }
+  if (!config.openAIApiKey || !isJsonRequest(req)) {
+    errorResponse(res, 503, "Synthetic vision review is unavailable.", requestId);
+    return;
+  }
+  try {
+    const payload = validateSyntheticVisionReviewRequest(
+      await readJsonBody(req, config.maxBodyBytes)
+    );
+    logger.info("synthetic_vision.request", {
+      requestId,
+      imageCount: payload.images.length
+    });
+    const reviewed = await reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId });
+    logger.info("synthetic_vision.success", {
+      requestId,
+      durationMs: Date.now() - startedAt,
+      observationCount: reviewed.result.observations.length
+    });
+    writeJson(res, 200, {
+      schemaVersion: reviewed.result.schemaVersion,
+      providerLabel: "openai",
+      modelLabel: reviewed.model,
+      fieldSuggestions: reviewed.result.fieldSuggestions,
+      observations: reviewed.result.observations
+    });
+  } catch (error) {
+    const statusCode = error instanceof HttpError && error.statusCode === 400 ? 400 : 502;
+    logger.error("synthetic_vision.failure", {
+      requestId,
+      durationMs: Date.now() - startedAt,
+      statusCode
+    });
+    errorResponse(
+      res,
+      statusCode,
+      statusCode === 400 ? "Invalid synthetic vision request." : "Synthetic vision review failed.",
+      requestId
+    );
+  }
+}
+
 export function createServer({ config = getConfig(), logger = createLogger(config.logLevel) } = {}) {
   return http.createServer(async (req, res) => {
     const requestId = randomUUID();
@@ -154,6 +207,11 @@ export function createServer({ config = getConfig(), logger = createLogger(confi
 
     if (req.method === "POST" && url.pathname === "/v1/cdl/extract-fields") {
       await handleExtract(req, res, requestId, config, logger);
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/caseproof/synthetic-vision-review") {
+      await handleSyntheticVisionReview(req, res, requestId, config, logger);
       return;
     }
 

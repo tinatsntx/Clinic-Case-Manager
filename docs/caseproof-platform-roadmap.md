@@ -1,6 +1,14 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Guided Handoff Inspection
+## Current Milestone: Capture-to-Vision (M1 Reopened)
+
+M1 is reopened because the previous Trial did not capture or analyze packet evidence. The active Phase 2 ladder is now: authenticated synthetic sources -> real vision review -> fixed human check -> human-derived packet status -> readout. The live Trial must start this workflow with one primary action and must not lead with an unavailable workspace or unfinished module catalogue. See `docs/caseproof-synthetic-vision-demo.md`.
+
+The first fixture is a single-crown packet with an Rx, lower preparation impression, upper opposing impression, and bite registration. Requested return date is the deliberate required gap. Neutral source IDs prevent the model from receiving predetermined upper/lower or evidence-role answers; provenance must show which pixels support each suggestion. Impression color is not a classifier.
+
+Local tests, builds, Compose, audits, safe-log review, and authenticated desktop/390px/320px browser rehearsal are green. After direct-main publication and exact-SHA CI, enable only the admin-only synthetic vision demo in the current live app and complete the responsive usability review. M1 closes only when Tina and an unfamiliar tester understand the causal workflow without narration. Hosted admission remains next, not current. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, and clinical behavior remain closed.
+
+## Published Prior Milestone: Guided Handoff Inspection
 
 The Internal Synthetic Test now requires inspect-then-record handoff rehearsal. After Review is `15/15`, each existing Prepare or Record rehearsal transition is recordable only after the accepted tester opens External Exchange Drafts. Inspection is session-only and reuses the current handoff GET/PUT. Regular Trial is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`. This is controlled internal synthetic usability capability, not identity proof or production readiness.
 

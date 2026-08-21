@@ -12,7 +12,7 @@ describe("web deployment security headers", () => {
     expect(nginxConfig).toContain("default-src 'self'");
     expect(nginxConfig).toContain("script-src 'self'");
     expect(nginxConfig).toContain("style-src 'self'");
-    expect(nginxConfig).toContain("img-src 'self' data:");
+    expect(nginxConfig).toContain("img-src 'self' data: blob:");
     expect(nginxConfig).toContain("connect-src 'self' ${CSP_CONNECT_SRC}");
     expect(nginxConfig).toContain("frame-ancestors 'none'");
     expect(nginxConfig).toContain("frame-src ${CSP_FRAME_SRC}");
@@ -41,6 +41,7 @@ describe("web deployment security headers", () => {
     expect(renderBlueprint).toContain("headers:");
     expect(renderBlueprint).toContain("name: Content-Security-Policy");
     expect(renderBlueprint).toContain("default-src 'self'");
+    expect(renderBlueprint).toContain("img-src 'self' data: blob:");
     expect(renderBlueprint).toContain(
       "connect-src 'self' https://api.cliniccasemanager.app https://login.microsoftonline.com",
     );
@@ -68,6 +69,19 @@ describe("web deployment security headers", () => {
 
     for (const renderBlueprint of renderBlueprints) {
       expect(renderBlueprint).toMatch(/path: \/version\.json\s+name: Cache-Control\s+value: no-store/);
+    }
+  });
+
+  it("permits private object URLs in every CaseProof-capable Render web CSP", () => {
+    const renderBlueprints = [
+      readProjectFile("../deploy/render/web-sync-render.yaml"),
+      readProjectFile("../deploy/render/web-sync-prod-rehearsal.yaml"),
+      readProjectFile("../deploy/render/web-sync-phi-production.yaml"),
+      readProjectFile("../deploy/render/web-sync-caseproof-synthetic-staging.yaml")
+    ];
+
+    for (const renderBlueprint of renderBlueprints) {
+      expect(renderBlueprint).toContain("img-src 'self' data: blob:");
     }
   });
 });

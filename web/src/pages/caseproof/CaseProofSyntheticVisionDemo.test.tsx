@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -48,11 +48,19 @@ function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {})
   };
 }
 
+async function finishSourceLoading() {
+  await screen.findByRole("img", { name: "Source 1" });
+  for (const image of screen.getAllByRole("img", { name: /Source \d/ })) {
+    fireEvent.load(image);
+  }
+}
+
 async function startAndReview(client = makeClient()) {
   const user = userEvent.setup();
   render(<CaseProofSyntheticVisionDemo client={client} />);
   const start = await screen.findByRole("button", { name: "Start synthetic packet review" });
   await user.click(start);
+  await finishSourceLoading();
   await user.click(screen.getByRole("button", { name: "Run AI review" }));
   await screen.findByRole("heading", { name: "Suggestions linked to packet evidence" });
   return { client, user };
@@ -67,8 +75,12 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
     expect(screen.getByRole("img", { name: "Source 1" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Source 2" })).toBeInTheDocument();
+    expect(screen.getByText("Loading sources")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Loading source images" })).toBeDisabled();
     expect(screen.queryByText(/blue|green|lower preparation/i)).not.toBeInTheDocument();
 
+    await finishSourceLoading();
+    expect(screen.getByText("Captured")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Run AI review" }));
     await screen.findByRole("heading", { name: "Suggestions linked to packet evidence" });
 
@@ -88,6 +100,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
     await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
+    await finishSourceLoading();
     await user.click(screen.getByRole("button", { name: "Run AI review" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Vision review did not complete");
@@ -95,6 +108,27 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await user.click(screen.getByRole("button", { name: "Retry vision review" }));
     expect(await screen.findByText("#30")).toBeInTheDocument();
     expect(client.reviewFixture).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails closed when a source URL cannot be decoded and recovers only after every image loads", async () => {
+    const client = makeClient();
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+    await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
+
+    const firstSource = await screen.findByRole("img", { name: "Source 1" });
+    fireEvent.error(firstSource);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be displayed");
+    expect(screen.getByText("Source unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Captured")).not.toBeInTheDocument();
+    expect(client.reviewFixture).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Retry source images" }));
+    await finishSourceLoading();
+
+    expect(screen.getByText("Captured")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled();
   });
 
   it("derives blocked readiness from human decisions and permits a ready result only after every decision is safe", async () => {

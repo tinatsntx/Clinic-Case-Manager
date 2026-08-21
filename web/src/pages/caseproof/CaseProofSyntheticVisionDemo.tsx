@@ -145,11 +145,15 @@ function StageTracker({ stage }: { stage: DemoStage }) {
 function FixtureImages({
   fixture,
   assetUrls,
-  review
+  review,
+  onAssetLoad,
+  onAssetError
 }: {
   fixture: SyntheticVisionFixture;
   assetUrls: Record<string, string>;
   review?: SyntheticVisionReview;
+  onAssetLoad?: (assetId: string) => void;
+  onAssetError?: (assetId: string) => void;
 }) {
   return (
     <div className="caseproof-vision-assets" aria-label="Synthetic packet sources">
@@ -167,7 +171,12 @@ function FixtureImages({
         return (
         <figure key={asset.assetId}>
           {assetUrls[asset.assetId] ? (
-            <img src={assetUrls[asset.assetId]} alt={`Source ${index + 1}`} />
+            <img
+              src={assetUrls[asset.assetId]}
+              alt={`Source ${index + 1}`}
+              onLoad={() => onAssetLoad?.(asset.assetId)}
+              onError={() => onAssetError?.(asset.assetId)}
+            />
           ) : (
             <div className="caseproof-vision-source-loading" role="status">Loading source {index + 1}</div>
           )}
@@ -262,6 +271,7 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
   const [loadingFixtures, setLoadingFixtures] = useState(true);
   const [reviewing, setReviewing] = useState(false);
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
+  const [decodedAssetIds, setDecodedAssetIds] = useState<Record<string, true>>({});
   const [assetLoadError, setAssetLoadError] = useState<string | null>(null);
   const [assetReloadKey, setAssetReloadKey] = useState(0);
   const [stage, setStage] = useState<DemoStage>("start");
@@ -290,6 +300,7 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
   useEffect(() => {
     if (!selectedFixture) {
       setAssetUrls({});
+      setDecodedAssetIds({});
       setAssetLoadError(null);
       return;
     }
@@ -297,6 +308,7 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
     let active = true;
     const loadedUrls: string[] = [];
     setAssetUrls({});
+    setDecodedAssetIds({});
     setAssetLoadError(null);
     void Promise.all(
       selectedFixture.assets.map(async (asset) => {
@@ -324,6 +336,24 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
       }
     };
   }, [assetReloadKey, client, selectedFixture]);
+
+  const allAssetsDecoded = selectedFixture
+    ? selectedFixture.assets.every((asset) => decodedAssetIds[asset.assetId])
+    : false;
+
+  const markAssetDecoded = (assetId: string) => {
+    setDecodedAssetIds((current) => (current[assetId] ? current : { ...current, [assetId]: true }));
+  };
+
+  const markAssetFailed = (assetId: string) => {
+    setDecodedAssetIds((current) => {
+      if (!current[assetId]) return current;
+      const next = { ...current };
+      delete next[assetId];
+      return next;
+    });
+    setAssetLoadError("One or more authenticated fixture images could not be displayed. Retry the source images.");
+  };
 
   const readiness = useMemo(() => readinessFrom(review, decisions), [decisions, review]);
   const allDecided = review
@@ -413,9 +443,20 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
               <h2>{selectedFixture.packetLabel}</h2>
               <p>{selectedFixture.caseTypeLabel} · {selectedFixture.assetVersion}</p>
             </div>
-            <span className="caseproof-vision-badge caseproof-vision-badge--captured">Captured</span>
+            <span
+              className={`caseproof-vision-badge${
+                allAssetsDecoded ? " caseproof-vision-badge--captured" : assetLoadError ? " caseproof-vision-badge--blocked" : ""
+              }`}
+            >
+              {allAssetsDecoded ? "Captured" : assetLoadError ? "Source unavailable" : "Loading sources"}
+            </span>
           </div>
-          <FixtureImages fixture={selectedFixture} assetUrls={assetUrls} />
+          <FixtureImages
+            fixture={selectedFixture}
+            assetUrls={assetUrls}
+            onAssetLoad={markAssetDecoded}
+            onAssetError={markAssetFailed}
+          />
           <p className="caseproof-vision-provenance">Captured from authenticated synthetic fixtures for this browser session. Nothing is saved.</p>
           {assetLoadError ? (
             <p className="caseproof-vision-error" role="alert"><CircleAlert size={17} aria-hidden="true" /> {assetLoadError}</p>
@@ -425,10 +466,10 @@ export function CaseProofSyntheticVisionDemo({ client }: CaseProofSyntheticVisio
             <button
               type="button"
               onClick={assetLoadError ? () => setAssetReloadKey((value) => value + 1) : () => void runReview()}
-              disabled={reviewing || (!assetLoadError && Object.keys(assetUrls).length !== selectedFixture.assets.length)}
+              disabled={reviewing || (!assetLoadError && !allAssetsDecoded)}
             >
-              {reviewing ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : <Bot size={17} aria-hidden="true" />}
-              {reviewing ? "Reviewing fixture" : assetLoadError ? "Retry source images" : reviewError ? "Retry vision review" : "Run AI review"}
+              {reviewing || (!assetLoadError && !allAssetsDecoded) ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : <Bot size={17} aria-hidden="true" />}
+              {reviewing ? "Reviewing fixture" : assetLoadError ? "Retry source images" : !allAssetsDecoded ? "Loading source images" : reviewError ? "Retry vision review" : "Run AI review"}
             </button>
             <button type="button" className="caseproof-vision-quiet-button" onClick={reset} disabled={reviewing}><RotateCcw size={16} aria-hidden="true" /> Reset</button>
           </div>

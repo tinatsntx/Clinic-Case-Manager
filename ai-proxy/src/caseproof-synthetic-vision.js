@@ -158,7 +158,6 @@ export function syntheticVisionResponseSchema() {
     type: "array",
     minItems: 1,
     maxItems: 4,
-    uniqueItems: true,
     items: { type: "string", enum: NEUTRAL_EVIDENCE_IDS }
   };
   const field = (values) => ({

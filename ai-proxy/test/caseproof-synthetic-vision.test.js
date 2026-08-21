@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+  syntheticVisionResponseSchema,
   validateSyntheticVisionReviewOutput,
   validateSyntheticVisionReviewRequest
 } from "../src/caseproof-synthetic-vision.js";
@@ -81,6 +82,16 @@ test("requires neutral provenance for every controlled output", () => {
   const unknownEvidence = output();
   unknownEvidence.observations[0].evidenceIds = ["evidence:image-99"];
   assert.throws(() => validateSyntheticVisionReviewOutput(unknownEvidence), /invalid/i);
+  const duplicateEvidence = output();
+  duplicateEvidence.observations[0].evidenceIds = ["evidence:image-01", "evidence:image-01"];
+  assert.throws(() => validateSyntheticVisionReviewOutput(duplicateEvidence), /invalid/i);
+});
+
+test("uses only OpenAI-supported strict-schema array constraints", () => {
+  const serialized = JSON.stringify(syntheticVisionResponseSchema());
+  assert.doesNotMatch(serialized, /uniqueItems/);
+  assert.match(serialized, /minItems/);
+  assert.match(serialized, /maxItems/);
 });
 
 test("keeps valid wrong classifications visible for human correction", () => {
@@ -164,6 +175,40 @@ test("falls back quickly when the configured vision model is unavailable", async
 
   assert.equal(result.model, "gpt-5.6-sol");
   assert.deepEqual(triedModels, ["unavailable-vision-model", "gpt-5.6-sol"]);
+});
+
+test("retries synthetic vision without reasoning effort when rejected", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sentBodies = [];
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options.body));
+    sentBodies.push(body);
+    if (body.reasoning_effort !== undefined) {
+      return new Response(JSON.stringify({
+        error: { message: "Unrecognized request argument supplied: reasoning_effort" }
+      }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output()) } }] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const result = await reviewSyntheticVisionViaOpenAI({
+    payload: validateSyntheticVisionReviewRequest(input()),
+    config: proxyConfig({ openAIReasoningEffort: "low" }),
+    logger: silentLogger,
+    requestId: "synthetic-reasoning-fallback-test"
+  });
+
+  assert.equal(result.result.observations.length, 5);
+  assert.equal(sentBodies.length, 2);
+  assert.equal(sentBodies[0].reasoning_effort, "low");
+  assert.equal(sentBodies[1].reasoning_effort, undefined);
 });
 
 test("synthetic vision endpoint requires configured bearer authentication", async () => {

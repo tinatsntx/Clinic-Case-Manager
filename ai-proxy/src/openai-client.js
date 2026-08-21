@@ -561,11 +561,17 @@ function buildSyntheticVisionRequestBody({ payload, model, reasoningEffort }) {
   return body;
 }
 
-export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId }) {
+async function runSyntheticVisionReview({
+  payload,
+  config,
+  logger,
+  requestId,
+  reasoningEffort,
+  deadline
+}) {
   const url = openAIChatCompletionsURL(config.openAIBaseUrl);
   const models = extractionModels(config);
   const maxAttempts = Math.min(config.maxRetries + 1, 2);
-  const deadline = Date.now() + 40_000;
   let lastError;
 
   for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
@@ -573,7 +579,7 @@ export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, 
     const requestBody = buildSyntheticVisionRequestBody({
       payload,
       model,
-      reasoningEffort: config.openAIReasoningEffort
+      reasoningEffort
     });
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const remainingMs = deadline - Date.now();
@@ -632,9 +638,54 @@ export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, 
     }
   }
 
-  logger.error("openai.synthetic_vision_failure", {
-    requestId,
-    providerStatusCode: lastError?.providerStatusCode
-  });
+  if (lastError instanceof HttpError) {
+    throw lastError;
+  }
   throw new HttpError(502, "AI provider request failed.");
+}
+
+export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId }) {
+  const deadline = Date.now() + 40_000;
+  const reasoningEffort = config.openAIReasoningEffort;
+
+  try {
+    return await runSyntheticVisionReview({
+      payload,
+      config,
+      logger,
+      requestId,
+      reasoningEffort,
+      deadline
+    });
+  } catch (error) {
+    if (reasoningEffort && isReasoningEffortUnsupportedError(error)) {
+      logger.warn("openai.synthetic_vision_reasoning_effort_fallback", {
+        requestId,
+        model: config.openAIModel,
+        reasoningEffort,
+        providerStatusCode: error.providerStatusCode
+      });
+      try {
+        return await runSyntheticVisionReview({
+          payload,
+          config,
+          logger,
+          requestId,
+          reasoningEffort: undefined,
+          deadline
+        });
+      } catch (fallbackError) {
+        logger.error("openai.synthetic_vision_failure", {
+          requestId,
+          providerStatusCode: fallbackError?.providerStatusCode
+        });
+        throw fallbackError;
+      }
+    }
+    logger.error("openai.synthetic_vision_failure", {
+      requestId,
+      providerStatusCode: error?.providerStatusCode
+    });
+    throw error;
+  }
 }

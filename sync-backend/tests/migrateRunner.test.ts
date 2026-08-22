@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../src/db/migrate";
 
@@ -13,6 +15,36 @@ function migrationDirectory(files: Record<string, string>): string {
   return directory;
 }
 
+function checksum(sql: string): string {
+  return createHash("sha256").update(sql.replace(/\r\n?/gu, "\n"), "utf8").digest("hex");
+}
+
+function migrationHarness(ledgerRows: unknown[] = []) {
+  const query = vi.fn(async (sql: string, _values?: unknown[]) => ({
+    rows: sql.includes("AS columns_valid")
+      ? [{
+          columns_valid: true,
+          constraints_valid: true,
+          mutation_trigger_valid: true,
+          truncate_trigger_valid: true
+        }]
+      : sql.includes("FROM public.ccm_schema_migrations")
+        ? ledgerRows
+        : []
+  }));
+  const release = vi.fn();
+  const end = vi.fn(async () => undefined);
+  const createPool = vi.fn(() => ({
+    connect: async () => ({ query, release }),
+    end
+  }));
+  return { query, release, end, createPool };
+}
+
+function meaningfulCalls(query: ReturnType<typeof vi.fn>): Array<[string, unknown[] | undefined]> {
+  return query.mock.calls.map(([sql, values]) => [String(sql).trim(), values]);
+}
+
 afterEach(() => {
   for (const directory of tempDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
@@ -20,39 +52,227 @@ afterEach(() => {
 });
 
 describe("database migration runner", () => {
-  it("runs each ordered migration in its own committed transaction", async () => {
-    const query = vi.fn(async () => undefined);
-    const release = vi.fn();
-    const end = vi.fn(async () => undefined);
-    const createPool = vi.fn(() => ({
-      connect: async () => ({ query, release }),
-      end
-    }));
+  it("acquires a session lock before inspection and records each migration transactionally", async () => {
+    const harness = migrationHarness();
     const migrationsDir = migrationDirectory({
       "002_second.sql": "SELECT 'second';",
       "001_first.sql": "SELECT 'first';"
     });
 
-    await runMigrations("postgresql://placeholder", { createPool, migrationsDir });
+    await runMigrations("postgresql://placeholder", { createPool: harness.createPool, migrationsDir });
 
-    expect(query.mock.calls.map(([sql]) => sql)).toEqual([
+    const calls = meaningfulCalls(harness.query);
+    expect(calls.map(([sql]) => sql)).toEqual([
+      expect.stringContaining("pg_advisory_lock"),
+      "BEGIN",
+      expect.stringContaining("CREATE TABLE IF NOT EXISTS public.ccm_schema_migrations"),
+      "COMMIT",
+      expect.stringContaining("AS columns_valid"),
+      expect.stringContaining("FROM public.ccm_schema_migrations"),
       "BEGIN",
       "SELECT 'first';",
+      expect.stringContaining("INSERT INTO public.ccm_schema_migrations"),
       "COMMIT",
       "BEGIN",
       "SELECT 'second';",
-      "COMMIT"
+      expect.stringContaining("INSERT INTO public.ccm_schema_migrations"),
+      "COMMIT",
+      expect.stringContaining("pg_advisory_unlock")
     ]);
-    expect(release).toHaveBeenCalledOnce();
-    expect(end).toHaveBeenCalledOnce();
+    expect(calls[8][1]).toEqual([1, "001_first.sql", checksum("SELECT 'first';")]);
+    expect(calls[12][1]).toEqual([2, "002_second.sql", checksum("SELECT 'second';")]);
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
   });
 
-  it("rolls back a failed migration, stops the sequence, and releases resources", async () => {
-    const query = vi.fn(async (sql: string) => {
-      if (sql === "SELECT 'fail';") throw new Error("expected migration failure");
+  it("skips migrations only when their immutable receipts match", async () => {
+    const sql = "SELECT 'already applied';";
+    const harness = migrationHarness([
+      { version: 1, filename: "001_applied.sql", checksum_sha256: checksum(sql) }
+    ]);
+
+    await runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({ "001_applied.sql": sql })
     });
-    const release = vi.fn();
-    const end = vi.fn(async () => undefined);
+
+    const calls = meaningfulCalls(harness.query).map(([query]) => query);
+    expect(calls).not.toContain(sql);
+    expect(calls.some((query) => query.includes("INSERT INTO public.ccm_schema_migrations"))).toBe(false);
+  });
+
+  it.each([
+    {
+      name: "changed checksum",
+      rows: [{ version: 1, filename: "001_applied.sql", checksum_sha256: "0".repeat(64) }],
+      files: { "001_applied.sql": "SELECT 'changed';" },
+      message: "Applied migration 001_applied.sql has changed."
+    },
+    {
+      name: "removed file",
+      rows: [
+        { version: 1, filename: "001_present.sql", checksum_sha256: checksum("SELECT 1;") },
+        { version: 2, filename: "002_removed.sql", checksum_sha256: "0".repeat(64) }
+      ],
+      files: { "001_present.sql": "SELECT 1;" },
+      message: "Applied migration 002_removed.sql is missing from this release."
+    },
+    {
+      name: "renamed file",
+      rows: [{ version: 1, filename: "001_old.sql", checksum_sha256: "0".repeat(64) }],
+      files: { "001_new.sql": "SELECT 1;" },
+      message: "Migration version 1 was renamed from 001_old.sql to 001_new.sql."
+    },
+    {
+      name: "ledger gap",
+      rows: [{ version: 2, filename: "002_second.sql", checksum_sha256: checksum("SELECT 2;") }],
+      files: { "001_first.sql": "SELECT 1;", "002_second.sql": "SELECT 2;" },
+      message: "Migration ledger is missing version 001."
+    }
+  ])("fails closed for an applied $name", async ({ rows, files, message }) => {
+    const harness = migrationHarness(rows);
+
+    await expect(
+      runMigrations("postgresql://placeholder", {
+        createPool: harness.createPool,
+        migrationsDir: migrationDirectory(files)
+      })
+    ).rejects.toThrow(message);
+
+    expect(harness.query.mock.calls.some(([sql]) => String(sql).includes("pg_advisory_unlock"))).toBe(true);
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { row: null, label: "non-object row" },
+    {
+      row: { version: "1.5", filename: "001_first.sql", checksum_sha256: "0".repeat(64) },
+      label: "non-integer version"
+    },
+    {
+      row: { version: 1, filename: "first.sql", checksum_sha256: "0".repeat(64) },
+      label: "malformed filename"
+    },
+    {
+      row: { version: 1, filename: "001_first.sql", checksum_sha256: "A".repeat(64) },
+      label: "malformed checksum"
+    }
+  ])("rejects a $label in the migration ledger", async ({ row }) => {
+    const harness = migrationHarness([row]);
+
+    await expect(
+      runMigrations("postgresql://placeholder", {
+        createPool: harness.createPool,
+        migrationsDir: migrationDirectory({ "001_first.sql": "SELECT 1;" })
+      })
+    ).rejects.toThrow("Migration ledger contains an invalid row.");
+
+    expect(meaningfulCalls(harness.query).map(([sql]) => sql)).not.toContain("SELECT 1;");
+  });
+
+  it("rejects duplicate migration ledger versions", async () => {
+    const sql = "SELECT 1;";
+    const row = { version: 1, filename: "001_first.sql", checksum_sha256: checksum(sql) };
+    const harness = migrationHarness([row, row]);
+
+    await expect(
+      runMigrations("postgresql://placeholder", {
+        createPool: harness.createPool,
+        migrationsDir: migrationDirectory({ "001_first.sql": sql })
+      })
+    ).rejects.toThrow("Migration ledger contains duplicate version 1.");
+
+    expect(meaningfulCalls(harness.query).map(([query]) => query)).not.toContain(sql);
+  });
+
+  it.each([
+    { files: { "migration.sql": "SELECT 1;" }, message: "Invalid migration filename: migration.sql" },
+    {
+      files: { "001_first.sql": "SELECT 1;", "001_duplicate.sql": "SELECT 2;" },
+      message: "Duplicate or invalid migration version: 001"
+    },
+    {
+      files: { "001_first.sql": "SELECT 1;", "003_third.sql": "SELECT 3;" },
+      message: "Migration sequence is missing version 002."
+    },
+    {
+      files: {},
+      message: "No migration files were found."
+    }
+  ])("rejects malformed migration sets before connecting", async ({ files, message }) => {
+    const harness = migrationHarness();
+
+    await expect(
+      runMigrations("postgresql://placeholder", {
+        createPool: harness.createPool,
+        migrationsDir: migrationDirectory(files)
+      })
+    ).rejects.toThrow(message);
+
+    expect(harness.query).not.toHaveBeenCalled();
+  });
+
+  it("rejects an incompatible pre-existing migration ledger before reading receipts", async () => {
+    const harness = migrationHarness();
+    harness.query.mockImplementation(async (sql: string) => ({
+      rows: sql.includes("AS columns_valid")
+        ? [{
+            columns_valid: true,
+            constraints_valid: false,
+            mutation_trigger_valid: true,
+            truncate_trigger_valid: true
+          }]
+        : []
+    }));
+
+    await expect(
+      runMigrations("postgresql://placeholder", {
+        createPool: harness.createPool,
+        migrationsDir: migrationDirectory({ "001_first.sql": "SELECT 1;" })
+      })
+    ).rejects.toThrow("Database migration ledger schema is invalid.");
+
+    const calls = meaningfulCalls(harness.query).map(([sql]) => sql);
+    expect(calls.some((sql) => sql.includes("FROM public.ccm_schema_migrations"))).toBe(false);
+    expect(calls.at(-1)).toContain("pg_advisory_unlock");
+  });
+
+  it("normalizes line endings before hashing and execution", async () => {
+    const normalized = "SELECT 1;\nSELECT 2;\n";
+    const harness = migrationHarness();
+
+    await runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({ "001_windows.sql": "SELECT 1;\r\nSELECT 2;\r\n" })
+    });
+
+    const calls = meaningfulCalls(harness.query);
+    expect(calls.map(([query]) => query)).toContain(normalized.trim());
+    expect(calls.find(([query]) => query.includes("INSERT INTO public.ccm_schema_migrations"))?.[1]).toEqual([
+      1,
+      "001_windows.sql",
+      checksum(normalized)
+    ]);
+  });
+
+  it("rolls back a failed migration, stops the sequence, unlocks, and releases resources", async () => {
+    const harness = migrationHarness();
+    harness.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("AS columns_valid")) {
+        return {
+          rows: [{
+            columns_valid: true,
+            constraints_valid: true,
+            mutation_trigger_valid: true,
+            truncate_trigger_valid: true
+          }]
+        };
+      }
+      if (sql.includes("FROM public.ccm_schema_migrations")) return { rows: [] };
+      if (sql === "SELECT 'fail';") throw new Error("expected migration failure");
+      return { rows: [] };
+    });
     const migrationsDir = migrationDirectory({
       "001_fail.sql": "SELECT 'fail';",
       "002_never.sql": "SELECT 'never';"
@@ -60,17 +280,108 @@ describe("database migration runner", () => {
 
     await expect(
       runMigrations("postgresql://placeholder", {
-        createPool: () => ({ connect: async () => ({ query, release }), end }),
+        createPool: harness.createPool,
         migrationsDir
       })
-    ).rejects.toThrow("expected migration failure");
+    ).rejects.toThrow("Migration 001_fail.sql failed.");
 
-    expect(query.mock.calls.map(([sql]) => sql)).toEqual([
-      "BEGIN",
-      "SELECT 'fail';",
-      "ROLLBACK"
-    ]);
+    const calls = meaningfulCalls(harness.query).map(([sql]) => sql);
+    expect(calls).toContain("ROLLBACK");
+    expect(calls).not.toContain("SELECT 'never';");
+    expect(calls.at(-1)).toContain("pg_advisory_unlock");
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
+  });
+
+  it("preserves the migration failure while still attempting pool cleanup", async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes("AS columns_valid")) {
+        return {
+          rows: [{
+            columns_valid: true,
+            constraints_valid: true,
+            mutation_trigger_valid: true,
+            truncate_trigger_valid: true
+          }]
+        };
+      }
+      if (sql.includes("FROM public.ccm_schema_migrations")) return { rows: [] };
+      if (sql === "SELECT 'fail';") throw new Error("sensitive database detail");
+      return { rows: [] };
+    });
+    const release = vi.fn(() => {
+      throw new Error("release failed");
+    });
+    const end = vi.fn(async () => {
+      throw new Error("pool close failed");
+    });
+
+    await expect(
+      runMigrations("postgresql://placeholder", {
+        createPool: () => ({ connect: async () => ({ query, release }), end }),
+        migrationsDir: migrationDirectory({ "001_fail.sql": "SELECT 'fail';" })
+      })
+    ).rejects.toThrow("Migration 001_fail.sql failed.");
+
     expect(release).toHaveBeenCalledOnce();
     expect(end).toHaveBeenCalledOnce();
+  });
+
+  it("reports unlock cleanup failure after an otherwise successful run", async () => {
+    const harness = migrationHarness();
+    harness.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("AS columns_valid")) {
+        return {
+          rows: [{
+            columns_valid: true,
+            constraints_valid: true,
+            mutation_trigger_valid: true,
+            truncate_trigger_valid: true
+          }]
+        };
+      }
+      if (sql.includes("FROM public.ccm_schema_migrations")) return { rows: [] };
+      if (sql.includes("pg_advisory_unlock")) throw new Error("unlock failed");
+      return { rows: [] };
+    });
+
+    await expect(
+      runMigrations("postgresql://placeholder", {
+        createPool: harness.createPool,
+        migrationsDir: migrationDirectory({ "001_first.sql": "SELECT 1;" })
+      })
+    ).rejects.toThrow("Database migration cleanup failed.");
+
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
+  });
+
+  it("keeps connection details and database errors out of CLI stderr", () => {
+    const databaseUrl = [
+      "postgresql://",
+      "sensitive_user",
+      ":",
+      "sensitive_password",
+      "@127.0.0.1:1/",
+      "sensitive_db"
+    ].join("");
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", resolve(process.cwd(), "src", "db", "migrate.ts")],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        timeout: 15_000,
+        env: { ...process.env, DATABASE_URL: databaseUrl }
+      }
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Database migration connection failed.");
+    expect(result.stderr).not.toContain(databaseUrl);
+    expect(result.stderr).not.toContain("sensitive_user");
+    expect(result.stderr).not.toContain("sensitive_password");
+    expect(result.stderr).not.toContain("sensitive_db");
+    expect(result.stderr).not.toContain("ECONNREFUSED");
   });
 });

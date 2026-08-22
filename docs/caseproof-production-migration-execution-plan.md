@@ -2,13 +2,35 @@
 
 Generated: 2026-06-19
 
-Status: docs and static guards only. This plan does not run a migration, create additional SQL, change `RUN_MIGRATIONS_ON_START`, set `ALLOW_AUTO_MIGRATIONS`, set `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY`, change config or environment examples, update production preflight or PHI gate scripts, register routes, add UI, add auth behavior, enable feature flags, add runtime reads/writes, seed data, enable production flags, or create PHI behavior.
+Status: docs and static guards only. Production execution remains closed. The shared migration runner is hardened locally, but this plan does not run a migration, add a numbered schema migration, change `RUN_MIGRATIONS_ON_START`, set `ALLOW_AUTO_MIGRATIONS`, set `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY`, change production configuration, register routes, add UI, enable feature flags, seed data, or create PHI behavior.
 
 ## Purpose
 
 CaseProof schema-only migrations still need a separate production execution gate before they can run against a production PHI database. Schema-only work can affect recovery, deployment timing, rollback safety, and table-count proof even when no route or UI is enabled.
 
 This plan defines the future runbook requirements for an approved one-off production migration window. It is not approval to run that window.
+
+## Migration Runner Safety
+
+The repository migration runner now:
+
+- accepts only a contiguous `NNN_name.sql` sequence;
+- normalizes line endings before calculating a cross-platform SHA-256 receipt;
+- acquires one PostgreSQL session advisory lock across ledger inspection and every migration transaction;
+- creates an append-only `ccm_schema_migrations` ledger outside the numbered migration sequence;
+- validates the ledger's exact columns, named constraints, enabled row-mutation and truncate triggers, and trigger function before reading or writing receipts;
+- records each migration and its checksum in the same transaction as its SQL;
+- skips only migrations whose filename, version, and checksum exactly match the ledger;
+- fails closed on checksum drift, renamed or removed files, malformed rows, sequence gaps, or duplicate versions;
+- returns safe phase/file errors without printing SQL or database details.
+
+On the first controlled run against a database that predates the ledger, the runner replays the current rerunnable migration sequence under the advisory lock and records each successful receipt. It does not blindly baseline or mark files applied without executing them. Production still requires the separate bounded window, backup/restore evidence, exact migration list, and post-window verification below.
+
+Local real-Postgres proof on 2026-08-22 first built the exact 36-file legacy schema without a ledger, inserted one synthetic case row, adopted the ledger by replaying the rerunnable sequence, preserved that row, and made the next run a verified no-op. Separate checks rejected ledger update, delete, and truncate operations and made a competing runner wait on the session advisory lock. This is local synthetic engineering evidence only, not a production migration run.
+
+Web Sync CI repeats the real-Postgres no-op migration run, verifies all 36 receipts, and proves update/delete/truncate guards inside the isolated synthetic-staging job. It does not target or authorize production.
+
+The append-only trigger protects ordinary SQL mutation. The migration database role still owns these control objects and can alter them, so operational immutability also depends on the bounded migration window, least-privilege credential handling, and post-run ledger verification; the trigger is not a substitute for those controls.
 
 ## Current Production Migration Boundary
 
@@ -77,6 +99,7 @@ Production execution proof must remain metadata-only:
 - table names;
 - row counts by table;
 - schema version or migration ledger state;
+- exact ledger filename/checksum match count without printing SQL;
 - restore RPO/RTO notes;
 - owner names or roles;
 - PASS/FAIL command summaries.

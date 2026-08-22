@@ -128,6 +128,29 @@ jobs:
       - name: Start isolated CaseProof synthetic staging
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs up
 
+      - name: Prove migration ledger rerun and mutation guards
+        shell: bash
+        run: |
+          compose=(docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml)
+          "${compose[@]}" exec -T caseproof-synthetic-staging-backend node dist/db/migrate.js
+          ledger_count=$("${compose[@]}" exec -T caseproof-synthetic-staging-postgres \
+            psql -U caseproof_synthetic_staging -d caseproof_synthetic_staging -Atc \
+            "SELECT count(*) FROM public.ccm_schema_migrations")
+          test "$ledger_count" = "36"
+          for mutation in \
+            "UPDATE public.ccm_schema_migrations SET filename = filename WHERE version = 1" \
+            "DELETE FROM public.ccm_schema_migrations WHERE version = 1" \
+            "TRUNCATE public.ccm_schema_migrations"
+          do
+            if "${compose[@]}" exec -T caseproof-synthetic-staging-postgres \
+              psql -U caseproof_synthetic_staging -d caseproof_synthetic_staging \
+              -v ON_ERROR_STOP=1 -c "$mutation" >/dev/null 2>&1
+            then
+              echo "Migration ledger mutation unexpectedly succeeded."
+              exit 1
+            fi
+          done
+
       - name: Capture initial synthetic staging logs
         if: always()
         shell: bash

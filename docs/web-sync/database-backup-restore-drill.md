@@ -164,7 +164,7 @@ Verification must confirm:
 
 ## Migration Rollback Procedure
 
-The current migration runner applies idempotent SQL files from `sync-backend/src/db/migrations`. There is not yet a down-migration framework. Treat rollback as snapshot restore unless a later migration PR adds a tested down migration.
+The migration runner serializes execution with a PostgreSQL advisory lock and records each normalized SHA-256 receipt in the `ccm_schema_migrations` ledger. Row-mutation and truncate triggers provide append-only defense in depth, while the controlled database-role boundary and post-run verification remain required. Matching migrations become no-ops; changed, removed, renamed, malformed, duplicated, empty, or gapped migration sets fail closed. There is not yet a down-migration framework. Treat rollback as snapshot restore unless a later migration change adds a tested down migration.
 
 Before any production migration:
 

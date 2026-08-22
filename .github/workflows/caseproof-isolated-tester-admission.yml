@@ -1,0 +1,87 @@
+name: CaseProof Isolated Tester Admission
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Reviewed isolated-tester contract stage
+        required: true
+        default: health_only
+        type: choice
+        options:
+          - health_only
+          - admitted
+
+concurrency:
+  group: caseproof-isolated-tester-admission
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    if: github.ref == 'refs/heads/main'
+    environment: caseproof-isolated-tester-admission
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ADMISSION_MODE: ${{ inputs.mode }}
+      CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED: ${{ vars.CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED }}
+      CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA: ${{ vars.CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA }}
+      CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_RUNTIME_REVIEW: ${{ vars.CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_RUNTIME_REVIEW }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: sync-backend/package-lock.json
+
+      - name: Install locked admission parser
+        run: npm ci --prefix sync-backend --ignore-scripts
+
+      - name: Validate reviewed isolated-tester contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test "${CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED}" = "fixture-only-reviewed"
+          case "${ADMISSION_MODE}" in
+            health_only)
+              node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-health-only
+              ;;
+            admitted)
+              [[ "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}" =~ ^[0-9a-f]{40}$ ]]
+              test "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_RUNTIME_REVIEW}" = "health-and-route-absence-reviewed:${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}"
+              test "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}" != "${GITHUB_SHA}"
+              git merge-base --is-ancestor "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}" "${GITHUB_SHA}"
+              receipt_dir="$(mktemp -d)"
+              trap 'rm -rf "${receipt_dir}"' EXIT
+              git show "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}:deploy/render/web-sync-caseproof-synthetic-tester.yaml" > "${receipt_dir}/blueprint.yaml"
+              git show "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}:deploy/caseproof-synthetic-tester-admission-evidence.json" > "${receipt_dir}/evidence.json"
+              node scripts/caseproof-synthetic-tester-admission-preflight.mjs \
+                --expect-health-only \
+                --blueprint-path "${receipt_dir}/blueprint.yaml" \
+                --evidence-path "${receipt_dir}/evidence.json"
+              node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-admitted
+              ;;
+            *)
+              exit 2
+              ;;
+          esac
+
+      - name: Record metadata-only contract receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            "CASEPROOF_ISOLATED_TESTER_CONTRACT" \
+            "MODE=${ADMISSION_MODE}" \
+            "COMMIT=${GITHUB_SHA}" \
+            "DECISION=PASS"

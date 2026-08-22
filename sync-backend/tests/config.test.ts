@@ -158,6 +158,7 @@ describe("app config", () => {
     const testerHostOidc = {
       ...productionOidc,
       DATABASE_URL: undefined,
+      OIDC_AUDIENCE: "ccm-caseproof-synthetic-tester-api",
       CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true"
     };
     expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
@@ -193,6 +194,8 @@ describe("app config", () => {
       PATIENT_SYNC_ENABLED: "true"
     })).toThrow(/non-vision runtime features.*PATIENT_SYNC_ENABLED/i);
     for (const override of [
+      { OIDC_AUDIENCE: undefined },
+      { OIDC_AUDIENCE: "clinic-case-manager-sync-api" },
       { OIDC_USER_ID_CLAIM: "oid" },
       { OIDC_EMAIL_CLAIM: "preferred_username" },
       { OIDC_ROLE_CLAIM: "roles" },
@@ -203,7 +206,7 @@ describe("app config", () => {
         ...testerHostOidc,
         CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
         ...override
-      })).toThrow(/exact sub, email, ccm_role, and amr=mfa/i);
+      })).toThrow(/OIDC_AUDIENCE=ccm-caseproof-synthetic-tester-api.*exact sub, email, ccm_role, and amr=mfa/i);
     }
     expect(() => loadConfig({
       ...testerHostOidc,

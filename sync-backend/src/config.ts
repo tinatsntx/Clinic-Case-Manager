@@ -3,6 +3,8 @@ import { roles, type Role } from "./types";
 export type AuthMode = "token" | "oidc";
 export type CaseProofSyntheticStagingProfile = "exact_local" | "hosted_synthetic";
 
+const caseProofSyntheticTesterAudience = "ccm-caseproof-synthetic-tester-api";
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -532,11 +534,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       oidcRoleClaim !== "ccm_role" ||
       oidcMfaClaim !== "amr" ||
       oidcRequiredMfaValue !== "mfa" ||
+      oidcAudience !== caseProofSyntheticTesterAudience ||
       !oidcIssuer ||
       !oidcJwksUrl
     ) {
       throw new Error(
-        "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires exact sub, email, ccm_role, and amr=mfa OIDC bindings."
+        `CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires OIDC_AUDIENCE=${caseProofSyntheticTesterAudience} and exact sub, email, ccm_role, and amr=mfa OIDC bindings.`
       );
     }
     if (new URL(oidcIssuer).origin !== new URL(oidcJwksUrl).origin) {

@@ -16,6 +16,8 @@ The current continuation strengthens that candidate into a dedicated-host bounda
 
 The tester-controlled workflow is now evidence-gated locally. Browser-session inspection state records only opened large source views and cited blocker IDs. Packet Status stays disabled until all five packet sources, every cited blocker, and every fixed human decision are complete. The full four-packet browser proof passes at 1440px, 390px, and 320px. This proves scripted behavior only, not comprehension or M1 graduation.
 
+Current admission hardening candidate: isolated tester startup rejects every OIDC audience except `ccm-caseproof-synthetic-tester-api`. The admission preflight now models `health_only` separately from dormant and admitted, requiring reviewed provider/capability evidence and identical restricted IPv4 ingress while keeping tester/vision activation and provider browser connectivity off. A manual protected main-only workflow validates only committed static contracts; admitted mode requires an earlier exact-SHA health-only contract plus a protected receipt for the separately executed live health and route-absence review. It has no provider, deployment, ingress, or secret mutation capability.
+
 ## Deferred Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and narration-free use by Tina plus an unfamiliar tester. This status file must not claim published/live/human validation from mocks, scripted rehearsal, or CI. Hosted admission remains deferred.

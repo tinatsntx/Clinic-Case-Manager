@@ -20,6 +20,8 @@ The active admission continuation is a sibling fixture-only host with topology i
 
 Admission Contract V2 replaces regex-only proof with strict YAML structure, exact service/environment sets, IPv4-only Render ingress, recomputed provider/capability evidence hashes, required tester email, and an exact active route-manifest test. The contract remains dormant and no external provider fact has been fabricated.
 
+Current hardening candidate pins the tester-host OIDC audience to `ccm-caseproof-synthetic-tester-api` and adds an explicit reviewed `health_only` transition. Restricted backend/web ingress and provider facts can now be validated while every tester/vision activation flag and provider CSP connection remains off. The dedicated manual main-only workflow is protected and side-effect free; admitted validation also requires an earlier exact-SHA health-only contract and a protected receipt for separately executed live health and route-absence checks. It cannot deploy or alter vendor state.
+
 ## Deferred Improvement Contract
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use the workflow without narration. This packet must not turn local, mocked, scripted, or CI evidence into a claim of published/live/human validation. Hosted admission remains deferred.

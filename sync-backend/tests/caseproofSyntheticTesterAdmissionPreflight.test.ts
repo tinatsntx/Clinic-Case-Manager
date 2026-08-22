@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   main,
   validateAdmittedSyntheticTesterAdmission,
-  validateDormantSyntheticTesterAdmission
+  validateDormantSyntheticTesterAdmission,
+  validateHealthOnlySyntheticTesterAdmission
 } from "../../scripts/caseproof-synthetic-tester-admission-preflight.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -38,8 +39,16 @@ function reboundEvidence(blueprintSource: string) {
   return { ...evidence(), blueprintSha256: sha256(blueprintSource) };
 }
 
-function admittedBlueprint() {
+function healthOnlyBlueprint() {
   return source()
+    .replaceAll(
+      "    ipAllowList: []\n",
+      "    ipAllowList:\n      - source: 192.0.2.44/32\n        description: Reviewed evaluator\n"
+    );
+}
+
+function admittedBlueprint() {
+  return healthOnlyBlueprint()
     .replace(
       "      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"false\"",
       "      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"true\""
@@ -51,10 +60,6 @@ function admittedBlueprint() {
     .replace(
       "      - key: VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"false\"",
       "      - key: VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"true\""
-    )
-    .replaceAll(
-      "    ipAllowList: []\n",
-      "    ipAllowList:\n      - source: 192.0.2.44/32\n        description: Reviewed evaluator\n"
     )
     .replace(
       "connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com;",
@@ -103,6 +108,13 @@ function admittedEvidence(blueprintSource: string) {
       providerConfiguration,
       providerConfigurationSha256: sha256(JSON.stringify(providerConfiguration))
     }
+  };
+}
+
+function healthOnlyEvidence(blueprintSource: string) {
+  return {
+    ...admittedEvidence(blueprintSource),
+    status: "health_only"
   };
 }
 
@@ -224,6 +236,51 @@ describe("isolated CaseProof synthetic tester admission", () => {
     }).ok).toBe(false);
   });
 
+  it("validates a reviewed restricted health-only transition before activation", () => {
+    const blueprintSource = healthOnlyBlueprint();
+    const record = healthOnlyEvidence(blueprintSource);
+    expect(validateHealthOnlySyntheticTesterAdmission({
+      blueprintSource,
+      evidence: record
+    })).toEqual({ ok: true, mode: "health_only", failures: [] });
+    expect(validateDormantSyntheticTesterAdmission({ blueprintSource, evidence: record }).ok).toBe(false);
+    expect(validateAdmittedSyntheticTesterAdmission({ blueprintSource, evidence: record }).ok).toBe(false);
+  });
+
+  it("keeps every tester activation flag off in health-only mode", () => {
+    for (const [before, after] of [
+      [
+        "      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"false\"",
+        "      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"true\""
+      ],
+      [
+        "      - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED\n        value: \"false\"",
+        "      - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED\n        value: \"true\""
+      ],
+      [
+        "      - key: VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"false\"",
+        "      - key: VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"true\""
+      ]
+    ] as const) {
+      const blueprintSource = healthOnlyBlueprint().replace(before, after);
+      expect(validateHealthOnlySyntheticTesterAdmission({
+        blueprintSource,
+        evidence: healthOnlyEvidence(blueprintSource)
+      }).failures).toContain("BLUEPRINT_RESOURCES");
+    }
+  });
+
+  it("keeps provider browser connections closed in health-only mode", () => {
+    const blueprintSource = healthOnlyBlueprint().replace(
+      "connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com;",
+      `connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com ${admittedProviderOrigin};`
+    );
+    expect(validateHealthOnlySyntheticTesterAdmission({
+      blueprintSource,
+      evidence: healthOnlyEvidence(blueprintSource)
+    }).failures).toContain("BLUEPRINT_CSP");
+  });
+
   it("rejects admitted ingress that is not applied identically to both services", () => {
     const exact = admittedBlueprint();
     const block = "    ipAllowList:\n      - source: 192.0.2.44/32\n        description: Reviewed evaluator\n";
@@ -245,6 +302,23 @@ describe("isolated CaseProof synthetic tester admission", () => {
         ingress: { ...record.ingress, operatorCidrs: ["2001:db8::44/128"] }
       }
     }).failures).toContain("ADMISSION_EVIDENCE");
+  });
+
+  it.each(["0.0.0.0/0", "192.0.2.44/0"])("rejects unrestricted IPv4 ingress %s in every reviewed state", (cidr) => {
+    for (const [blueprintSource, validate, record] of [
+      [admittedBlueprint().replaceAll("192.0.2.44/32", cidr), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
+      [healthOnlyBlueprint().replaceAll("192.0.2.44/32", cidr), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+    ] as const) {
+      const evidenceRecord = record(blueprintSource);
+      const result = validate({
+        blueprintSource,
+        evidence: {
+          ...evidenceRecord,
+          ingress: { ...evidenceRecord.ingress, operatorCidrs: [cidr] }
+        }
+      });
+      expect(result.failures).toContain("ADMISSION_EVIDENCE");
+    }
   });
 
   it.each([
@@ -306,5 +380,67 @@ describe("isolated CaseProof synthetic tester admission", () => {
       "MODE=ADMITTED",
       "DECISION=PASS"
     ]);
+  });
+
+  it("emits health-only CLI output only for the reviewed transition pair", async () => {
+    const blueprintSource = healthOnlyBlueprint();
+    const evidenceSource = JSON.stringify(healthOnlyEvidence(blueprintSource));
+    const output: string[] = [];
+    const code = await main(["--expect-health-only"], {
+      blueprintPath: "blueprint",
+      evidencePath: "evidence",
+      readFile: async (path: string) => path === "blueprint" ? blueprintSource : evidenceSource,
+      write: (line: string) => output.push(line)
+    });
+    expect(code).toBe(0);
+    expect(output).toEqual([
+      "CASEPROOF_SYNTHETIC_TESTER_ADMISSION",
+      "MODE=HEALTH_ONLY",
+      "DECISION=PASS"
+    ]);
+  });
+
+  it("supports explicit receipt paths for exact-SHA predecessor validation", async () => {
+    const blueprintSource = healthOnlyBlueprint();
+    const evidenceSource = JSON.stringify(healthOnlyEvidence(blueprintSource));
+    const output: string[] = [];
+    const code = await main([
+      "--expect-health-only",
+      "--blueprint-path", "receipt-blueprint",
+      "--evidence-path", "receipt-evidence"
+    ], {
+      readFile: async (path: string) => path === "receipt-blueprint" ? blueprintSource : evidenceSource,
+      write: (line: string) => output.push(line)
+    });
+    expect(code).toBe(0);
+    expect(output).toContain("MODE=HEALTH_ONLY");
+    expect(output).toContain("DECISION=PASS");
+  });
+
+  it("keeps isolated-tester admission manual, protected, exact-main, and side-effect free", () => {
+    const workflow = readFileSync(
+      resolve(repoRoot, ".github/workflows/caseproof-isolated-tester-admission.yml"),
+      "utf8"
+    );
+    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
+    expect(workflow).toContain("environment: caseproof-isolated-tester-admission");
+    expect(workflow).toContain("CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED");
+    expect(workflow).toContain("CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA");
+    expect(workflow).toContain("CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_RUNTIME_REVIEW");
+    expect(workflow).toContain("health-and-route-absence-reviewed");
+    expect(workflow).toContain("git merge-base --is-ancestor");
+    expect(workflow).toContain("git show");
+    expect(workflow).toContain("fetch-depth: 0");
+    expect(workflow).toContain("fixture-only-reviewed");
+    expect(workflow).toContain("npm ci --prefix sync-backend --ignore-scripts");
+    expect(workflow).toContain("--expect-health-only");
+    expect(workflow).toContain("--expect-admitted");
+    expect(workflow).toContain("persist-credentials: false");
+    expect(workflow).toContain("actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5");
+    expect(workflow).toContain("actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020");
+    expect(workflow).not.toMatch(/^\s*push:/mu);
+    expect(workflow).not.toMatch(/render deploy|trigger_deploy|update_environment_variables|curl\s+-X\s+(?:POST|PUT|PATCH|DELETE)/iu);
+    expect(workflow).not.toContain("secrets.");
   });
 });

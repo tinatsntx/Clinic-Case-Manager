@@ -28,6 +28,7 @@ on:
       - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/caseproof-hosted-acceptance.yml"
+      - ".github/workflows/caseproof-isolated-tester-admission.yml"
       - ".github/workflows/web-sync-ci.yml"
   push:
     branches: [main]
@@ -56,6 +57,7 @@ on:
       - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/caseproof-hosted-acceptance.yml"
+      - ".github/workflows/caseproof-isolated-tester-admission.yml"
       - ".github/workflows/web-sync-ci.yml"
 
 concurrency:
@@ -271,6 +273,7 @@ jobs:
               "scripts/**",
               ".github/workflows/caseproof-hosted-admission.yml",
               ".github/workflows/caseproof-hosted-acceptance.yml",
+              ".github/workflows/caseproof-isolated-tester-admission.yml",
               ".github/workflows/web-sync-ci.yml",
           ]
           files = subprocess.check_output(["git", "ls-files", "--", *pathspecs], text=True).splitlines()

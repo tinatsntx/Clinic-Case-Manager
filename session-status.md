@@ -18,6 +18,8 @@ The current continuation adds structural host isolation independent from activat
 
 Admission Contract V2 now structurally parses the Blueprint, rejects duplicate flags plus extra service/database resources, limits the Render adapter to IPv4 CIDRs, requires tester email, and checks the exact active route manifest. Admitted provider configuration and ingress-capability records must match recomputed hashes. The target and evidence remain dormant; no provider or deployment work has occurred.
 
+The active continuation fixes the tester-host audience gap and adds the missing `health_only` rollout state. Startup now accepts only `OIDC_AUDIENCE=ccm-caseproof-synthetic-tester-api`. Health-only binds reviewed provider/capability evidence and identical restricted IPv4 ingress but keeps tester/vision flags false and CSP provider access closed. A dedicated manual protected workflow validates committed static artifacts without deploying or changing provider state; admitted mode must reference an earlier exact-SHA health-only contract and a protected receipt for separately executed live health and route-absence checks.
+
 ## Current Bounded Continuous Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use it without narration. Do not report local mocks, scripted rehearsal, or CI as published, live, outside-lab, or human validation. Hosted admission remains deferred.

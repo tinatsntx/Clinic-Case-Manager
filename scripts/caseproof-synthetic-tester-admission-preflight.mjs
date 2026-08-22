@@ -365,7 +365,7 @@ function validRestrictedCidr(value) {
   const [address, prefixText, extra] = value.split("/");
   const family = isIP(address);
   const prefix = Number(prefixText);
-  return !extra && family === 4 && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32;
+  return !extra && family === 4 && Number.isInteger(prefix) && prefix > 0 && prefix <= 32;
 }
 
 function validHttpsOrigin(value) {
@@ -407,7 +407,7 @@ function exactConnectSources(blueprintSource, expected) {
   return actual !== null && JSON.stringify(actual) === JSON.stringify(expected);
 }
 
-function exactAdmittedEvidence(evidence, blueprintSource) {
+function exactReviewedEvidence(evidence, blueprintSource, status) {
   const providerHash = evidence?.auth?.providerConfigurationSha256;
   const providerOrigin = evidence?.auth?.providerOrigin;
   const providerConfiguration = evidence?.auth?.providerConfiguration;
@@ -432,7 +432,7 @@ function exactAdmittedEvidence(evidence, blueprintSource) {
           "webOrigin"
         ].sort().join(",") &&
       evidence.contractVersion === 2 &&
-      evidence.status === "admitted" &&
+      evidence.status === status &&
       evidence.dataBoundary === "synthetic_fixture_only" &&
       evidence.environmentLabel === EXPECTED.environmentLabel &&
       evidence.webOrigin === EXPECTED.webOrigin &&
@@ -481,6 +481,14 @@ function exactAdmittedEvidence(evidence, blueprintSource) {
   );
 }
 
+function exactAdmittedEvidence(evidence, blueprintSource) {
+  return exactReviewedEvidence(evidence, blueprintSource, "admitted");
+}
+
+function exactHealthOnlyEvidence(evidence, blueprintSource) {
+  return exactReviewedEvidence(evidence, blueprintSource, "health_only");
+}
+
 function serviceAllowlistSources(blueprintSource, serviceName) {
   const blueprint = parsedBlueprint(blueprintSource);
   const service = serviceByName(blueprint, serviceName);
@@ -512,6 +520,40 @@ export function validateDormantSyntheticTesterAdmission({ blueprintSource, evide
   }
   const unique = [...new Set(failures)].sort();
   return { ok: unique.length === 0, mode: "dormant", failures: unique };
+}
+
+export function validateHealthOnlySyntheticTesterAdmission({ blueprintSource, evidence }) {
+  const failures = [];
+  if (!exactHealthOnlyEvidence(evidence, blueprintSource)) failures.push("ADMISSION_EVIDENCE");
+  const shape = exactBlueprintShape(blueprintSource, "health_only");
+  const cidrs = Array.isArray(evidence?.ingress?.operatorCidrs) ? evidence.ingress.operatorCidrs : [];
+  const backendAllowlist = serviceAllowlistSources(
+    blueprintSource,
+    "caseproof-synthetic-tester-backend"
+  );
+  const webAllowlist = serviceAllowlistSources(
+    blueprintSource,
+    "caseproof-synthetic-tester-web"
+  );
+  if (
+    !shape ||
+    backendAllowlist === null ||
+    webAllowlist === null ||
+    backendAllowlist.length === 0 ||
+    webAllowlist.length === 0 ||
+    JSON.stringify(backendAllowlist) !== JSON.stringify(cidrs) ||
+    JSON.stringify(webAllowlist) !== JSON.stringify(cidrs)
+  ) {
+    failures.push("BLUEPRINT_RESOURCES");
+  }
+  if (normalized(blueprintSource).includes("      - key: DATABASE_URL\n") || normalized(blueprintSource).includes("fromDatabase:")) {
+    failures.push("BLUEPRINT_BOUNDARY");
+  }
+  if (!exactConnectSources(blueprintSource, ["'self'", EXPECTED.backendOrigin])) {
+    failures.push("BLUEPRINT_CSP");
+  }
+  const unique = [...new Set(failures)].sort();
+  return { ok: unique.length === 0, mode: "health_only", failures: unique };
 }
 
 export function validateAdmittedSyntheticTesterAdmission({ blueprintSource, evidence }) {
@@ -554,7 +596,13 @@ export function validateAdmittedSyntheticTesterAdmission({ blueprintSource, evid
 
 export async function main(argv = process.argv.slice(2), options = {}) {
   const write = options.write ?? ((line) => console.log(line));
-  if (argv.length !== 1 || !["--expect-dormant", "--expect-admitted"].includes(argv[0])) {
+  const mode = argv[0];
+  const validMode = ["--expect-dormant", "--expect-health-only", "--expect-admitted"].includes(mode);
+  const usesDefaultPaths = argv.length === 1;
+  const usesExplicitPaths = argv.length === 5 &&
+    argv[1] === "--blueprint-path" && typeof argv[2] === "string" && argv[2].length > 0 &&
+    argv[3] === "--evidence-path" && typeof argv[4] === "string" && argv[4].length > 0;
+  if (!validMode || (!usesDefaultPaths && !usesExplicitPaths)) {
     write("CASEPROOF_SYNTHETIC_TESTER_ADMISSION");
     write("MODE=INVALID");
     write("DECISION=BLOCKED");
@@ -563,11 +611,15 @@ export async function main(argv = process.argv.slice(2), options = {}) {
   }
   try {
     const read = options.readFile ?? readFile;
-    const blueprintSource = await read(options.blueprintPath ?? TESTER_BLUEPRINT_PATH, "utf8");
-    const evidence = JSON.parse(await read(options.evidencePath ?? TESTER_EVIDENCE_PATH, "utf8"));
-    const result = argv[0] === "--expect-admitted"
+    const blueprintPath = options.blueprintPath ?? (usesExplicitPaths ? argv[2] : TESTER_BLUEPRINT_PATH);
+    const evidencePath = options.evidencePath ?? (usesExplicitPaths ? argv[4] : TESTER_EVIDENCE_PATH);
+    const blueprintSource = await read(blueprintPath, "utf8");
+    const evidence = JSON.parse(await read(evidencePath, "utf8"));
+    const result = mode === "--expect-admitted"
       ? validateAdmittedSyntheticTesterAdmission({ blueprintSource, evidence })
-      : validateDormantSyntheticTesterAdmission({ blueprintSource, evidence });
+      : mode === "--expect-health-only"
+        ? validateHealthOnlySyntheticTesterAdmission({ blueprintSource, evidence })
+        : validateDormantSyntheticTesterAdmission({ blueprintSource, evidence });
     write("CASEPROOF_SYNTHETIC_TESTER_ADMISSION");
     write(`MODE=${result.mode.toUpperCase()}`);
     write(`DECISION=${result.ok ? "PASS" : "BLOCKED"}`);

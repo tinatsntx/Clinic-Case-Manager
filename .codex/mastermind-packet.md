@@ -2,6 +2,8 @@
 
 ## Current Handoff Capsule
 
+The current safe production-readiness continuation is migration 037. It must fail closed on existing ambiguous active memberships and enforce one active role per CaseProof account/user at the database layer while preserving history and cross-account membership. Prove sequential, reactivation, and concurrent conflicts in synthetic Postgres; do not auto-select a role or run the migration in production.
+
 M1 is reopened. The active milestone is the four-case Dental Evidence Intelligence Trial in `docs/caseproof-synthetic-vision-demo.md`. The published one-crown proof is insufficient. Build one neutral queue through Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status. Work on `main`, no PRs, use scoped helpers, preserve `tmp/`, and keep the master goal active.
 
 The model is blinded to fixture truth and must infer crown, removable partial, implant crown, complete denture, or unknown; classify every source and arch from pixels/anatomy; extract bounded Rx fields; identify visible quality findings, missing requirements, and cross-source conflicts; and ground every finding in a neutral source plus normalized region. Colors and ordering are incidental. A non-unknown case-family inference requires non-Rx evidence.

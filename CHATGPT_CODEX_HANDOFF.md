@@ -5,6 +5,8 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Current Dental Evidence Intelligence Handoff
 
+The current production-readiness continuation is migration 037: database-enforced one-active-membership-per-CaseProof-account/user, with ambiguous existing rows blocking migration rather than being auto-reconciled. Synthetic Postgres must prove historical inactive/revoked roles, cross-account membership, reactivation rejection, and concurrent competing inserts. This does not authorize a production migration or change the reopened M1 human-usability gate.
+
 M1 is reopened because the published one-crown workflow does not demonstrate broad dental-lab intake intelligence. Execute `docs/caseproof-synthetic-vision-demo.md`: a neutral four-case queue through Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status. Use the existing proxy, `store:false` OpenAI transport, templates/evaluator, and auth boundaries. Work on `main` only, no PRs, multiple scoped helpers, preserve untracked `tmp/`, test before push, and keep the master goal active.
 
 The model must not receive expected case type, source type, arch, defect, or blocker through filenames, prompt labels, ordering, metadata, or material color. It must infer crown, partial denture, implant crown, complete denture, or unknown from visible Rx and physical evidence; classify sources/arches; extract bounded fields; identify visible quality concerns and cross-source conflicts; and cite normalized image regions. Require non-Rx evidence for a non-unknown case-family inference.

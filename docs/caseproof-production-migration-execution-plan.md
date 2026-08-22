@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: docs and static guards only. Production execution remains closed. The shared migration runner is hardened locally, but this plan does not run a migration, add a numbered schema migration, change `RUN_MIGRATIONS_ON_START`, set `ALLOW_AUTO_MIGRATIONS`, set `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY`, change production configuration, register routes, add UI, enable feature flags, seed data, or create PHI behavior.
+Status: production execution remains closed. The shared migration runner and migration 037 are implemented for local and isolated synthetic verification, and the shared production Blueprint now restores steady-state `RUN_MIGRATIONS_ON_START=false`. This plan does not run a production migration, set migration approval variables, register routes, add UI, enable feature flags, seed production data, or create PHI behavior.
 
 ## Purpose
 
@@ -26,9 +26,9 @@ The repository migration runner now:
 
 On the first controlled run against a database that predates the ledger, the runner replays the current rerunnable migration sequence under the advisory lock and records each successful receipt. It does not blindly baseline or mark files applied without executing them. Production still requires the separate bounded window, backup/restore evidence, exact migration list, and post-window verification below.
 
-Local real-Postgres proof on 2026-08-22 first built the exact 36-file legacy schema without a ledger, inserted one synthetic case row, adopted the ledger by replaying the rerunnable sequence, preserved that row, and made the next run a verified no-op. Separate checks rejected ledger update, delete, and truncate operations and made a competing runner wait on the session advisory lock. This is local synthetic engineering evidence only, not a production migration run.
+Local real-Postgres proof on 2026-08-22 first built the exact 36-file legacy schema without a ledger, inserted one synthetic case row, adopted the ledger by replaying the rerunnable sequence, preserved that row, and made the next run a verified no-op. Separate checks rejected ledger update, delete, and truncate operations and made a competing runner wait on the session advisory lock. The next migration, `037_caseproof_account_membership_active_scope.sql`, fails closed if any account/user pair already has multiple active memberships and adds database-enforced one-active-membership scope without deleting or choosing a role. Its synthetic rehearsal proves historical inactive/revoked rows, cross-account membership, reactivation conflict, and concurrent competing inserts. This is local synthetic engineering evidence only, not a production migration run.
 
-Web Sync CI repeats the real-Postgres no-op migration run, verifies all 36 receipts, and proves update/delete/truncate guards inside the isolated synthetic-staging job. It does not target or authorize production.
+Web Sync CI repeats the real-Postgres no-op migration run, verifies all 37 receipts, proves update/delete/truncate guards, and rehearses the active-membership invariant inside the isolated synthetic-staging job. It does not target or authorize production.
 
 The append-only trigger protects ordinary SQL mutation. The migration database role still owns these control objects and can alter them, so operational immutability also depends on the bounded migration window, least-privilege credential handling, and post-run ledger verification; the trigger is not a substitute for those controls.
 
@@ -43,6 +43,7 @@ The CaseProof SQL migrations currently present are:
 - `023_caseproof_synthetic_trial_case_summaries.sql`
 - `031_caseproof_synthetic_trial_follow_up_retests.sql`
 - `032_caseproof_synthetic_trial_observation_context.sql`
+- `037_caseproof_account_membership_active_scope.sql`
 
 The CaseProof tables currently present in the bounded repository catalog include:
 

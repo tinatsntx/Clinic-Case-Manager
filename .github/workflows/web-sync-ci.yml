@@ -136,7 +136,7 @@ jobs:
           ledger_count=$("${compose[@]}" exec -T caseproof-synthetic-staging-postgres \
             psql -U caseproof_synthetic_staging -d caseproof_synthetic_staging -Atc \
             "SELECT count(*) FROM public.ccm_schema_migrations")
-          test "$ledger_count" = "36"
+          test "$ledger_count" = "37"
           for mutation in \
             "UPDATE public.ccm_schema_migrations SET filename = filename WHERE version = 1" \
             "DELETE FROM public.ccm_schema_migrations WHERE version = 1" \

@@ -75,6 +75,9 @@ function successfulMigrationExecutor(contract: {
   const calls: Array<{ args: string[]; input: string }> = [];
   let concurrentAcceptCallCount = 0;
   let acceptRevokeCallCount = 0;
+  let concurrentMembershipCallCount = 0;
+  let activeMembershipMigrationAttemptCount = 0;
+  let activeMembershipAdoptionStateCount = 0;
   const executor = vi.fn(async (args: string[], input = "") => {
     calls.push({ args, input });
     if (args[0] === "compose" && args.includes("--services")) {
@@ -122,11 +125,59 @@ function successfulMigrationExecutor(contract: {
         stderr: "ERROR: caseproof_rehearsal_expected_failure"
       };
     }
+    if (
+      input.includes("CaseProof active membership scope is ambiguous") &&
+      input.startsWith("BEGIN;")
+    ) {
+      activeMembershipMigrationAttemptCount += 1;
+      if (activeMembershipMigrationAttemptCount === 1) {
+        return {
+          code: 3,
+          stdout: "",
+          stderr: "ERROR: CaseProof active membership scope is ambiguous"
+        };
+      }
+    }
+    if (
+      input.includes("membership-migration-adoption") &&
+      input.includes("to_regclass('public.caseproof_account_memberships_account_user_active_idx')")
+    ) {
+      activeMembershipAdoptionStateCount += 1;
+      return activeMembershipAdoptionStateCount === 1
+        ? { code: 0, stdout: "absent|2\n", stderr: "" }
+        : { code: 0, stdout: "present|1\n", stderr: "" };
+    }
     if (input.includes("caseproof_invitation_constraints_verified")) {
       return { code: 0, stdout: "caseproof_invitation_constraints_verified\n", stderr: "" };
     }
     if (input.includes("caseproof_handoff_event_constraints_verified")) {
       return { code: 0, stdout: "caseproof_handoff_event_constraints_verified\n", stderr: "" };
+    }
+    if (
+      input.includes("00000000-0000-4000-8000-000000000d21") ||
+      input.includes("SET status = 'active' WHERE id = '00000000-0000-4000-8000-000000000d12'")
+    ) {
+      return {
+        code: 3,
+        stdout: "",
+        stderr: "ERROR: caseproof_account_memberships_account_user_active_idx"
+      };
+    }
+    if (
+      input.includes("00000000-0000-4000-8000-000000000d31") ||
+      input.includes("00000000-0000-4000-8000-000000000d32")
+    ) {
+      concurrentMembershipCallCount += 1;
+      return concurrentMembershipCallCount % 2 === 1
+        ? { code: 0, stdout: "", stderr: "" }
+        : {
+            code: 3,
+            stdout: "",
+            stderr: "ERROR: caseproof_account_memberships_account_user_active_idx"
+          };
+    }
+    if (input.includes("membership-scope-concurrent") && input.includes("::text || '|'")) {
+      return { code: 0, stdout: "1|4|1|1\n", stderr: "" };
     }
     if (
       input.includes("00000000-0000-4000-8000-000000000b31") ||
@@ -325,13 +376,13 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(EXPECTED_SCHEMA_FINGERPRINTS).toEqual({
       columns: "d676cb729a43f5a0fb5cbb4ee4051ff3f7a2282e195db7a7146583e9b88f0ffe",
       constraints: "248f0a60d82c5760f49609ffdfe9b658b9a285ecf43c335fe386fd9d176b64f4",
-      indexes: "91e97830dcce34f725d7a6047e8178cfbbf75424675b9776f88ed7a4c3bd3343",
+      indexes: "2cf0c826ab7d36560b24631ea9f239bd99364bb088a269dc706ead707695c8bb",
       altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
       owners: "c6c5c890ed99d1ef3b744decd61ff25ec1e8964ce4c505cbb67c927968ccc4df"
     });
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 19)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 20)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -350,7 +401,8 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "033_caseproof_synthetic_trial_missing_information_resolutions.sql",
       "034_caseproof_synthetic_trial_production_hold_choices.sql",
       "035_bounded_improvement_system.sql",
-      "036_caseproof_synthetic_vision_facilitated_observations.sql"
+      "036_caseproof_synthetic_vision_facilitated_observations.sql",
+      "037_caseproof_account_membership_active_scope.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",
@@ -414,12 +466,14 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(calls.some((call) => call.args[0] === "inspect" && call.args[2]?.includes(".Mounts"))).toBe(true);
     expect(calls.some((call) => call.input.includes("CREATE DATABASE caseproof_synthetic_upgrade_rehearsal"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_rehearsal_expected_failure"))).toBe(true);
+    expect(calls.some((call) => call.input.includes("membership-migration-adoption"))).toBe(true);
     expect(calls.some((call) =>
       call.input.includes("DROP TABLE caseproof_synthetic_trial_invitations") &&
       call.input.includes("CREATE TABLE IF NOT EXISTS caseproof_synthetic_trial_invitations")
     )).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_constraints_verified"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_handoff_event_constraints_verified"))).toBe(true);
+    expect(calls.some((call) => call.input.includes("membership-scope-concurrent"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_accept_lost"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_revoke_lost"))).toBe(true);
     expect(calls.at(-1)?.input).toContain("DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal");

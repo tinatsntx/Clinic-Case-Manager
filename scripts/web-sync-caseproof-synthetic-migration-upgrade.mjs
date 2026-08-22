@@ -18,7 +18,7 @@ const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-stagi
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([
-  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 36
+  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 36, 37
 ]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
@@ -32,7 +32,7 @@ const EXPECTED_POSTGRES_IMAGE =
 export const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
   columns: "d676cb729a43f5a0fb5cbb4ee4051ff3f7a2282e195db7a7146583e9b88f0ffe",
   constraints: "248f0a60d82c5760f49609ffdfe9b658b9a285ecf43c335fe386fd9d176b64f4",
-  indexes: "91e97830dcce34f725d7a6047e8178cfbbf75424675b9776f88ed7a4c3bd3343",
+  indexes: "2cf0c826ab7d36560b24631ea9f239bd99364bb088a269dc706ead707695c8bb",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
   owners: "c6c5c890ed99d1ef3b744decd61ff25ec1e8964ce4c505cbb67c927968ccc4df"
 });
@@ -89,6 +89,8 @@ const SAFE_FAILURE_CODES = new Set([
   "caseproof_upgrade_index_mismatch",
   "caseproof_upgrade_altered_column_mismatch",
   "caseproof_upgrade_catalog_fingerprint_mismatch",
+  "caseproof_active_membership_migration_adoption_mismatch",
+  "caseproof_active_membership_scope_mismatch",
   "caseproof_invitation_race_mismatch",
   "caseproof_evaluation_receipt_schema_contract_changed",
   "caseproof_observation_schema_contract_changed",
@@ -311,6 +313,89 @@ async function executeMigrationFiles(executor, containerId, database, fileNames)
     const sql = await readFile(resolve(MIGRATIONS_DIR, fileName), "utf8");
     await executeSql(executor, containerId, database, transactionalMigrationSql(sql));
   }
+}
+
+async function assertActiveMembershipMigrationAdoption(
+  executor,
+  containerId,
+  migrationFile
+) {
+  const accountId = "00000000-0000-4000-8000-000000000e01";
+  const migrationSql = await readFile(resolve(MIGRATIONS_DIR, migrationFile), "utf8");
+  await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `INSERT INTO caseproof_accounts (
+       id, kind, display_name, environment, synthetic, status, created_at, updated_at
+     ) VALUES (
+       '${accountId}', 'demo', 'Membership migration adoption', 'test', TRUE,
+       'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+     );
+     INSERT INTO caseproof_account_memberships (
+       id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at
+     ) VALUES
+       ('00000000-0000-4000-8000-000000000e11', '${accountId}', 'demo', TRUE, 'membership-migration-adoption', 'owner', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+       ('00000000-0000-4000-8000-000000000e12', '${accountId}', 'demo', TRUE, 'membership-migration-adoption', 'viewer', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`
+  );
+  await requireExpectedFailure(
+    executor,
+    psqlArgs(containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE),
+    transactionalMigrationSql(migrationSql),
+    "CaseProof active membership scope is ambiguous"
+  );
+  const failedState = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `SELECT
+       CASE WHEN to_regclass('public.caseproof_account_memberships_account_user_active_idx') IS NULL THEN 'absent' ELSE 'present' END || '|' ||
+       count(*)::text
+     FROM caseproof_account_memberships
+     WHERE account_id = '${accountId}'
+       AND user_id = 'membership-migration-adoption'
+       AND status = 'active'
+       AND deleted_at IS NULL;`
+  );
+  if (failedState !== "absent|2") {
+    throw new Error("caseproof_active_membership_migration_adoption_mismatch");
+  }
+
+  await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    "UPDATE caseproof_account_memberships SET status = 'revoked', updated_at = CURRENT_TIMESTAMP WHERE id = '00000000-0000-4000-8000-000000000e12';"
+  );
+  await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    transactionalMigrationSql(migrationSql)
+  );
+  const adoptedState = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `SELECT
+       CASE WHEN to_regclass('public.caseproof_account_memberships_account_user_active_idx') IS NULL THEN 'absent' ELSE 'present' END || '|' ||
+       count(*)::text
+     FROM caseproof_account_memberships
+     WHERE account_id = '${accountId}'
+       AND user_id = 'membership-migration-adoption'
+       AND status = 'active'
+       AND deleted_at IS NULL;`
+  );
+  if (adoptedState !== "present|1") {
+    throw new Error("caseproof_active_membership_migration_adoption_mismatch");
+  }
+  await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `DELETE FROM caseproof_account_memberships WHERE account_id = '${accountId}';
+     DELETE FROM caseproof_accounts WHERE id = '${accountId}';`
+  );
 }
 
 export function caseProofSchemaContractFromMigrationSql(sqlSources) {
@@ -846,6 +931,100 @@ ROLLBACK;`;
   }
 }
 
+async function assertActiveMembershipScope(executor, containerId) {
+  const accountIds = [
+    "00000000-0000-4000-8000-000000000d01",
+    "00000000-0000-4000-8000-000000000d02",
+    "00000000-0000-4000-8000-000000000d03"
+  ];
+  const cleanupSql = `
+DELETE FROM caseproof_account_memberships
+WHERE account_id IN ('${accountIds.join("', '")}');
+DELETE FROM caseproof_accounts
+WHERE id IN ('${accountIds.join("', '")}');`;
+  await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `${cleanupSql}
+INSERT INTO caseproof_accounts (
+  id, kind, display_name, environment, synthetic, status, created_at, updated_at
+) VALUES
+  ('${accountIds[0]}', 'demo', 'Membership scope A', 'test', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('${accountIds[1]}', 'demo', 'Membership scope B', 'test', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('${accountIds[2]}', 'demo', 'Membership scope C', 'test', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+INSERT INTO caseproof_account_memberships (
+  id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at, deleted_at
+) VALUES
+  ('00000000-0000-4000-8000-000000000d11', '${accountIds[0]}', 'demo', TRUE, 'membership-scope-probe', 'owner', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL),
+  ('00000000-0000-4000-8000-000000000d12', '${accountIds[0]}', 'demo', TRUE, 'membership-scope-probe', 'viewer', 'inactive', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL),
+  ('00000000-0000-4000-8000-000000000d13', '${accountIds[0]}', 'demo', TRUE, 'membership-scope-probe', 'admin', 'revoked', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL),
+  ('00000000-0000-4000-8000-000000000d14', '${accountIds[0]}', 'demo', TRUE, 'membership-scope-probe', 'operator', 'inactive', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('00000000-0000-4000-8000-000000000d15', '${accountIds[1]}', 'demo', TRUE, 'membership-scope-probe', 'viewer', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL);`
+  );
+
+  const duplicateInsert = `
+INSERT INTO caseproof_account_memberships (
+  id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at
+) VALUES (
+  '00000000-0000-4000-8000-000000000d21', '${accountIds[0]}', 'demo', TRUE,
+  'membership-scope-probe', 'viewer', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+);`;
+  await requireExpectedFailure(
+    executor,
+    psqlArgs(containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE),
+    duplicateInsert,
+    "caseproof_account_memberships_account_user_active_idx"
+  );
+  await requireExpectedFailure(
+    executor,
+    psqlArgs(containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE),
+    "UPDATE caseproof_account_memberships SET status = 'active' WHERE id = '00000000-0000-4000-8000-000000000d12';",
+    "caseproof_account_memberships_account_user_active_idx"
+  );
+
+  const concurrent = await Promise.all([
+    executor(
+      psqlArgs(containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE),
+      `INSERT INTO caseproof_account_memberships (id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at) VALUES ('00000000-0000-4000-8000-000000000d31', '${accountIds[2]}', 'demo', TRUE, 'membership-scope-concurrent', 'owner', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`
+    ),
+    executor(
+      psqlArgs(containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE),
+      `INSERT INTO caseproof_account_memberships (id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at) VALUES ('00000000-0000-4000-8000-000000000d32', '${accountIds[2]}', 'demo', TRUE, 'membership-scope-concurrent', 'viewer', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`
+    )
+  ]);
+  if (
+    concurrent.filter((result) => result.code === 0).length !== 1 ||
+    concurrent.filter(
+      (result) =>
+        result.code !== 0 &&
+        result.stderr.includes("caseproof_account_memberships_account_user_active_idx")
+    ).length !== 1
+  ) {
+    throw new Error("caseproof_active_membership_scope_mismatch");
+  }
+
+  const shape = await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    `SELECT
+       (SELECT count(*) FROM caseproof_account_memberships WHERE account_id = '${accountIds[0]}' AND user_id = 'membership-scope-probe' AND status = 'active' AND deleted_at IS NULL)::text || '|' ||
+       (SELECT count(*) FROM caseproof_account_memberships WHERE account_id = '${accountIds[0]}' AND user_id = 'membership-scope-probe')::text || '|' ||
+       (SELECT count(*) FROM caseproof_account_memberships WHERE account_id = '${accountIds[1]}' AND user_id = 'membership-scope-probe' AND status = 'active' AND deleted_at IS NULL)::text || '|' ||
+       (SELECT count(*) FROM caseproof_account_memberships WHERE account_id = '${accountIds[2]}' AND user_id = 'membership-scope-concurrent' AND status = 'active' AND deleted_at IS NULL)::text;`
+  );
+  await executeSql(
+    executor,
+    containerId,
+    SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+    cleanupSql
+  );
+  if (shape !== "1|4|1|1") {
+    throw new Error("caseproof_active_membership_scope_mismatch");
+  }
+}
+
 async function assertHandoffEventConstraints(executor, containerId) {
   const marker = "caseproof_handoff_event_constraints_verified";
   const probeSql = `BEGIN;
@@ -1266,6 +1445,7 @@ async function assertCaseProofSchema(
   if (fingerprintMismatches.length > 0) {
     throw new Error(`caseproof_upgrade_catalog_fingerprint_mismatch:${fingerprintMismatches.join(",")}`);
   }
+  await assertActiveMembershipScope(executor, containerId);
   await assertInvitationConstraints(executor, containerId);
   await assertHandoffEventConstraints(executor, containerId);
   await assertInvitationConcurrency(executor, containerId);
@@ -1327,7 +1507,8 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
     const expectedSchema = await expectedCaseProofSchema(plan.migrations.upgrade);
     const invitationMigrationFile = plan.migrations.upgrade.find((fileName) => fileName.startsWith("026_"));
     const handoffRehearsalMigrationFile = plan.migrations.upgrade.find((fileName) => fileName.startsWith("027_"));
-    if (!invitationMigrationFile || !handoffRehearsalMigrationFile) {
+    const activeMembershipMigrationFile = plan.migrations.upgrade.find((fileName) => fileName.startsWith("037_"));
+    if (!invitationMigrationFile || !handoffRehearsalMigrationFile || !activeMembershipMigrationFile) {
       throw new Error("caseproof_upgrade_schema_contract_incomplete");
     }
     const invitationMigrationSql = await readFile(
@@ -1346,7 +1527,17 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
     await assertNoCaseProofTables(executor, containerId);
     checks.push("pre_caseproof_baseline");
 
-    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.upgrade);
+    await executeMigrationFiles(
+      executor,
+      containerId,
+      SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
+      plan.migrations.upgrade.filter((fileName) => fileName !== activeMembershipMigrationFile)
+    );
+    await assertActiveMembershipMigrationAdoption(
+      executor,
+      containerId,
+      activeMembershipMigrationFile
+    );
     await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
     checks.push("caseproof_upgrade");
     checks.push("handoff_rehearsal_schema_catalog");

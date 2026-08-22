@@ -63,7 +63,7 @@ services:
       - key: SYNTHETIC_OIDC_REDIRECT_URI
         sync: false
       - key: RUN_MIGRATIONS_ON_START
-        value: "true"
+        value: "false"
       - key: SEED_SYNTHETIC_DATA
         value: "false"
       - key: IMPROVEMENT_SYSTEM_ENABLED

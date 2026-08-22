@@ -47,11 +47,11 @@ describe("CaseProof production migration execution planning docs", () => {
     expect(existsSync(resolve(repoRoot, ownerReviewDocPath))).toBe(true);
   });
 
-  it("states this slice is docs/static only and does not approve execution", () => {
+  it("states production execution remains closed", () => {
     const docs = [readRepoFile(planDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
     const requiredPhrases = [
-      "Status: docs and static guards only.",
-      "does not run a migration",
+      "Status: production execution remains closed.",
+      "does not run a production migration",
       "does not approve running it or any later CaseProof migration in production",
       "This owner-review record does not approve execution.",
       "Every production migration run requires a separate exact approval before execution."
@@ -154,7 +154,8 @@ describe("CaseProof production migration execution planning docs", () => {
       "032_caseproof_synthetic_trial_observation_context.sql",
       "033_caseproof_synthetic_trial_missing_information_resolutions.sql",
       "034_caseproof_synthetic_trial_production_hold_choices.sql",
-      "036_caseproof_synthetic_vision_facilitated_observations.sql"
+      "036_caseproof_synthetic_vision_facilitated_observations.sql",
+      "037_caseproof_account_membership_active_scope.sql"
     ]);
   });
 
@@ -171,5 +172,15 @@ describe("CaseProof production migration execution planning docs", () => {
         expect(source, relativePath).not.toMatch(pattern);
       }
     }
+  });
+
+  it("keeps the shared production Blueprint migration-disabled at steady state", () => {
+    const blueprint = readRepoFile("deploy/render/web-sync-render.yaml");
+    expect(blueprint).toMatch(
+      /- key: RUN_MIGRATIONS_ON_START\s+value: "false"/u
+    );
+    expect(blueprint).not.toMatch(
+      /- key: RUN_MIGRATIONS_ON_START\s+value: "true"/u
+    );
   });
 });

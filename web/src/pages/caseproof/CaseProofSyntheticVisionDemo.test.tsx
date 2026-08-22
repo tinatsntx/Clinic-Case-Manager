@@ -322,6 +322,10 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(handoff).toHaveTextContent("Only aggregate counts and safety boundaries are saved");
     expect(handoff).toHaveTextContent("no tester identity, notes, free text, per-item answers, images, or AI output");
     expect(client.reviewFixture).not.toHaveBeenCalled();
+    const preflight = within(handoff).getByRole("group", { name: "Visual asset preflight" });
+    const firstPreflightImage = await within(preflight).findByRole("img", { name: "Packet 1, source 1, synthetic image under acceptance review" });
+    fireEvent.load(firstPreflightImage);
+    expect(within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" })).toBeInTheDocument();
 
     await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
     await user.click(within(handoff).getByRole("button", { name: "Start facilitated session" }));
@@ -344,11 +348,21 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const readout = screen.getByRole("region", { name: "Four-packet trial readout" });
     expect(readout).toHaveTextContent("Facilitated session review");
     const checklist = within(readout).getByRole("region", { name: "Facilitated session checklist" });
-    const imageAssessments = within(checklist).getAllByLabelText(/image assessment$/i);
-    const comprehensionAssessments = within(checklist).getAllByLabelText(/assessment$/i).slice(imageAssessments.length);
-    expect(imageAssessments).toHaveLength(20);
+    expect(within(checklist).getByText("Image 1 of 20")).toBeInTheDocument();
+    for (let index = 0; index < 20; index += 1) {
+      const packetNumber = Math.floor(index / 5) + 1;
+      const sourceNumber = (index % 5) + 1;
+      const sourceName = `Packet ${packetNumber}, source ${sourceNumber}`;
+      const image = await within(checklist).findByRole("img", { name: `${sourceName}, synthetic image under acceptance review` });
+      fireEvent.load(image);
+      const assessment = within(checklist).getByRole("group", { name: `${sourceName} image assessment` });
+      const choice = index === 0 ? "Needs revision" : index === 1 ? "Not assessed" : "Acceptable";
+      await user.click(within(assessment).getByRole("button", { name: choice }));
+    }
+    expect(within(checklist).getByText("20 of 20 assessed")).toBeInTheDocument();
+    expect(within(checklist).getByText("Image 20 of 20")).toBeInTheDocument();
+    const comprehensionAssessments = within(checklist).getAllByRole("combobox");
     expect(comprehensionAssessments).toHaveLength(6);
-    for (const [index, select] of imageAssessments.entries()) await user.selectOptions(select, index === 0 ? "needs_revision" : index === 1 ? "not_assessed" : "acceptable");
     for (const [index, select] of comprehensionAssessments.entries()) await user.selectOptions(select, index === 0 ? "needs_review" : index === 1 ? "not_assessed" : "demonstrated");
     await user.click(within(checklist).getByRole("button", { name: "Record facilitated outcome" }));
     const summary = await within(readout).findByRole("region", { name: "Facilitated session summary" });
@@ -401,6 +415,22 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
     await waitFor(() => expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeEnabled());
     expect(client.getFacilitatedObservation).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps preflight truthful and usable when an authenticated synthetic image fails", async () => {
+    const client = makeClient({ loadAsset: vi.fn().mockRejectedValue(new Error("fixture unavailable")) });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    await user.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    const preflight = screen.getByRole("group", { name: "Visual asset preflight" });
+    expect(await within(preflight).findByRole("alert")).toHaveTextContent("Image unavailable");
+    const assessment = within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" });
+    expect(within(assessment).getByRole("button", { name: "Acceptable" })).toBeDisabled();
+    await user.click(within(assessment).getByRole("button", { name: "Not assessed" }));
+    expect(within(preflight).getByText("Image 2 of 20")).toBeInTheDocument();
+    expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();
+    expect(client.reviewFixture).not.toHaveBeenCalled();
   });
 
   it("recovers in place after a transient scope preparation failure", async () => {

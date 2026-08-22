@@ -503,6 +503,101 @@
   gap: 10px;
 }
 
+.caseproof-vision-asset-reviewer {
+  display: grid;
+  gap: 12px;
+}
+
+.caseproof-vision-asset-reviewer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.caseproof-vision-asset-reviewer-heading > div {
+  display: grid;
+  gap: 2px;
+}
+
+.caseproof-vision-asset-reviewer-heading span,
+.caseproof-vision-asset-reviewer figcaption {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+}
+
+.caseproof-vision-asset-reviewer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.65fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.caseproof-vision-asset-reviewer figure {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.caseproof-vision-asset-reviewer-image {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 300px;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 6px;
+  background: #edf1f5;
+}
+
+.caseproof-vision-asset-reviewer-image > span,
+.caseproof-vision-asset-reviewer-image > div {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px;
+  color: var(--ccm-secondary-text);
+  text-align: center;
+}
+
+.caseproof-vision-asset-reviewer-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.caseproof-vision-asset-reviewer-controls {
+  display: grid;
+  gap: 14px;
+}
+
+.caseproof-vision-asset-reviewer-controls > div:first-child {
+  display: grid;
+  gap: 8px;
+}
+
+.caseproof-vision-asset-reviewer-controls > div:first-child button,
+.caseproof-vision-asset-reviewer-navigation button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+}
+
+.caseproof-vision-asset-reviewer-controls button[aria-pressed="true"] {
+  outline: 3px solid color-mix(in srgb, var(--ccm-primary-blue) 25%, transparent);
+  outline-offset: 1px;
+}
+
+.caseproof-vision-asset-reviewer-navigation {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .caseproof-vision-assessment-grid label,
 .caseproof-vision-comprehension-list label { display: grid; gap: 6px; color: var(--ccm-secondary-text); font-size: 0.8rem; }
 .caseproof-vision-assessment-grid select,
@@ -659,6 +754,9 @@
   .caseproof-vision-scope-preparation > button { width: 100%; }
   .caseproof-vision-trial-readout > ul > li { grid-template-columns: 1fr; }
   .caseproof-vision-comprehension-list label { grid-template-columns: 1fr; }
+  .caseproof-vision-asset-reviewer-heading { align-items: flex-start; flex-direction: column; }
+  .caseproof-vision-asset-reviewer-body { grid-template-columns: 1fr; }
+  .caseproof-vision-asset-reviewer-image { min-height: 230px; }
   .caseproof-vision-facilitated-summary dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .caseproof-vision-evidence-link { max-width: 100%; white-space: normal; }
   .caseproof-vision-start > button,
@@ -672,5 +770,6 @@
   .caseproof-evidence-queue { grid-template-columns: 1fr; }
   .caseproof-vision-assessment-grid,
   .caseproof-vision-facilitated-summary dl { grid-template-columns: 1fr; }
+  .caseproof-vision-asset-reviewer-navigation { grid-template-columns: 1fr; }
   .caseproof-vision-decisions button { flex: 1 1 100%; }
 }

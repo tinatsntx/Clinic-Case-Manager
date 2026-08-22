@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   Bot,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   ClipboardCheck,
@@ -667,7 +668,98 @@ function CaseTypeContext({
   return <section className="caseproof-vision-case-context" aria-label="Case type under review"><div><span>Case type under review</span><strong>{caseTypeLabels[review.classification.caseType]}</strong><small>{decision === "confirm" ? "Human confirmed" : "Human confirmation required"} - {confidenceLabel(review.classification.confidenceBand)}</small></div><EvidenceLinks evidenceIds={review.classification.evidenceIds} evidenceRegions={review.classification.evidenceRegions} onInspectEvidence={onInspectEvidence} /><button type="button" className="caseproof-vision-quiet-button" onClick={onChange}>Change case-type decision</button></section>;
 }
 
+function FacilitatedAssetReviewer({
+  client,
+  fixtures,
+  assessments,
+  saving,
+  onAssessment
+}: {
+  client: CaseProofSyntheticVisionDemoClient;
+  fixtures: SyntheticVisionFixture[];
+  assessments: Record<string, AssetAssessment>;
+  saving: boolean;
+  onAssessment: (key: string, value: AssetAssessment) => void;
+}) {
+  const sources = useMemo(() => fixtures.flatMap((fixture, fixtureIndex) =>
+    fixture.assets.map((asset, assetIndex) => ({ fixture, fixtureIndex, asset, assetIndex }))
+  ), [fixtures]);
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imageReady, setImageReady] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const source = sources[sourceIndex];
+  const assessmentKey = source ? assetAssessmentKey(source.fixture.fixtureId, source.asset.assetId) : "";
+  const currentAssessment = assessmentKey ? assessments[assessmentKey] : undefined;
+  const assessedCount = sources.filter(({ fixture, asset }) => Boolean(assessments[assetAssessmentKey(fixture.fixtureId, asset.assetId)])).length;
+
+  useEffect(() => {
+    if (!source) return;
+    let active = true;
+    let loadedUrl: string | null = null;
+    setImageUrl(null);
+    setImageReady(false);
+    setImageFailed(false);
+    void (async () => {
+      try {
+        const url = await client.loadAsset(source.fixture.fixtureId, source.asset.assetId);
+        if (typeof url !== "string" || !url) throw new Error("synthetic_asset_unavailable");
+        if (!active) {
+          if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+          return;
+        }
+        loadedUrl = url;
+        setImageUrl(url);
+      } catch {
+        if (active) setImageFailed(true);
+      }
+    })();
+    return () => {
+      active = false;
+      if (loadedUrl?.startsWith("blob:")) URL.revokeObjectURL(loadedUrl);
+    };
+  }, [client, reloadKey, source]);
+
+  if (!source) return <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />No synthetic images are available for acceptance review.</p>;
+
+  const chooseAssessment = (assessment: AssetAssessment) => {
+    onAssessment(assessmentKey, assessment);
+    if (sourceIndex < sources.length - 1) setSourceIndex((index) => index + 1);
+  };
+
+  const sourceName = `Packet ${source.fixtureIndex + 1}, source ${source.assetIndex + 1}`;
+  return <div className="caseproof-vision-asset-reviewer">
+    <div className="caseproof-vision-asset-reviewer-heading" aria-live="polite">
+      <div><strong>Image {sourceIndex + 1} of {sources.length}</strong><span>{sourceName}</span></div>
+      <span>{assessedCount} of {sources.length} assessed</span>
+    </div>
+    <div className="caseproof-vision-asset-reviewer-body">
+      <figure>
+        <div className="caseproof-vision-asset-reviewer-image">
+          {!imageUrl && !imageFailed ? <span role="status"><LoaderCircle className="caseproof-vision-spin" size={22} aria-hidden="true" /> Loading synthetic image</span> : null}
+          {imageUrl && !imageFailed ? <img src={imageUrl} alt={`${sourceName}, synthetic image under acceptance review`} onLoad={() => { setImageReady(true); setImageFailed(false); }} onError={() => { setImageReady(false); setImageFailed(true); }} /> : null}
+          {imageFailed ? <div role="alert"><CircleAlert size={22} aria-hidden="true" /><strong>Image unavailable</strong><span>Mark it not assessed or retry the authenticated synthetic source.</span><button type="button" className="caseproof-vision-quiet-button" onClick={() => setReloadKey((value) => value + 1)} disabled={saving}><RefreshCw size={16} aria-hidden="true" /> Retry image</button></div> : null}
+        </div>
+        <figcaption>Assess the visible synthetic image itself. The choice remains in this browser until the aggregate outcome is recorded.</figcaption>
+      </figure>
+      <div className="caseproof-vision-asset-reviewer-controls">
+        <div role="group" aria-label={`${sourceName} image assessment`}>
+          <button type="button" aria-pressed={currentAssessment === "acceptable"} onClick={() => chooseAssessment("acceptable")} disabled={saving || !imageReady}><CheckCircle2 size={17} aria-hidden="true" /> Acceptable</button>
+          <button type="button" aria-pressed={currentAssessment === "needs_revision"} onClick={() => chooseAssessment("needs_revision")} disabled={saving}><CircleAlert size={17} aria-hidden="true" /> Needs revision</button>
+          <button type="button" aria-pressed={currentAssessment === "not_assessed"} onClick={() => chooseAssessment("not_assessed")} disabled={saving}>Not assessed</button>
+        </div>
+        <div className="caseproof-vision-asset-reviewer-navigation">
+          <button type="button" className="caseproof-vision-quiet-button" onClick={() => setSourceIndex((index) => Math.max(0, index - 1))} disabled={saving || sourceIndex === 0}><ChevronLeft size={17} aria-hidden="true" /> Previous image</button>
+          <button type="button" className="caseproof-vision-quiet-button" onClick={() => setSourceIndex((index) => Math.min(sources.length - 1, index + 1))} disabled={saving || sourceIndex === sources.length - 1}>Next image <ChevronRight size={17} aria-hidden="true" /></button>
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
 function FacilitatedSessionChecklist({
+  client,
   fixtures,
   assetAssessments,
   comprehensionAssessments,
@@ -681,6 +773,7 @@ function FacilitatedSessionChecklist({
   onComplete,
   onRefresh
 }: {
+  client: CaseProofSyntheticVisionDemoClient;
   fixtures: SyntheticVisionFixture[];
   assetAssessments: Record<string, AssetAssessment>;
   comprehensionAssessments: Record<string, ComprehensionAssessment>;
@@ -711,12 +804,7 @@ function FacilitatedSessionChecklist({
 
   return <section className="caseproof-vision-facilitated-checklist" aria-label="Facilitated session checklist">
     <div><h4>Record fixed session checks</h4><p>Tina keeps control of this admin browser while the tester directs the review. These choices stay in memory and do not change packet decisions or readiness.</p></div>
-    <fieldset><legend>Synthetic image quality</legend><div className="caseproof-vision-assessment-grid">
-      {fixtures.flatMap((fixture, fixtureIndex) => fixture.assets.map((asset, assetIndex) => {
-        const key = assetAssessmentKey(fixture.fixtureId, asset.assetId);
-        return <label key={key}>Packet {fixtureIndex + 1}, source {assetIndex + 1}<select disabled={saving} aria-label={`Packet ${fixtureIndex + 1} source ${assetIndex + 1} image assessment`} value={assetAssessments[key] ?? ""} onChange={(event) => onAssetAssessment(key, event.target.value as AssetAssessment | "")}><option value="">Choose</option><option value="acceptable">Acceptable</option><option value="needs_revision">Needs revision</option><option value="not_assessed">Not assessed</option></select></label>;
-      }))}
-    </div></fieldset>
+    <fieldset><legend>Synthetic image quality</legend><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={saving} onAssessment={onAssetAssessment} /></fieldset>
     <fieldset><legend>Tester comprehension</legend><div className="caseproof-vision-comprehension-list">
       {comprehensionChecks.map(({ key, label }) => <label key={key}><span>{label}</span><select disabled={saving} aria-label={`${label} assessment`} value={comprehensionAssessments[key] ?? ""} onChange={(event) => onComprehensionAssessment(key, event.target.value as ComprehensionAssessment | "")}><option value="">Choose</option><option value="demonstrated">Demonstrated</option><option value="needs_review">Needs review</option><option value="not_assessed">Not assessed</option></select></label>)}
     </div></fieldset>
@@ -1149,6 +1237,7 @@ export function CaseProofSyntheticVisionDemo({
       {sessionMode === "admin_facilitated" && facilitatedSessionState === "handoff" ? <section className="caseproof-vision-handoff" aria-label="Facilitated usability session preparation">
         <div><ClipboardCheck size={28} aria-hidden="true" /><span className="eyebrow-label">Owner-facilitated session</span><h2>Synthetic usability test</h2><p>Tina keeps control of this admin browser while the tester directs each action without coaching.</p></div>
         <ul><li>Four fixed synthetic dental packets and 20 images</li><li>Existing in-app guidance only</li><li>Fixed image and comprehension checks stay in browser memory</li><li>Only aggregate counts and safety boundaries are saved; no tester identity, notes, free text, per-item answers, images, or AI output</li></ul>
+        <fieldset><legend>Visual asset preflight</legend><p>Inspect the actual synthetic images now. You can revise these fixed choices again at the final readout.</p><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={observationSaving} onAssessment={recordAssetAssessment} /></fieldset>
         <fieldset><legend>Owner-selected session context</legend><label><input type="radio" name="facilitated-session-context" value="unfamiliar_dental_tester_observed" checked={facilitatedSessionContext === "unfamiliar_dental_tester_observed"} onChange={() => setFacilitatedSessionContext("unfamiliar_dental_tester_observed")} /> Unfamiliar dental tester observed</label><label><input type="radio" name="facilitated-session-context" value="assisted_rehearsal" checked={facilitatedSessionContext === "assisted_rehearsal"} onChange={() => setFacilitatedSessionContext("assisted_rehearsal")} /> Assisted rehearsal</label></fieldset>
         <label><input type="checkbox" checked={ownerAttestedObservedSession} onChange={(event) => setOwnerAttestedObservedSession(event.target.checked)} /> I attest that this fixed context describes the synthetic session I will observe. This is not server verification or external validation.</label>
         {observationAccess === "missing" ? <div className="caseproof-vision-scope-preparation"><div><ShieldCheck size={18} aria-hidden="true" /><span><strong>Prepare this synthetic test</strong><small>Uses exactly one private demo workspace for your authenticated account, creating it only when none exists. No patient data, uploads, or production case access.</small></span></div><button type="button" className="caseproof-vision-quiet-button" onClick={() => void prepareFacilitatedObservationScope()} disabled={observationSaving}><Plus size={16} aria-hidden="true" />{observationSaving ? "Preparing" : "Prepare synthetic trial workspace"}</button></div> : observationAccess === "unavailable" ? <div className="caseproof-vision-scope-preparation"><p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Durable observation access is unavailable or ambiguous. This test stays closed.</p><button type="button" className="caseproof-vision-quiet-button" onClick={() => void refreshFacilitatedObservation()} disabled={observationSaving}><RefreshCw size={16} aria-hidden="true" />{observationSaving ? "Checking access" : "Refresh observation access"}</button></div> : !facilitatedObservationAvailable ? <p role="status" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Checking durable observation access.</p> : observationReceipt?.status === "recorded" ? <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Close the existing synthetic observation before starting another.</p> : null}
@@ -1179,7 +1268,7 @@ export function CaseProofSyntheticVisionDemo({
       {reviewedPacketCount === fixtures.length ? <section className="caseproof-vision-trial-readout" aria-label="Four-packet trial readout">
         <div><h3>{facilitatedSessionActive ? facilitatedSessionState === "checklist_complete" ? "Facilitated session checklist complete" : "Facilitated session review" : "Four-packet trial complete"}</h3><p>{facilitatedSessionActive ? "All four packets have human-reviewed status and next actions. Complete the fixed session checks below before clearing this browser memory." : "Each packet has a human-reviewed status and next action for this browser session."}</p></div>
         <ul>{fixtures.map((fixture, index) => { const result = reviewedPackets[fixture.fixtureId]; const followUps = result ? reviewedFollowUps(result) : []; return result ? <li key={fixture.fixtureId}><div><strong>Packet {index + 1}: {caseTypeLabels[result.caseType]}</strong><span>{result.readiness === "ready" ? "Ready for human handoff" : "Blocked for follow-up"}</span></div><div className="caseproof-vision-readout-actions">{followUps.length ? followUps.map((followUp) => <div key={followUp.action}><strong>{followUp.action}</strong><span>{followUp.blockerLabels.join("; ") || "Human review required"}</span><small>{followUp.evidenceIds.length ? `Cited ${followUp.evidenceIds.map(evidenceDisplayLabel).join(", ")}` : "No cited source"}</small></div>) : <span>No follow-up action</span>}</div><button type="button" className="caseproof-vision-quiet-button" onClick={() => openReviewedPacket(fixture, result)} disabled={facilitatedSessionState === "checklist_complete"}><Eye size={16} aria-hidden="true" /> Open reviewed packet</button></li> : null; })}</ul>
-        {facilitatedSessionActive ? <FacilitatedSessionChecklist fixtures={fixtures} assetAssessments={assetAssessments} comprehensionAssessments={comprehensionAssessments} complete={facilitatedSessionState === "checklist_complete"} ready={facilitatedChecklistReady && ownerAttestedObservedSession} receipt={observationReceipt} saving={observationSaving} error={observationError} onAssetAssessment={recordAssetAssessment} onComprehensionAssessment={recordComprehensionAssessment} onComplete={() => void completeFacilitatedChecklist()} onRefresh={() => void refreshFacilitatedObservation()} /> : null}
+        {facilitatedSessionActive ? <FacilitatedSessionChecklist client={client} fixtures={fixtures} assetAssessments={assetAssessments} comprehensionAssessments={comprehensionAssessments} complete={facilitatedSessionState === "checklist_complete"} ready={facilitatedChecklistReady && ownerAttestedObservedSession} receipt={observationReceipt} saving={observationSaving} error={observationError} onAssetAssessment={recordAssetAssessment} onComprehensionAssessment={recordComprehensionAssessment} onComplete={() => void completeFacilitatedChecklist()} onRefresh={() => void refreshFacilitatedObservation()} /> : null}
       </section> : null}
       <div className="caseproof-vision-actions">{nextUnreviewedFixture ? <button type="button" onClick={reviewNextPacket}><ChevronRight size={17} aria-hidden="true" /> Review next packet</button> : null}{facilitatedSessionActive && reviewedPacketCount === fixtures.length ? <button type="button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> End and clear facilitated session</button> : null}{!facilitatedSessionActive ? <button type="button" className="caseproof-vision-quiet-button" onClick={clearActivePacket}>Return to packet queue</button> : null}{facilitatedSessionState !== "checklist_complete" ? <><button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("human_review")}><Eye size={16} aria-hidden="true" /> Change decisions</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => beginFixture(selectedFixture)}><RefreshCw size={16} aria-hidden="true" /> Review packet again</button></> : null}</div>
     </section> : null}

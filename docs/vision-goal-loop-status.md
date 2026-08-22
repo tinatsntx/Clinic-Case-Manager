@@ -10,6 +10,8 @@ M1 graduation is not claimed. Provider repeatability is proven for the fixed syn
 
 Current locally verified usability candidate makes the Trial one coherent four-packet session rather than four disconnected demonstrations. Every AI item has a direct cited-source action, raw evidence IDs are replaced with source labels, case type stays visible through later stages, queue and decision progress are exact, and the final session-only readout retains each packet's human-derived status and next action. The expanded scripted browser proof completes all four packets at 1440px, 390px, and 320px without overflow. This is not provider accuracy or unfamiliar-human evidence.
 
+The current owner-facilitated candidate gives Tina one visible four-packet evaluation entry and fixed session-memory checks for every one of the 20 synthetic images plus six comprehension outcomes. Tina retains control of the admin browser while the tester directs actions. No tester identity, notes, free text, checklist result, observation route, improvement event, or milestone mutation is added. Completion is non-evidentiary until a real session occurs; it does not claim outside-lab validation or M1 graduation. Tester-controlled use remains a later least-privilege admission task.
+
 ## Deferred Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and narration-free use by Tina plus an unfamiliar tester. This status file must not claim published/live/human validation from mocks, scripted rehearsal, or CI. Hosted admission remains deferred.

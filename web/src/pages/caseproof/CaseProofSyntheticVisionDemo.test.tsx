@@ -106,6 +106,85 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.queryByText(/partial denture|complete denture|single crown|implant crown/i)).not.toBeInTheDocument();
   });
 
+  it("runs a fixed owner-facilitated four-packet session and clears every assessment", async () => {
+    const client = makeClient();
+    const user = userEvent.setup();
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+    const improvementEvent = vi.fn();
+    render(<CaseProofSyntheticVisionDemo client={client} onImprovementEvent={improvementEvent} />);
+
+    const beginFacilitated = await screen.findByRole("button", { name: "Begin facilitated four-packet test" });
+    await waitFor(() => expect(beginFacilitated).toBeEnabled());
+    await user.click(beginFacilitated);
+
+    const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
+    expect(handoff).toHaveTextContent("Tina keeps control of this admin browser");
+    expect(handoff).toHaveTextContent("No tester identity, notes, free text, or checklist answers are persisted");
+    expect(client.reviewFixture).not.toHaveBeenCalled();
+
+    await user.click(within(handoff).getByRole("button", { name: "Start facilitated session" }));
+    expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Packet 1 of 4");
+    expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Tester details are not collected");
+
+    for (let index = 0; index < fixtures.length; index += 1) {
+      await screen.findByRole("img", { name: /synthetic evidence source/i });
+      document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+      await user.click(screen.getByRole("button", { name: "Run AI review" }));
+      await screen.findByRole("heading", { name: "Model classification needs human confirmation" });
+      await continueToHumanReview(user);
+      await completeCurrentHumanReview(user);
+
+      const status = screen.getByRole("region", { name: "Facilitated usability session status" });
+      expect(status).toHaveTextContent(`Packet ${index + 1} of 4`);
+      if (index < fixtures.length - 1) await user.click(screen.getByRole("button", { name: "Review next packet" }));
+    }
+
+    const readout = screen.getByRole("region", { name: "Four-packet trial readout" });
+    expect(readout).toHaveTextContent("Facilitated session review");
+    const checklist = within(readout).getByRole("region", { name: "Facilitated session checklist" });
+    const imageAssessments = within(checklist).getAllByLabelText(/image assessment$/i);
+    const comprehensionAssessments = within(checklist).getAllByLabelText(/assessment$/i).slice(imageAssessments.length);
+    expect(imageAssessments).toHaveLength(20);
+    expect(comprehensionAssessments).toHaveLength(6);
+    for (const [index, select] of imageAssessments.entries()) await user.selectOptions(select, index === 0 ? "needs_revision" : index === 1 ? "not_assessed" : "acceptable");
+    for (const [index, select] of comprehensionAssessments.entries()) await user.selectOptions(select, index === 0 ? "needs_review" : index === 1 ? "not_assessed" : "demonstrated");
+    await user.click(within(checklist).getByRole("button", { name: "Complete facilitated checklist" }));
+    const summary = within(readout).getByRole("region", { name: "Facilitated session summary" });
+    expect(summary).toHaveTextContent("Facilitated session checklist complete");
+    expect(summary).toHaveTextContent("not a pass, validation, or production approval");
+    expect(summary).toHaveTextContent("Tester identity is not verified or recorded");
+    expect(summary).toHaveTextContent("Outside-lab validation is not claimed");
+    expect(document.querySelectorAll('input, textarea, [contenteditable="true"]')).toHaveLength(0);
+    expect(storageWrite).not.toHaveBeenCalled();
+    expect(improvementEvent).not.toHaveBeenCalled();
+
+    await user.click(within(readout).getAllByRole("button", { name: "Open reviewed packet" })[0]);
+    await user.click(screen.getByRole("button", { name: "Change decisions" }));
+    await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Unclear" }));
+    await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
+    expect(screen.queryByRole("region", { name: "Facilitated session summary" })).not.toBeInTheDocument();
+    const invalidatedChecklist = screen.getByRole("region", { name: "Facilitated session checklist" });
+    expect(within(invalidatedChecklist).getByRole("button", { name: "Complete facilitated checklist" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "End and clear facilitated session" }));
+    expect(screen.getByRole("heading", { name: "Choose a synthetic packet" })).toBeInTheDocument();
+    expect(screen.getByText((_, element) => element?.tagName === "P" && element.textContent?.startsWith("0 of 4 packets reviewed in this session.") === true)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Facilitated usability session status" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Facilitated session checklist complete")).not.toBeInTheDocument();
+  }, 30_000);
+
+  it.each([
+    ["incomplete", fixtures.slice(0, 3)],
+    ["duplicated", [...fixtures.slice(0, 3), fixtures[0]]],
+    ["unknown", [...fixtures.slice(0, 3), { ...fixtures[3], fixtureId: "synthetic-evidence-case-unknown-v2" }]],
+    ["wrong-sized", [...fixtures.slice(0, 3), { ...fixtures[3], assets: fixtures[3].assets.slice(0, 4) }]]
+  ])("fails closed when the four-packet fixture contract is %s", async (_label, suppliedFixtures) => {
+    render(<CaseProofSyntheticVisionDemo client={makeClient({ listFixtures: vi.fn().mockResolvedValue({ fixtures: suppliedFixtures }) })} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("four-packet synthetic set is unavailable");
+    expect(screen.getByRole("button", { name: "Begin facilitated four-packet test" })).toBeDisabled();
+    expect(within(screen.getByRole("list", { name: "Synthetic packet queue" })).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
   it("renders complete denture only after the model classification is returned", async () => {
     const client = makeClient({
       reviewFixture: vi.fn().mockResolvedValue(reviewFor(fixtures[3], {

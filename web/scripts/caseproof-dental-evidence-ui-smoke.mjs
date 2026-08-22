@@ -187,12 +187,16 @@ async function installApiRoutes(page) {
   });
 }
 
-async function completeReview(page, packetIndex, humanReviewScreenshotPath = null) {
-  await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
-    throw new Error(`Packet queue did not render at ${page.url()}: ${await page.locator("body").innerText()}`);
-  });
-  await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).click();
-  await page.getByRole("button", { name: "Start AI packet review" }).click();
+async function completeReview(page, packetIndex, humanReviewScreenshotPath = null, observed = false) {
+  if (observed) {
+    await page.getByRole("region", { name: "Facilitated usability session status" }).getByText(`Packet ${packetIndex + 1} of 4`).waitFor();
+  } else {
+    await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
+      throw new Error(`Packet queue did not render at ${page.url()}: ${await page.locator("body").innerText()}`);
+    });
+    await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).click();
+    await page.getByRole("button", { name: "Start AI packet review" }).click();
+  }
   await page.getByRole("button", { name: "Run AI review" }).waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Run AI review" }).click();
   await page.getByRole("heading", { name: "Model classification needs human confirmation" }).waitFor();
@@ -318,19 +322,31 @@ try {
     const page = await context.newPage();
     await installApiRoutes(page);
     await page.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
+    const handoff = page.getByRole("region", { name: "Facilitated usability session preparation" });
+    await handoff.getByText("No tester identity, notes, free text, or checklist answers are persisted").waitFor();
+    await handoff.getByRole("button", { name: "Start facilitated session" }).click();
     const packetIndexes = [0, 1, 2, 3];
     for (const packetIndex of packetIndexes) {
       const firstPacketAtViewport = packetIndex === packetIndexes[0];
       const humanReviewScreenshotPath = screenshotDir && firstPacketAtViewport
         ? path.join(screenshotDir, `caseproof-dental-evidence-human-review-${viewport.width}.png`)
         : null;
-      results.push({ viewport: viewport.width, ...(await completeReview(page, packetIndex, humanReviewScreenshotPath)) });
+      results.push({ viewport: viewport.width, ...(await completeReview(page, packetIndex, humanReviewScreenshotPath, true)) });
       if (screenshotDir && firstPacketAtViewport) {
         await page.screenshot({ path: path.join(screenshotDir, `caseproof-dental-evidence-${viewport.width}.png`), fullPage: true });
       }
       if (packetIndex === packetIndexes.at(-1)) {
         const readout = page.getByRole("region", { name: "Four-packet trial readout" });
-        await readout.getByRole("heading", { name: "Four-packet trial complete" }).waitFor();
+        await readout.getByRole("heading", { name: "Facilitated session review" }).waitFor();
+        const assessments = readout.locator("select");
+        if (await assessments.count() !== 26) throw new Error("Facilitated session did not expose 20 image and 6 comprehension checks");
+        for (let assessmentIndex = 0; assessmentIndex < await assessments.count(); assessmentIndex += 1) {
+          await assessments.nth(assessmentIndex).selectOption(assessmentIndex % 3 === 0 ? "not_assessed" : assessmentIndex % 3 === 1 ? (assessmentIndex < 20 ? "acceptable" : "demonstrated") : (assessmentIndex < 20 ? "needs_revision" : "needs_review"));
+        }
+        await readout.getByRole("button", { name: "Complete facilitated checklist" }).click();
+        await readout.getByRole("region", { name: "Facilitated session summary" }).getByText("Outside-lab validation is not claimed", { exact: false }).waitFor();
+        if (await page.locator('input, textarea, [contenteditable="true"]').count()) throw new Error("Facilitated session exposed a free-text or identity control");
         const reviewedRows = readout.getByRole("button", { name: "Open reviewed packet" });
         if (await reviewedRows.count() !== 4) throw new Error("Four-packet readout did not retain all reviewed packets");
         if (screenshotDir) {
@@ -348,8 +364,11 @@ try {
           readoutLayout.bodyScrollWidth > readoutLayout.viewportWidth + 1 ||
           readoutLayout.demoScrollWidth > readoutLayout.demoClientWidth + 1
         ) throw new Error(`CaseProof readout overflows at ${viewport.width}px: ${JSON.stringify(readoutLayout)}`);
+        await page.getByRole("button", { name: "End and clear facilitated session" }).click();
+        await page.getByRole("heading", { name: "Choose a synthetic packet" }).waitFor();
+      } else {
+        await page.getByRole("button", { name: "Review next packet" }).click();
       }
-      await page.getByRole("button", { name: "Return to packet queue" }).click();
     }
     const layout = await page.evaluate(() => ({
       viewportWidth: window.innerWidth,

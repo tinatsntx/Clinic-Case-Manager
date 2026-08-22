@@ -12,6 +12,8 @@ The strengthened four-case workflow is published and live at `aa216808`; exact-S
 
 Current locally verified usability work makes the four packets one coherent browser-memory run. It adds exact queue and Human Review progress, persistent case-type context, direct cited-source inspection, a cross-case status/action readout, and reopening of reviewed evidence. Scripted proof completes all four packets at 1440px, 390px, and 320px without overflow. This does not prove provider behavior or unfamiliar-human use and changes no durable persistence or production boundary.
 
+The immediate candidate now adds one owner-facilitated session entry. Tina keeps control of the admin browser while the tester directs the workflow; after four packets, Tina records fixed session-memory outcomes for 20 image-quality checks and six comprehension checks. No identity, notes, free text, result persistence, observation API, improvement event, or milestone mutation is permitted. Checklist completion is not a pass, outside-lab validation, asset acceptance, or M1 graduation. Tester-controlled use must wait for isolated least-privilege synthetic admission.
+
 ## Deferred Improvement Contract
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use the workflow without narration. This packet must not turn local, mocked, scripted, or CI evidence into a claim of published/live/human validation. Hosted admission remains deferred.

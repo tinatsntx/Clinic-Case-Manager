@@ -15,6 +15,8 @@ The strengthened four-case workflow is published and live at `aa216808`; exact-S
 
 Current locally verified usability work keeps all four reviews in one browser-memory session, shows queue and decision progress, preserves case-type context and cited-source access through the later stages, and finishes with a reopenable cross-case status/action readout. The scripted browser proof completes all four packets at desktop, 390px, and 320px without overflow. It changes no provider output, readiness logic, durable storage, or production boundary.
 
+The current owner-facilitated usability candidate is runnable without a terminal. Tina retains control of the admin browser while an unfamiliar tester directs the four-packet review. The final readout exposes fixed session-memory choices for all 20 synthetic images and six comprehension outcomes; negative and `not_assessed` answers are valid and cannot change packet readiness. No identity, notes, free text, results, routes, storage, telemetry, or milestone state is added. Do not call scripted completion, checklist completion, or this admin-browser facilitation independent human validation. A tester-controlled mode requires isolated least-privilege synthetic admission.
+
 ## Current Bounded Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can complete it without narration. Do not claim published, live, outside-lab, or human validation from local mocks, scripted rehearsal, or CI. Hosted admission remains deferred.

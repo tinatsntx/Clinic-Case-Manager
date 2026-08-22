@@ -20,6 +20,8 @@ The strengthened four-case workflow is published and live at `aa216808`. Exact-S
 
 Human Review must remain understandable without narration: exact completed/remaining progress, persistent case-type context, and direct movement from each suggestion to its cited source are part of the graduation experience. One session must retain all four reviewed packets in memory and end with a cross-case human-derived status and next-action readout. Refresh/reset clears it, and fixed human decisions remain the only readiness authority.
 
+The current usability candidate includes an owner-facilitated session that Tina operates while an unfamiliar tester directs the four-packet review. After all four packets, Tina can record fixed, session-only quality choices for all 20 synthetic images and six fixed comprehension outcomes. Negative and `not_assessed` outcomes are valid. No identity, notes, free text, or checklist result is persisted, and the assessment cannot alter readiness or promote M1. This is a safe evaluation instrument, not independent outside-lab validation; tester-controlled access requires a future isolated least-privilege synthetic role rather than an admin browser.
+
 ### Deferred Product Direction: Bounded Continuous Improvement
 
 CaseProof and Clinic Case Manager are not complete when they merely render a safe demo. After M1, the next product direction is a bounded improvement loop that learns only from synthetic cases and PHI-free operational metadata, beginning with the iPhone app, then expanding to the web app and CaseProof. M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use it without narration. Hosted admission remains deferred.

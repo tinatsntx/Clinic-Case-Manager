@@ -1,6 +1,6 @@
 # CaseProof Dental Evidence Intelligence Trial
 
-Status: the four-case workflow is published and live at `939dae74`, with exact-SHA Web Sync and AI Proxy CI green. It is not graduated: M1 remains open pending the executable real-provider score and human usability proof.
+Status: the strengthened four-case workflow is published and live at `aa216808`. Exact-SHA Web Sync CI `32567878418`, AI Proxy CI `32567878379`, and real-provider evaluation `32568013625` passed. The 12 provider calls achieved 100% aggregate source/arch and bounded-field accuracy, valid grounding, all four fixture gates, and zero unsupported-ready violations. It is not graduated: Tina's synthetic-asset acceptance and narration-free completion with an unfamiliar dental tester remain open.
 
 ## Product Outcome
 
@@ -9,6 +9,8 @@ The Trial must show a causal dental-lab intake workflow:
 `synthetic images -> inferred case/source/arch -> quality and consistency review -> fixed human decisions -> packet status and action plan`
 
 The primary action is **Start AI packet review**. The six stages are Capture, Classify, Inspect, Cross-check, Human Review, and Packet Status.
+
+For human evaluation, Tina may start an **owner-facilitated four-packet test**. Tina retains control of the admin browser while the unfamiliar tester directs the workflow. After all four packets, the app exposes only fixed session-memory choices for each of the 20 synthetic images (`acceptable`, `needs_revision`, or `not_assessed`) and six comprehension checks (`demonstrated`, `needs_review`, or `not_assessed`). These checks do not alter evidence, human packet decisions, readiness, or actions. No identity, notes, free text, checklist result, or usability evidence is persisted. Completion is not a pass, outside-lab validation, asset acceptance, or M1 graduation. Tester-controlled access requires a future isolated least-privilege synthetic role; never hand the unrestricted admin browser to the tester.
 
 ## Blinded Fixture Set
 

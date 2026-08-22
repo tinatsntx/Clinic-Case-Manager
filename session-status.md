@@ -10,6 +10,8 @@ Human confirmation selects the authoritative requirement template and fixed huma
 
 Current locally verified usability candidate retains all four packet results in one browser-memory session, marks exact queue and decision progress, keeps case type plus citations visible through later stages, and provides a reopenable final status/action readout. Scripted browser proof now completes all four packets at 1440px, 390px, and 320px without overflow. Human decisions and readiness behavior are unchanged; provider and unfamiliar-human proof remain open.
 
+The current owner-facilitated candidate gives Tina one in-app entry for a four-packet usability session. Tina retains the admin browser while the tester directs actions; the final readout offers fixed, session-only assessments for all 20 images and six comprehension concepts. Negative and `not_assessed` choices are valid and cannot affect packet readiness. No tester identity, free text, notes, checklist persistence, routes, telemetry, or production state is added. This is an evaluation tool, not independent unfamiliar-user proof or M1 completion. Tester-controlled access remains a later least-privilege synthetic-admission task.
+
 ## Current Bounded Continuous Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use it without narration. Do not report local mocks, scripted rehearsal, or CI as published, live, outside-lab, or human validation. Hosted admission remains deferred.

@@ -9,7 +9,7 @@ import { HttpError } from "./validate.js";
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION =
   "caseproof.syntheticDentalEvidenceReview.v2";
 export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION =
-  "caseproof.syntheticDentalEvidencePrompt.v3";
+  "caseproof.syntheticDentalEvidencePrompt.v4";
 export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION =
   "caseproof.syntheticDentalEvidenceModelPolicy.v2";
 

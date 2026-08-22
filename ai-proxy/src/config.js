@@ -71,7 +71,7 @@ export function getConfig() {
     caseProofSyntheticVisionRequestDeadlineMs: parseIntSafe(
       process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS,
       30_000,
-      { min: 5_000, max: 60_000 }
+      { min: 5_000, max: 90_000 }
     ),
     maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),
     maxImageBytes: parseIntSafe(process.env.MAX_IMAGE_BYTES, MAX_IMAGE_BYTES_DEFAULT, { min: 128 * 1024, max: 20 * 1024 * 1024 }),

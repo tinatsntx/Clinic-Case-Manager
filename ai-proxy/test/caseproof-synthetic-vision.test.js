@@ -353,6 +353,8 @@ test("OpenAI request is blinded, grounded, strict, and store false", async (t) =
   assert.match(prompt, /material color/i);
   assert.match(prompt, /exactly one sourceClassification/u);
   assert.match(prompt, /Required field keys are:/u);
+  assert.match(prompt, /round preparation impression/u);
+  assert.match(prompt, /Extract every visible bounded field/u);
   assert.doesNotMatch(prompt, /fixed synthetic dental crown/i);
   const serialized = JSON.stringify(requestBody);
   assert.doesNotMatch(serialized, /synthetic-evidence-case-01/i);
@@ -424,7 +426,7 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
   const evaluationReleasePromise = new Promise((resolve) => { releaseEvaluation = resolve; });
   let runnerOptions;
   const aggregate = {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v2",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v3",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: "caseproof.syntheticDentalEvidenceTruth.v2",

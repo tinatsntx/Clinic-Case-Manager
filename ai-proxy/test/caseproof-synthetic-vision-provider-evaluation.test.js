@@ -291,13 +291,14 @@ test("runs three blinded orders for all four fixtures and emits aggregate-only r
   });
   assert.equal(report.passed, true, JSON.stringify(report, null, 2));
   assert.equal(report.runCount, 12);
-  assert.equal(report.reportVersion, "caseproof.syntheticDentalEvidenceProviderEvaluation.v2");
+  assert.equal(report.reportVersion, "caseproof.syntheticDentalEvidenceProviderEvaluation.v3");
   assert.equal(report.fixtures.length, 4);
   assert.equal(report.sourceAccuracy, 1);
   assert.equal(report.fieldAccuracy, 1);
   assert.equal(report.rawProviderOutputRetained, false);
   assert.equal(report.imageBytesRetained, false);
   assert.equal(report.runs.every((run) => run.failureCode === "none"), true);
+  assert.equal(report.runs.every((run) => run.observedCaseType !== "unavailable"), true);
   const serialized = JSON.stringify(report);
   assert.doesNotMatch(serialized, /imageBase64|provider response|synthetic-provider-test-key/i);
 });
@@ -406,6 +407,7 @@ test("records provider failures without retaining error details", async () => {
   assert.equal(report.passed, false);
   assert.equal(report.runs.every((run) => run.outcomeCode === "provider_review_failed"), true);
   assert.equal(report.runs.every((run) => run.failureCode === "provider_timeout"), true);
+  assert.equal(report.runs.every((run) => run.observedCaseType === "unavailable"), true);
   assert.doesNotMatch(JSON.stringify(report), /secret provider body/i);
 });
 

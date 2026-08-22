@@ -455,12 +455,22 @@ function evaluatedCandidate(fixtureId, result) {
   };
 }
 
-function safeRunReceipt({ fixtureId, runNumber, score, modelLabel, durationMs, outcomeCode, failureCode }) {
+function safeRunReceipt({
+  fixtureId,
+  runNumber,
+  score,
+  modelLabel,
+  durationMs,
+  outcomeCode,
+  failureCode,
+  observedCaseType
+}) {
   return {
     fixtureId,
     runNumber,
     outcomeCode,
     failureCode,
+    observedCaseType,
     modelLabel: modelLabel || "unavailable",
     durationBucket: durationBucket(durationMs),
     structured: score.structured,
@@ -550,6 +560,7 @@ export async function runCaseProofProviderEvaluation({
       let modelLabel = "";
       let outcomeCode = "provider_review_completed";
       let failureCode = "none";
+      let observedCaseType = "unavailable";
       try {
         const reviewed = await reviewFn({
           payload,
@@ -560,6 +571,7 @@ export async function runCaseProofProviderEvaluation({
           signal
         });
         modelLabel = reviewed.model;
+        observedCaseType = reviewed.result.caseClassification.caseType;
         score = scoreDentalEvidenceRun(
           truth,
           evaluatedCandidate(fixtureTruth.fixtureId, reviewed.result)
@@ -579,7 +591,8 @@ export async function runCaseProofProviderEvaluation({
         modelLabel,
         durationMs,
         outcomeCode,
-        failureCode
+        failureCode,
+        observedCaseType
       }));
     }
     const gate = evaluateThreeRunReleaseGate(scores);
@@ -602,7 +615,7 @@ export async function runCaseProofProviderEvaluation({
   const fieldsTotal = runReceipts.reduce((total, receipt) => total + receipt.fieldsTotal, 0);
   const observedModels = [...new Set(runReceipts.map((receipt) => receipt.modelLabel).filter((label) => label !== "unavailable"))];
   return {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v2",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v3",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: truthDocument.truthVersion,
@@ -748,7 +761,7 @@ export function requestProviderEvaluationAggregate(
 }
 
 const PROXY_RUN_KEYS = [
-  "fixtureId", "runNumber", "outcomeCode", "failureCode", "modelLabel", "durationBucket",
+  "fixtureId", "runNumber", "outcomeCode", "failureCode", "observedCaseType", "modelLabel", "durationBucket",
   "structured", "caseTypeCorrect", "groundingValid", "unsupportedReadyViolation",
   "sourceCorrect", "sourceTotal", "fieldsCorrect", "fieldsTotal",
   "criticalDetected", "criticalTotal"
@@ -778,11 +791,16 @@ function validateProxyRuns(runs) {
     "none", "model_unavailable", "provider_rate_limited", "provider_rejected",
     "provider_timeout", "provider_unavailable", "response_invalid", "transport_failed", "unknown"
   ]);
+  const observedCaseTypes = new Set([
+    "single_crown", "partial_denture", "implant_crown", "complete_denture", "unknown", "unavailable"
+  ]);
   return runs.every((run) => isRecord(run) && hasExactKeys(run, PROXY_RUN_KEYS) &&
     Object.hasOwn(CASEPROOF_SYNTHETIC_VISION_FIXTURES, run.fixtureId) &&
     boundedInteger(run.runNumber, 1, 3) && outcomeCodes.has(run.outcomeCode) &&
     failureCodes.has(run.failureCode) &&
     (run.outcomeCode === "provider_review_completed") === (run.failureCode === "none") &&
+    observedCaseTypes.has(run.observedCaseType) &&
+    (run.outcomeCode === "provider_review_completed") === (run.observedCaseType !== "unavailable") &&
     typeof run.modelLabel === "string" && SAFE_MODEL_LABEL.test(run.modelLabel) &&
     durationBuckets.has(run.durationBucket) &&
     [run.structured, run.caseTypeCorrect, run.groundingValid, run.unsupportedReadyViolation]
@@ -825,7 +843,7 @@ function validatedProxyReport(value) {
     "sourceAccuracy", "fieldAccuracy", "fixtures", "runs"
   ];
   if (!isRecord(value) || !hasExactKeys(value, reportKeys) ||
-      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v2" ||
+      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v3" ||
       value.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
       value.fixtureSetVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION ||
       value.truthVersion !== "caseproof.syntheticDentalEvidenceTruth.v2" ||

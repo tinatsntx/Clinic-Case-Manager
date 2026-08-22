@@ -564,19 +564,21 @@ test("provider evaluation reserves concurrent starts and aborts an abandoned pol
   await aborted;
   assert.equal((await pollEvaluation(abandoned.evaluationEndpoint)).status, 502);
 
-  let resolveAfterAbort;
+  let markAbortObserved;
+  const abortObserved = new Promise((resolve) => { markAbortObserved = resolve; });
   const raced = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
     providerEvaluationVerifier: async () => ({ runId: "abort-race", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }),
     providerEvaluationPollLeaseMs: 20,
     providerEvaluationRunner: async ({ signal }) => new Promise((resolve) => {
-      resolveAfterAbort = () => resolve({ fixtures: [], passed: true });
-      signal.addEventListener("abort", resolveAfterAbort, { once: true });
+      signal.addEventListener("abort", () => {
+        markAbortObserved();
+        resolve({ fixtures: [], passed: true });
+      }, { once: true });
     })
   });
   t.after(async () => closeServer(raced.server));
   assert.equal((await post(raced.evaluationEndpoint, {}, "github-oidc")).status, 202);
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  resolveAfterAbort?.();
+  await abortObserved;
   assert.equal((await pollEvaluation(raced.evaluationEndpoint)).status, 502);
 });
 

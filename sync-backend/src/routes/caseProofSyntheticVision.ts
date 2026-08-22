@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { requireRole } from "../auth/auth";
+import { requireAnyRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import {
   evaluateAiCaseReviewObservations,
@@ -686,10 +686,14 @@ export function registerCaseProofSyntheticVisionRoutes(
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {
     if (!config.caseProofSyntheticVisionDemoEnabled) return disabled(request, reply);
   };
+  const requireSyntheticVisionRole = requireAnyRole(
+    config,
+    config.caseProofSyntheticTesterEnabled ? ["caseproof_tester", "admin"] : ["admin"]
+  );
 
   app.get(
     "/v1/internal/caseproof/synthetic-vision/fixtures",
-    { onRequest: gate, preHandler: requireRole(config, "admin") },
+    { onRequest: gate, preHandler: requireSyntheticVisionRole },
     async (_request, reply) => {
       reply.header("Cache-Control", "no-store, private");
       return reply.send(fixtureMetadata());
@@ -698,7 +702,7 @@ export function registerCaseProofSyntheticVisionRoutes(
 
   app.get(
     "/v1/internal/caseproof/synthetic-vision/fixtures/:fixtureId/assets/:assetId",
-    { onRequest: gate, preHandler: requireRole(config, "admin") },
+    { onRequest: gate, preHandler: requireSyntheticVisionRole },
     async (request, reply) => {
       const parsed = assetParamsSchema.safeParse(request.params);
       if (!parsed.success) return reply.code(404).send({ error: "not_found" });
@@ -717,7 +721,7 @@ export function registerCaseProofSyntheticVisionRoutes(
 
   app.post(
     "/v1/internal/caseproof/synthetic-vision/reviews",
-    { onRequest: gate, preHandler: requireRole(config, "admin") },
+    { onRequest: gate, preHandler: requireSyntheticVisionRole },
     async (request, reply) => {
       const parsed = reviewBodySchema.safeParse(request.body);
       if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });

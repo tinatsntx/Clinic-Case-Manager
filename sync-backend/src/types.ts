@@ -1,9 +1,10 @@
-export const roles = ["viewer", "operator", "admin"] as const;
+export const roles = ["caseproof_tester", "viewer", "operator", "admin"] as const;
 export type Role = (typeof roles)[number];
 
 export type ActorAuthMode = "dev" | "token" | "oidc";
 
 export const roleRank: Record<Role, number> = {
+  caseproof_tester: 0,
   viewer: 1,
   operator: 2,
   admin: 3

@@ -250,6 +250,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_SYNTHETIC_TESTER_ENABLED),
+    "CASEPROOF_SYNTHETIC_TESTER_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_TESTER_ENABLED=false; tester admission requires isolated synthetic ingress."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED),
     "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED",
     "Set CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false; hosted synthetic human-trial sessions are never a production runtime."

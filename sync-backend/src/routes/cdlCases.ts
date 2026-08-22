@@ -29,7 +29,13 @@ export function registerCDLCaseRoutes(
   config: AppConfig,
   service: CDLCaseService
 ): void {
-  app.get("/v1/me", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+  const requireIdentity = requireRole(config, "caseproof_tester");
+  app.get("/v1/me", { preHandler: async (request, reply) => {
+    await requireIdentity(request, reply);
+    if (!reply.sent && request.actor?.role === "caseproof_tester" && !config.caseProofSyntheticTesterEnabled) {
+      return reply.code(403).send({ error: "insufficient_role" });
+    }
+  } }, async (request, reply) => {
     const actor = request.actor!;
     return reply.send({
       id: actor.id,

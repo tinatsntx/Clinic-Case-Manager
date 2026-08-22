@@ -92,6 +92,8 @@ describe("app config", () => {
     expect(testConfig().caseProofSyntheticStagingProfile).toBe("exact_local");
     expect(loadConfig({}).caseProofHostedHumanTrialEnabled).toBe(false);
     expect(testConfig().caseProofHostedHumanTrialEnabled).toBe(false);
+    expect(loadConfig({}).caseProofSyntheticTesterEnabled).toBe(false);
+    expect(testConfig().caseProofSyntheticTesterEnabled).toBe(false);
   });
 
   it("requires a server-only HMAC secret whenever the improvement system is enabled", () => {
@@ -149,6 +151,19 @@ describe("app config", () => {
       CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "synthetic-vision-token"
     };
     expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
+    expect(loadConfig({
+      ...productionOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true"
+    }).caseProofSyntheticTesterEnabled).toBe(true);
+    expect(() => loadConfig({ CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true" }))
+      .toThrow(/requires CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED=true/i);
+    expect(() => loadConfig({
+      ...productionOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+      SYNTHETIC_OIDC_IDP_ENABLED: "true",
+      SYNTHETIC_OIDC_CLIENT_ID: "synthetic-browser",
+      SYNTHETIC_OIDC_REDIRECT_URI: "https://example.invalid/auth/callback"
+    })).toThrow(/provider-managed OIDC/i);
     expect(() => loadConfig({
       ...productionOidc,
       AUTH_MODE: "token",

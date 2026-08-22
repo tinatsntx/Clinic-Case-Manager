@@ -69,6 +69,8 @@ const syntheticVisionDemoControls = [
   "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN"
 ];
 
+const syntheticTesterControls = ["CASEPROOF_SYNTHETIC_TESTER_ENABLED"];
+
 const plannedFlags = [
   "CASEPROOF_CASE_PACKETS_ENABLED",
   "CASEPROOF_ROUTING_ENABLED",
@@ -680,7 +682,8 @@ describe("CaseProof runtime gate planning docs", () => {
     ];
     const filesDefiningCaseProofFlags = existingFiles(flagFiles).filter((relativePath) => {
       const source = readRepoFile(relativePath);
-      return [...implementedFlags, ...runtimeOnlyFlags, ...productionAllowedFlags].some((flag) => source.includes(flag));
+      return [...implementedFlags, ...runtimeOnlyFlags, ...productionAllowedFlags, ...syntheticTesterControls]
+        .some((flag) => source.includes(flag));
     });
 
     expect(filesDefiningCaseProofFlags.sort()).toEqual([...implementedCaseProofRuntimeFlagFiles].sort());
@@ -712,7 +715,10 @@ describe("CaseProof runtime gate planning docs", () => {
       const expected = source.includes(syntheticVisionDemoControls[0])
         ? [...hostedExpected, ...syntheticVisionDemoControls]
         : hostedExpected;
-      expect(flags.sort(), relativePath).toEqual([...expected].sort());
+      const testerExpected = source.includes(syntheticTesterControls[0])
+        ? [...expected, ...syntheticTesterControls]
+        : expected;
+      expect(flags.sort(), relativePath).toEqual([...testerExpected].sort());
     }
 
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
@@ -779,6 +785,7 @@ describe("CaseProof runtime gate planning docs", () => {
       "sync-backend/src/routes/caseProofRuntimePosture.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
       "sync-backend/src/routes/caseProofSyntheticVision.ts",
+      "sync-backend/src/routes/cdlCases.ts",
       "sync-backend/src/routes/improvement.ts",
       "sync-backend/src/routes/syntheticOidcIdp.ts",
       "web/src/App.tsx",

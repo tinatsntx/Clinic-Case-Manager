@@ -114,6 +114,7 @@ export function LoginPage({
                 <label>
                   Role
                   <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+                    <option value="caseproof_tester">CaseProof tester</option>
                     <option value="viewer">viewer</option>
                     <option value="operator">operator</option>
                     <option value="admin">admin</option>

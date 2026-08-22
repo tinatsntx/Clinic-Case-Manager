@@ -138,10 +138,11 @@ async function waitForServer() {
   throw new Error("Vite did not start for the CaseProof browser proof");
 }
 
-async function installApiRoutes(page) {
+async function installApiRoutes(page, apiRequests) {
   await page.route("http://localhost:8788/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    apiRequests.push(url.pathname);
     if (url.pathname === "/v1/internal/caseproof/synthetic-vision/fixtures") {
       await route.fulfill({
         status: 200,
@@ -187,10 +188,10 @@ async function installApiRoutes(page) {
   });
 }
 
-async function completeReview(page, packetIndex, humanReviewScreenshotPath = null, observed = false) {
+async function completeReview(page, packetIndex, humanReviewScreenshotPath = null, observed = false, resumed = false) {
   if (observed) {
     await page.getByRole("region", { name: "Facilitated usability session status" }).getByText(`Packet ${packetIndex + 1} of 4`).waitFor();
-  } else {
+  } else if (!resumed) {
     await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
       throw new Error(`Packet queue did not render at ${page.url()}: ${await page.locator("body").innerText()}`);
     });
@@ -317,35 +318,31 @@ try {
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
     const context = await browser.newContext({ viewport });
     await context.addInitScript(() => {
-      window.localStorage.setItem("clinic-case-manager-web-token-session", JSON.stringify({ userId: "synthetic-browser-admin", role: "admin", authMode: "dev", backendVerified: true }));
+      window.localStorage.setItem("clinic-case-manager-web-token-session", JSON.stringify({ userId: "synthetic-browser-tester", role: "caseproof_tester", authMode: "dev", backendVerified: true }));
     });
     const page = await context.newPage();
-    await installApiRoutes(page);
+    const apiRequests = [];
+    await installApiRoutes(page, apiRequests);
     await page.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
-    const handoff = page.getByRole("region", { name: "Facilitated usability session preparation" });
-    await handoff.getByText("No tester identity, notes, free text, or checklist answers are persisted").waitFor();
-    await handoff.getByRole("button", { name: "Start facilitated session" }).click();
+    await page.getByText("Synthetic evidence test").waitFor();
+    if (await page.getByText("Dashboard", { exact: true }).count()) throw new Error("Restricted tester rendered the CCM Dashboard navigation");
+    if (await page.getByText("Patients", { exact: true }).count()) throw new Error("Restricted tester rendered patient navigation");
+    if (apiRequests.some((requestPath) => !requestPath.startsWith("/v1/internal/caseproof/synthetic-vision/"))) {
+      throw new Error(`Restricted tester requested a non-vision API: ${JSON.stringify(apiRequests)}`);
+    }
     const packetIndexes = [0, 1, 2, 3];
     for (const packetIndex of packetIndexes) {
       const firstPacketAtViewport = packetIndex === packetIndexes[0];
       const humanReviewScreenshotPath = screenshotDir && firstPacketAtViewport
         ? path.join(screenshotDir, `caseproof-dental-evidence-human-review-${viewport.width}.png`)
         : null;
-      results.push({ viewport: viewport.width, ...(await completeReview(page, packetIndex, humanReviewScreenshotPath, true)) });
+      results.push({ viewport: viewport.width, ...(await completeReview(page, packetIndex, humanReviewScreenshotPath, false, packetIndex > 0)) });
       if (screenshotDir && firstPacketAtViewport) {
         await page.screenshot({ path: path.join(screenshotDir, `caseproof-dental-evidence-${viewport.width}.png`), fullPage: true });
       }
       if (packetIndex === packetIndexes.at(-1)) {
         const readout = page.getByRole("region", { name: "Four-packet trial readout" });
-        await readout.getByRole("heading", { name: "Facilitated session review" }).waitFor();
-        const assessments = readout.locator("select");
-        if (await assessments.count() !== 26) throw new Error("Facilitated session did not expose 20 image and 6 comprehension checks");
-        for (let assessmentIndex = 0; assessmentIndex < await assessments.count(); assessmentIndex += 1) {
-          await assessments.nth(assessmentIndex).selectOption(assessmentIndex % 3 === 0 ? "not_assessed" : assessmentIndex % 3 === 1 ? (assessmentIndex < 20 ? "acceptable" : "demonstrated") : (assessmentIndex < 20 ? "needs_revision" : "needs_review"));
-        }
-        await readout.getByRole("button", { name: "Complete facilitated checklist" }).click();
-        await readout.getByRole("region", { name: "Facilitated session summary" }).getByText("Outside-lab validation is not claimed", { exact: false }).waitFor();
+        await readout.getByRole("heading", { name: "Four-packet trial complete" }).waitFor();
         if (await page.locator('input, textarea, [contenteditable="true"]').count()) throw new Error("Facilitated session exposed a free-text or identity control");
         const reviewedRows = readout.getByRole("button", { name: "Open reviewed packet" });
         if (await reviewedRows.count() !== 4) throw new Error("Four-packet readout did not retain all reviewed packets");
@@ -364,7 +361,9 @@ try {
           readoutLayout.bodyScrollWidth > readoutLayout.viewportWidth + 1 ||
           readoutLayout.demoScrollWidth > readoutLayout.demoClientWidth + 1
         ) throw new Error(`CaseProof readout overflows at ${viewport.width}px: ${JSON.stringify(readoutLayout)}`);
-        await page.getByRole("button", { name: "End and clear facilitated session" }).click();
+        await page.getByRole("button", { name: "Return to packet queue" }).click();
+        await page.getByRole("heading", { name: "Four-packet trial complete" }).waitFor();
+        await page.getByRole("button", { name: "Reset four-packet trial" }).click();
         await page.getByRole("heading", { name: "Choose a synthetic packet" }).waitFor();
       } else {
         await page.getByRole("button", { name: "Review next packet" }).click();
@@ -382,6 +381,9 @@ try {
       layout.bodyScrollWidth > layout.viewportWidth + 1 ||
       layout.demoScrollWidth > layout.demoClientWidth + 1
     ) throw new Error(`CaseProof overflows at ${viewport.width}px: ${JSON.stringify(layout)}`);
+    if (apiRequests.some((requestPath) => !requestPath.startsWith("/v1/internal/caseproof/synthetic-vision/"))) {
+      throw new Error(`Restricted tester requested a non-vision API: ${JSON.stringify(apiRequests)}`);
+    }
     await context.close();
   }
   process.stdout.write(`${JSON.stringify({ status: "passed", results }, null, 2)}\n`);

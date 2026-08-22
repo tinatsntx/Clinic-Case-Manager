@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ShieldCheck } from "lucide-react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
+import { CaseProofTesterShell } from "./components/CaseProofTesterShell";
 import type {
   DoctorCaseTransferAssignment,
   DoctorCaseTransferResult
@@ -72,6 +74,11 @@ const CaseProofModulePage = lazy(async () => {
   return { default: module.CaseProofModulePage };
 });
 
+const CaseProofSyntheticVisionDemo = lazy(async () => {
+  const module = await import("./pages/caseproof/CaseProofSyntheticVisionDemo");
+  return { default: module.CaseProofSyntheticVisionDemo };
+});
+
 const SettingsPage = lazy(async () => {
   const module = await import("./pages/SettingsPage");
   return { default: module.SettingsPage };
@@ -83,6 +90,15 @@ interface AppAuthOptions {
   authMode?: WebAuthMode;
   devAuthEnabled?: boolean;
   oidcHandlers?: OidcHandlers;
+}
+
+interface AppContentProps {
+  providedApiClient?: ApiClient;
+  authMode: WebAuthMode;
+  devAuthEnabled: boolean;
+  oidcHandlers: OidcHandlers;
+  caseProofBrowserDemoEnabled: boolean;
+  caseProofSyntheticVisionDemoEnabled: boolean;
 }
 
 type RefreshOutcome = "applied" | "superseded" | "failed" | "skipped";
@@ -236,21 +252,14 @@ function AuthStatusPanel({
   );
 }
 
-function AppContent({
+function ClinicAppContent({
   providedApiClient,
   authMode,
   devAuthEnabled,
   oidcHandlers,
   caseProofBrowserDemoEnabled,
   caseProofSyntheticVisionDemoEnabled
-}: {
-  providedApiClient?: ApiClient;
-  authMode: WebAuthMode;
-  devAuthEnabled: boolean;
-  oidcHandlers: OidcHandlers;
-  caseProofBrowserDemoEnabled: boolean;
-  caseProofSyntheticVisionDemoEnabled: boolean;
-}) {
+}: AppContentProps) {
   const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
   const [route, setRouteState] = useState<AppRoute>(() =>
     routeFromLocation(window.location.pathname, window.location.search)
@@ -1594,6 +1603,106 @@ function AppContent({
       {page}
     </Shell>
   );
+}
+
+function CaseProofTesterContent({
+  providedApiClient,
+  authMode,
+  devAuthEnabled,
+  caseProofSyntheticVisionDemoEnabled
+}: AppContentProps) {
+  const { session, logout } = useAuth();
+  const [route, setRouteState] = useState<AppRoute>(() =>
+    routeFromLocation(window.location.pathname, window.location.search)
+  );
+  const apiClient = useMemo(
+    () => providedApiClient ?? createApiClient({
+      baseUrl: webConfig.apiBaseUrl,
+      getSession: () => session,
+      devAuthEnabled,
+      authMode
+    }),
+    [authMode, devAuthEnabled, providedApiClient, session]
+  );
+  const visionClient = useMemo<CaseProofSyntheticVisionDemoClient | null>(() => {
+    if (
+      !apiClient.listCaseProofSyntheticVisionFixtures ||
+      !apiClient.reviewCaseProofSyntheticVisionFixture ||
+      !apiClient.loadCaseProofSyntheticVisionAsset
+    ) {
+      return null;
+    }
+    return {
+      listFixtures: () => apiClient.listCaseProofSyntheticVisionFixtures!(),
+      reviewFixture: (fixtureId) => apiClient.reviewCaseProofSyntheticVisionFixture!(fixtureId),
+      loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId)
+    };
+  }, [apiClient]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setRouteState(routeFromLocation(window.location.pathname, window.location.search));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (route.name === "privacy" || route.name === "terms" || route.name === "security") return;
+    if (window.location.pathname !== "/caseproof/internal-test") {
+      window.history.replaceState({}, "", "/caseproof/internal-test");
+    }
+    if (route.name !== "caseproof" || route.view !== "internal-test") {
+      setRouteState({ name: "caseproof", view: "internal-test" });
+    }
+  }, [route]);
+
+  const openPolicy = useCallback((name: "privacy" | "terms" | "security") => {
+    window.history.pushState({}, "", `/${name}`);
+    setRouteState(
+      name === "privacy" ? { name: "privacy" } :
+      name === "terms" ? { name: "terms" } :
+      { name: "security" }
+    );
+  }, []);
+
+  if (route.name === "privacy" || route.name === "terms" || route.name === "security") {
+    return <PublicPolicyPage kind={route.name} />;
+  }
+
+  return (
+    <CaseProofTesterShell
+      identity={session?.email ?? session?.userId ?? "verified tester"}
+      onSignOut={() => {
+        window.history.replaceState({}, "", "/");
+        logout();
+      }}
+      onOpenPrivacy={() => openPolicy("privacy")}
+      onOpenTerms={() => openPolicy("terms")}
+      onOpenSecurity={() => openPolicy("security")}
+    >
+      {caseProofSyntheticVisionDemoEnabled && visionClient ? (
+        <Suspense fallback={<div className="empty-state">Loading synthetic evidence...</div>}>
+          <CaseProofSyntheticVisionDemo client={visionClient} sessionMode="tester_controlled" />
+        </Suspense>
+      ) : (
+        <section className="caseproof-tester-unavailable" role="status">
+          <ShieldCheck size={28} aria-hidden="true" />
+          <span className="eyebrow-label">Synthetic-only session</span>
+          <h1>CaseProof test unavailable</h1>
+          <p>The fixture-only vision runtime is closed. No clinic data fallback is available.</p>
+        </section>
+      )}
+    </CaseProofTesterShell>
+  );
+}
+
+function AppContent(props: AppContentProps) {
+  const { session } = useAuth();
+  if (session?.backendVerified && session.role === "caseproof_tester") {
+    return <CaseProofTesterContent {...props} />;
+  }
+  return <ClinicAppContent {...props} />;
 }
 
 function OidcCallbackPage({

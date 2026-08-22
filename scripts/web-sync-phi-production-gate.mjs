@@ -360,6 +360,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
   validateFalseFlag(
     env,
     failures,
+    "CASEPROOF_SYNTHETIC_TESTER_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_TESTER_ENABLED=false; synthetic tester admission is not permitted in PHI production."
+  );
+  validateFalseFlag(
+    env,
+    failures,
     "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED",
     "Set CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED=false; hosted synthetic human-trial sessions are never a PHI production runtime."
   );

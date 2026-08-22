@@ -148,10 +148,10 @@ describe("OIDC auth", () => {
     ).toThrow(/OIDC_REQUIRED_MFA_VALUE/);
   });
 
-  it("maps viewer, operator, and admin roles from verified claims", async () => {
-    const app = oidcApp();
+  it("maps tester, viewer, operator, and admin roles from verified claims", async () => {
+    const app = oidcApp({ caseProofSyntheticTesterEnabled: true });
 
-    for (const role of ["viewer", "operator", "admin"] as const) {
+    for (const role of ["caseproof_tester", "viewer", "operator", "admin"] as const) {
       const response = await app.inject({
         method: "GET",
         url: "/v1/me",
@@ -168,6 +168,14 @@ describe("OIDC auth", () => {
     });
     expect(arrayRole.statusCode).toBe(200);
     expect(arrayRole.json().role).toBe("admin");
+
+    const elevatedArrayRole = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: ["caseproof_tester", "viewer"] })
+    });
+    expect(elevatedArrayRole.statusCode).toBe(200);
+    expect(elevatedArrayRole.json().role).toBe("viewer");
     await app.close();
   });
 

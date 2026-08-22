@@ -123,6 +123,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(offenders.sort()).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
+      "web/src/auth/AuthContext.tsx",
+      "web/src/components/CaseProofTesterShell.tsx",
       "web/src/components/Shell.tsx",
       "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/domain/caseProofActiveAccountState.ts",
@@ -139,6 +141,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/improvement/contracts.ts",
       "web/src/pages/CaseDetailPage.tsx",
       "web/src/pages/CaseProofPage.tsx",
+      "web/src/pages/LoginPage.tsx",
       "web/src/pages/SettingsPage.tsx",
       "web/src/pages/caseproof/CaseProofHomePage.tsx",
       "web/src/pages/caseproof/CaseProofModuleNavigation.tsx",

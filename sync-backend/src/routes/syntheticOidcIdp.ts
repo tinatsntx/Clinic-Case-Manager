@@ -2,7 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
 import type { AppConfig } from "../config";
-import { roles, type Role } from "../types";
+import type { Role } from "../types";
+
+const syntheticIdentityRoles = ["viewer", "operator", "admin"] as const satisfies readonly Role[];
 
 interface AuthCode {
   clientId: string;
@@ -46,7 +48,7 @@ function optionalSyntheticIdentityRole(
     return { ok: true };
   }
   const role = textParam(params.identity_role);
-  return role && roles.includes(role as Role)
+  return role && syntheticIdentityRoles.includes(role as (typeof syntheticIdentityRoles)[number])
     ? { ok: true, role: role as Role }
     : { ok: false };
 }
@@ -166,7 +168,7 @@ function validateAuthorizeQuery(config: AppConfig, query: unknown): { ok: true; 
 
 function authorizePage(config: AppConfig, params: Record<string, string>): string {
   const base = endpoint(config, "/authorize/complete");
-  const roleLinks = roles
+  const roleLinks = syntheticIdentityRoles
     .map((role) => {
       const url = new URL(base);
       for (const [key, value] of Object.entries(params)) {
@@ -311,7 +313,7 @@ export function registerSyntheticOidcIdpRoutes(app: FastifyInstance, config: App
       return reject(reply, validated.error);
     }
     const role = textParam((request.query as Record<string, unknown>).role);
-    if (!roles.includes(role as Role)) {
+    if (!syntheticIdentityRoles.includes(role as (typeof syntheticIdentityRoles)[number])) {
       return reject(reply, "invalid_role");
     }
     const identityRole = (validated.params.identity_role as Role | undefined) ?? (role as Role);

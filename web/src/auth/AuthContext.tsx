@@ -30,7 +30,7 @@ function loadStoredSession(authMode: WebAuthMode): Session | null {
 }
 
 function roleAllows(role: Role | undefined, minimum: Role): boolean {
-  const rank: Record<Role, number> = { viewer: 1, operator: 2, admin: 3 };
+  const rank: Record<Role, number> = { caseproof_tester: 0, viewer: 1, operator: 2, admin: 3 };
   return role ? rank[role] >= rank[minimum] : false;
 }
 

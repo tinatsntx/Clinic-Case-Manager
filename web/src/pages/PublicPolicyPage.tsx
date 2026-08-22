@@ -17,7 +17,7 @@ const policyContent: Record<PublicPolicyKind, {
       },
       {
         heading: "What CaseProof does not do today",
-        body: "CaseProof does not send cases to labs, create public submission links, upload attachments, or run AI packet review. The sample trial uses fictional data only."
+        body: "CaseProof does not send cases to labs, create public submission links, or accept uploads. Its AI evidence trial is restricted to committed fictional images; real patient-case AI remains closed."
       },
       {
         heading: "Access and retention",
@@ -61,7 +61,7 @@ const policyContent: Record<PublicPolicyKind, {
       },
       {
         heading: "Data minimization",
-        body: "Packet readiness returns checklist metadata only. It does not return patient identifiers, clinical field values, attachments, photos, OCR text, or AI output."
+        body: "Operational packet readiness remains minimized. The separate synthetic AI trial returns bounded findings for committed fictional images only; it does not expose patient identifiers, real photos, OCR text, or raw model output."
       },
       {
         heading: "Known gaps before a broader pilot",

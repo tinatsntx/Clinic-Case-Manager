@@ -41,6 +41,14 @@ const viewerSession: Session = {
   backendVerified: true
 };
 
+const caseProofTesterSession: Session = {
+  userId: "synthetic-caseproof-tester",
+  role: "caseproof_tester",
+  authMode: "oidc",
+  email: "tester.synthetic@example.invalid",
+  backendVerified: true
+};
+
 const localCaseProofRuntimePosture: CaseProofRuntimePosture = {
   contractVersion: 1,
   environment: "local_development",
@@ -1511,6 +1519,80 @@ describe("Clinic Case Manager web app", () => {
         "Production closed; OIDC; MFA not configured. Sending closed; uploads closed; AI closed; production closed. Workspace reset closed."
       ).length
     ).toBeGreaterThan(0);
+  });
+
+  it("mounts an isolated synthetic workbench for a verified CaseProof tester", async () => {
+    window.history.replaceState({}, "", "/patients");
+    const listCases = vi.fn().mockResolvedValue(cases);
+    const health = vi.fn().mockResolvedValue({ ok: true, service: "unexpected" });
+    const listPatients = vi.fn().mockResolvedValue([]);
+    const listDoctorContacts = vi.fn().mockResolvedValue([]);
+    const listCaseProofAccountScopes = vi.fn().mockResolvedValue([]);
+    const listFixtures = vi.fn().mockResolvedValue({
+      fixtures: ["01", "02", "03", "04"].map((suffix, packetIndex) => ({
+        fixtureId: `synthetic-evidence-case-${suffix}-v2`,
+        packetLabel: `Packet ${packetIndex + 1}`,
+        assetVersion: `synthetic-evidence-assets-${suffix}-v2`,
+        assets: Array.from({ length: 5 }, (_, assetIndex) => ({
+          assetId: `source-${String(assetIndex + 1).padStart(2, "0")}`,
+          sourceLabel: `Source image ${assetIndex + 1}`,
+          evidenceId: `evidence:source-${String(assetIndex + 1).padStart(2, "0")}`,
+          mediaType: "image/png" as const
+        }))
+      }))
+    });
+    const api = makeApi({
+      health,
+      listCases,
+      listPatients,
+      listDoctorContacts,
+      listCaseProofAccountScopes,
+      listCaseProofSyntheticVisionFixtures: listFixtures,
+      reviewCaseProofSyntheticVisionFixture: vi.fn(),
+      loadCaseProofSyntheticVisionAsset: vi.fn()
+    });
+
+    render(
+      <App
+        apiClient={api}
+        initialSession={caseProofTesterSession}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false }}
+        caseProofSyntheticVisionDemoEnabled
+      />
+    );
+
+    expect(await screen.findByRole("button", { name: "Start AI packet review" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/caseproof/internal-test");
+    expect(screen.getByText("Synthetic evidence test")).toBeInTheDocument();
+    expect(screen.getByText("No clinic, patient, or case records are available in this session.")).toBeInTheDocument();
+    expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+    expect(screen.queryByText("Patients")).not.toBeInTheDocument();
+    expect(screen.queryByText("CDL Cases")).not.toBeInTheDocument();
+    expect(screen.queryByText("Settings")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Begin facilitated four-packet test" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tina keeps control/i)).not.toBeInTheDocument();
+    expect(listFixtures).toHaveBeenCalledTimes(1);
+    expect(health).not.toHaveBeenCalled();
+    expect(listCases).not.toHaveBeenCalled();
+    expect(listPatients).not.toHaveBeenCalled();
+    expect(listDoctorContacts).not.toHaveBeenCalled();
+    expect(listCaseProofAccountScopes).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for a tester when the synthetic vision runtime is disabled", async () => {
+    const api = makeApi();
+    render(
+      <App
+        apiClient={api}
+        initialSession={caseProofTesterSession}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false }}
+        caseProofSyntheticVisionDemoEnabled={false}
+      />
+    );
+
+    expect(await screen.findByRole("heading", { name: "CaseProof test unavailable" })).toBeInTheDocument();
+    expect(screen.getByText("The fixture-only vision runtime is closed. No clinic data fallback is available.")).toBeInTheDocument();
+    expect(api.listCases).not.toHaveBeenCalled();
   });
 
   it("keeps the explicit browser-only CaseProof demo reachable for a production admin", async () => {

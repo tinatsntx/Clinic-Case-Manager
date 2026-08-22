@@ -1,4 +1,4 @@
-export type Role = "viewer" | "operator" | "admin";
+export type Role = "caseproof_tester" | "viewer" | "operator" | "admin";
 export type WebAuthMode = "token" | "oidc";
 export type BackendAuthMode = "dev" | "token" | "oidc";
 

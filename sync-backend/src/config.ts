@@ -69,6 +69,7 @@ export interface AppConfig {
   caseProofHostedHumanTrialEnabled: boolean;
   caseProofHostedHumanTrialWindowExpiresAt?: number;
   caseProofSyntheticVisionDemoEnabled: boolean;
+  caseProofSyntheticTesterEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -482,6 +483,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED,
     false
   );
+  const caseProofSyntheticTesterEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_TESTER_ENABLED,
+    false
+  );
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
@@ -500,6 +505,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         "CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED in production requires DEV_AUTH_ENABLED=false and AUTH_MODE=oidc."
       );
     }
+  }
+  if (caseProofSyntheticTesterEnabled && !caseProofSyntheticVisionDemoEnabled) {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED=true."
+    );
+  }
+  if (
+    caseProofSyntheticTesterEnabled &&
+    nodeEnv === "production" &&
+    (devAuthEnabled || authMode !== "oidc" || syntheticOidcIdpEnabled)
+  ) {
+    throw new Error(
+      "CASEPROOF_SYNTHETIC_TESTER_ENABLED in production requires provider-managed OIDC with DEV_AUTH_ENABLED=false and SYNTHETIC_OIDC_IDP_ENABLED=false."
+    );
   }
 
   if (caseProofSyntheticStagingEnabled && nodeEnv === "production") {
@@ -905,6 +924,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofHostedHumanTrialEnabled,
     caseProofHostedHumanTrialWindowExpiresAt,
     caseProofSyntheticVisionDemoEnabled,
+    caseProofSyntheticTesterEnabled,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken,
@@ -971,6 +991,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofHostedHumanTrialEnabled: false,
     caseProofHostedHumanTrialWindowExpiresAt: undefined,
     caseProofSyntheticVisionDemoEnabled: false,
+    caseProofSyntheticTesterEnabled: false,
     aiExtractEnabled: false,
     ...overrides
   };

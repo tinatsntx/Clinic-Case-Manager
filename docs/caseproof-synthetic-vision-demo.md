@@ -10,7 +10,9 @@ The Trial must show a causal dental-lab intake workflow:
 
 The primary action is **Start AI packet review**. The six stages are Capture, Classify, Inspect, Cross-check, Human Review, and Packet Status.
 
-For human evaluation, Tina may start an **owner-facilitated four-packet test**. Tina retains control of the admin browser while the unfamiliar tester directs the workflow. After all four packets, the app exposes only fixed session-memory choices for each of the 20 synthetic images (`acceptable`, `needs_revision`, or `not_assessed`) and six comprehension checks (`demonstrated`, `needs_review`, or `not_assessed`). These checks do not alter evidence, human packet decisions, readiness, or actions. No identity, notes, free text, checklist result, or usability evidence is persisted. Completion is not a pass, outside-lab validation, asset acceptance, or M1 graduation. Tester-controlled access requires a future isolated least-privilege synthetic role; never hand the unrestricted admin browser to the tester.
+For human evaluation, Tina may start an **owner-facilitated four-packet test**. Tina retains control of the admin browser while the unfamiliar tester directs the workflow. After all four packets, the app exposes only fixed session-memory choices for each of the 20 synthetic images (`acceptable`, `needs_revision`, or `not_assessed`) and six comprehension checks (`demonstrated`, `needs_review`, or `not_assessed`). These checks do not alter evidence, human packet decisions, readiness, or actions. No identity, notes, free text, checklist result, or usability evidence is persisted. Completion is not a pass, outside-lab validation, asset acceptance, or M1 graduation.
+
+A separate tester-controlled mode is now implemented behind `CASEPROOF_SYNTHETIC_TESTER_ENABLED`, which defaults off. Its verified `caseproof_tester` role is below `viewer`, mounts a restricted application instead of CCM, and can reach only `/v1/me` and the allowlisted fixture, asset, and review endpoints. The tester sees no CCM navigation, account readiness, patient, case, doctor, lab, report, sync, or improvement surface. Provider-managed OIDC assignment and isolated ingress are still required before giving an unfamiliar tester control; the synthetic role-selector IdP cannot issue this role.
 
 ## Blinded Fixture Set
 
@@ -48,7 +50,7 @@ Review state is browser-session-only. Refresh, reset, actor change, fixture chan
 
 ## Runtime Contract
 
-`CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED` is admin-only and false by default in the backend and proxy. The browser may send only `{schemaVersion, fixtureId}`. The backend and proxy independently allowlist exact committed PNG bytes and fixture/version binding. Missing authentication, wrong hash/signature, unknown fixture, malformed output, invalid region, duplicate/cross-fixture evidence, timeout, concurrency, rate limit, or provider failure fails closed with no deterministic fallback.
+`CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED` is false by default in the backend and proxy. Admins may use the owner workflow. A tester additionally requires the separate default-off `CASEPROOF_SYNTHETIC_TESTER_ENABLED` flag and exact `caseproof_tester` role. The browser may send only `{schemaVersion, fixtureId}`. The backend and proxy independently allowlist exact committed PNG bytes and fixture/version binding. Missing authentication, wrong hash/signature, unknown fixture, malformed output, invalid region, duplicate/cross-fixture evidence, timeout, concurrency, rate limit, or provider failure fails closed with no deterministic fallback.
 
 Production backend admission additionally requires OIDC with development authentication disabled. The proxy's generic extraction route rejects every request when its dedicated bearer is absent. The review limiter prunes expired actor/fixture keys; the current hosted deployment is single-instance, and a shared limiter is required before proxy or backend scale-out.
 
@@ -78,4 +80,4 @@ M1 closes only after Tina and an unfamiliar dental tester complete all four live
 
 No real photos, camera/file input, uploads, PHI, patient identifiers, diagnosis, treatment recommendations, storage, OCR persistence, raw model output persistence, sending, exchange, public links, automatic approval, production-case AI, model fine-tuning, VA/external sharing, or unrelated production enablement.
 
-Hosted admission and the bounded improvement runtime remain deferred until this milestone passes.
+Provider configuration, restricted synthetic ingress, the unfamiliar-user session, and the bounded improvement runtime remain deferred until their gates pass. The tester admission flag must remain off on shared clinical infrastructure.

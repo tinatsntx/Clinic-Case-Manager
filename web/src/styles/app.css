@@ -7164,3 +7164,106 @@ label.ai-filled {
     border-top: 0;
   }
 }
+
+.caseproof-tester-shell {
+  min-height: 100vh;
+  background: var(--ccm-app-background);
+  color: var(--ccm-primary-text);
+}
+
+.caseproof-tester-header,
+.caseproof-tester-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px clamp(14px, 3vw, 36px);
+  border-bottom: 1px solid var(--ccm-divider);
+  background: var(--ccm-card);
+}
+
+.caseproof-tester-brand,
+.caseproof-tester-session,
+.caseproof-tester-session > span,
+.caseproof-tester-footer nav {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.caseproof-tester-brand > span,
+.caseproof-tester-session {
+  display: grid;
+  gap: 2px;
+}
+
+.caseproof-tester-brand small,
+.caseproof-tester-session small,
+.caseproof-tester-footer {
+  color: var(--ccm-secondary-text);
+  font-size: 0.82rem;
+}
+
+.caseproof-tester-session > span {
+  color: #17653d;
+  font-weight: 750;
+}
+
+.caseproof-tester-header > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.caseproof-tester-main {
+  width: min(100%, 1540px);
+  min-height: calc(100vh - 126px);
+  margin: 0 auto;
+  padding: clamp(16px, 2.5vw, 34px);
+}
+
+.caseproof-tester-footer {
+  border-top: 1px solid var(--ccm-divider);
+  border-bottom: 0;
+}
+
+.caseproof-tester-footer button {
+  padding: 4px;
+  color: var(--ccm-primary-blue);
+  background: transparent;
+}
+
+.caseproof-tester-unavailable {
+  display: grid;
+  gap: 12px;
+  max-width: 680px;
+  padding: 24px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+}
+
+.caseproof-tester-unavailable h1,
+.caseproof-tester-unavailable p {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .caseproof-tester-header,
+  .caseproof-tester-footer {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .caseproof-tester-session {
+    order: 3;
+    width: 100%;
+    padding-top: 10px;
+    border-top: 1px solid var(--ccm-divider);
+  }
+
+  .caseproof-tester-footer nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

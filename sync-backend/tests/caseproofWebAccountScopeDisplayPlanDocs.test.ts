@@ -216,6 +216,7 @@ describe("CaseProof web account-scope display boundary", () => {
 
     expect(files).toEqual([
       "web/src/App.tsx",
+      "web/src/components/CaseProofTesterShell.tsx",
       "web/src/components/Shell.tsx",
       "web/src/pages/CaseDetailPage.tsx",
       "web/src/pages/CaseProofPage.tsx",

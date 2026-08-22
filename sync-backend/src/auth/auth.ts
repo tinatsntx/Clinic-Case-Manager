@@ -183,3 +183,30 @@ export function requireRole(config: AppConfig, minimumRole: Role) {
     request.actor = actor;
   };
 }
+
+export function requireAnyRole(config: AppConfig, allowedRoles: readonly Role[]) {
+  const allowed = new Set<Role>(allowedRoles);
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const { actor, reason } = await authenticateDetailed(request, config);
+    if (!actor) {
+      const responseBody: { error: string; reason?: string } = { error: "authentication_required" };
+      if (config.authMode === "oidc" && config.oidcAuthDiagnosticsEnabled && reason) {
+        responseBody.reason = reason;
+        request.log.warn(
+          {
+            reason,
+            authMode: config.authMode,
+            method: request.method,
+            path: request.url.split("?")[0]
+          },
+          "Authentication rejected"
+        );
+      }
+      return reply.code(401).send(responseBody);
+    }
+    if (!allowed.has(actor.role)) {
+      return reply.code(403).send({ error: "insufficient_role" });
+    }
+    request.actor = actor;
+  };
+}

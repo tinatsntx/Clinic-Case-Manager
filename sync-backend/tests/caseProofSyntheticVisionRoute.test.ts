@@ -22,7 +22,9 @@ import {
 } from "../src/routes/caseProofSyntheticVision";
 
 const adminHeaders = { "x-dev-user": "synthetic-admin@example.invalid", "x-dev-role": "admin" };
+const testerHeaders = { "x-dev-user": "synthetic-tester@example.invalid", "x-dev-role": "caseproof_tester" };
 const viewerHeaders = { "x-dev-user": "synthetic-viewer@example.invalid", "x-dev-role": "viewer" };
+const operatorHeaders = { "x-dev-user": "synthetic-operator@example.invalid", "x-dev-role": "operator" };
 const assetDirectory = resolve(process.cwd(), "assets", "caseproof-synthetic-vision");
 const temporaryDirectories: string[] = [];
 const region = { x: 100, y: 100, width: 300, height: 300 };
@@ -53,6 +55,7 @@ function reviewBody(fixtureId = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]) {
 function enabledConfig() {
   return testConfig({
     caseProofSyntheticVisionDemoEnabled: true,
+    caseProofSyntheticTesterEnabled: true,
     aiProxyUrl: "https://ai.example.invalid",
     caseProofSyntheticVisionProxyBearerToken: "vision-token"
   });
@@ -251,7 +254,7 @@ describe("CaseProof synthetic dental evidence registry", () => {
 describe("CaseProof synthetic dental evidence routes", () => {
   it("returns 404 before authentication while disabled", async () => {
     const app = buildApp({ config: testConfig() });
-    for (const headers of [{}, viewerHeaders, adminHeaders]) {
+    for (const headers of [{}, testerHeaders, viewerHeaders, adminHeaders]) {
       const response = await app.inject({
         method: "POST",
         url: "/v1/internal/caseproof/synthetic-vision/reviews",
@@ -264,16 +267,18 @@ describe("CaseProof synthetic dental evidence routes", () => {
 
   it("lists four neutral equal-size fixtures without filenames or expected answers", async () => {
     const app = buildApp({ config: enabledConfig() });
-    const denied = await app.inject({
-      method: "GET",
-      url: "/v1/internal/caseproof/synthetic-vision/fixtures",
-      headers: viewerHeaders
-    });
-    expect(denied.statusCode).toBe(403);
+    for (const headers of [viewerHeaders, operatorHeaders]) {
+      const denied = await app.inject({
+        method: "GET",
+        url: "/v1/internal/caseproof/synthetic-vision/fixtures",
+        headers
+      });
+      expect(denied.statusCode).toBe(403);
+    }
     const response = await app.inject({
       method: "GET",
       url: "/v1/internal/caseproof/synthetic-vision/fixtures",
-      headers: adminHeaders
+      headers: testerHeaders
     });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.headers["cache-control"]).toContain("no-store");
@@ -288,6 +293,30 @@ describe("CaseProof synthetic dental evidence routes", () => {
       "synthetic-evidence-case-04.v2.3"
     ]);
     expect(response.body).not.toMatch(/\.png|single_crown|partial_denture|implant_crown|expected|truth/iu);
+  });
+
+  it("allows the restricted tester to review fixtures without granting normal CCM reads", async () => {
+    const app = buildApp({
+      config: enabledConfig(),
+      fetchFn: successfulFetch()
+    });
+    const review = await app.inject({
+      method: "POST",
+      url: "/v1/internal/caseproof/synthetic-vision/reviews",
+      headers: testerHeaders,
+      payload: reviewBody()
+    });
+    expect(review.statusCode, review.body).toBe(200);
+
+    const cases = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: testerHeaders });
+    const runtime = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/runtime-posture",
+      headers: testerHeaders
+    });
+    expect(cases.statusCode).toBe(403);
+    expect(runtime.statusCode).toBe(403);
+    await app.close();
   });
 
   it("serves only hash-verified assets from the requested fixture", async () => {

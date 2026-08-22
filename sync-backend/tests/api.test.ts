@@ -21,6 +21,11 @@ const adminHeaders = {
   "x-dev-role": "admin"
 };
 
+const caseProofTesterHeaders = {
+  "x-dev-user": "synthetic-caseproof-tester",
+  "x-dev-role": "caseproof_tester"
+};
+
 function appWithSeed(overrides = {}) {
   return buildApp({
     config: testConfig(overrides),
@@ -212,6 +217,43 @@ describe("sync backend API", () => {
       role: "operator",
       authMode: "token"
     });
+    await app.close();
+  });
+
+  it("authenticates a CaseProof tester while denying all ordinary read surfaces", async () => {
+    const app = appWithSeed({
+      caseProofSyntheticTesterEnabled: true,
+      patientSyncEnabled: true,
+      taskItemSyncEnabled: true,
+      doctorContactSyncEnabled: true,
+      iphoneBidirectionalSyncEnabled: true,
+      executiveReportApiEnabled: true,
+      caseProofAccountsEnabled: true,
+      caseProofLabDirectoryEnabled: true
+    });
+    const identity = await app.inject({ method: "GET", url: "/v1/me", headers: caseProofTesterHeaders });
+    expect(identity.statusCode).toBe(200);
+    expect(identity.json()).toMatchObject({
+      id: "synthetic-caseproof-tester",
+      role: "caseproof_tester",
+      authMode: "dev"
+    });
+
+    for (const url of [
+      "/v1/cdl-cases",
+      "/v1/sync/cdl-cases",
+      "/v1/sync/iphone-dashboard",
+      "/v1/sync/patients",
+      "/v1/sync/task-items",
+      "/v1/sync/doctor-contacts",
+      "/v1/reports/executive",
+      "/v1/caseproof/account-scopes",
+      "/v1/caseproof/lab-directory",
+      "/v1/internal/caseproof/runtime-posture"
+    ]) {
+      const response = await app.inject({ method: "GET", url, headers: caseProofTesterHeaders });
+      expect(response.statusCode, url).toBe(403);
+    }
     await app.close();
   });
 

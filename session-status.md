@@ -12,6 +12,8 @@ Current locally verified usability candidate retains all four packet results in 
 
 The owner-facilitated entry remains available. The current candidate adds a tester-controlled application and authorization boundary without opening it live: `caseproof_tester` sits below `viewer`, the restricted app never mounts CCM data refresh or navigation, and default-off `CASEPROOF_SYNTHETIC_TESTER_ENABLED` grants only `/v1/me` plus fixture-only synthetic vision. Tests prove denial of ordinary CCM reads and zero broad frontend API calls. The synthetic role-selector IdP cannot mint the role. Provider-managed OIDC mapping, restricted synthetic ingress, and a real unfamiliar-user session remain external and unproven; M1 stays open.
 
+The current continuation adds structural host isolation: tester mode registers only health, identity, and the three vision endpoints; exact scalar tester OIDC is mandatory; seed, migrations, and every non-vision runtime flag fail startup; and the web has a CaseProof-only entry and signed-out screen. The sibling Render Blueprint is dormant, deny-all, and hash-bound by CI. See `docs/web-sync/caseproof-isolated-tester-admission.md`. Provider setup, CIDRs, deployment, Tina asset acceptance, and unfamiliar-human completion remain open.
+
 ## Current Bounded Continuous Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use it without narration. Do not report local mocks, scripted rehearsal, or CI as published, live, outside-lab, or human validation. Hosted admission remains deferred.

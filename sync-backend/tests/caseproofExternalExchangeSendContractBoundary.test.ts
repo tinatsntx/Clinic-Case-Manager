@@ -88,10 +88,12 @@ describe("CaseProof external exchange/send contract boundary", () => {
       )
     ).toEqual([
       "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
+      "deploy/render/web-sync-caseproof-synthetic-tester.yaml",
       "deploy/render/web-sync-phi-production.yaml",
       "deploy/render/web-sync-prod-rehearsal.yaml",
       "deploy/render/web-sync-render.yaml",
       "scripts/caseproof-hosted-admission-preflight.mjs",
+      "scripts/caseproof-synthetic-tester-admission-preflight.mjs",
       "scripts/web-sync-phi-production-gate.mjs",
       "scripts/web-sync-production-preflight.mjs",
       "sync-backend/.env.example",
@@ -124,6 +126,7 @@ describe("CaseProof external exchange/send contract boundary", () => {
       )
     ).toEqual([
       "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
+      "deploy/render/web-sync-caseproof-synthetic-tester.yaml",
       "deploy/render/web-sync-phi-production.yaml",
       "deploy/render/web-sync-prod-rehearsal.yaml",
       "deploy/render/web-sync-render.yaml",

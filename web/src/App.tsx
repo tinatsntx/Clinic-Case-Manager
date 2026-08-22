@@ -28,6 +28,7 @@ import { resolveCurrentOverdueCases } from "./domain/cdlOverdueSource";
 import { doctorIdentityKey } from "./domain/doctorIdentity";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
+import { CaseProofTesterLoginPage } from "./pages/CaseProofTesterLoginPage";
 import type { CaseProofTrialWorkspaceAccess } from "./pages/caseproof/CaseProofTypes";
 import type { CaseProofSyntheticVisionDemoClient } from "./pages/caseproof/CaseProofSyntheticVisionTypes";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -99,6 +100,7 @@ interface AppContentProps {
   oidcHandlers: OidcHandlers;
   caseProofBrowserDemoEnabled: boolean;
   caseProofSyntheticVisionDemoEnabled: boolean;
+  caseProofSyntheticTesterHostEnabled: boolean;
 }
 
 type RefreshOutcome = "applied" | "superseded" | "failed" | "skipped";
@@ -258,7 +260,8 @@ function ClinicAppContent({
   devAuthEnabled,
   oidcHandlers,
   caseProofBrowserDemoEnabled,
-  caseProofSyntheticVisionDemoEnabled
+  caseProofSyntheticVisionDemoEnabled,
+  caseProofSyntheticTesterHostEnabled
 }: AppContentProps) {
   const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
   const [route, setRouteState] = useState<AppRoute>(() =>
@@ -1095,6 +1098,9 @@ function ClinicAppContent({
   }
 
   if (!session) {
+    if (caseProofSyntheticTesterHostEnabled) {
+      return <CaseProofTesterLoginPage onSignIn={startOidcSignIn} authError={authError} />;
+    }
     return <LoginPage devAuthEnabled={devAuthEnabled} authMode={authMode} onOidcSignIn={startOidcSignIn} authError={authError} />;
   }
 
@@ -1787,13 +1793,15 @@ export default function App({
   initialSession,
   authOptions = {},
   caseProofBrowserDemoEnabled = webConfig.caseProofBrowserDemoEnabled,
-  caseProofSyntheticVisionDemoEnabled = webConfig.caseProofSyntheticVisionDemoEnabled
+  caseProofSyntheticVisionDemoEnabled = webConfig.caseProofSyntheticVisionDemoEnabled,
+  caseProofSyntheticTesterHostEnabled = webConfig.caseProofSyntheticTesterHostEnabled
 }: {
   apiClient?: ApiClient;
   initialSession?: Session | null;
   authOptions?: AppAuthOptions;
   caseProofBrowserDemoEnabled?: boolean;
   caseProofSyntheticVisionDemoEnabled?: boolean;
+  caseProofSyntheticTesterHostEnabled?: boolean;
 }) {
   const authMode = authOptions.authMode ?? webConfig.authMode;
   const devAuthEnabled = authMode === "oidc" ? false : (authOptions.devAuthEnabled ?? webConfig.devAuthEnabled);
@@ -1808,6 +1816,7 @@ export default function App({
         oidcHandlers={oidcHandlers}
         caseProofBrowserDemoEnabled={caseProofBrowserDemoEnabled}
         caseProofSyntheticVisionDemoEnabled={caseProofSyntheticVisionDemoEnabled}
+        caseProofSyntheticTesterHostEnabled={caseProofSyntheticTesterHostEnabled}
       />
     </AuthProvider>
   );

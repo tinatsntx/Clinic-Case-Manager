@@ -220,7 +220,7 @@ describe("sync backend API", () => {
     await app.close();
   });
 
-  it("authenticates a CaseProof tester while denying all ordinary read surfaces", async () => {
+  it("structurally registers only the CaseProof tester surface", async () => {
     const app = appWithSeed({
       caseProofSyntheticTesterEnabled: true,
       patientSyncEnabled: true,
@@ -239,20 +239,38 @@ describe("sync backend API", () => {
       authMode: "dev"
     });
 
+    for (const request of [
+      { method: "GET", url: "/v1/cdl-cases" },
+      { method: "POST", url: "/v1/imports/iphone-backup/sessions" },
+      { method: "POST", url: "/v1/imports/iphone-backup/sessions/fake/dry-run-upload" },
+      { method: "GET", url: "/synthetic-oidc/.well-known/openid-configuration" },
+      { method: "GET", url: "/v1/sync/cdl-cases" },
+      { method: "GET", url: "/v1/sync/iphone-dashboard" },
+      { method: "GET", url: "/v1/sync/patients" },
+      { method: "GET", url: "/v1/sync/task-items" },
+      { method: "GET", url: "/v1/sync/doctor-contacts" },
+      { method: "GET", url: "/v1/reports/executive" },
+      { method: "GET", url: "/v1/caseproof/account-scopes" },
+      { method: "GET", url: "/v1/caseproof/lab-directory" },
+      { method: "GET", url: "/v1/internal/caseproof/runtime-posture" }
+    ] as const) {
+      for (const headers of [caseProofTesterHeaders, adminHeaders]) {
+        const response = await app.inject({ ...request, headers });
+        expect(response.statusCode, `${request.method} ${request.url}`).toBe(404);
+      }
+    }
+    await app.close();
+  });
+
+  it("keeps the ordinary API surface registered outside tester mode", async () => {
+    const app = appWithSeed();
     for (const url of [
       "/v1/cdl-cases",
       "/v1/sync/cdl-cases",
-      "/v1/sync/iphone-dashboard",
-      "/v1/sync/patients",
-      "/v1/sync/task-items",
-      "/v1/sync/doctor-contacts",
-      "/v1/reports/executive",
-      "/v1/caseproof/account-scopes",
-      "/v1/caseproof/lab-directory",
       "/v1/internal/caseproof/runtime-posture"
     ]) {
-      const response = await app.inject({ method: "GET", url, headers: caseProofTesterHeaders });
-      expect(response.statusCode, url).toBe(403);
+      const response = await app.inject({ method: "GET", url, headers: viewerHeaders });
+      expect(response.statusCode, url).not.toBe(404);
     }
     await app.close();
   });

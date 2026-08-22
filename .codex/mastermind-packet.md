@@ -14,6 +14,8 @@ Current locally verified usability work makes the four packets one coherent brow
 
 The owner-facilitated session remains available. The current candidate implements the code side of tester-controlled least privilege: `caseproof_tester` ranks below `viewer`, exact synthetic-vision routes allow only admin or an explicitly enabled tester, and a separate tester web tree performs no CCM refresh and exposes no clinical navigation. The tester flag defaults off and the synthetic role-selector IdP cannot issue it. Provider-managed OIDC mapping, isolated ingress, and a real unfamiliar-user session remain external gates. Do not treat local automation as human validation or enable this on a shared clinical host.
 
+The active admission continuation is a sibling fixture-only host. Tester mode now removes every ordinary backend route, accepts only an exact scalar tester claim, and requires production OIDC/MFA with no seed, migrations, or non-vision feature. The dedicated web build never shows CCM at sign-in or sign-out. Its Blueprint stays deny-all and no-auto-deploy behind a complete fingerprint preflight. Follow `docs/web-sync/caseproof-isolated-tester-admission.md`; do not claim provider setup, ingress, deployment, or human completion before they occur.
+
 ## Deferred Improvement Contract
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use the workflow without narration. This packet must not turn local, mocked, scripted, or CI evidence into a claim of published/live/human validation. Hosted admission remains deferred.

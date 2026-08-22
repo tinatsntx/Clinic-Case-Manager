@@ -12,6 +12,8 @@ Current locally verified usability candidate makes the Trial one coherent four-p
 
 The owner-facilitated workflow remains available and non-evidentiary. The current code candidate also adds tester-controlled least privilege: `caseproof_tester` ranks below `viewer`; a separate React tree never mounts CCM navigation or broad refresh; a default-off admission flag permits only identity verification and fixture-only synthetic vision. Focused tests prove normal CCM reads are denied and no case, patient, doctor, account, or lab client methods run. Provider-managed OIDC mapping, isolated ingress, and an actual unfamiliar-tester session remain open, so M1 graduation and outside-lab validation are not claimed.
 
+The current continuation strengthens that candidate into a dedicated-host boundary: ordinary backend routes are not registered, non-tester and array role claims fail, startup rejects any seed/migration/non-vision feature, and the web has a CaseProof-only entry and signed-out screen. `deploy/render/web-sync-caseproof-synthetic-tester.yaml` remains deny-all and dormant; its full fingerprint is checked by `scripts/caseproof-synthetic-tester-admission-preflight.mjs`. No provider, ingress, deployment, or human gate has been claimed.
+
 ## Deferred Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and narration-free use by Tina plus an unfamiliar tester. This status file must not claim published/live/human validation from mocks, scripted rehearsal, or CI. Hosted admission remains deferred.

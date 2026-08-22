@@ -112,6 +112,7 @@ describe("CaseProof external exchange route-policy boundary", () => {
       )
     ).toEqual([
       "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
+      "deploy/render/web-sync-caseproof-synthetic-tester.yaml",
       "deploy/render/web-sync-phi-production.yaml",
       "deploy/render/web-sync-prod-rehearsal.yaml",
       "deploy/render/web-sync-render.yaml",

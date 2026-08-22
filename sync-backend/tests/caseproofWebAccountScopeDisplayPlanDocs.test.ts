@@ -220,6 +220,7 @@ describe("CaseProof web account-scope display boundary", () => {
       "web/src/components/Shell.tsx",
       "web/src/pages/CaseDetailPage.tsx",
       "web/src/pages/CaseProofPage.tsx",
+      "web/src/pages/CaseProofTesterLoginPage.tsx",
       "web/src/pages/DashboardPage.tsx",
       "web/src/pages/LoginPage.tsx",
       "web/src/pages/PublicPolicyPage.tsx",

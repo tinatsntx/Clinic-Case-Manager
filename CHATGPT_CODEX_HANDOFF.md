@@ -17,6 +17,8 @@ Current locally verified usability work keeps all four reviews in one browser-me
 
 The owner-facilitated workflow remains runnable without a terminal. The current candidate adds the missing tester-controlled boundary: `caseproof_tester` is below `viewer`, a restricted app tree never loads CCM data, and the default-off tester flag permits only `/v1/me` plus the allowlisted synthetic-vision fixture, asset, and review routes. Viewer/operator remain denied from vision; tester remains denied from CCM reads. The insecure synthetic role-selector IdP does not issue the tester role. Do not enable this on a shared clinical host. Provider-managed OIDC mapping, restricted synthetic ingress, and an actual unfamiliar-user run remain external gates; local tests and browser automation are not human validation.
 
+The next candidate structurally removes the broader API when tester mode is on: only health, exact-role identity, and three vision routes exist. Production OIDC/MFA, no seed or migrations, all non-vision flags false, and a dedicated strong vision token are mandatory. A separate CaseProof-only login/logout build and dormant deny-all Blueprint are documented in `docs/web-sync/caseproof-isolated-tester-admission.md`. Provider configuration, CIDRs, deployment, and the unfamiliar tester remain factual external work, never inferred from CI.
+
 ## Current Bounded Improvement Direction
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can complete it without narration. Do not claim published, live, outside-lab, or human validation from local mocks, scripted rehearsal, or CI. Hosted admission remains deferred.

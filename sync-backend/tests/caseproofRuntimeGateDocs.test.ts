@@ -112,6 +112,7 @@ const implementedCaseProofRuntimeFlagFiles = [
   "scripts/web-sync-production-preflight.mjs",
   "scripts/web-sync-phi-production-gate.mjs",
   "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
+  "deploy/render/web-sync-caseproof-synthetic-tester.yaml",
   "deploy/render/web-sync-phi-production.yaml",
   "deploy/render/web-sync-prod-rehearsal.yaml",
   "deploy/render/web-sync-render.yaml"
@@ -785,7 +786,7 @@ describe("CaseProof runtime gate planning docs", () => {
       "sync-backend/src/routes/caseProofRuntimePosture.ts",
       "sync-backend/src/routes/caseProofSyntheticTrialWorkspace.ts",
       "sync-backend/src/routes/caseProofSyntheticVision.ts",
-      "sync-backend/src/routes/cdlCases.ts",
+      "sync-backend/src/routes/identity.ts",
       "sync-backend/src/routes/improvement.ts",
       "sync-backend/src/routes/syntheticOidcIdp.ts",
       "web/src/App.tsx",

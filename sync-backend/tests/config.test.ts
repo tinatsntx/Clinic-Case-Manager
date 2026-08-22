@@ -146,9 +146,12 @@ describe("app config", () => {
       OIDC_ISSUER: "https://identity.example.invalid/tenant/v2.0",
       OIDC_AUDIENCE: "clinic-case-manager-sync-api",
       OIDC_JWKS_URL: "https://identity.example.invalid/tenant/discovery/keys",
+      OIDC_ROLE_CLAIM: "ccm_role",
+      OIDC_MFA_CLAIM: "amr",
+      OIDC_REQUIRED_MFA_VALUE: "mfa",
       CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
       AI_PROXY_URL: "https://ai.example.invalid",
-      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "synthetic-vision-token"
+      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "synthetic-vision-token-at-least-32-chars"
     };
     expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
     expect(loadConfig({
@@ -170,6 +173,21 @@ describe("app config", () => {
       SYNC_API_TOKEN: "production-token-at-least-24-characters",
       SYNC_API_ACTOR_ID: "production-synthetic-admin"
     })).toThrow(/requires DEV_AUTH_ENABLED=false and AUTH_MODE=oidc/i);
+    expect(() => loadConfig({
+      ...productionOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+      PATIENT_SYNC_ENABLED: "true"
+    })).toThrow(/non-vision runtime features.*PATIENT_SYNC_ENABLED/i);
+    expect(() => loadConfig({
+      ...productionOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+      OIDC_ROLE_CLAIM: "roles"
+    })).toThrow(/exact ccm_role claim/i);
+    expect(() => loadConfig({
+      ...productionOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "too-short"
+    })).toThrow(/at least 32 characters/i);
   });
 
   it("permits the synthetic trial-workspace runtime only with its non-production dependencies", () => {

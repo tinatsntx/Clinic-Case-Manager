@@ -141,6 +141,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/improvement/contracts.ts",
       "web/src/pages/CaseDetailPage.tsx",
       "web/src/pages/CaseProofPage.tsx",
+      "web/src/pages/CaseProofTesterLoginPage.tsx",
       "web/src/pages/LoginPage.tsx",
       "web/src/pages/SettingsPage.tsx",
       "web/src/pages/caseproof/CaseProofHomePage.tsx",

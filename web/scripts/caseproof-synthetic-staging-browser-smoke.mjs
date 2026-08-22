@@ -1589,13 +1589,22 @@ async function openCaseProof(page, stage) {
   await waitForVisible(trial);
   if ((await trial.getAttribute("aria-pressed")) !== "true") {
     if (stage) stage.value = `${stagePrefix}: focused Trial selection`;
-    await Promise.all([
+    const waitForTrialUrl = (timeout) =>
       page.waitForURL(
         (url) => url.origin === activeWebOrigin && url.pathname === "/caseproof/trial",
-        { timeout: ACTION_TIMEOUT_MS }
-      ),
-      trial.click()
-    ]);
+        { timeout }
+      );
+    try {
+      await Promise.all([waitForTrialUrl(5_000), trial.click()]);
+    } catch {
+      if (stage) stage.value = `${stagePrefix}: focused Trial selection retry`;
+      const retryTrial = page
+        .getByRole("group", { name: "CaseProof view", exact: true })
+        .getByRole("button", { name: "Trial", exact: true })
+        .last();
+      await waitForVisible(retryTrial);
+      await Promise.all([waitForTrialUrl(ACTION_TIMEOUT_MS), retryTrial.click()]);
+    }
     const activeTrial = page
       .getByRole("group", { name: "CaseProof view", exact: true })
       .getByRole("button", { name: "Trial", exact: true })

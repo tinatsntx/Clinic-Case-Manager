@@ -148,10 +148,10 @@ describe("OIDC auth", () => {
     ).toThrow(/OIDC_REQUIRED_MFA_VALUE/);
   });
 
-  it("maps tester, viewer, operator, and admin roles from verified claims", async () => {
-    const app = oidcApp({ caseProofSyntheticTesterEnabled: true });
+  it("maps viewer, operator, and admin roles from verified claims", async () => {
+    const app = oidcApp();
 
-    for (const role of ["caseproof_tester", "viewer", "operator", "admin"] as const) {
+    for (const role of ["viewer", "operator", "admin"] as const) {
       const response = await app.inject({
         method: "GET",
         url: "/v1/me",
@@ -169,13 +169,33 @@ describe("OIDC auth", () => {
     expect(arrayRole.statusCode).toBe(200);
     expect(arrayRole.json().role).toBe("admin");
 
-    const elevatedArrayRole = await app.inject({
+    await app.close();
+  });
+
+  it("admits only an exact scalar tester role on the isolated tester surface", async () => {
+    const app = oidcApp({ caseProofSyntheticTesterEnabled: true });
+    const tester = await app.inject({
       method: "GET",
       url: "/v1/me",
-      headers: await authHeaders({ ccm_role: ["caseproof_tester", "viewer"] })
+      headers: await authHeaders("caseproof_tester")
     });
-    expect(elevatedArrayRole.statusCode).toBe(200);
-    expect(elevatedArrayRole.json().role).toBe("viewer");
+    expect(tester.statusCode).toBe(200);
+    expect(tester.json().role).toBe("caseproof_tester");
+
+    for (const roleClaim of [
+      "viewer",
+      "operator",
+      "admin",
+      ["caseproof_tester"],
+      ["caseproof_tester", "admin"]
+    ]) {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/me",
+        headers: await authHeaders({ ccm_role: roleClaim })
+      });
+      expect(response.statusCode).toBe(401);
+    }
     await app.close();
   });
 

@@ -44,6 +44,7 @@ import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
 import { registerImprovementRoutes } from "./routes/improvement";
+import { registerIdentityRoute } from "./routes/identity";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
 import { registerReportRoutes } from "./routes/reports";
 import { registerSyncRoutes } from "./routes/sync";
@@ -386,14 +387,16 @@ export function buildApp({
       "X-Import-Session-Code"
     ]
   });
-  app.register(formBody);
-  app.register(multipart, {
-    preservePath: true,
-    limits: {
-      fileSize: config.iphoneBackupImportMaxBytes,
-      files: 64
-    }
-  });
+  if (!config.caseProofSyntheticTesterEnabled) {
+    app.register(formBody);
+    app.register(multipart, {
+      preservePath: true,
+      limits: {
+        fileSize: config.iphoneBackupImportMaxBytes,
+        files: 64
+      }
+    });
+  }
   app.register(rateLimit, {
     max: config.rateLimitMax,
     timeWindow: config.rateLimitWindow
@@ -401,56 +404,61 @@ export function buildApp({
 
   app.get("/health", async () => ({
     ok: true,
-    service: "clinic-case-manager-sync-backend",
+    service: config.caseProofSyntheticTesterEnabled
+      ? "caseproof-synthetic-tester-backend"
+      : "clinic-case-manager-sync-backend",
     time: new Date().toISOString()
   }));
 
-  registerSyntheticOidcIdpRoutes(app, config);
-  registerCaseProofRuntimePostureRoute(app, config);
-  registerCDLCaseRoutes(app, config, service);
-  if (config.caseProofPacketReadinessEnabled) {
-    registerCaseProofPacketReadinessRoute(app, config, service);
-  }
-  registerSyncRoutes(app, config, syncService);
-  registerImportRoutes(app, config, importService, importSessionService);
-  registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner, labWorkLogImportService);
-  registerReportRoutes(app, config, caseStore);
-  registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
-  registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
-  registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);
-  registerCaseProofExternalExchangeRoutes(
-    app,
-    config,
-    resolvedCaseProofAccountStore,
-    resolvedCaseProofExternalExchangeDraftStore,
-    caseProofExternalExchangeDraftSourceRetriever
-  );
-  registerCaseProofSyntheticTrialWorkspaceRoutes(
-    app,
-    config,
-    resolvedCaseProofSyntheticTrialWorkspaceStore
-  );
+  registerIdentityRoute(app, config);
   registerCaseProofSyntheticVisionRoutes(app, config, {
     fetchFn,
     ...caseProofSyntheticVision
   });
-  resolvedImprovementStore?.startMaintenance?.((error) => {
-    app.log.error({ err: error }, "Bounded improvement retention maintenance failed.");
-  });
-  registerImprovementRoutes(app, config, resolvedCaseProofAccountStore, resolvedImprovementStore);
+  if (!config.caseProofSyntheticTesterEnabled) {
+    registerSyntheticOidcIdpRoutes(app, config);
+    registerCaseProofRuntimePostureRoute(app, config);
+    registerCDLCaseRoutes(app, config, service);
+    if (config.caseProofPacketReadinessEnabled) {
+      registerCaseProofPacketReadinessRoute(app, config, service);
+    }
+    registerSyncRoutes(app, config, syncService);
+    registerImportRoutes(app, config, importService, importSessionService);
+    registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner, labWorkLogImportService);
+    registerReportRoutes(app, config, caseStore);
+    registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
+    registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
+    registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);
+    registerCaseProofExternalExchangeRoutes(
+      app,
+      config,
+      resolvedCaseProofAccountStore,
+      resolvedCaseProofExternalExchangeDraftStore,
+      caseProofExternalExchangeDraftSourceRetriever
+    );
+    registerCaseProofSyntheticTrialWorkspaceRoutes(
+      app,
+      config,
+      resolvedCaseProofSyntheticTrialWorkspaceStore
+    );
+    resolvedImprovementStore?.startMaintenance?.((error) => {
+      app.log.error({ err: error }, "Bounded improvement retention maintenance failed.");
+    });
+    registerImprovementRoutes(app, config, resolvedCaseProofAccountStore, resolvedImprovementStore);
 
-  const exportStore: ExportStore = {
-    listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
-    getIPhoneDashboardSnapshot: () => caseStore.getIPhoneDashboardSnapshot(),
-    addAuditEvent: (event) => caseStore.addAuditEvent(event),
-    listDoctorContacts: (includeDeleted) => deviceRecordStore.listDoctorContacts(includeDeleted),
-    listPendingReviewProjections: () => deviceRecordStore.listPendingReviewProjections(),
-    listPatients: (includeDeleted) => deviceRecordStore.listPatients(includeDeleted),
-    listTaskItems: (includeDeleted) => deviceRecordStore.listTaskItems(includeDeleted),
-    listOperationalAssets: (includeDeleted) => deviceRecordStore.listOperationalAssets(includeDeleted)
-  };
-  registerExportRoutes(app, config, exportStore);
-  registerAIExtractRoutes(app, config, caseStore, fetchFn);
+    const exportStore: ExportStore = {
+      listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
+      getIPhoneDashboardSnapshot: () => caseStore.getIPhoneDashboardSnapshot(),
+      addAuditEvent: (event) => caseStore.addAuditEvent(event),
+      listDoctorContacts: (includeDeleted) => deviceRecordStore.listDoctorContacts(includeDeleted),
+      listPendingReviewProjections: () => deviceRecordStore.listPendingReviewProjections(),
+      listPatients: (includeDeleted) => deviceRecordStore.listPatients(includeDeleted),
+      listTaskItems: (includeDeleted) => deviceRecordStore.listTaskItems(includeDeleted),
+      listOperationalAssets: (includeDeleted) => deviceRecordStore.listOperationalAssets(includeDeleted)
+    };
+    registerExportRoutes(app, config, exportStore);
+    registerAIExtractRoutes(app, config, caseStore, fetchFn);
+  }
 
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: "not_found" }));
 

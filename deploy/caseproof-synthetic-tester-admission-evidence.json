@@ -1,0 +1,31 @@
+{
+  "contractVersion": 1,
+  "status": "dormant",
+  "dataBoundary": "synthetic_fixture_only",
+  "environmentLabel": "caseproof-synthetic-tester",
+  "webOrigin": "https://caseproof-synthetic-tester-web.onrender.com",
+  "backendOrigin": "https://caseproof-synthetic-tester-backend.onrender.com",
+  "blueprintSha256": "d8cfafb7c47b4ce1feaf4df8bbcc70d462a78a37fcc04238cca5a1f0aa02c373",
+  "provider": "render",
+  "providerReady": false,
+  "ingress": {
+    "control": "cidr_allowlist",
+    "defaultDeny": true,
+    "rulesReviewed": false,
+    "operatorCidrs": []
+  },
+  "auth": {
+    "mode": "oidc",
+    "devAuthEnabled": false,
+    "syntheticIdpEnabled": false,
+    "roleClaim": "ccm_role",
+    "roleShape": "exactly_one_scalar",
+    "allowedRoles": [
+      "caseproof_tester"
+    ],
+    "mfaClaim": "amr",
+    "mfaRequiredValue": "mfa",
+    "providerConfigurationSha256": null
+  },
+  "reviewedAt": null
+}

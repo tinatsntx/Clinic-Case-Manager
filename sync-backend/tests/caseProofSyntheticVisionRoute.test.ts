@@ -314,8 +314,8 @@ describe("CaseProof synthetic dental evidence routes", () => {
       url: "/v1/internal/caseproof/runtime-posture",
       headers: testerHeaders
     });
-    expect(cases.statusCode).toBe(403);
-    expect(runtime.statusCode).toBe(403);
+    expect(cases.statusCode).toBe(404);
+    expect(runtime.statusCode).toBe(404);
     await app.close();
   });
 

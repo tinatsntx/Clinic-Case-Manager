@@ -230,6 +230,7 @@ jobs:
         run: |
           node scripts/caseproof-oidc-admission-preflight.mjs --expect-dormant
           node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
+          node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-dormant
 
       - name: Validate Web Sync Compose configuration
         run: |

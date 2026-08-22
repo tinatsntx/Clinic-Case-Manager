@@ -406,6 +406,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
   const oidcAuthDiagnosticsEnabled = boolEnv(env.OIDC_AUTH_DIAGNOSTICS_ENABLED, false);
   const corsOrigin = env.CORS_ORIGIN || "http://localhost:5173";
+  const runMigrationsOnStart = boolEnv(env.RUN_MIGRATIONS_ON_START, false);
   const seedSyntheticData = boolEnv(env.SEED_SYNTHETIC_DATA, false);
   const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);
   const syntheticOidcClientId = (env.SYNTHETIC_OIDC_CLIENT_ID || "clinic-case-manager-synthetic-web").trim();
@@ -513,12 +514,77 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (
     caseProofSyntheticTesterEnabled &&
-    nodeEnv === "production" &&
-    (devAuthEnabled || authMode !== "oidc" || syntheticOidcIdpEnabled)
+    (nodeEnv !== "production" || devAuthEnabled || authMode !== "oidc" || syntheticOidcIdpEnabled)
   ) {
     throw new Error(
-      "CASEPROOF_SYNTHETIC_TESTER_ENABLED in production requires provider-managed OIDC with DEV_AUTH_ENABLED=false and SYNTHETIC_OIDC_IDP_ENABLED=false."
+      "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires NODE_ENV=production and provider-managed OIDC with DEV_AUTH_ENABLED=false and SYNTHETIC_OIDC_IDP_ENABLED=false."
     );
+  }
+  if (caseProofSyntheticTesterEnabled) {
+    if (oidcRoleClaim !== "ccm_role" || !oidcMfaClaim || !oidcRequiredMfaValue) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires the exact ccm_role claim and enforced OIDC MFA."
+      );
+    }
+    const forbiddenTesterFeatures = [
+      ["RUN_MIGRATIONS_ON_START", runMigrationsOnStart],
+      ["SEED_SYNTHETIC_DATA", seedSyntheticData],
+      ["IPHONE_BACKUP_IMPORT_ENABLED", iphoneBackupImportEnabled],
+      ["IPHONE_IMPORT_SESSION_ENABLED", iphoneImportSessionEnabled],
+      ["IPHONE_BIDIRECTIONAL_SYNC_ENABLED", iphoneBidirectionalSyncEnabled],
+      ["LAB_WORKLOG_SYNC_ENABLED", labWorkLogSyncEnabled],
+      ["LAB_WORKLOG_IMPORT_ENABLED", labWorkLogImportEnabled],
+      ["LAB_WORKLOG_IMPORT_SESSION_ENABLED", labWorkLogImportSessionEnabled],
+      ["EXECUTIVE_REPORT_API_ENABLED", executiveReportApiEnabled],
+      ["BACKEND_EXPORT_ENABLED", backendExportEnabled],
+      ["DOCTOR_CONTACT_SYNC_ENABLED", doctorContactSyncEnabled],
+      ["PENDING_REVIEW_SYNC_ENABLED", pendingReviewSyncEnabled],
+      ["PATIENT_SYNC_ENABLED", patientSyncEnabled],
+      ["TASK_ITEM_SYNC_ENABLED", taskItemSyncEnabled],
+      ["OPERATIONAL_ASSET_SYNC_ENABLED", operationalAssetSyncEnabled],
+      ["IMPROVEMENT_SYSTEM_ENABLED", improvementSystemEnabled],
+      ["CASEPROOF_ACCOUNTS_ENABLED", caseProofAccountsEnabled],
+      ["CASEPROOF_LAB_DIRECTORY_ENABLED", caseProofLabDirectoryEnabled],
+      ["CASEPROOF_EXTERNAL_EXCHANGE_ENABLED", caseProofExternalExchangeEnabled],
+      ["CASEPROOF_PACKET_READINESS_ENABLED", caseProofPacketReadinessEnabled],
+      ["CASEPROOF_SYNTHETIC_TRIAL_WORKSPACE_ENABLED", caseProofSyntheticTrialWorkspaceEnabled],
+      ["CASEPROOF_SYNTHETIC_CASE_SUMMARIES_ENABLED", caseProofSyntheticCaseSummariesEnabled],
+      [
+        "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED",
+        caseProofSyntheticTrialReviewProgressEnabled
+      ],
+      [
+        "CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED",
+        caseProofSyntheticTrialMissingInformationResolutionEnabled
+      ],
+      [
+        "CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED",
+        caseProofSyntheticTrialProductionHoldChoiceEnabled
+      ],
+      [
+        "CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED",
+        caseProofSyntheticTrialHandoffRehearsalEnabled
+      ],
+      ["CASEPROOF_SYNTHETIC_STAGING_ENABLED", caseProofSyntheticStagingEnabled],
+      ["CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED", caseProofHostedHumanTrialEnabled],
+      ["AI_EXTRACT_ENABLED", aiExtractEnabled]
+    ].flatMap(([name, enabled]) => (enabled ? [name] : []));
+    if (forbiddenTesterFeatures.length > 0) {
+      throw new Error(
+        `CASEPROOF_SYNTHETIC_TESTER_ENABLED requires all non-vision runtime features to remain false: ${forbiddenTesterFeatures.join(
+          ", "
+        )}.`
+      );
+    }
+    if (
+      !caseProofSyntheticVisionProxyBearerToken ||
+      caseProofSyntheticVisionProxyBearerToken.length < 32 ||
+      caseProofSyntheticVisionProxyBearerToken === aiProxyBearerToken
+    ) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires a dedicated synthetic-vision proxy bearer token with at least 32 characters."
+      );
+    }
   }
 
   if (caseProofSyntheticStagingEnabled && nodeEnv === "production") {
@@ -881,7 +947,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     requestBodyLimitBytes: intEnv(env.REQUEST_BODY_LIMIT_BYTES, 1_048_576),
     rateLimitMax: intEnv(env.RATE_LIMIT_MAX, 300),
     rateLimitWindow: env.RATE_LIMIT_WINDOW || "1 minute",
-    runMigrationsOnStart: boolEnv(env.RUN_MIGRATIONS_ON_START, false),
+    runMigrationsOnStart,
     seedSyntheticData,
     syntheticOidcIdpEnabled,
     syntheticOidcClientId,

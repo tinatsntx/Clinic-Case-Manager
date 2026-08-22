@@ -614,6 +614,28 @@ describe("Clinic Case Manager web app", () => {
     expect(oidcHandlers.signIn).toHaveBeenCalledTimes(1);
   });
 
+  it("uses a CaseProof-only sign-in surface on the isolated tester host", async () => {
+    const oidcHandlers = {
+      signIn: vi.fn().mockResolvedValue(undefined),
+      completeSignIn: vi.fn(),
+      signOut: vi.fn()
+    };
+    render(
+      <App
+        apiClient={makeApi()}
+        initialSession={null}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+        caseProofSyntheticTesterHostEnabled
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: "CaseProof evidence test" })).toBeInTheDocument();
+    expect(screen.getByText(/No clinic, patient, or real case data/i)).toBeInTheDocument();
+    expect(screen.queryByText("Clinic Case Manager")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to the test" }));
+    expect(oidcHandlers.signIn).toHaveBeenCalledTimes(1);
+  });
+
   it("shows current and available build evidence in the update banner", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -1593,6 +1615,32 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "CaseProof test unavailable" })).toBeInTheDocument();
     expect(screen.getByText("The fixture-only vision runtime is closed. No clinic data fallback is available.")).toBeInTheDocument();
     expect(api.listCases).not.toHaveBeenCalled();
+  });
+
+  it("returns a signed-out tester to the CaseProof-only entry", async () => {
+    const oidcHandlers = {
+      signIn: vi.fn().mockResolvedValue(undefined),
+      completeSignIn: vi.fn(),
+      signOut: vi.fn().mockResolvedValue(undefined)
+    };
+    render(
+      <App
+        apiClient={makeApi({
+          listCaseProofSyntheticVisionFixtures: vi.fn().mockResolvedValue({ fixtures: [] }),
+          reviewCaseProofSyntheticVisionFixture: vi.fn(),
+          loadCaseProofSyntheticVisionAsset: vi.fn()
+        })}
+        initialSession={caseProofTesterSession}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+        caseProofSyntheticVisionDemoEnabled
+        caseProofSyntheticTesterHostEnabled
+      />
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { name: "CaseProof evidence test" })).toBeInTheDocument();
+    expect(screen.queryByText("Clinic Case Manager")).not.toBeInTheDocument();
+    expect(oidcHandlers.signOut).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the explicit browser-only CaseProof demo reachable for a production admin", async () => {

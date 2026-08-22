@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   caseProofBrowserDemoEnabledFromEnv,
   caseProofSyntheticDraftPersistenceEnabledFromEnv,
+  caseProofSyntheticTesterHostEnabledFromEnv,
   caseProofSyntheticVisionDemoEnabledFromEnv
 } from "../config";
 import {
@@ -56,6 +57,13 @@ describe("CaseProof synthetic trial workspace draft storage", () => {
     expect(caseProofSyntheticVisionDemoEnabledFromEnv("false")).toBe(false);
     expect(caseProofSyntheticVisionDemoEnabledFromEnv(true)).toBe(false);
     expect(caseProofSyntheticVisionDemoEnabledFromEnv(undefined)).toBe(false);
+  });
+
+  it("requires an explicit isolated tester-host build flag", () => {
+    expect(caseProofSyntheticTesterHostEnabledFromEnv("true")).toBe(true);
+    expect(caseProofSyntheticTesterHostEnabledFromEnv("false")).toBe(false);
+    expect(caseProofSyntheticTesterHostEnabledFromEnv(true)).toBe(false);
+    expect(caseProofSyntheticTesterHostEnabledFromEnv(undefined)).toBe(false);
   });
 
   it("requires an explicit development-only gate", () => {

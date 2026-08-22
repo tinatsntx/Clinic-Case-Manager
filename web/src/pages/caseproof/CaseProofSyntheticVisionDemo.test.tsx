@@ -45,7 +45,7 @@ function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionRevi
     providerLabel: "OpenAI",
     modelLabel: "vision-model-v2",
     durationMs: 245,
-    evaluationBaseline: { schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2", fixtureVersion: fixture.assetVersion, promptVersion: "caseproof.syntheticDentalEvidencePrompt.v2", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
+    evaluationBaseline: { schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2", fixtureVersion: fixture.assetVersion, promptVersion: "caseproof.syntheticDentalEvidencePrompt.v5", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
     humanReviewRequired: true,
     autonomousApprovalAllowed: false,
     ...overrides

@@ -426,7 +426,7 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
   const evaluationReleasePromise = new Promise((resolve) => { releaseEvaluation = resolve; });
   let runnerOptions;
   const aggregate = {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v3",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v4",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: "caseproof.syntheticDentalEvidenceTruth.v2",

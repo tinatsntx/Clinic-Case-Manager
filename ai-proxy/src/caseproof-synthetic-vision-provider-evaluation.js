@@ -35,7 +35,16 @@ const PROVIDER_EVALUATION_PROXY_PATH = "/v1/caseproof/provider-evaluation";
 const PROVIDER_EVALUATION_PROXY_HOST = "clinic-case-manager-ai-proxy.onrender.com";
 const PROVIDER_EVALUATION_RESPONSE_LIMIT = 256 * 1024;
 const PROVIDER_EVALUATION_REQUEST_TIMEOUT_MS = 30 * 1000;
-const PROVIDER_EVALUATION_TOTAL_TIMEOUT_MS = 15 * 60 * 1000;
+export const providerEvaluationTiming = Object.freeze({
+  maxReviewCount: 12,
+  maxReviewDeadlineMs: 90 * 1000,
+  serverDeadlineMs: 20 * 60 * 1000,
+  clientTotalTimeoutMs: 21 * 60 * 1000,
+  receiptRetentionSeconds: 30 * 60,
+  workflowStepTimeoutMinutes: 25,
+  workflowJobTimeoutMinutes: 45
+});
+const PROVIDER_EVALUATION_TOTAL_TIMEOUT_MS = providerEvaluationTiming.clientTotalTimeoutMs;
 
 const FIXTURE_FILES = Object.freeze({
   "synthetic-evidence-case-01-v2": Object.freeze([
@@ -264,6 +273,10 @@ export function scoreDentalEvidenceRun(truth, candidate) {
   const caseClassification = isRecord(candidate.caseClassification) ? candidate.caseClassification : {};
   const knownEvidence = new Set(truth.sources.map((source) => source.evidenceId));
   const citations = collectCitations(candidate);
+  const expectedFieldKeys = new Set(Object.keys(truth.fields));
+  const unexpectedFieldCount = fieldSuggestions.filter(
+    (field) => !expectedFieldKeys.has(String(field.fieldKey))
+  ).length;
 
   const criticalDetected = Object.fromEntries(truth.criticalFindings.map((finding) => {
     const collection = finding.kind === "requirement"
@@ -296,7 +309,7 @@ export function scoreDentalEvidenceRun(truth, candidate) {
     fieldsCorrect: Object.entries(truth.fields).filter(([key, value]) =>
       fieldSuggestions.some((field) => field.fieldKey === key && field.valueCode === value)
     ).length,
-    fieldsTotal: Object.keys(truth.fields).length,
+    fieldsTotal: expectedFieldKeys.size + unexpectedFieldCount,
     criticalDetected,
     groundingValid:
       citations.length > 0 &&
@@ -615,7 +628,7 @@ export async function runCaseProofProviderEvaluation({
   const fieldsTotal = runReceipts.reduce((total, receipt) => total + receipt.fieldsTotal, 0);
   const observedModels = [...new Set(runReceipts.map((receipt) => receipt.modelLabel).filter((label) => label !== "unavailable"))];
   return {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v3",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v4",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: truthDocument.truthVersion,
@@ -843,7 +856,7 @@ function validatedProxyReport(value) {
     "sourceAccuracy", "fieldAccuracy", "fixtures", "runs"
   ];
   if (!isRecord(value) || !hasExactKeys(value, reportKeys) ||
-      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v3" ||
+      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v4" ||
       value.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
       value.fixtureSetVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION ||
       value.truthVersion !== "caseproof.syntheticDentalEvidenceTruth.v2" ||

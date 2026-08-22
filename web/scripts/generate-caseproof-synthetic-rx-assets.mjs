@@ -32,7 +32,10 @@ const cards = [
     fields: [
       ["SITE", "#19"],
       ["RETENTION", "Screw retained"],
+      ["MATERIAL", "Monolithic zirconia"],
       ["SHADE", "A3"],
+      ["PRESCRIBED ARCH", "Mandibular"],
+      ["REQUESTED RETURN DATE", "September 22, 2026"],
       ["IMPLANT SYSTEM", "Synthetic Alpha"],
       ["PLATFORM", "Not provided", true]
     ]

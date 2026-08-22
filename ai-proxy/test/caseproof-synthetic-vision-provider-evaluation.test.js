@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import {
   providerEvaluationPaths,
+  providerEvaluationTiming,
   requestProviderEvaluationAggregate,
   runCaseProofProviderEvaluation,
   runCaseProofProviderEvaluationViaProxy,
@@ -218,6 +219,30 @@ test("evaluation structure rejects a field value from the wrong bounded field", 
   assert.equal(score.structured, false);
 });
 
+test("field accuracy penalizes an unsupported but schema-bounded field", async () => {
+  const report = await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    fixtureIds: ["synthetic-evidence-case-01-v2"],
+    reviewFn: async ({ payload }) => {
+      const result = providerResult(payload);
+      result.fieldSuggestions.push({
+        fieldKey: "retention_mode",
+        valueCode: "screw_retained",
+        confidenceBand: "high",
+        reasonCode: "visible_text",
+        evidence: [{ evidenceId: result.sourceClassifications[0].evidenceId, region }]
+      });
+      return { model: "synthetic-provider-test-model", result };
+    }
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.fieldAccuracy, 5 / 6);
+  assert.equal(report.fixtures[0].fieldAccuracy, 5 / 6);
+  assert.equal(report.runs.every((run) => run.structured), true);
+  assert.equal(report.runs.every((run) => run.fieldsCorrect === 5 && run.fieldsTotal === 6), true);
+});
+
 test("provider evaluation preflight requires acknowledgement and direct or fixed proxy credentials", () => {
   assert.deepEqual(validateProviderEvaluationEnvironment({}), {
     ok: false,
@@ -267,6 +292,30 @@ test("manual provider workflow bounds the paid gate to twelve attempts", async (
   assert.match(workflow, /MAX_RETRIES:\s*"0"/u);
   assert.match(workflow, /OPENAI_MODEL_FALLBACKS:\s*""/u);
   assert.match(workflow, /OPENAI_REASONING_EFFORT:\s*""/u);
+  assert.match(workflow, /runs-on: ubuntu-latest\r?\n\s+timeout-minutes: 45/u);
+  assert.match(workflow, /Run the twelve-call synthetic provider evaluation\r?\n\s+timeout-minutes: 25/u);
+  assert.equal(
+    providerEvaluationTiming.maxReviewCount * providerEvaluationTiming.maxReviewDeadlineMs <=
+      providerEvaluationTiming.serverDeadlineMs,
+    true
+  );
+  assert.equal(
+    providerEvaluationTiming.serverDeadlineMs < providerEvaluationTiming.clientTotalTimeoutMs,
+    true
+  );
+  assert.equal(
+    providerEvaluationTiming.clientTotalTimeoutMs < providerEvaluationTiming.receiptRetentionSeconds * 1000,
+    true
+  );
+  assert.equal(
+    providerEvaluationTiming.clientTotalTimeoutMs < providerEvaluationTiming.workflowStepTimeoutMinutes * 60 * 1000,
+    true
+  );
+  assert.equal(
+    5 + 5 + 5 + providerEvaluationTiming.workflowStepTimeoutMinutes <=
+      providerEvaluationTiming.workflowJobTimeoutMinutes,
+    true
+  );
 });
 
 test("synthetic Rx fixtures do not print the case-family answer", async () => {
@@ -291,7 +340,7 @@ test("runs three blinded orders for all four fixtures and emits aggregate-only r
   });
   assert.equal(report.passed, true, JSON.stringify(report, null, 2));
   assert.equal(report.runCount, 12);
-  assert.equal(report.reportVersion, "caseproof.syntheticDentalEvidenceProviderEvaluation.v3");
+  assert.equal(report.reportVersion, "caseproof.syntheticDentalEvidenceProviderEvaluation.v4");
   assert.equal(report.fixtures.length, 4);
   assert.equal(report.sourceAccuracy, 1);
   assert.equal(report.fieldAccuracy, 1);

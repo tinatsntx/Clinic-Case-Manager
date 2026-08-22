@@ -24,7 +24,7 @@ jobs:
       contents: read
       id-token: write
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         timeout-minutes: 5
@@ -43,7 +43,7 @@ jobs:
         run: npm test
 
       - name: Run the twelve-call synthetic provider evaluation
-        timeout-minutes: 20
+        timeout-minutes: 25
         working-directory: ai-proxy
         env:
           CASEPROOF_PROVIDER_EVALUATION_ACK: synthetic_fixture_only

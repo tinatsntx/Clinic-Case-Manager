@@ -113,7 +113,7 @@ function makeReview(definition) {
     evaluationBaseline: {
       schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
       fixtureVersion: definition.assetVersion,
-      promptVersion: "caseproof.syntheticDentalEvidencePrompt.v2",
+      promptVersion: "caseproof.syntheticDentalEvidencePrompt.v5",
       modelLabel: "bounded-browser-proof",
       modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2",
       evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2",

@@ -30,7 +30,7 @@ export {
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
 };
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0];
-export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticDentalEvidencePrompt.v2";
+export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticDentalEvidencePrompt.v5";
 export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.syntheticDentalEvidenceModelPolicy.v2";
 export const CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION = "caseproof.packetCompletenessEvaluator.v2";
 export const CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION = "caseproof.syntheticDentalEvidenceTrial.v2";
@@ -147,7 +147,7 @@ const upstreamResponseSchema = z
         z
           .object({
             evidenceId: evidenceIdSchema,
-            assetVersion: z.string().regex(/^asset-\d{2}\.v3$/u),
+            assetVersion: z.string().regex(/^asset-\d{2}\.v[1-9]\d*$/u),
             sha256: z.string().regex(/^[a-f0-9]{64}$/u)
           })
           .strict()

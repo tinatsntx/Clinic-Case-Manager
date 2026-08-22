@@ -1,7 +1,7 @@
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION =
   "caseproof.syntheticDentalEvidenceReview.v2" as const;
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION =
-  "caseproof.syntheticDentalEvidenceFixtures.v2.3" as const;
+  "caseproof.syntheticDentalEvidenceFixtures.v2.4" as const;
 
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS = [
   "synthetic-evidence-case-01-v2",
@@ -30,14 +30,14 @@ export interface CaseProofSyntheticVisionFixture {
 }
 
 function assets(
-  entries: readonly { fileName: string; sha256: string }[]
+  entries: readonly { fileName: string; sha256: string; assetVersion?: string }[]
 ): readonly CaseProofSyntheticVisionFixtureAsset[] {
-  return entries.map(({ fileName, sha256 }, index) => {
+  return entries.map(({ fileName, sha256, assetVersion }, index) => {
     const ordinal = String(index + 1).padStart(2, "0");
     return {
       assetId: `source-${ordinal}`,
       evidenceId: `evidence:source-${ordinal}`,
-      assetVersion: `asset-${ordinal}.v3`,
+      assetVersion: assetVersion ?? `asset-${ordinal}.v3`,
       fileName,
       mediaType: "image/png" as const,
       sha256
@@ -72,10 +72,14 @@ const fixtures: readonly CaseProofSyntheticVisionFixture[] = [
   },
   {
     fixtureId: "synthetic-evidence-case-03-v2",
-    fixtureVersion: "synthetic-evidence-case-03.v2.3",
+    fixtureVersion: "synthetic-evidence-case-03.v2.4",
     packetLabel: "Packet 3",
     assets: assets([
-      { fileName: "fixture-03-source-01-v2.png", sha256: "cfd2813f389b24c4d0a6920c625d7c067ee0f44ade29a5c79e08ddc4bfeb4d48" },
+      {
+        fileName: "fixture-03-source-01-v2.png",
+        sha256: "db1e9270288c9b1c01c5b186b3334618738dd4db4aeaebc19543321d8a3055f8",
+        assetVersion: "asset-01.v4"
+      },
       { fileName: "fixture-03-source-02-v2.png", sha256: "8b6b1576bdce5163c7332f65bb660b893d1de29a840d6ca397a19ad40e6563a4" },
       { fileName: "fixture-03-source-03-v2.png", sha256: "171114d1cf2308c5371d96fef3439a08c9c51b114bd774d4f7033fb73d1b5b96" },
       { fileName: "fixture-03-source-04-v2.png", sha256: "f2ef26dc46d8ea420bfa3412de99e128b68eccad0e28afa14d3e7d7b214a9d5e" },

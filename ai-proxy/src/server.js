@@ -12,13 +12,16 @@ import {
   validateSyntheticVisionReviewRequest
 } from "./caseproof-synthetic-vision.js";
 import { CASEPROOF_SYNTHETIC_VISION_FIXTURES } from "./caseproof-synthetic-vision-fixtures.js";
-import { runCaseProofProviderEvaluation } from "./caseproof-synthetic-vision-provider-evaluation.js";
+import {
+  providerEvaluationTiming,
+  runCaseProofProviderEvaluation
+} from "./caseproof-synthetic-vision-provider-evaluation.js";
 import { verifyProviderEvaluationOidcToken } from "./github-actions-oidc.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
 
 const CASEPROOF_PROVIDER_EVALUATION_PATH = "/v1/caseproof/provider-evaluation";
-const PROVIDER_EVALUATION_DEADLINE_MS = 14 * 60 * 1000;
-const PROVIDER_EVALUATION_RETENTION_SECONDS = 20 * 60;
+const PROVIDER_EVALUATION_DEADLINE_MS = providerEvaluationTiming.serverDeadlineMs;
+const PROVIDER_EVALUATION_RETENTION_SECONDS = providerEvaluationTiming.receiptRetentionSeconds;
 const PROVIDER_EVALUATION_POLL_LEASE_MS = 60 * 1000;
 const PROVIDER_EVALUATION_BODY_TIMEOUT_MS = 5 * 1000;
 

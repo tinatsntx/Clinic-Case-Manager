@@ -1,5 +1,12 @@
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION =
-  "caseproof.syntheticDentalEvidenceFixtures.v2.3";
+  "caseproof.syntheticDentalEvidenceFixtures.v2.4";
+
+const fixtureVersions = Object.freeze({
+  "synthetic-evidence-case-01-v2": "synthetic-evidence-case-01.v2.3",
+  "synthetic-evidence-case-02-v2": "synthetic-evidence-case-02.v2.3",
+  "synthetic-evidence-case-03-v2": "synthetic-evidence-case-03.v2.4",
+  "synthetic-evidence-case-04-v2": "synthetic-evidence-case-04.v2.3"
+});
 
 const fixtures = {
   "synthetic-evidence-case-01-v2": [
@@ -17,7 +24,7 @@ const fixtures = {
     ["source-05", "evidence:source-05", "asset-05.v3", "2af418e62cb0517225fc0f27e527b2225b0c757c0ba41c8323e9973d789ccd05"]
   ],
   "synthetic-evidence-case-03-v2": [
-    ["source-01", "evidence:source-01", "asset-01.v3", "cfd2813f389b24c4d0a6920c625d7c067ee0f44ade29a5c79e08ddc4bfeb4d48"],
+    ["source-01", "evidence:source-01", "asset-01.v4", "db1e9270288c9b1c01c5b186b3334618738dd4db4aeaebc19543321d8a3055f8"],
     ["source-02", "evidence:source-02", "asset-02.v3", "8b6b1576bdce5163c7332f65bb660b893d1de29a840d6ca397a19ad40e6563a4"],
     ["source-03", "evidence:source-03", "asset-03.v3", "171114d1cf2308c5371d96fef3439a08c9c51b114bd774d4f7033fb73d1b5b96"],
     ["source-04", "evidence:source-04", "asset-04.v3", "f2ef26dc46d8ea420bfa3412de99e128b68eccad0e28afa14d3e7d7b214a9d5e"],
@@ -38,7 +45,7 @@ export const CASEPROOF_SYNTHETIC_VISION_FIXTURES = Object.freeze(
       fixtureId,
       Object.freeze({
         fixtureId,
-        fixtureVersion: fixtureId.replace(/-v2$/u, ".v2.3"),
+        fixtureVersion: fixtureVersions[fixtureId],
         fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
         assets: Object.freeze(
           assets.map(([sourceId, evidenceId, assetVersion, sha256]) =>

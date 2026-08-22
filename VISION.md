@@ -18,7 +18,7 @@ M1 remains open until all four cases meet repeatability gates and Tina plus an u
 
 The four-case engineering workflow is published and live at `939dae74`; this proves deployment, not model accuracy or usability. The next evidence is the aggregate-only 12-run real-provider contract in `docs/caseproof-provider-evaluation.md`, followed by human acceptance. The tracked truth manifest is excluded from model/browser inputs but is not secret from repository readers.
 
-Human Review must remain understandable without narration: exact completed/remaining progress and direct movement from each suggestion to its cited source are part of the graduation experience, while fixed human decisions remain the only readiness authority.
+Human Review must remain understandable without narration: exact completed/remaining progress, persistent case-type context, and direct movement from each suggestion to its cited source are part of the graduation experience. One session must retain all four reviewed packets in memory and end with a cross-case human-derived status and next-action readout. Refresh/reset clears it, and fixed human decisions remain the only readiness authority.
 
 ### Deferred Product Direction: Bounded Continuous Improvement
 

@@ -8,7 +8,7 @@ Current implementation posture: the crown, removable-partial, implant-crown, and
 
 No graduation proof is claimed. Remaining proof is executing the 12 real provider calls with an authorized key, Tina's generated-asset acceptance, and narration-free completion by Tina plus an unfamiliar dental tester. The tracked truth manifest is opaque to model/browser inputs but is not secret from repository readers. Human decisions alone control readiness. Hosted admission and the improvement runtime are deferred. The overall master goal remains active.
 
-Current usability candidate makes Human Review evidence-led rather than ID-led: every AI item shows a direct cited-source action, raw evidence IDs are replaced with source labels, and an exact completed/remaining counter keeps the packet-status gate understandable. This improves narration-free use without changing AI output, readiness rules, persistence, or runtime scope.
+Current locally verified usability candidate makes the Trial one coherent four-packet session rather than four disconnected demonstrations. Every AI item has a direct cited-source action, raw evidence IDs are replaced with source labels, case type stays visible through later stages, queue and decision progress are exact, and the final session-only readout retains each packet's human-derived status and next action. The expanded scripted browser proof completes all four packets at 1440px, 390px, and 320px without overflow. This is not provider accuracy or unfamiliar-human evidence.
 
 ## Deferred Improvement Direction
 

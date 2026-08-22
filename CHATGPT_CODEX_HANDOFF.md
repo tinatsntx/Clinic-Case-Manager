@@ -13,7 +13,7 @@ Human confirmation selects the authoritative requirement template, including `pa
 
 The four-case workflow is published and live at `939dae74`; exact-SHA Web Sync CI `32556085422` and AI Proxy CI `32556085449` are green. The admin-only synthetic-vision flag is enabled while other CaseProof production capabilities remain closed. `docs/caseproof-provider-evaluation.md` now defines an aggregate-only 12-run provider gate and a manual main-only workflow. It has not been executed against the real provider because no authorized key is configured locally or in GitHub. Tina's generated-asset acceptance and narration-free unfamiliar-user validation also remain open; M1 is not complete. Mocked browser inference proves UI behavior only.
 
-Current usability work adds exact Human Review completion progress and direct cited-source inspection from every AI suggestion while replacing raw evidence IDs with source labels. It changes no provider output, readiness logic, storage, or production boundary.
+Current locally verified usability work keeps all four reviews in one browser-memory session, shows queue and decision progress, preserves case-type context and cited-source access through the later stages, and finishes with a reopenable cross-case status/action readout. The scripted browser proof completes all four packets at desktop, 390px, and 320px without overflow. It changes no provider output, readiness logic, durable storage, or production boundary.
 
 ## Current Bounded Improvement Direction
 

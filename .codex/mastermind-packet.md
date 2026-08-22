@@ -10,7 +10,7 @@ Human confirmation selects the existing requirement template, including the part
 
 The four-case workflow is published and live at `939dae74`; exact-SHA Web Sync CI `32556085422` and AI Proxy CI `32556085449` are green. Guarded fail-closed rollout is verified and only the admin synthetic-vision capability is enabled. The next executable proof is the aggregate-only 12-run real-provider harness in `docs/caseproof-provider-evaluation.md`, followed by Tina's asset acceptance and narration-free unfamiliar-user completion. No authorized provider key is currently configured locally or in GitHub, so do not fabricate that evidence. Mocked browser inference is not provider-accuracy or human evidence. Do not close M1.
 
-Current usability work adds exact Human Review completion progress and direct cited-source inspection for each AI suggestion, replacing raw evidence IDs with source labels without changing readiness, persistence, or runtime scope.
+Current locally verified usability work makes the four packets one coherent browser-memory run. It adds exact queue and Human Review progress, persistent case-type context, direct cited-source inspection, a cross-case status/action readout, and reopening of reviewed evidence. Scripted proof completes all four packets at 1440px, 390px, and 320px without overflow. This does not prove provider behavior or unfamiliar-human use and changes no durable persistence or production boundary.
 
 ## Deferred Improvement Contract
 

@@ -9,6 +9,8 @@ const assets = Array.from({ length: 5 }, (_, index) => ({
   evidenceId: `evidence:source-${String(index + 1).padStart(2, "0")}`,
   mediaType: "image/png"
 }));
+const region = { x: 10, y: 20, width: 200, height: 300 };
+const evidenceRegions = (...evidenceIds: string[]) => evidenceIds.map((evidenceId) => ({ evidenceId, region }));
 
 function jsonResponse(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, text: () => Promise.resolve(JSON.stringify(body)) };
@@ -24,11 +26,11 @@ function fixtureResponse() {
 function reviewResponse(caseType = "single_crown") {
   return {
     schemaVersion, fixtureId, assetVersion: "synthetic-evidence-assets-01-v2", evidence: assets,
-    classification: { caseType, confidenceBand: "high", evidenceIds: ["evidence:source-02"], reasonCode: "evidence_classified" },
-    sourceClassifications: assets.map((asset, index) => ({ sourceId: asset.sourceId, sourceType: index === 0 ? "rx_document" : "impression", arch: index === 0 ? "not_applicable" : index === 3 ? "bite" : "lower", role: index === 0 ? "prescription" : index === 3 ? "bite" : "working", confidenceBand: "high", evidenceIds: [asset.evidenceId], regions: [{ x: 10, y: 20, width: 200, height: 300 }] })),
+    classification: { caseType, confidenceBand: "high", evidenceIds: ["evidence:source-02"], evidenceRegions: evidenceRegions("evidence:source-02"), reasonCode: "evidence_classified" },
+    sourceClassifications: assets.map((asset, index) => ({ sourceId: asset.sourceId, sourceType: index === 0 ? "rx_document" : "impression", arch: index === 0 ? "not_applicable" : index === 3 ? "bite" : "lower", role: index === 0 ? "prescription" : index === 3 ? "bite" : "working", confidenceBand: "high", evidenceIds: [asset.evidenceId], evidenceRegions: evidenceRegions(asset.evidenceId), regions: [region] })),
     fieldSuggestions: [], qualityFindings: [],
-    crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Arch match", state: "consistent", confidenceBand: "high", reasonCode: "consistent", evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }],
-    review: { status: "requires_human_review", requirements: [{ itemKey: "requirement:rx", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], required: true, regions: [] }], issues: [] },
+    crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Arch match", state: "consistent", confidenceBand: "high", reasonCode: "consistent", evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: evidenceRegions("evidence:source-01", "evidence:source-02"), required: true, regions: [] }],
+    review: { status: "requires_human_review", requirements: [{ itemKey: "requirement:rx", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], evidenceRegions: evidenceRegions("evidence:source-01"), required: true, regions: [] }], issues: [] },
     telemetry: { providerLabel: "openai", modelLabel: "vision-model-v2", durationMs: 1250 },
     evaluationBaseline: { schemaVersion, fixtureVersion: "synthetic-evidence-assets-01-v2", promptVersion: "caseproof.syntheticDentalEvidencePrompt.v2", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
     humanReviewRequired: true, autonomousApprovalAllowed: false
@@ -83,6 +85,16 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
     const mismatchedSourceEvidence = reviewResponse();
     mismatchedSourceEvidence.sourceClassifications[0].evidenceIds = ["evidence:source-02"];
     fetchMock.mockResolvedValue(jsonResponse(200, mismatchedSourceEvidence));
+    await expect(client().reviewCaseProofSyntheticVisionFixture?.(fixtureId)).rejects.toThrow("Malformed CaseProof synthetic vision review response");
+
+    const mismatchedEvidenceRegion = reviewResponse();
+    mismatchedEvidenceRegion.classification.evidenceRegions[0].evidenceId = "evidence:source-03";
+    fetchMock.mockResolvedValue(jsonResponse(200, mismatchedEvidenceRegion));
+    await expect(client().reviewCaseProofSyntheticVisionFixture?.(fixtureId)).rejects.toThrow("Malformed CaseProof synthetic vision review response");
+
+    const invalidEvidenceRegion = reviewResponse();
+    invalidEvidenceRegion.crossChecks[0].evidenceRegions[1].region = { x: 900, y: 0, width: 200, height: 100 };
+    fetchMock.mockResolvedValue(jsonResponse(200, invalidEvidenceRegion));
     await expect(client().reviewCaseProofSyntheticVisionFixture?.(fixtureId)).rejects.toThrow("Malformed CaseProof synthetic vision review response");
   });
 

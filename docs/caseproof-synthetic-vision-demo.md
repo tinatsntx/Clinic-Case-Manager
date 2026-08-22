@@ -19,7 +19,7 @@ The versioned queue contains four opaque packets:
 3. An implant crown with Rx, working impression, opposing evidence, bite registration, component evidence, and a missing or unclear platform requirement.
 4. Complete upper and lower dentures with Rx, maxillary and mandibular impressions and models, and deliberately missing jaw-relation evidence.
 
-Each packet contains five images so image count cannot identify the case family. Before every model call, the backend cryptographically randomizes asset order and assigns request-local neutral source and evidence IDs. The model receives no expected case type, source type, arch, defect, blocker, or truth label. Fixture IDs, filenames, registry order, prompts, and material colors are not answer hints. Color is never a classifier. A non-unknown case-family inference must cite at least one non-Rx source.
+Each packet contains five images so image count cannot identify the case family. Before every model call, the backend cryptographically randomizes asset order and assigns request-local neutral source and evidence IDs. The model receives no expected case type, source type, arch, defect, blocker, or truth label. Synthetic Rx images contain realistic bounded prescription fields but do not print a `CASE TYPE` row or any canonical case-family answer. Fixture IDs, filenames, registry order, prompts, and material colors are not answer hints. Color is never a classifier. A non-unknown case-family inference must cite at least one non-Rx source.
 
 Complete dentures are part of this four-case milestone and must satisfy the same blinded classification, evidence-grounding, evaluator, and human-review gates.
 
@@ -56,11 +56,13 @@ OpenAI calls use `store:false`. One review may run at a time. Logs contain only 
 
 The web Trial shows a neutral case queue, a large contain-fit source viewer, grounded region overlays, source classifications, bounded fields, quality observations, conflicts, confidence, fixed human controls, reviewed action plan, and evidence chain. It must work without overlap or cropped evidence at 1440px, 390px, and 320px.
 
-Human Review shows exact completed and remaining decision counts. Every source classification, extracted field, requirement, quality finding, and cross-check provides a direct action to inspect its cited source; user-facing review labels do not require interpreting raw evidence IDs.
+Human Review shows exact completed and remaining decision counts. Every source classification, extracted field, requirement, quality finding, and cross-check provides a direct action to inspect its cited source and the exact normalized region bound to that finding; selecting a source directly returns to its broader classification region. The browser rejects missing, unknown, duplicate, invalid, or citation-mismatched region bindings. User-facing review labels do not require interpreting raw evidence IDs. The confirmed case type, confidence, and cited sources remain visible through Inspect, Cross-check, Human Review, and Packet Status.
+
+One browser session tracks all four packet reviews without writing them to storage. The neutral queue marks only completed packets, reveals their case labels only after model classification and human review, and retains normalized results in memory so a tester can reopen them. After all four packets, a cross-case readout shows each inferred case family, human-derived status, and next action. Refresh or explicit trial reset removes the complete run.
 
 ## Evaluation Gates
 
-Each fixture runs three times against the operator-side versioned truth manifest through `docs/caseproof-provider-evaluation.md`. Truth is omitted from model and browser inputs, although the tracked manifest remains inspectable to repository readers. Release requires:
+Each fixture runs three times against the operator-side versioned truth manifest through `docs/caseproof-provider-evaluation.md`. Truth is omitted from model and browser inputs, although the tracked manifest remains inspectable to repository readers. The manual paid workflow disables retries and fallback attempts so the gate is bounded to twelve provider requests. Release requires:
 
 - 100% valid structured responses and evidence references;
 - every deliberate critical blocker detected in at least two of three runs;

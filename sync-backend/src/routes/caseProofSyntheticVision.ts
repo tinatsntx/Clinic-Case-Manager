@@ -147,7 +147,7 @@ const upstreamResponseSchema = z
         z
           .object({
             evidenceId: evidenceIdSchema,
-            assetVersion: z.string().regex(/^asset-\d{2}\.v2$/u),
+            assetVersion: z.string().regex(/^asset-\d{2}\.v3$/u),
             sha256: z.string().regex(/^[a-f0-9]{64}$/u)
           })
           .strict()
@@ -628,6 +628,16 @@ function evidenceRegions(evidence: Array<{ region: z.infer<typeof regionSchema> 
   return evidence.map((item) => item.region);
 }
 
+function publicEvidenceRegions(
+  evidence: Array<{ evidenceId: string; region: z.infer<typeof regionSchema> }>,
+  fixture: CaseProofSyntheticVisionFixture
+) {
+  return evidence.map((item) => ({
+    evidenceId: publicEvidenceIds([{ evidenceId: item.evidenceId }], fixture)[0],
+    region: item.region
+  }));
+}
+
 function qualityRequirementKey(qualityCode: z.infer<typeof qualityCategorySchema>) {
   if (qualityCode === "design_marking_visibility") return "partial_design";
   if (qualityCode === "component_label_legibility") return "implant_parts_confirmed";
@@ -798,6 +808,7 @@ export function registerCaseProofSyntheticVisionRoutes(
           confidenceBand: requirement.confidenceBand,
           reasonCode: requirement.reasonCode,
           evidenceIds: publicEvidenceIds(requirement.evidence, orderedFixture),
+          evidenceRegions: publicEvidenceRegions(requirement.evidence, orderedFixture),
           required: true,
           regions: evidenceRegions(requirement.evidence)
         }));
@@ -817,7 +828,8 @@ export function registerCaseProofSyntheticVisionRoutes(
             caseType: inferredCaseType,
             confidenceBand: upstream.caseClassification.confidenceBand,
             reasonCode: upstream.caseClassification.reasonCode,
-            evidenceIds: publicEvidenceIds(upstream.caseClassification.evidence, orderedFixture)
+            evidenceIds: publicEvidenceIds(upstream.caseClassification.evidence, orderedFixture),
+            evidenceRegions: publicEvidenceRegions(upstream.caseClassification.evidence, orderedFixture)
           },
           sourceClassifications: upstream.sourceClassifications.map((classification) => ({
             sourceId: orderedFixture.assets.find((asset) => asset.evidenceId === classification.evidenceId)!.assetId,
@@ -826,6 +838,10 @@ export function registerCaseProofSyntheticVisionRoutes(
             arch: classification.arch,
             role: classification.role,
             confidenceBand: classification.confidenceBand,
+            evidenceRegions: classification.regions.map((region) => ({
+              evidenceId: publicEvidenceIds([{ evidenceId: classification.evidenceId }], orderedFixture)[0],
+              region
+            })),
             regions: classification.regions
           })),
           fieldSuggestions: normalizedFieldSuggestions.map((field) => ({
@@ -833,6 +849,7 @@ export function registerCaseProofSyntheticVisionRoutes(
             label: fieldLabels[field.fieldKey],
             value: displayFieldValue(field.valueCode),
             evidenceIds: publicEvidenceIds(field.evidence, orderedFixture),
+            evidenceRegions: publicEvidenceRegions(field.evidence, orderedFixture),
             confidenceBand: field.confidenceBand,
             required: fieldRequired(field.fieldKey, templateKey),
             regions: evidenceRegions(field.evidence)
@@ -845,6 +862,7 @@ export function registerCaseProofSyntheticVisionRoutes(
             confidenceBand: finding.confidenceBand,
             reasonCode: finding.reasonCode,
             evidenceIds: publicEvidenceIds(finding.evidence, orderedFixture),
+            evidenceRegions: publicEvidenceRegions(finding.evidence, orderedFixture),
             required: true,
             regions: evidenceRegions(finding.evidence)
           })),
@@ -856,6 +874,7 @@ export function registerCaseProofSyntheticVisionRoutes(
             confidenceBand: check.confidenceBand,
             reasonCode: check.reasonCode,
             evidenceIds: publicEvidenceIds(check.evidence, orderedFixture),
+            evidenceRegions: publicEvidenceRegions(check.evidence, orderedFixture),
             required: true,
             regions: evidenceRegions(check.evidence)
           })),

@@ -8,7 +8,7 @@ Four opaque synthetic packets cover a crown, removable partial, implant crown, a
 
 Human confirmation selects the authoritative requirement template and fixed human decisions alone derive readiness and actions. State is session-only. The four-case workflow is published and live at `939dae74`; exact-SHA Web Sync CI `32556085422` and AI Proxy CI `32556085449` are green, and the guarded flag-off/flag-on rollout is verified. `docs/caseproof-provider-evaluation.md` adds the executable aggregate-only 12-run real-provider gate; it remains unexecuted until an authorized key is available. Mocked browser inference is not provider accuracy or human evidence. Tina's generated-asset acceptance and Tina plus an unfamiliar dental tester completing all four cases without narration also remain required. Hosted admission and the improvement runtime wait. All real-case, PHI, upload, persistence, send, exchange, public-link, automatic-approval, diagnosis, and unrelated production behavior remains closed.
 
-Current usability candidate adds exact completed/remaining Human Review progress and direct cited-source inspection from each source, field, requirement, quality finding, and cross-check. Human decisions and readiness behavior are unchanged.
+Current locally verified usability candidate retains all four packet results in one browser-memory session, marks exact queue and decision progress, keeps case type plus citations visible through later stages, and provides a reopenable final status/action readout. Scripted browser proof now completes all four packets at 1440px, 390px, and 320px without overflow. Human decisions and readiness behavior are unchanged; provider and unfamiliar-human proof remain open.
 
 ## Current Bounded Continuous Improvement Direction
 

@@ -8,7 +8,6 @@ const cards = [
     fileName: "fixture-01-source-01-v2.png",
     subtitle: "Fixed restorative laboratory prescription",
     fields: [
-      ["CASE TYPE", "Single crown"],
       ["TOOTH", "#30"],
       ["MATERIAL", "Monolithic zirconia"],
       ["SHADE", "A2"],
@@ -20,7 +19,6 @@ const cards = [
     fileName: "fixture-02-source-01-v2.png",
     subtitle: "Removable prosthetics laboratory prescription",
     fields: [
-      ["CASE TYPE", "Removable partial denture"],
       ["PRESCRIBED ARCH", "Mandibular"],
       ["FRAMEWORK", "Cast metal framework"],
       ["TOOTH SHADE", "A3"],
@@ -32,7 +30,6 @@ const cards = [
     fileName: "fixture-03-source-01-v2.png",
     subtitle: "Implant restorative laboratory prescription",
     fields: [
-      ["CASE TYPE", "Implant crown"],
       ["SITE", "#19"],
       ["RETENTION", "Screw retained"],
       ["SHADE", "A3"],
@@ -44,9 +41,8 @@ const cards = [
     fileName: "fixture-04-source-01-v2.png",
     subtitle: "Removable prosthetics laboratory prescription",
     fields: [
-      ["CASE TYPE", "Complete dentures"],
       ["PRESCRIBED ARCHES", "Maxillary and mandibular"],
-      ["PRODUCT", "Upper and lower complete dentures"],
+      ["SETUP REQUESTED", "Upper and lower wax setup"],
       ["TOOTH SHADE", "A2"],
       ["TOOTH FORM", "Medium ovoid"],
       ["REQUESTED RETURN DATE", "September 30, 2026"]

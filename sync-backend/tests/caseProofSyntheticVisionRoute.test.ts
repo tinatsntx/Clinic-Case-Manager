@@ -114,7 +114,7 @@ function boundedFields(caseType: ReturnType<typeof caseTypeFor>, evidence: () =>
 function proxyResponse(request: ProxyRequest) {
   const caseType = caseTypeFor(request.fixtureId);
   const originalIndex = (image: ProxyRequest["images"][number]) =>
-    Number(image.assetVersion.match(/^asset-(\d{2})\.v2$/u)![1]) - 1;
+    Number(image.assetVersion.match(/^asset-(\d{2})\.v3$/u)![1]) - 1;
   const imageAt = (index: number) => request.images.find((image) => originalIndex(image) === index)!;
   const evidence = (evidenceId = imageAt(0).evidenceId) => [{ evidenceId, region }];
   const sourceType = (image: ProxyRequest["images"][number]) => {
@@ -144,7 +144,7 @@ function proxyResponse(request: ProxyRequest) {
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     fixtureId: request.fixtureId,
-    fixtureVersion: request.fixtureId.replace(/-v2$/u, ".v2.2"),
+    fixtureVersion: request.fixtureId.replace(/-v2$/u, ".v2.3"),
     requestNonce: request.requestNonce,
     assetReceipts: request.images.map(({ evidenceId, assetVersion, sha256 }) => ({
       evidenceId,
@@ -240,7 +240,7 @@ describe("CaseProof synthetic dental evidence registry", () => {
         expect(createHash("sha256").update(readFileSync(path)).digest("hex")).toBe(asset.sha256);
         expect(asset.assetId).toMatch(/^source-\d{2}$/u);
         expect(asset.evidenceId).toMatch(/^evidence:source-\d{2}$/u);
-        expect(asset.assetVersion).toMatch(/^asset-\d{2}\.v2$/u);
+        expect(asset.assetVersion).toMatch(/^asset-\d{2}\.v3$/u);
       }
     }
   });
@@ -280,10 +280,10 @@ describe("CaseProof synthetic dental evidence routes", () => {
       fixture.evidenceAssets.length
     ])).toEqual([["Packet 1", 5], ["Packet 2", 5], ["Packet 3", 5], ["Packet 4", 5]]);
     expect(response.json().fixtures.map((fixture: { assetVersion: string }) => fixture.assetVersion)).toEqual([
-      "synthetic-evidence-case-01.v2.2",
-      "synthetic-evidence-case-02.v2.2",
-      "synthetic-evidence-case-03.v2.2",
-      "synthetic-evidence-case-04.v2.2"
+      "synthetic-evidence-case-01.v2.3",
+      "synthetic-evidence-case-02.v2.3",
+      "synthetic-evidence-case-03.v2.3",
+      "synthetic-evidence-case-04.v2.3"
     ]);
     expect(response.body).not.toMatch(/\.png|single_crown|partial_denture|implant_crown|expected|truth/iu);
   });
@@ -343,7 +343,7 @@ describe("CaseProof synthetic dental evidence routes", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(captured?.fixtureSetVersion).toBe(CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION);
-    expect(captured?.fixtureVersion).toBe(fixtureId.replace(/-v2$/u, ".v2.2"));
+    expect(captured?.fixtureVersion).toBe(fixtureId.replace(/-v2$/u, ".v2.3"));
     expect(captured?.images.length).toBe(5);
     expect(captured?.images.map((image) => image.sourceId)).toEqual([
       "source-01", "source-02", "source-03", "source-04", "source-05"
@@ -352,20 +352,52 @@ describe("CaseProof synthetic dental evidence routes", () => {
       "evidence:source-01", "evidence:source-02", "evidence:source-03", "evidence:source-04", "evidence:source-05"
     ]);
     expect(captured?.images.map((image) => image.assetVersion)).toEqual([
-      "asset-05.v2", "asset-04.v2", "asset-03.v2", "asset-02.v2", "asset-01.v2"
+      "asset-05.v3", "asset-04.v3", "asset-03.v3", "asset-02.v3", "asset-01.v3"
     ]);
     expect(capturedHeaders).toMatchObject({ Authorization: "Bearer vision-token" });
     const safeEnvelope = JSON.stringify(captured, (key, value) => key === "imageBase64" ? "[bytes]" : value);
     expect(safeEnvelope).not.toMatch(/\.png|crown|partial|implant|impression|model|bite|rx_document/iu);
     const body = response.json();
     expect(body.classification.caseType).toBe(caseTypeFor(fixtureId));
-    expect(body.assetVersion).toBe(fixtureId.replace(/-v2$/u, ".v2.2"));
+    expect(body.assetVersion).toBe(fixtureId.replace(/-v2$/u, ".v2.3"));
     expect(body.evidence.every((item: { sourceId: string; evidenceId: string }) =>
       item.evidenceId === `evidence:${item.sourceId}`
     )).toBe(true);
     expect(body.sourceClassifications.every((item: { sourceId: string; evidenceIds: string[] }) =>
       item.evidenceIds.length === 1 && item.evidenceIds[0] === `evidence:${item.sourceId}`
     )).toBe(true);
+    expect(body.classification.evidenceRegions).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        evidenceId: expect.stringMatching(/^evidence:source-/u),
+        region: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) })
+      })
+    ]));
+    const groundedItems = [
+      body.classification,
+      ...body.sourceClassifications,
+      ...body.fieldSuggestions,
+      ...body.qualityFindings,
+      ...body.crossChecks,
+      ...body.review.requirements
+    ];
+    for (const item of groundedItems) {
+      expect(item.evidenceRegions.length).toBeGreaterThan(0);
+      expect(new Set(item.evidenceRegions.map((reference: { evidenceId: string }) => reference.evidenceId)))
+        .toEqual(new Set(item.evidenceIds));
+      for (const reference of item.evidenceRegions) {
+        expect(reference).toEqual({
+          evidenceId: expect.stringMatching(/^evidence:source-/u),
+          region: {
+            x: expect.any(Number),
+            y: expect.any(Number),
+            width: expect.any(Number),
+            height: expect.any(Number)
+          }
+        });
+        expect(reference.region.x + reference.region.width).toBeLessThanOrEqual(1000);
+        expect(reference.region.y + reference.region.height).toBeLessThanOrEqual(1000);
+      }
+    }
     expect(Object.keys(body).sort()).toEqual([
       "assetVersion",
       "autonomousApprovalAllowed",
@@ -386,18 +418,19 @@ describe("CaseProof synthetic dental evidence routes", () => {
       itemKey: expect.stringMatching(/^requirement:/u),
       label: expect.any(String),
       evidenceIds: expect.any(Array),
+      evidenceRegions: expect.any(Array),
       regions: expect.any(Array),
       required: true
     }));
     expect(Object.keys(body.review).sort()).toEqual(["issues", "requirements", "status"]);
     expect(Object.keys(body.sourceClassifications[0]).sort()).toEqual([
-      "arch", "confidenceBand", "evidenceIds", "regions", "role", "sourceId", "sourceType"
+      "arch", "confidenceBand", "evidenceIds", "evidenceRegions", "regions", "role", "sourceId", "sourceType"
     ]);
     expect(Object.keys(body.qualityFindings[0]).sort()).toEqual([
-      "confidenceBand", "evidenceIds", "itemKey", "label", "reasonCode", "regions", "required", "requirementKey", "state"
+      "confidenceBand", "evidenceIds", "evidenceRegions", "itemKey", "label", "reasonCode", "regions", "required", "requirementKey", "state"
     ]);
     expect(Object.keys(body.crossChecks[0]).sort()).toEqual([
-      "confidenceBand", "evidenceIds", "itemKey", "label", "reasonCode", "regions", "required", "requirementKey", "state"
+      "confidenceBand", "evidenceIds", "evidenceRegions", "itemKey", "label", "reasonCode", "regions", "required", "requirementKey", "state"
     ]);
     expect(body.humanReviewRequired).toBe(true);
     expect(body.autonomousApprovalAllowed).toBe(false);

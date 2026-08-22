@@ -14,6 +14,8 @@ Use the existing authenticated AI proxy, OpenAI `store:false` transport, CasePro
 
 The browser may submit only `{schemaVersion, fixtureId}` and may offer only fixed human decisions. Human confirmation of the inferred case family selects the requirement template. Readiness and deterministic next-action codes derive only from human-reviewed evidence. AI and human state are session-only. Real provider failure is a visible retryable failure; deterministic fixture answers are forbidden.
 
+The visible Trial must support one coherent four-packet session, not four disconnected one-packet demonstrations. Keep completed packet results in browser memory only, show exact queue progress, preserve the confirmed case type and cited evidence throughout review, and finish with a cross-case readout containing each human-derived packet status and next action. Refresh and explicit reset clear the run.
+
 Release requires three runs per fixture with 100% valid structured responses/evidence references, each deliberate critical blocker found in at least two of three runs, no unsupported ready/approval result, at least 90% source/arch accuracy, and at least 85% exact bounded-field accuracy. M1 remains open until Tina and an unfamiliar dental tester complete all four cases without narration. Improvement runtime and hosted admission wait. Success is a milestone, never master-goal completion.
 
 No real photos, uploads, PHI, diagnosis, treatment recommendations, persistence, sending, exchange, public links, automatic approval, production-case AI, model fine-tuning, VA/external sharing, or vendor action.

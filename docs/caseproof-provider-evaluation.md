@@ -11,7 +11,7 @@ $env:CASEPROOF_PROVIDER_EVALUATION_ACK = "synthetic_fixture_only"
 npm run evaluate:caseproof-provider
 ```
 
-The acknowledgement and key are both required. The command exits nonzero unless every fixture passes all release gates. `.github/workflows/caseproof-provider-evaluation.yml` provides the same main-only, manually dispatched run when the repository has an `OPENAI_API_KEY` secret. It is never triggered automatically.
+The acknowledgement and key are both required. The command exits nonzero unless every fixture passes all release gates. `.github/workflows/caseproof-provider-evaluation.yml` provides the same main-only, manually dispatched run when the repository has an `OPENAI_API_KEY` secret. It is never triggered automatically. The workflow disables request retries, model fallbacks, and reasoning-effort fallback so the paid gate is bounded to twelve provider attempts.
 
 ## Privacy And Evidence
 

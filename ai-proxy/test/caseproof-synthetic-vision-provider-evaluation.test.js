@@ -127,6 +127,25 @@ test("provider evaluation preflight requires explicit synthetic acknowledgement 
   }), { ok: true, outcomeCode: "ready" });
 });
 
+test("manual provider workflow bounds the paid gate to twelve attempts", async () => {
+  const workflow = await readFile(join(
+    providerEvaluationPaths.assetDirectory,
+    "..", "..", "..", ".github", "workflows", "caseproof-provider-evaluation.yml"
+  ), "utf8");
+  assert.match(workflow, /MAX_RETRIES:\s*"0"/u);
+  assert.match(workflow, /OPENAI_MODEL_FALLBACKS:\s*""/u);
+  assert.match(workflow, /OPENAI_REASONING_EFFORT:\s*""/u);
+});
+
+test("synthetic Rx fixtures do not print the case-family answer", async () => {
+  const generator = await readFile(join(
+    providerEvaluationPaths.assetDirectory,
+    "..", "..", "..", "web", "scripts", "generate-caseproof-synthetic-rx-assets.mjs"
+  ), "utf8");
+  assert.doesNotMatch(generator, /\["CASE TYPE"/u);
+  assert.doesNotMatch(generator, /Single crown|Removable partial denture|Implant crown|Complete dentures/u);
+});
+
 test("runs three blinded orders for all four fixtures and emits aggregate-only receipts", async () => {
   const report = await runCaseProofProviderEvaluation({
     acknowledgement: "synthetic_fixture_only",

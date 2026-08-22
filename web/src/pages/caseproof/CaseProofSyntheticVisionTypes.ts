@@ -14,6 +14,11 @@ export interface SyntheticVisionRegion {
   height: number;
 }
 
+export interface SyntheticVisionEvidenceRegion {
+  evidenceId: string;
+  region: SyntheticVisionRegion;
+}
+
 export interface SyntheticVisionFixtureAsset {
   assetId: string;
   sourceLabel: string;
@@ -32,6 +37,7 @@ export interface SyntheticVisionCaseClassification {
   caseType: SyntheticVisionCaseType;
   confidenceBand: SyntheticVisionConfidenceBand;
   evidenceIds: string[];
+  evidenceRegions: SyntheticVisionEvidenceRegion[];
   reasonCode: string;
 }
 
@@ -42,6 +48,7 @@ export interface SyntheticVisionSourceClassification {
   role: SyntheticVisionRole;
   confidenceBand: SyntheticVisionConfidenceBand;
   evidenceIds: string[];
+  evidenceRegions: SyntheticVisionEvidenceRegion[];
   regions: SyntheticVisionRegion[];
 }
 
@@ -50,6 +57,7 @@ export interface SyntheticVisionFieldSuggestion {
   label: string;
   value: string;
   evidenceIds: string[];
+  evidenceRegions: SyntheticVisionEvidenceRegion[];
   confidenceBand: SyntheticVisionConfidenceBand;
   required: boolean;
   regions: SyntheticVisionRegion[];
@@ -63,6 +71,7 @@ export interface SyntheticVisionReviewItem {
   confidenceBand: SyntheticVisionConfidenceBand;
   reasonCode: string;
   evidenceIds: string[];
+  evidenceRegions: SyntheticVisionEvidenceRegion[];
   required: boolean;
   regions: SyntheticVisionRegion[];
 }

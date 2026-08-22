@@ -26,7 +26,7 @@ function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionRevi
     schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
     fixtureId: fixture.fixtureId,
     assetVersion: fixture.assetVersion,
-    classification: { caseType: "partial_denture", confidenceBand: "high", evidenceIds: ["evidence:source-02"], reasonCode: "evidence_classified" },
+    classification: { caseType: "partial_denture", confidenceBand: "high", evidenceIds: ["evidence:source-02"], evidenceRegions: [{ evidenceId: "evidence:source-02", region: { x: 210, y: 180, width: 260, height: 220 } }], reasonCode: "evidence_classified" },
     sourceClassifications: fixture.assets.map((asset, index) => ({
       sourceId: asset.assetId,
       sourceType: index === 0 ? "rx_document" : index === 3 ? "bite_registration" : "model",
@@ -34,12 +34,13 @@ function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionRevi
       role: index === 0 ? "prescription" : index === 3 ? "bite" : index === 2 ? "opposing" : "working",
       confidenceBand: "high",
       evidenceIds: [asset.evidenceId],
+      evidenceRegions: [{ evidenceId: asset.evidenceId, region: { x: 120, y: 140, width: 300, height: 250 } }],
       regions: [{ x: 120, y: 140, width: 300, height: 250 }]
     })),
-    fieldSuggestions: [{ fieldKey: "shade", label: "Shade", value: "A3", evidenceIds: ["evidence:source-01"], confidenceBand: "high", required: true, regions: [{ x: 20, y: 20, width: 150, height: 80 }] }],
-    requirements: [{ itemKey: "requirement:rx", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], required: true, regions: [] }],
-    qualityFindings: [{ itemKey: "quality:impression", requirementKey: "impression_quality", label: "Impression defect", state: "not_observed", confidenceBand: "high", reasonCode: "not_observed", evidenceIds: ["evidence:source-02"], required: true, regions: [{ x: 300, y: 250, width: 150, height: 120 }] }],
-    crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Rx and model arch", state: "consistent", confidenceBand: "high", reasonCode: "consistent", evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }],
+    fieldSuggestions: [{ fieldKey: "shade", label: "Shade", value: "A3", evidenceIds: ["evidence:source-01"], evidenceRegions: [{ evidenceId: "evidence:source-01", region: { x: 20, y: 20, width: 150, height: 80 } }], confidenceBand: "high", required: true, regions: [{ x: 20, y: 20, width: 150, height: 80 }] }],
+    requirements: [{ itemKey: "requirement:rx", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], evidenceRegions: [{ evidenceId: "evidence:source-01", region: { x: 40, y: 30, width: 180, height: 90 } }], required: true, regions: [] }],
+    qualityFindings: [{ itemKey: "quality:impression", requirementKey: "impression_quality", label: "Impression defect", state: "not_observed", confidenceBand: "high", reasonCode: "not_observed", evidenceIds: ["evidence:source-02"], evidenceRegions: [{ evidenceId: "evidence:source-02", region: { x: 300, y: 250, width: 150, height: 120 } }], required: true, regions: [{ x: 300, y: 250, width: 150, height: 120 }] }],
+    crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Rx and model arch", state: "consistent", confidenceBand: "high", reasonCode: "consistent", evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: [{ evidenceId: "evidence:source-01", region: { x: 40, y: 30, width: 180, height: 90 } }, { evidenceId: "evidence:source-02", region: { x: 210, y: 180, width: 260, height: 220 } }], required: true, regions: [] }],
     status: "requires_human_review",
     providerLabel: "OpenAI",
     modelLabel: "vision-model-v2",
@@ -85,6 +86,15 @@ async function confirmEverySource(user: ReturnType<typeof userEvent.setup>) {
   }
 }
 
+async function completeCurrentHumanReview(user: ReturnType<typeof userEvent.setup>) {
+  await confirmEverySource(user);
+  await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));
+  await user.click(within(screen.getByRole("article", { name: /Laboratory Rx/i })).getByRole("button", { name: "Confirm" }));
+  await user.click(within(screen.getByRole("article", { name: /Impression defect/i })).getByRole("button", { name: "Confirm" }));
+  await user.click(within(screen.getByRole("article", { name: /Rx and model arch/i })).getByRole("button", { name: "Confirm" }));
+  await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
+}
+
 describe("CaseProofSyntheticVisionDemo", () => {
   it("shows a neutral four-packet queue and does not expose case labels before AI classification", async () => {
     render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
@@ -103,6 +113,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
           caseType: "complete_denture",
           confidenceBand: "high",
           evidenceIds: ["evidence:source-02", "evidence:source-03"],
+          evidenceRegions: [{ evidenceId: "evidence:source-02", region: { x: 210, y: 180, width: 260, height: 220 } }, { evidenceId: "evidence:source-03", region: { x: 190, y: 170, width: 280, height: 230 } }],
           reasonCode: "evidence_classified"
         }
       }))
@@ -121,10 +132,29 @@ describe("CaseProofSyntheticVisionDemo", () => {
   it("loads equal-size blinded packets into a contain-fit evidence board and renders normalized overlays", async () => {
     const { user } = await startAndReview();
     expect(screen.getByRole("img", { name: /Source image 1, synthetic evidence source/i })).toBeInTheDocument();
-    expect(screen.getByLabelText("Model evidence region 1")).toBeInTheDocument();
+    expect(screen.getByLabelText("Source classification evidence region 1")).toBeInTheDocument();
     expect(screen.getByText("Source classification")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Source 2" }));
     expect(screen.getByRole("img", { name: /Source image 2, synthetic evidence source/i })).toBeInTheDocument();
+  });
+
+  it("highlights the exact evidence region bound to a selected finding", async () => {
+    const { user } = await startAndReview();
+    await user.click(screen.getByRole("button", { name: "Confirm case type" }));
+    await user.click(screen.getByRole("button", { name: "Continue to inspect" }));
+
+    const finding = screen.getByRole("article", { name: "Impression defect" });
+    await user.click(within(finding).getByRole("button", { name: "Inspect Source 2" }));
+
+    const region = screen.getByLabelText("Selected finding evidence region 1");
+    expect(region).toHaveStyle({ left: "30%", top: "25%", width: "15%", height: "12%" });
+    expect(screen.getByText("Selected finding evidence")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Evidence region selection status" })).toHaveTextContent("1 selected finding evidence region shown on Source image 2");
+    expect(screen.queryByLabelText("Source classification evidence region 1")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Source 2" }));
+    expect(screen.getByLabelText("Source classification evidence region 1")).toHaveStyle({ left: "12%", top: "14%" });
+    expect(screen.getByText("Source classification evidence")).toBeInTheDocument();
   });
 
   it("requires case classification confirmation before exposing the requirement-template review", async () => {
@@ -178,8 +208,75 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(progress).toHaveTextContent("2 of 10 reviewed");
   });
 
+  it("keeps the confirmed case type and its evidence visible through human review", async () => {
+    const { user } = await startAndReview();
+    await continueToHumanReview(user);
+
+    const context = screen.getByRole("region", { name: "Case type under review" });
+    expect(context).toHaveTextContent("Removable partial");
+    expect(context).toHaveTextContent("Human confirmed");
+    await user.click(within(context).getByRole("button", { name: "Inspect Source 2" }));
+    expect(screen.getByRole("img", { name: /Source image 2, synthetic evidence source/i })).toHaveAttribute(
+      "src",
+      expect.stringContaining("source-02")
+    );
+    await user.click(within(context).getByRole("button", { name: "Change case-type decision" }));
+    expect(screen.getByRole("heading", { name: "Model classification needs human confirmation" })).toBeInTheDocument();
+  });
+
+  it("tracks all four reviewed packets in one session and exposes a cross-case readout", async () => {
+    const caseTypes: SyntheticVisionReview["classification"]["caseType"][] = [
+      "single_crown",
+      "partial_denture",
+      "implant_crown",
+      "complete_denture"
+    ];
+    const client = makeClient({
+      reviewFixture: vi.fn((fixtureId: string) => {
+        const index = fixtures.findIndex((fixture) => fixture.fixtureId === fixtureId);
+        return Promise.resolve(reviewFor(fixtures[index], {
+          classification: {
+            caseType: caseTypes[index],
+            confidenceBand: "high",
+            evidenceIds: ["evidence:source-02"],
+            evidenceRegions: [{ evidenceId: "evidence:source-02", region: { x: 210, y: 180, width: 260, height: 220 } }],
+            reasonCode: "evidence_classified"
+          }
+        }));
+      })
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    for (let index = 0; index < fixtures.length; index += 1) {
+      if (index === 0) await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+      else await user.click(screen.getByRole("button", { name: "Review next packet" }));
+      await screen.findByRole("img", { name: /synthetic evidence source/i });
+      document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+      await user.click(screen.getByRole("button", { name: "Run AI review" }));
+      await screen.findByRole("heading", { name: "Model classification needs human confirmation" });
+      await continueToHumanReview(user);
+      await completeCurrentHumanReview(user);
+      expect(screen.getByRole("region", { name: "Four-packet trial progress" })).toHaveTextContent(`${index + 1} of 4 packets reviewed`);
+    }
+
+    const readout = screen.getByRole("region", { name: "Four-packet trial readout" });
+    expect(readout).toHaveTextContent("Packet 1: Single crown");
+    expect(readout).toHaveTextContent("Packet 2: Removable partial");
+    expect(readout).toHaveTextContent("Packet 3: Implant crown");
+    expect(readout).toHaveTextContent("Packet 4: Complete denture");
+    expect(within(readout).getAllByRole("button", { name: "Open reviewed packet" })).toHaveLength(4);
+
+    await user.click(screen.getByRole("button", { name: "Return to packet queue" }));
+    expect(screen.getByRole("heading", { name: "Four-packet trial complete" })).toBeInTheDocument();
+    expect(screen.getAllByText("Reviewed")).toHaveLength(4);
+    await user.click(screen.getByRole("button", { name: "Reset four-packet trial" }));
+    expect(screen.getByRole("heading", { name: "Choose a synthetic packet" })).toBeInTheDocument();
+    expect(screen.getByText(/0 of 4 packets reviewed in this session/u)).toBeInTheDocument();
+  }, 15_000);
+
   it("does not allow confirmed model conflicts or defects to create a ready packet", async () => {
-    const conflictReview = reviewFor(fixtures[0], { crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Rx and model arch", state: "conflict", confidenceBand: "high", reasonCode: "conflict", evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }] });
+    const conflictReview = reviewFor(fixtures[0], { crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Rx and model arch", state: "conflict", confidenceBand: "high", reasonCode: "conflict", evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: [{ evidenceId: "evidence:source-01", region: { x: 40, y: 30, width: 180, height: 90 } }, { evidenceId: "evidence:source-02", region: { x: 210, y: 180, width: 260, height: 220 } }], required: true, regions: [] }] });
     const { user } = await startAndReview(makeClient({ reviewFixture: vi.fn().mockResolvedValue(conflictReview) }));
     await continueToHumanReview(user);
     await confirmEverySource(user);

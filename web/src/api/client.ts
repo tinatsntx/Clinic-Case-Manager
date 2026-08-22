@@ -415,6 +415,28 @@ function parseSyntheticVisionRegions(value: unknown): Array<{ x: number; y: numb
   return regions.map((region) => ({ x: region!.x as number, y: region!.y as number, width: region!.width as number, height: region!.height as number }));
 }
 
+function parseSyntheticVisionEvidenceRegions(
+  value: unknown,
+  allowedEvidenceIds: Set<string>,
+  citedEvidenceIds: string[]
+): Array<{ evidenceId: string; region: { x: number; y: number; width: number; height: number } }> | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 8) return null;
+  const cited = new Set(citedEvidenceIds);
+  const parsed = value.map((candidate) => {
+    const item = objectRecord(candidate);
+    const regions = parseSyntheticVisionRegions(item ? [item.region] : null);
+    if (!item || !hasExactKeys(item, ["evidenceId", "region"]) ||
+      typeof item.evidenceId !== "string" || !allowedEvidenceIds.has(item.evidenceId) || !cited.has(item.evidenceId) ||
+      !regions?.[0]) return null;
+    return { evidenceId: item.evidenceId, region: regions[0] };
+  });
+  if (parsed.some((item) => !item)) return null;
+  const refs = parsed as Array<{ evidenceId: string; region: { x: number; y: number; width: number; height: number } }>;
+  const unique = new Set(refs.map(({ evidenceId, region }) => `${evidenceId}:${region.x}:${region.y}:${region.width}:${region.height}`));
+  if (unique.size !== refs.length || citedEvidenceIds.some((evidenceId) => !refs.some((ref) => ref.evidenceId === evidenceId))) return null;
+  return refs;
+}
+
 function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionReview {
   const source = objectRecord(value);
   const evidence = source?.evidence;
@@ -487,9 +509,12 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
   }
 
   const classificationEvidenceIds = parseSyntheticVisionEvidenceIds(classification.evidenceIds, evidenceIds);
-  if (!hasExactKeys(classification, ["caseType", "confidenceBand", "reasonCode", "evidenceIds"]) || !caseProofSyntheticVisionCaseTypes.has(classification.caseType as string) ||
+  const classificationEvidenceRegions = classificationEvidenceIds
+    ? parseSyntheticVisionEvidenceRegions(classification.evidenceRegions, evidenceIds, classificationEvidenceIds)
+    : null;
+  if (!hasExactKeys(classification, ["caseType", "confidenceBand", "reasonCode", "evidenceIds", "evidenceRegions"]) || !caseProofSyntheticVisionCaseTypes.has(classification.caseType as string) ||
       !caseProofSyntheticVisionConfidence.has(classification.confidenceBand as string) ||
-      !classificationEvidenceIds || !safeSyntheticVisionIdentifier(classification.reasonCode)) {
+      !classificationEvidenceIds || !classificationEvidenceRegions || !safeSyntheticVisionIdentifier(classification.reasonCode)) {
     throw new Error("Malformed CaseProof synthetic vision review response");
   }
 
@@ -497,13 +522,14 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
     const item = objectRecord(candidate);
     const itemEvidenceIds = parseSyntheticVisionEvidenceIds(item?.evidenceIds, evidenceIds);
     const regions = parseSyntheticVisionRegions(item?.regions);
-    if (!item || !hasExactKeys(item, ["sourceId", "evidenceIds", "sourceType", "arch", "role", "confidenceBand", "regions"]) || !safeSyntheticVisionIdentifier(item.sourceId) || !evidenceBySourceId.has(item.sourceId) ||
+    const evidenceRegions = itemEvidenceIds ? parseSyntheticVisionEvidenceRegions(item?.evidenceRegions, evidenceIds, itemEvidenceIds) : null;
+    if (!item || !hasExactKeys(item, ["sourceId", "evidenceIds", "evidenceRegions", "sourceType", "arch", "role", "confidenceBand", "regions"]) || !safeSyntheticVisionIdentifier(item.sourceId) || !evidenceBySourceId.has(item.sourceId) ||
       !caseProofSyntheticVisionSourceTypes.has(item.sourceType as string) || !caseProofSyntheticVisionArches.has(item.arch as string) ||
       !caseProofSyntheticVisionRoles.has(item.role as string) || !caseProofSyntheticVisionConfidence.has(item.confidenceBand as string) ||
       !itemEvidenceIds || itemEvidenceIds.length !== 1 || itemEvidenceIds[0] !== evidenceBySourceId.get(item.sourceId) ||
-      !regions) throw new Error("Malformed CaseProof synthetic vision review response");
+      !regions || !evidenceRegions) throw new Error("Malformed CaseProof synthetic vision review response");
     return { sourceId: item.sourceId, sourceType: item.sourceType, arch: item.arch, role: item.role,
-      confidenceBand: item.confidenceBand, evidenceIds: itemEvidenceIds, regions };
+      confidenceBand: item.confidenceBand, evidenceIds: itemEvidenceIds, evidenceRegions, regions };
   });
   if (parsedSourceClassifications.length !== evidence.length || new Set(parsedSourceClassifications.map((item) => item.sourceId)).size !== evidence.length) {
     throw new Error("Malformed CaseProof synthetic vision review response");
@@ -516,13 +542,14 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
       const item = objectRecord(candidate);
       const itemEvidenceIds = parseSyntheticVisionEvidenceIds(item?.evidenceIds, evidenceIds);
       const regions = parseSyntheticVisionRegions(item?.regions);
-      if (!item || !hasExactKeys(item, ["itemKey", "requirementKey", "label", "state", "confidenceBand", "reasonCode", "evidenceIds", "required", "regions"]) || !safeSyntheticVisionIdentifier(item.itemKey) || !item.itemKey.startsWith(prefix) || seen.has(item.itemKey) ||
+      const evidenceRegions = itemEvidenceIds ? parseSyntheticVisionEvidenceRegions(item?.evidenceRegions, evidenceIds, itemEvidenceIds) : null;
+      if (!item || !hasExactKeys(item, ["itemKey", "requirementKey", "label", "state", "confidenceBand", "reasonCode", "evidenceIds", "evidenceRegions", "required", "regions"]) || !safeSyntheticVisionIdentifier(item.itemKey) || !item.itemKey.startsWith(prefix) || seen.has(item.itemKey) ||
         !safeSyntheticVisionIdentifier(item.requirementKey) || typeof item.label !== "string" || item.label.length < 2 || item.label.length > 100 ||
         !caseProofSyntheticVisionReviewStates.has(item.state as string) || !caseProofSyntheticVisionConfidence.has(item.confidenceBand as string) ||
-        !safeSyntheticVisionIdentifier(item.reasonCode) || !itemEvidenceIds || typeof item.required !== "boolean" || !regions) throw new Error("Malformed CaseProof synthetic vision review response");
+        !safeSyntheticVisionIdentifier(item.reasonCode) || !itemEvidenceIds || typeof item.required !== "boolean" || !regions || !evidenceRegions) throw new Error("Malformed CaseProof synthetic vision review response");
       seen.add(item.itemKey);
       return { itemKey: item.itemKey, requirementKey: item.requirementKey, label: item.label, state: item.state,
-        confidenceBand: item.confidenceBand, reasonCode: item.reasonCode, evidenceIds: itemEvidenceIds, required: item.required, regions };
+        confidenceBand: item.confidenceBand, reasonCode: item.reasonCode, evidenceIds: itemEvidenceIds, evidenceRegions, required: item.required, regions };
     });
   };
 
@@ -530,17 +557,18 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
     const field = objectRecord(candidate);
     const fieldEvidenceIds = parseSyntheticVisionEvidenceIds(field?.evidenceIds, evidenceIds);
     const regions = parseSyntheticVisionRegions(field?.regions);
+    const evidenceRegions = fieldEvidenceIds ? parseSyntheticVisionEvidenceRegions(field?.evidenceRegions, evidenceIds, fieldEvidenceIds) : null;
     const fieldValue = field?.value;
     if (
-      !field || !hasExactKeys(field, ["fieldKey", "label", "value", "evidenceIds", "confidenceBand", "required", "regions"]) || !safeSyntheticVisionIdentifier(field.fieldKey) || typeof field.label !== "string" ||
+      !field || !hasExactKeys(field, ["fieldKey", "label", "value", "evidenceIds", "evidenceRegions", "confidenceBand", "required", "regions"]) || !safeSyntheticVisionIdentifier(field.fieldKey) || typeof field.label !== "string" ||
       (fieldValue !== null && (typeof fieldValue !== "string" || fieldValue.length > 80)) || !fieldEvidenceIds ||
-      !caseProofSyntheticVisionConfidence.has(field.confidenceBand as string) || typeof field.required !== "boolean" || !regions
+      !caseProofSyntheticVisionConfidence.has(field.confidenceBand as string) || typeof field.required !== "boolean" || !regions || !evidenceRegions
     ) {
       throw new Error("Malformed CaseProof synthetic vision review response");
     }
     return {
       fieldKey: field.fieldKey, label: field.label, value: fieldValue ?? "Not detected", evidenceIds: fieldEvidenceIds,
-      confidenceBand: field.confidenceBand, required: field.required,
+      evidenceRegions, confidenceBand: field.confidenceBand, required: field.required,
       regions
     };
   });
@@ -556,7 +584,7 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureId: source.fixtureId,
     assetVersion: source.assetVersion,
-    classification: { caseType: classification.caseType, confidenceBand: classification.confidenceBand, evidenceIds: classificationEvidenceIds, reasonCode: classification.reasonCode },
+    classification: { caseType: classification.caseType, confidenceBand: classification.confidenceBand, evidenceIds: classificationEvidenceIds, evidenceRegions: classificationEvidenceRegions, reasonCode: classification.reasonCode },
     sourceClassifications: parsedSourceClassifications,
     fieldSuggestions: parsedFields,
     qualityFindings: parsedQualityFindings,

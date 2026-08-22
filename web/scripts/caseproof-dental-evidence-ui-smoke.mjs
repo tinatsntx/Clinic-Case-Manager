@@ -61,6 +61,8 @@ const fixtures = fixtureDefinitions.map((fixture) => ({
 function makeReview(definition) {
   const fixture = fixtures.find((candidate) => candidate.fixtureId === definition.fixtureId);
   const completeDenture = definition.caseType === "complete_denture";
+  const evidenceRegions = (evidenceIds, region = { x: 80, y: 90, width: 760, height: 720 }) =>
+    evidenceIds.map((evidenceId) => ({ evidenceId, region }));
   const sourceClassifications = fixture.assets.map((asset, index) => {
     const component = definition.caseType === "implant_crown" && index === 4;
     const bite = index === 3 && !completeDenture;
@@ -72,19 +74,20 @@ function makeReview(definition) {
       role: index === 0 ? "prescription" : component ? "component" : bite ? "bite" : supporting || index === 1 ? "working" : "opposing",
       confidenceBand: component ? "medium" : "high",
       evidenceIds: [asset.evidenceId],
+      evidenceRegions: evidenceRegions([asset.evidenceId]),
       regions: [{ x: 80, y: 90, width: 760, height: 720 }]
     };
   });
   const deliberateState = definition.caseType === "partial_denture" ? "conflict" : "consistent";
   const requirements = [
-    { itemKey: "requirement:rx_document", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], required: true, regions: [] },
-    { itemKey: "requirement:bite_registration", requirementKey: "bite", label: "Bite registration", state: completeDenture ? "missing" : "present", confidenceBand: "high", reasonCode: completeDenture ? "required_evidence_absent" : "present", evidenceIds: completeDenture ? ["evidence:source-02", "evidence:source-03"] : ["evidence:source-04"], required: true, regions: [] }
+    { itemKey: "requirement:rx_document", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], evidenceRegions: evidenceRegions(["evidence:source-01"]), required: true, regions: [] },
+    { itemKey: "requirement:bite_registration", requirementKey: "bite", label: "Bite registration", state: completeDenture ? "missing" : "present", confidenceBand: "high", reasonCode: completeDenture ? "required_evidence_absent" : "present", evidenceIds: completeDenture ? ["evidence:source-02", "evidence:source-03"] : ["evidence:source-04"], evidenceRegions: evidenceRegions(completeDenture ? ["evidence:source-02", "evidence:source-03"] : ["evidence:source-04"]), required: true, regions: [] }
   ];
   const qualityFindings = [
-    { itemKey: "quality:working_evidence", requirementKey: "working_evidence_quality", label: "Working evidence quality", state: definition.caseType === "single_crown" ? "observed" : "not_observed", confidenceBand: "high", reasonCode: definition.caseType === "single_crown" ? "visible_void" : "not_observed", evidenceIds: ["evidence:source-02"], required: true, regions: [{ x: 360, y: 310, width: 180, height: 170 }] }
+    { itemKey: "quality:working_evidence", requirementKey: "working_evidence_quality", label: "Working evidence quality", state: definition.caseType === "single_crown" ? "observed" : "not_observed", confidenceBand: "high", reasonCode: definition.caseType === "single_crown" ? "visible_void" : "not_observed", evidenceIds: ["evidence:source-02"], evidenceRegions: evidenceRegions(["evidence:source-02"], { x: 360, y: 310, width: 180, height: 170 }), required: true, regions: [{ x: 360, y: 310, width: 180, height: 170 }] }
   ];
   const crossChecks = [
-    { itemKey: "cross_check:rx_physical", requirementKey: "rx_physical_consistency", label: "Rx and physical evidence", state: deliberateState, confidenceBand: "high", reasonCode: deliberateState, evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }
+    { itemKey: "cross_check:rx_physical", requirementKey: "rx_physical_consistency", label: "Rx and physical evidence", state: deliberateState, confidenceBand: "high", reasonCode: deliberateState, evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: evidenceRegions(["evidence:source-01", "evidence:source-02"]), required: true, regions: [] }
   ];
   return {
     schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
@@ -95,12 +98,13 @@ function makeReview(definition) {
       caseType: definition.caseType,
       confidenceBand: "high",
       evidenceIds: ["evidence:source-01", "evidence:source-02"],
+      evidenceRegions: evidenceRegions(["evidence:source-01", "evidence:source-02"]),
       reasonCode: "evidence_classified"
     },
     sourceClassifications,
     fieldSuggestions: [
-      { fieldKey: "tooth_or_arch", label: "Tooth or arch", value: definition.caseType === "complete_denture" ? "Upper and lower arches" : definition.caseType === "partial_denture" ? "Upper arch" : definition.caseType === "single_crown" ? "30" : "19", evidenceIds: ["evidence:source-01"], confidenceBand: "high", required: true, regions: [{ x: 110, y: 180, width: 390, height: 100 }] },
-      { fieldKey: "restoration", label: "Restoration", value: definition.caseType.replaceAll("_", " "), evidenceIds: ["evidence:source-01", "evidence:source-02"], confidenceBand: "high", required: true, regions: [{ x: 100, y: 300, width: 430, height: 110 }] }
+      { fieldKey: "tooth_or_arch", label: "Tooth or arch", value: definition.caseType === "complete_denture" ? "Upper and lower arches" : definition.caseType === "partial_denture" ? "Upper arch" : definition.caseType === "single_crown" ? "30" : "19", evidenceIds: ["evidence:source-01"], evidenceRegions: evidenceRegions(["evidence:source-01"], { x: 110, y: 180, width: 390, height: 100 }), confidenceBand: "high", required: true, regions: [{ x: 110, y: 180, width: 390, height: 100 }] },
+      { fieldKey: "restoration", label: "Restoration", value: definition.caseType.replaceAll("_", " "), evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: evidenceRegions(["evidence:source-01", "evidence:source-02"], { x: 100, y: 300, width: 430, height: 110 }), confidenceBand: "high", required: true, regions: [{ x: 100, y: 300, width: 430, height: 110 }] }
     ],
     qualityFindings,
     crossChecks,
@@ -261,7 +265,7 @@ try {
     const page = await context.newPage();
     await installApiRoutes(page);
     await page.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
-    const packetIndexes = viewport.width === 1440 ? [0, 1, 2, 3] : viewport.width === 390 ? [3] : [0];
+    const packetIndexes = [0, 1, 2, 3];
     for (const packetIndex of packetIndexes) {
       const firstPacketAtViewport = packetIndex === packetIndexes[0];
       const humanReviewScreenshotPath = screenshotDir && firstPacketAtViewport
@@ -271,7 +275,28 @@ try {
       if (screenshotDir && firstPacketAtViewport) {
         await page.screenshot({ path: path.join(screenshotDir, `caseproof-dental-evidence-${viewport.width}.png`), fullPage: true });
       }
-      await page.getByRole("button", { name: "Start a new synthetic review" }).click();
+      if (packetIndex === packetIndexes.at(-1)) {
+        const readout = page.getByRole("region", { name: "Four-packet trial readout" });
+        await readout.getByRole("heading", { name: "Four-packet trial complete" }).waitFor();
+        const reviewedRows = readout.getByRole("button", { name: "Open reviewed packet" });
+        if (await reviewedRows.count() !== 4) throw new Error("Four-packet readout did not retain all reviewed packets");
+        if (screenshotDir) {
+          await page.screenshot({ path: path.join(screenshotDir, `caseproof-dental-evidence-readout-${viewport.width}.png`), fullPage: true });
+        }
+        const readoutLayout = await page.evaluate(() => ({
+          viewportWidth: window.innerWidth,
+          documentScrollWidth: document.documentElement.scrollWidth,
+          bodyScrollWidth: document.body.scrollWidth,
+          demoScrollWidth: document.querySelector(".caseproof-vision-demo")?.scrollWidth ?? 0,
+          demoClientWidth: document.querySelector(".caseproof-vision-demo")?.clientWidth ?? 0
+        }));
+        if (
+          readoutLayout.documentScrollWidth > readoutLayout.viewportWidth + 1 ||
+          readoutLayout.bodyScrollWidth > readoutLayout.viewportWidth + 1 ||
+          readoutLayout.demoScrollWidth > readoutLayout.demoClientWidth + 1
+        ) throw new Error(`CaseProof readout overflows at ${viewport.width}px: ${JSON.stringify(readoutLayout)}`);
+      }
+      await page.getByRole("button", { name: "Return to packet queue" }).click();
     }
     const layout = await page.evaluate(() => ({
       viewportWidth: window.innerWidth,

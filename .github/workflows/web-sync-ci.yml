@@ -226,6 +226,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: sync-backend/package-lock.json
+
+      - name: Install admission parser dependency
+        run: npm ci --prefix sync-backend --ignore-scripts
+
       - name: Validate dormant CaseProof hosted admission
         run: |
           node scripts/caseproof-oidc-admission-preflight.mjs --expect-dormant

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   providerEvaluationPaths,
   runCaseProofProviderEvaluation,
+  runCaseProofProviderEvaluationViaProxy,
   validateProviderEvaluationEnvironment
 } from "../src/caseproof-synthetic-vision-provider-evaluation.js";
 import { getSyntheticVisionFixture } from "../src/caseproof-synthetic-vision-fixtures.js";
@@ -113,18 +114,45 @@ function passingReview({ payload }) {
   return Promise.resolve({ model: "synthetic-provider-test-model", result: providerResult(payload) });
 }
 
-test("provider evaluation preflight requires explicit synthetic acknowledgement and a key", () => {
+test("provider evaluation preflight requires acknowledgement and direct or fixed proxy credentials", () => {
   assert.deepEqual(validateProviderEvaluationEnvironment({}), {
     ok: false,
     outcomeCode: "synthetic_fixture_ack_required"
   });
   assert.deepEqual(validateProviderEvaluationEnvironment({
     CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only"
-  }), { ok: false, outcomeCode: "openai_api_key_missing" });
+  }), { ok: false, outcomeCode: "provider_credentials_missing" });
   assert.deepEqual(validateProviderEvaluationEnvironment({
     CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
     OPENAI_API_KEY: "test-key"
-  }), { ok: true, outcomeCode: "ready" });
+  }), { ok: true, outcomeCode: "ready_direct" });
+  assert.deepEqual(validateProviderEvaluationEnvironment({
+    CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
+    CASEPROOF_PROVIDER_EVALUATION_PROXY_URL:
+      "https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation"
+  }), { ok: false, outcomeCode: "github_oidc_context_missing" });
+  assert.deepEqual(validateProviderEvaluationEnvironment({
+    CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
+    CASEPROOF_PROVIDER_EVALUATION_PROXY_URL: "https://example.com/v1/caseproof/provider-evaluation"
+  }), { ok: false, outcomeCode: "provider_proxy_url_invalid" });
+  assert.deepEqual(validateProviderEvaluationEnvironment({
+    CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
+    CASEPROOF_PROVIDER_EVALUATION_PROXY_URL:
+      "https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation",
+    OPENAI_API_KEY: "must-not-select-direct-in-github",
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_REPOSITORY: "tinatsntx/Clinic-Case-Manager",
+    GITHUB_SHA: "a".repeat(40),
+    ACTIONS_ID_TOKEN_REQUEST_URL: "https://pipelines.actions.githubusercontent.com/oidc?x=1",
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "short-lived-request-token"
+  }), { ok: true, outcomeCode: "ready_proxy" });
+});
+
+test("pins the deployed provider-evaluation gate off in the Render manifest", async () => {
+  const manifest = await readFile(new URL("../../render.yaml", import.meta.url), "utf8");
+  assert.match(manifest, /- key: CASEPROOF_PROVIDER_EVALUATION_ENABLED\r?\n\s+value: "false"/u);
 });
 
 test("manual provider workflow bounds the paid gate to twelve attempts", async () => {
@@ -166,6 +194,70 @@ test("runs three blinded orders for all four fixtures and emits aggregate-only r
   assert.equal(report.imageBytesRetained, false);
   const serialized = JSON.stringify(report);
   assert.doesNotMatch(serialized, /imageBase64|provider response|synthetic-provider-test-key/i);
+});
+
+test("retrieves one fixed aggregate-only provider report using a short-lived GitHub OIDC token", async () => {
+  const providerReport = await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    reviewFn: passingReview,
+    orderFn: (items) => [...items].reverse()
+  });
+  const env = {
+    CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
+    CASEPROOF_PROVIDER_EVALUATION_PROXY_URL:
+      "https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation",
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_REPOSITORY: "tinatsntx/Clinic-Case-Manager",
+    GITHUB_SHA: "a".repeat(40),
+    ACTIONS_ID_TOKEN_REQUEST_URL: "https://pipelines.actions.githubusercontent.com/oidc?x=1",
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "github-request-token"
+  };
+  let calls = 0;
+  const report = await runCaseProofProviderEvaluationViaProxy({
+    env,
+    fetchFn: async (url, options) => {
+      calls += 1;
+      if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
+        assert.match(String(url), /audience=caseproof-provider-evaluation/u);
+        assert.equal(options.headers.Authorization, "Bearer github-request-token");
+        return new Response(JSON.stringify({ value: "signed-oidc-token" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      assert.equal(url, env.CASEPROOF_PROVIDER_EVALUATION_PROXY_URL);
+      assert.equal(options.headers.Authorization, "Bearer signed-oidc-token");
+      assert.deepEqual(JSON.parse(String(options.body)), {});
+      return new Response(JSON.stringify(providerReport), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+  });
+  assert.equal(calls, 2);
+  assert.equal(report.passed, true, JSON.stringify(report, null, 2));
+  assert.equal(report.runCount, 12);
+  assert.doesNotMatch(JSON.stringify(report), /github-request-token|signed-oidc-token/u);
+
+  await assert.rejects(
+    runCaseProofProviderEvaluationViaProxy({
+      env,
+      fetchFn: async (url) => {
+        if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
+          return new Response(JSON.stringify({ value: "signed-oidc-token" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          ...providerReport,
+          fixtures: providerReport.fixtures.map((fixture, index) =>
+            index === 0 ? { ...fixture, sourceAccuracy: 0, passed: true } : fixture)
+        }), { status: 200 });
+      }
+    }),
+    /invalid aggregate report/i
+  );
 });
 
 test("fails the release gate for wrong provider behavior", async () => {

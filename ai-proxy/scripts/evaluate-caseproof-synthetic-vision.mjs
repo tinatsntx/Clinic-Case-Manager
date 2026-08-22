@@ -1,4 +1,8 @@
-import { runCaseProofProviderEvaluation, validateProviderEvaluationEnvironment } from "../src/caseproof-synthetic-vision-provider-evaluation.js";
+import {
+  runCaseProofProviderEvaluation,
+  runCaseProofProviderEvaluationViaProxy,
+  validateProviderEvaluationEnvironment
+} from "../src/caseproof-synthetic-vision-provider-evaluation.js";
 
 const preflight = validateProviderEvaluationEnvironment();
 if (!preflight.ok) {
@@ -10,7 +14,9 @@ if (!preflight.ok) {
   })}\n`);
   process.exitCode = 1;
 } else {
-  const report = await runCaseProofProviderEvaluation();
+  const report = preflight.outcomeCode === "ready_proxy"
+    ? await runCaseProofProviderEvaluationViaProxy()
+    : await runCaseProofProviderEvaluation();
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   if (!report.passed) process.exitCode = 1;
 }

@@ -12,6 +12,7 @@ import {
   validateSyntheticVisionReviewRequest
 } from "../src/caseproof-synthetic-vision.js";
 import {
+  CASEPROOF_SYNTHETIC_VISION_FIXTURES,
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
   getSyntheticVisionFixture
 } from "../src/caseproof-synthetic-vision-fixtures.js";
@@ -146,6 +147,8 @@ function proxyConfig(overrides = {}) {
     aiProxyBearerToken: "extract-token",
     caseProofSyntheticVisionDemoEnabled: true,
     caseProofSyntheticVisionProxyBearerToken: "vision-token",
+    caseProofProviderEvaluationEnabled: false,
+    renderGitCommit: "a".repeat(40),
     caseProofSyntheticVisionRequestDeadlineMs: 30_000,
     openAIApiKey: "test-key",
     openAIBaseUrl: "https://api.openai.com/v1",
@@ -161,13 +164,18 @@ function proxyConfig(overrides = {}) {
   };
 }
 
-async function startServer(config = proxyConfig()) {
-  const server = createServer({ config, logger: silentLogger });
+async function startServer(config = proxyConfig(), options = {}) {
+  const server = createServer({ config, logger: silentLogger, ...options });
   await new Promise((resolve, reject) =>
     server.listen(0, "127.0.0.1", (error) => error ? reject(error) : resolve())
   );
   const address = server.address();
-  return { server, endpoint: `http://127.0.0.1:${address.port}/v1/caseproof/synthetic-vision-review` };
+  const origin = `http://127.0.0.1:${address.port}`;
+  return {
+    server,
+    endpoint: `${origin}/v1/caseproof/synthetic-vision-review`,
+    evaluationEndpoint: `${origin}/v1/caseproof/provider-evaluation`
+  };
 }
 
 async function closeServer(server) {
@@ -339,6 +347,101 @@ test("endpoint is hidden while disabled and fails closed without its bearer", as
   t.after(async () => closeServer(protectedServer.server));
   const wrongBearerResponse = await post(protectedServer.endpoint, {}, "wrong-token");
   assert.equal(wrongBearerResponse.status, 401);
+});
+
+test("provider evaluation route is independently gated and requires exact GitHub OIDC", async (t) => {
+  const disabled = await startServer(proxyConfig(), {
+    providerEvaluationVerifier: async () => ({ runId: "1", runAttempt: "1", expiresAtSeconds: 2_000_000_000 })
+  });
+  t.after(async () => closeServer(disabled.server));
+  assert.equal((await post(disabled.evaluationEndpoint, {})).status, 404);
+
+  const unavailable = await startServer(proxyConfig({
+    caseProofProviderEvaluationEnabled: true,
+    renderGitCommit: ""
+  }), { providerEvaluationVerifier: async () => ({ runId: "1", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }) });
+  t.after(async () => closeServer(unavailable.server));
+  assert.equal((await post(unavailable.evaluationEndpoint, {})).status, 503);
+
+  const denied = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
+    providerEvaluationVerifier: async () => null
+  });
+  t.after(async () => closeServer(denied.server));
+  assert.equal((await post(denied.evaluationEndpoint, {})).status, 401);
+});
+
+test("provider evaluation route owns the fixed twelve-run aggregate and shares the review lock", async (t) => {
+  let releaseEvaluation;
+  let evaluationStarted;
+  const evaluationStartedPromise = new Promise((resolve) => { evaluationStarted = resolve; });
+  const evaluationReleasePromise = new Promise((resolve) => { releaseEvaluation = resolve; });
+  let runnerOptions;
+  const aggregate = {
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v1",
+    schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+    fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+    truthVersion: "caseproof.syntheticDentalEvidenceTruth.v2",
+    promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
+    modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+    requestedModel: "gpt-5.6-sol",
+    observedModels: ["gpt-5.6-sol"],
+    syntheticOnly: true,
+    rawProviderOutputRetained: false,
+    imageBytesRetained: false,
+    runCount: 12,
+    passed: true,
+    sourceAccuracy: 1,
+    fieldAccuracy: 1,
+    fixtures: Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES).map((fixtureId) => ({ fixtureId, passed: true })),
+    runs: Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES).flatMap((fixtureId) =>
+      Array.from({ length: 3 }, () => ({ fixtureId })))
+  };
+  const { server, endpoint, evaluationEndpoint } = await startServer(proxyConfig({
+    caseProofProviderEvaluationEnabled: true,
+    maxRetries: 5,
+    openAIModelFallbacks: ["fallback-model"],
+    openAIReasoningEffort: "high"
+  }), {
+    providerEvaluationVerifier: async (token, { expectedSha }) =>
+      token === "github-oidc" && expectedSha === "a".repeat(40)
+        ? { runId: "32561160527", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }
+        : null,
+    providerEvaluationRunner: async (options) => {
+      runnerOptions = options;
+      evaluationStarted();
+      await evaluationReleasePromise;
+      return aggregate;
+    }
+  });
+  t.after(async () => closeServer(server));
+
+  const evaluation = post(
+    evaluationEndpoint,
+    {},
+    "github-oidc"
+  );
+  await evaluationStartedPromise;
+  const competing = await post(endpoint, await input());
+  assert.equal(competing.status, 409);
+  releaseEvaluation();
+  const response = await evaluation;
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), aggregate);
+  assert.equal(runnerOptions.fixtureIds, undefined);
+  assert.equal(runnerOptions.acknowledgement, "synthetic_fixture_only");
+  assert.equal(runnerOptions.config.maxRetries, 0);
+  assert.deepEqual(runnerOptions.config.openAIModelFallbacks, []);
+  assert.equal(runnerOptions.config.openAIReasoningEffort, undefined);
+
+  const replay = await post(
+    evaluationEndpoint,
+    {},
+    "github-oidc"
+  );
+  assert.equal(replay.status, 409);
+
+  const malformed = await post(evaluationEndpoint, { fixtureId: "unknown" }, "github-oidc");
+  assert.equal(malformed.status, 400);
 });
 
 test("handler rejects substituted fixture assets before contacting OpenAI", async (t) => {

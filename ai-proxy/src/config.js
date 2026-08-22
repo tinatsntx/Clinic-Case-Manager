@@ -57,6 +57,11 @@ export function getConfig() {
       false
     ),
     caseProofSyntheticVisionProxyBearerToken: (process.env.CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN ?? "").trim(),
+    caseProofProviderEvaluationEnabled: parseBoolean(
+      process.env.CASEPROOF_PROVIDER_EVALUATION_ENABLED,
+      false
+    ),
+    renderGitCommit: (process.env.RENDER_GIT_COMMIT ?? "").trim().toLowerCase(),
     openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
     openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.6-sol").trim(),
     openAIModelFallbacks: parseModelList(process.env.OPENAI_MODEL_FALLBACKS ?? "gpt-5.6-terra,gpt-5.5"),

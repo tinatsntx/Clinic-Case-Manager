@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import {
   Bot,
   CheckCircle2,
@@ -8,11 +9,15 @@ import {
   Eye,
   ImageIcon,
   LoaderCircle,
+  Maximize2,
+  Minus,
+  Plus,
   RefreshCw,
   RotateCcw,
   ScanLine,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  X
 } from "lucide-react";
 import type {
   CaseProofSyntheticVisionDemoClient,
@@ -267,6 +272,11 @@ function EvidenceBoard({
   onAssetError?: (assetId: string) => void;
   boardRef?: RefObject<HTMLElement>;
 }) {
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorZoom, setInspectorZoom] = useState(100);
+  const openInspectorButtonRef = useRef<HTMLButtonElement>(null);
+  const closeInspectorButtonRef = useRef<HTMLButtonElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
   const selectedAsset = fixture.assets.find((asset) => asset.assetId === selectedAssetId) ?? fixture.assets[0];
   const sourceClassification = review?.sourceClassifications.find((item) => item.sourceId === selectedAsset.assetId);
   const focusedRegions = focusedEvidenceRegions?.filter((item) => item.evidenceId === selectedAsset.evidenceId).map((item) => item.region) ?? [];
@@ -277,6 +287,64 @@ function EvidenceBoard({
     ...review.qualityFindings.filter((item) => item.evidenceIds.includes(selectedAsset.evidenceId)),
     ...review.crossChecks.filter((item) => item.evidenceIds.includes(selectedAsset.evidenceId))
   ] : [];
+
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const appRoot = document.getElementById("root");
+    const previousOverflow = document.body.style.overflow;
+    appRoot?.setAttribute("inert", "");
+    document.body.style.overflow = "hidden";
+    closeInspectorButtonRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setInspectorOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(inspectorRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      ) ?? []);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (!inspectorRef.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      appRoot?.removeAttribute("inert");
+      document.body.style.overflow = previousOverflow;
+      requestAnimationFrame(() => openInspectorButtonRef.current?.focus());
+    };
+  }, [inspectorOpen]);
+
+  useEffect(() => {
+    setInspectorOpen(false);
+    setInspectorZoom(100);
+  }, [selectedAsset.assetId]);
+
+  const closeInspector = () => {
+    setInspectorOpen(false);
+  };
+
+  const evidenceRegions = (className = "caseproof-evidence-region") => regions.map((region, index) => (
+    <span
+      key={`${region.x}-${region.y}-${index}`}
+      className={className}
+      style={{ left: `${region.x / 10}%`, top: `${region.y / 10}%`, width: `${region.width / 10}%`, height: `${region.height / 10}%` }}
+      aria-label={`${regionLabel} ${index + 1}`}
+    />
+  ));
 
   return (
     <section ref={boardRef} className="caseproof-evidence-board" aria-label="Evidence board">
@@ -295,23 +363,18 @@ function EvidenceBoard({
       <figure className="caseproof-evidence-image">
         {assetUrls[selectedAsset.assetId] ? (
           <div className="caseproof-evidence-image-frame">
-            <img
-              src={assetUrls[selectedAsset.assetId]}
-              alt={`${selectedAsset.sourceLabel}, synthetic evidence source`}
-              onLoad={() => onAssetLoad?.(selectedAsset.assetId)}
-              onError={() => onAssetError?.(selectedAsset.assetId)}
-            />
-            {regions.map((region, index) => (
-              <span
-                key={`${region.x}-${region.y}-${index}`}
-                className="caseproof-evidence-region"
-                style={{ left: `${region.x / 10}%`, top: `${region.y / 10}%`, width: `${region.width / 10}%`, height: `${region.height / 10}%` }}
-                aria-label={`${regionLabel} ${index + 1}`}
+            <div className="caseproof-evidence-image-canvas">
+              <img
+                src={assetUrls[selectedAsset.assetId]}
+                alt={`${selectedAsset.sourceLabel}, synthetic evidence source`}
+                onLoad={() => onAssetLoad?.(selectedAsset.assetId)}
+                onError={() => onAssetError?.(selectedAsset.assetId)}
               />
-            ))}
+              {evidenceRegions()}
+            </div>
           </div>
         ) : <div className="caseproof-vision-source-loading" role="status">Loading selected source</div>}
-        <figcaption><strong>{selectedAsset.sourceLabel}</strong><span>{focusedRegions.length ? "Selected finding evidence" : sourceClassification ? "Source classification evidence" : "Authenticated synthetic source"}</span></figcaption>
+        <figcaption><span><strong>{selectedAsset.sourceLabel}</strong><span>{focusedRegions.length ? "Selected finding evidence" : sourceClassification ? "Source classification evidence" : "Authenticated synthetic source"}</span></span>{assetUrls[selectedAsset.assetId] ? <button ref={openInspectorButtonRef} type="button" className="caseproof-vision-quiet-button" aria-label={`Open ${selectedAsset.sourceLabel} full size`} onClick={() => { setInspectorZoom(100); setInspectorOpen(true); }}><Maximize2 size={16} aria-hidden="true" /> Open full size</button> : null}</figcaption>
         <span className="sr-only" role="status" aria-label="Evidence region selection status">{focusedRegions.length ? `${focusedRegions.length} selected finding evidence region${focusedRegions.length === 1 ? "" : "s"} shown on ${selectedAsset.sourceLabel}.` : sourceClassification ? `Source classification evidence shown on ${selectedAsset.sourceLabel}.` : `No model evidence region selected on ${selectedAsset.sourceLabel}.`}</span>
       </figure>
       <aside className="caseproof-evidence-findings" aria-live="polite">
@@ -328,6 +391,7 @@ function EvidenceBoard({
         ) : <p>Select a source to inspect it before model review begins.</p>}
         {relatedItems.length ? <><h3>Evidence-linked findings</h3><ul>{relatedItems.map((item) => <li key={"itemKey" in item ? item.itemKey : item.fieldKey}>{item.label}: {"value" in item ? item.value : item.state.replaceAll("_", " ")}</li>)}</ul></> : null}
       </aside>
+      {inspectorOpen && assetUrls[selectedAsset.assetId] ? createPortal(<div className="caseproof-evidence-inspector-backdrop"><section ref={inspectorRef} className="caseproof-evidence-inspector" role="dialog" aria-modal="true" aria-labelledby="caseproof-evidence-inspector-title"><header><div><span>Evidence inspector</span><h2 id="caseproof-evidence-inspector-title">{selectedAsset.sourceLabel}</h2></div><button ref={closeInspectorButtonRef} type="button" className="caseproof-vision-quiet-button" aria-label="Close full-size source" onClick={closeInspector}><X size={19} aria-hidden="true" /></button></header><div className="caseproof-evidence-inspector-toolbar" aria-label="Evidence image zoom controls"><button type="button" className="caseproof-vision-quiet-button" aria-label="Zoom out" disabled={inspectorZoom === 100} onClick={() => setInspectorZoom((value) => Math.max(100, value - 50))}><Minus size={17} aria-hidden="true" /></button><output aria-live="polite">{inspectorZoom}%</output><button type="button" className="caseproof-vision-quiet-button" aria-label="Zoom in" disabled={inspectorZoom === 200} onClick={() => setInspectorZoom((value) => Math.min(200, value + 50))}><Plus size={17} aria-hidden="true" /></button><span>{focusedRegions.length ? "Showing the selected finding" : sourceClassification ? "Showing classification evidence" : "No model region selected"}</span></div><div className="caseproof-evidence-inspector-viewport"><div className="caseproof-evidence-inspector-canvas" style={{ width: `${inspectorZoom}%` }}><img src={assetUrls[selectedAsset.assetId]} alt={`${selectedAsset.sourceLabel}, full-size synthetic evidence`} />{evidenceRegions("caseproof-evidence-region caseproof-evidence-region--inspector")}</div></div></section></div>, document.body) : null}
     </section>
   );
 }

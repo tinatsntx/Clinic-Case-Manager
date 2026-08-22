@@ -11,7 +11,12 @@ import {
   CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
   validateSyntheticVisionReviewRequest
 } from "./caseproof-synthetic-vision.js";
+import { CASEPROOF_SYNTHETIC_VISION_FIXTURES } from "./caseproof-synthetic-vision-fixtures.js";
+import { runCaseProofProviderEvaluation } from "./caseproof-synthetic-vision-provider-evaluation.js";
+import { verifyProviderEvaluationOidcToken } from "./github-actions-oidc.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
+
+const CASEPROOF_PROVIDER_EVALUATION_PATH = "/v1/caseproof/provider-evaluation";
 
 function writeJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
@@ -254,8 +259,113 @@ async function handleSyntheticVisionReview(req, res, requestId, config, logger, 
   }
 }
 
-export function createServer({ config = getConfig(), logger = createLogger(config.logLevel) } = {}) {
-  const syntheticVisionReviewState = { inFlight: false };
+async function handleProviderEvaluation(
+  req,
+  res,
+  requestId,
+  config,
+  logger,
+  reviewState,
+  verifyOidcToken,
+  runEvaluation
+) {
+  const startedAt = Date.now();
+  if (!config.caseProofProviderEvaluationEnabled) {
+    errorResponse(res, 404, "Not found.", requestId);
+    return;
+  }
+  if (!config.openAIApiKey || !/^[0-9a-f]{40}$/u.test(config.renderGitCommit)) {
+    errorResponse(res, 503, "Provider evaluation is unavailable.", requestId);
+    return;
+  }
+  let evaluationIdentity = null;
+  try {
+    evaluationIdentity = await verifyOidcToken(readBearerToken(req), {
+      expectedSha: config.renderGitCommit
+    });
+  } catch {
+    evaluationIdentity = null;
+  }
+  if (!evaluationIdentity || typeof evaluationIdentity.runId !== "string" ||
+      typeof evaluationIdentity.runAttempt !== "string" ||
+      !Number.isInteger(evaluationIdentity.expiresAtSeconds)) {
+    logger.warn("provider_evaluation.unauthorized", { requestId });
+    unauthorizedResponse(res, requestId);
+    return;
+  }
+  if (!isJsonRequest(req)) {
+    errorResponse(res, 415, "Content-Type must be application/json.", requestId);
+    return;
+  }
+  if (reviewState.inFlight) {
+    res.setHeader("Retry-After", "1");
+    errorResponse(res, 409, "Synthetic vision review is already in progress.", requestId);
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, 4 * 1024);
+  } catch {
+    errorResponse(res, 400, "Invalid provider evaluation request.", requestId);
+    return;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 0) {
+    errorResponse(res, 400, "Invalid provider evaluation request.", requestId);
+    return;
+  }
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  for (const [key, receipt] of reviewState.providerEvaluationRuns) {
+    if (receipt.expiresAtSeconds < nowSeconds - 60) reviewState.providerEvaluationRuns.delete(key);
+  }
+  const runKey = `${evaluationIdentity.runId}:${evaluationIdentity.runAttempt}`;
+  if (reviewState.providerEvaluationRuns.has(runKey)) {
+    errorResponse(res, 409, "Provider evaluation run attempt is already used.", requestId);
+    return;
+  }
+  reviewState.providerEvaluationRuns.set(runKey, {
+    expiresAtSeconds: evaluationIdentity.expiresAtSeconds
+  });
+
+  reviewState.inFlight = true;
+  try {
+    logger.info("provider_evaluation.request", { requestId, fixtureCount: Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES).length });
+    const report = await runEvaluation({
+      acknowledgement: "synthetic_fixture_only",
+      config: {
+        ...config,
+        maxRetries: 0,
+        openAIModelFallbacks: [],
+        openAIReasoningEffort: undefined
+      },
+      logger
+    });
+    logger.info("provider_evaluation.success", {
+      requestId,
+      fixtureCount: report.fixtures.length,
+      durationMs: Date.now() - startedAt,
+      passed: report.passed
+    });
+    writeJson(res, 200, report);
+  } catch {
+    logger.error("provider_evaluation.failure", {
+      requestId,
+      durationMs: Date.now() - startedAt
+    });
+    errorResponse(res, 502, "Provider evaluation failed.", requestId);
+  } finally {
+    reviewState.inFlight = false;
+  }
+}
+
+export function createServer({
+  config = getConfig(),
+  logger = createLogger(config.logLevel),
+  providerEvaluationVerifier = verifyProviderEvaluationOidcToken,
+  providerEvaluationRunner = runCaseProofProviderEvaluation
+} = {}) {
+  const syntheticVisionReviewState = { inFlight: false, providerEvaluationRuns: new Map() };
   return http.createServer(async (req, res) => {
     const requestId = randomUUID();
     res.setHeader("X-Request-Id", requestId);
@@ -288,6 +398,20 @@ export function createServer({ config = getConfig(), logger = createLogger(confi
         config,
         logger,
         syntheticVisionReviewState
+      );
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === CASEPROOF_PROVIDER_EVALUATION_PATH) {
+      await handleProviderEvaluation(
+        req,
+        res,
+        requestId,
+        config,
+        logger,
+        syntheticVisionReviewState,
+        providerEvaluationVerifier,
+        providerEvaluationRunner
       );
       return;
     }

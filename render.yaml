@@ -26,6 +26,8 @@ services:
         value: "16777216"
       - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED
         value: "false"
+      - key: CASEPROOF_PROVIDER_EVALUATION_ENABLED
+        value: "false"
       - key: CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS
         value: "30000"
       - key: AI_PROXY_BEARER_TOKEN

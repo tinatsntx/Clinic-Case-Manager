@@ -11,7 +11,7 @@ $env:CASEPROOF_PROVIDER_EVALUATION_ACK = "synthetic_fixture_only"
 npm run evaluate:caseproof-provider
 ```
 
-The acknowledgement and key are both required. The command exits nonzero unless every fixture passes all release gates. `.github/workflows/caseproof-provider-evaluation.yml` provides the same main-only, manually dispatched run when the repository has an `OPENAI_API_KEY` secret. It is never triggered automatically. The workflow disables request retries, model fallbacks, and reasoning-effort fallback so the paid gate is bounded to twelve provider attempts.
+The acknowledgement and one provider path are required. Local execution uses `OPENAI_API_KEY`. The main-only manual GitHub workflow instead uses a short-lived GitHub OIDC token to call the default-off, aggregate-only evaluation route on the live AI proxy, where the provider key remains protected. The proxy validates the exact immutable repository and owner IDs, workflow, main ref, deployed commit SHA, audience, issuer signature, run attempt, and token lifetime before one request executes the fixed four-fixture, twelve-call plan. The same run attempt cannot be replayed while the process remains live, and the flag is enabled only for the approved evaluation window. No OpenAI key, long-lived evaluation secret, image, prompt, or per-call model result crosses into GitHub. The command exits nonzero unless every fixture passes all release gates. It is never triggered automatically. Both paths disable request retries, model fallbacks, and reasoning-effort fallback, so one complete run is bounded to twelve provider attempts and shares the one-request concurrency lock.
 
 ## Privacy And Evidence
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -152,9 +152,37 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.getByRole("status", { name: "Evidence region selection status" })).toHaveTextContent("1 selected finding evidence region shown on Source image 2");
     expect(screen.queryByLabelText("Source classification evidence region 1")).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "Open Source image 2 full size" }));
+    expect(within(screen.getByRole("dialog", { name: "Source image 2" })).getByLabelText("Selected finding evidence region 1")).toHaveStyle({ left: "30%", top: "25%" });
+    await user.click(screen.getByRole("button", { name: "Close full-size source" }));
+
     await user.click(screen.getByRole("button", { name: "Source 2" }));
     expect(screen.getByLabelText("Source classification evidence region 1")).toHaveStyle({ left: "12%", top: "14%" });
     expect(screen.getByText("Source classification evidence")).toBeInTheDocument();
+  });
+
+  it("opens the selected source in a zoomable evidence inspector and preserves its regions", async () => {
+    const { user } = await startAndReview();
+    await user.click(screen.getByRole("button", { name: "Open Source image 1 full size" }));
+
+    const inspector = screen.getByRole("dialog", { name: "Source image 1" });
+    expect(within(inspector).getByRole("img", { name: "Source image 1, full-size synthetic evidence" })).toBeInTheDocument();
+    expect(within(inspector).getByLabelText("Source classification evidence region 1")).toHaveStyle({ left: "12%", top: "14%" });
+    expect(within(inspector).getByText("100%")).toBeInTheDocument();
+    await user.click(within(inspector).getByRole("button", { name: "Zoom in" }));
+    expect(within(inspector).getByText("150%")).toBeInTheDocument();
+    const close = within(inspector).getByRole("button", { name: "Close full-size source" });
+    close.focus();
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(within(inspector).getByRole("button", { name: "Zoom in" })).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.click(within(inspector).getByRole("button", { name: "Zoom in" }));
+    expect(within(inspector).getByText("200%")).toBeInTheDocument();
+    expect(within(inspector).getByRole("button", { name: "Zoom in" })).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Source image 1" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open Source image 1 full size" })).toHaveFocus());
   });
 
   it("requires case classification confirmation before exposing the requirement-template review", async () => {

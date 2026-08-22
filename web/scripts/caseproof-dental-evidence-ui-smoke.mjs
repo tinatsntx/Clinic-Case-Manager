@@ -202,6 +202,52 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
     throw new Error(`Packet ${packetIndex + 1} did not render its evidence image`);
   }
 
+  if (packetIndex === 0) {
+    await page.getByRole("button", { name: "Open Source image 1 full size" }).click();
+    const inspector = page.getByRole("dialog", { name: "Source image 1" });
+    await inspector.waitFor();
+    const fullSizeImage = inspector.getByRole("img", { name: "Source image 1, full-size synthetic evidence" });
+    await fullSizeImage.evaluate((image) => image.complete && image.naturalWidth > 0
+      ? undefined
+      : new Promise((resolve, reject) => {
+        image.addEventListener("load", resolve, { once: true });
+        image.addEventListener("error", reject, { once: true });
+      }));
+    const fullSizeMetrics = await fullSizeImage.evaluate((image) => ({
+      naturalWidth: image.naturalWidth,
+      naturalHeight: image.naturalHeight
+    }));
+    if (fullSizeMetrics.naturalWidth < 1 || fullSizeMetrics.naturalHeight < 1) {
+      throw new Error("Full-size evidence inspector did not render its source image");
+    }
+    await page.keyboard.press("Shift+Tab");
+    if (await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) !== "Zoom in") {
+      throw new Error("Evidence inspector did not contain reverse tab focus");
+    }
+    await page.keyboard.press("Tab");
+    if (await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) !== "Close full-size source") {
+      throw new Error("Evidence inspector did not contain forward tab focus");
+    }
+    await inspector.getByRole("button", { name: "Zoom in" }).click();
+    await inspector.getByRole("button", { name: "Zoom in" }).click();
+    await inspector.getByText("200%").waitFor();
+    const scrollMetrics = await inspector.locator(".caseproof-evidence-inspector-viewport").evaluate((viewport) => ({
+      clientWidth: viewport.clientWidth,
+      scrollWidth: viewport.scrollWidth
+    }));
+    if (scrollMetrics.scrollWidth <= scrollMetrics.clientWidth) {
+      throw new Error(`Evidence inspector did not provide scrollable 200% detail at ${page.viewportSize().width}px`);
+    }
+    const inspectorBox = await inspector.boundingBox();
+    if (!inspectorBox || inspectorBox.x < -1 || inspectorBox.y < -1 ||
+        inspectorBox.x + inspectorBox.width > page.viewportSize().width + 1 ||
+        inspectorBox.y + inspectorBox.height > page.viewportSize().height + 1) {
+      throw new Error(`Evidence inspector overflows at ${page.viewportSize().width}px`);
+    }
+    await page.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+  }
+
   await page.getByRole("button", { name: "Confirm case type" }).click();
   await page.getByRole("button", { name: "Continue to inspect" }).click();
   await page.getByRole("button", { name: "Continue to cross-check" }).click();
@@ -217,6 +263,13 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
       image.addEventListener("load", resolve, { once: true });
       image.addEventListener("error", reject, { once: true });
     }));
+  if (packetIndex === 0) {
+    await page.getByRole("button", { name: "Open Source image 2 full size" }).click();
+    const citedInspector = page.getByRole("dialog", { name: "Source image 2" });
+    await citedInspector.getByLabel("Selected finding evidence region 1").waitFor();
+    await citedInspector.getByRole("button", { name: "Close full-size source" }).click();
+    await citedInspector.waitFor({ state: "hidden" });
+  }
   if (humanReviewScreenshotPath) {
     await page.screenshot({ path: humanReviewScreenshotPath, fullPage: true });
   }

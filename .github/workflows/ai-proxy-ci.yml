@@ -7,11 +7,13 @@ on:
       - "ai-proxy/**"
       - "render.yaml"
       - ".github/workflows/ai-proxy-ci.yml"
+      - ".github/workflows/caseproof-provider-evaluation.yml"
   pull_request:
     paths:
       - "ai-proxy/**"
       - "render.yaml"
       - ".github/workflows/ai-proxy-ci.yml"
+      - ".github/workflows/caseproof-provider-evaluation.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

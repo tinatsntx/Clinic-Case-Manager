@@ -177,21 +177,27 @@
 }
 
 .caseproof-evidence-image-frame {
-  position: relative;
   display: grid;
   min-height: 340px;
   max-height: 60vh;
   place-items: center;
+  overflow: hidden;
   background: #eef2f5;
 }
 
-.caseproof-evidence-image-frame img {
+.caseproof-evidence-image-canvas {
+  position: relative;
+  display: inline-grid;
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.caseproof-evidence-image-canvas img {
   display: block;
   max-width: 100%;
   max-height: 60vh;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  width: auto;
+  height: auto;
 }
 
 .caseproof-evidence-region {
@@ -203,11 +209,16 @@
 }
 
 .caseproof-evidence-image figcaption {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 10px;
   background: var(--ccm-card);
 }
+
+.caseproof-evidence-image figcaption > span { display: grid; gap: 3px; min-width: 0; }
+.caseproof-evidence-image figcaption button { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; padding: 7px 9px; }
 
 .caseproof-evidence-image figcaption span,
 .caseproof-vision-review-list article > div:first-child span,
@@ -233,6 +244,63 @@
 .caseproof-evidence-findings dt { color: var(--ccm-secondary-text); }
 .caseproof-evidence-findings dd { margin: 0; font-weight: 700; text-transform: capitalize; }
 .caseproof-evidence-findings ul { display: grid; gap: 7px; margin: 0; padding-left: 18px; font-size: 0.86rem; }
+
+.caseproof-evidence-inspector-backdrop {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(13 27 45 / 74%);
+}
+
+.caseproof-evidence-inspector {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: min(1180px, 100%);
+  height: min(880px, calc(100dvh - 32px));
+  overflow: hidden;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  box-shadow: 0 22px 70px rgb(0 0 0 / 35%);
+}
+
+.caseproof-evidence-inspector > header,
+.caseproof-evidence-inspector-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ccm-divider);
+}
+
+.caseproof-evidence-inspector > header > div { display: grid; gap: 2px; }
+.caseproof-evidence-inspector > header span { color: var(--ccm-secondary-text); font-size: 0.76rem; font-weight: 700; text-transform: uppercase; }
+.caseproof-evidence-inspector > header h2 { margin: 0; font-size: 1.08rem; }
+.caseproof-evidence-inspector > header button,
+.caseproof-evidence-inspector-toolbar button { display: inline-grid; width: 36px; height: 36px; padding: 0; place-items: center; }
+.caseproof-evidence-inspector-toolbar { justify-content: flex-start; background: var(--ccm-selected-field); }
+.caseproof-evidence-inspector-toolbar output { min-width: 48px; text-align: center; font-weight: 800; }
+.caseproof-evidence-inspector-toolbar > span { margin-left: auto; color: var(--ccm-secondary-text); font-size: 0.82rem; }
+
+.caseproof-evidence-inspector-viewport {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: #17202b;
+}
+
+.caseproof-evidence-inspector-canvas {
+  position: relative;
+  min-width: 100%;
+  margin: 0 auto;
+}
+
+.caseproof-evidence-inspector-canvas img { display: block; width: 100%; height: auto; }
+.caseproof-evidence-region--inspector { border-width: 3px; }
 
 .caseproof-vision-source-loading {
   display: grid;
@@ -416,6 +484,12 @@
   .caseproof-evidence-board { grid-template-columns: 1fr; }
   .caseproof-evidence-image-frame { min-height: 250px; max-height: 48vh; }
   .caseproof-evidence-image-frame img { max-height: 48vh; }
+  .caseproof-evidence-image figcaption { align-items: flex-start; flex-direction: column; }
+  .caseproof-evidence-image figcaption button { width: 100%; justify-content: center; }
+  .caseproof-evidence-inspector-backdrop { padding: 0; }
+  .caseproof-evidence-inspector { width: 100%; height: 100dvh; border: 0; border-radius: 0; }
+  .caseproof-evidence-inspector-toolbar { flex-wrap: wrap; }
+  .caseproof-evidence-inspector-toolbar > span { flex: 1 0 100%; margin-left: 0; }
   .caseproof-evidence-findings { grid-row: 3; }
   .caseproof-vision-review-list article { grid-template-columns: 1fr; }
   .caseproof-vision-review-progress { grid-template-columns: 1fr; }

@@ -20,6 +20,9 @@ permissions:
 jobs:
   evaluate:
     if: github.ref == 'refs/heads/main' && inputs.synthetic_only_ack == 'synthetic_fixture_only'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -44,8 +47,8 @@ jobs:
         working-directory: ai-proxy
         env:
           CASEPROOF_PROVIDER_EVALUATION_ACK: synthetic_fixture_only
+          CASEPROOF_PROVIDER_EVALUATION_PROXY_URL: https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation
           MAX_RETRIES: "0"
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL_FALLBACKS: ""
           OPENAI_REASONING_EFFORT: ""
         run: npm run evaluate:caseproof-provider

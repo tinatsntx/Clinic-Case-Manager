@@ -16,6 +16,7 @@ import {
   getSyntheticVisionFixture
 } from "./caseproof-synthetic-vision-fixtures.js";
 import { reviewSyntheticVisionViaOpenAI } from "./openai-client.js";
+import { providerEvaluationAudience } from "./github-actions-oidc.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ASSET_DIRECTORY = resolve(REPO_ROOT, "sync-backend", "assets", "caseproof-synthetic-vision");
@@ -26,6 +27,8 @@ const TRUTH_PATH = resolve(
   "fixtures",
   "caseproof-synthetic-dental-evidence-truth.v2.json"
 );
+const PROVIDER_EVALUATION_PROXY_PATH = "/v1/caseproof/provider-evaluation";
+const PROVIDER_EVALUATION_PROXY_HOST = "clinic-case-manager-ai-proxy.onrender.com";
 
 const FIXTURE_FILES = Object.freeze({
   "synthetic-evidence-case-01-v2": Object.freeze([
@@ -77,6 +80,29 @@ function hasExactKeys(value, expected) {
   const actual = Object.keys(value).sort();
   const sortedExpected = [...expected].sort();
   return actual.length === sortedExpected.length && actual.every((key, index) => key === sortedExpected[index]);
+}
+
+function validProviderEvaluationProxyUrl(value) {
+  try {
+    const url = new URL(String(value ?? ""));
+    return url.protocol === "https:" &&
+      url.hostname === PROVIDER_EVALUATION_PROXY_HOST &&
+      url.port === "" &&
+      url.pathname === PROVIDER_EVALUATION_PROXY_PATH &&
+      url.search === "" && url.hash === "" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+}
+
+function validOidcRequestUrl(value) {
+  try {
+    const url = new URL(String(value ?? ""));
+    return url.protocol === "https:" && url.hostname.endsWith(".actions.githubusercontent.com") &&
+      !url.username && !url.password && !url.hash;
+  } catch {
+    return false;
+  }
 }
 
 function exactUniqueValues(actual, expected) {
@@ -437,10 +463,29 @@ export function validateProviderEvaluationEnvironment(env = process.env) {
   if (env.CASEPROOF_PROVIDER_EVALUATION_ACK !== "synthetic_fixture_only") {
     return { ok: false, outcomeCode: "synthetic_fixture_ack_required" };
   }
-  if (typeof env.OPENAI_API_KEY !== "string" || !env.OPENAI_API_KEY.trim()) {
-    return { ok: false, outcomeCode: "openai_api_key_missing" };
+  const inGitHubActions = String(env.GITHUB_ACTIONS ?? "").toLowerCase() === "true";
+  if (!inGitHubActions && typeof env.OPENAI_API_KEY === "string" && env.OPENAI_API_KEY.trim()) {
+    return { ok: true, outcomeCode: "ready_direct" };
   }
-  return { ok: true, outcomeCode: "ready" };
+  const endpoint = String(env.CASEPROOF_PROVIDER_EVALUATION_PROXY_URL ?? "").trim();
+  if (!endpoint) {
+    return { ok: false, outcomeCode: "provider_credentials_missing" };
+  }
+  if (!validProviderEvaluationProxyUrl(endpoint)) {
+    return { ok: false, outcomeCode: "provider_proxy_url_invalid" };
+  }
+  const sha = String(env.GITHUB_SHA ?? "").trim().toLowerCase();
+  if (!inGitHubActions ||
+      env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
+      env.GITHUB_REF !== "refs/heads/main" ||
+      env.GITHUB_REPOSITORY !== "tinatsntx/Clinic-Case-Manager" ||
+      !/^[0-9a-f]{40}$/u.test(sha) ||
+      !validOidcRequestUrl(env.ACTIONS_ID_TOKEN_REQUEST_URL) ||
+      typeof env.ACTIONS_ID_TOKEN_REQUEST_TOKEN !== "string" ||
+      !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN.trim()) {
+    return { ok: false, outcomeCode: "github_oidc_context_missing" };
+  }
+  return { ok: true, outcomeCode: "ready_proxy" };
 }
 
 export async function runCaseProofProviderEvaluation({
@@ -450,18 +495,29 @@ export async function runCaseProofProviderEvaluation({
   orderFn = randomizedOrder,
   truthPath = TRUTH_PATH,
   assetDirectory = ASSET_DIRECTORY,
+  fixtureIds,
   logger = silentLogger,
   now = Date.now
 } = {}) {
   if (acknowledgement !== "synthetic_fixture_only") {
     throw new Error("Synthetic fixture evaluation acknowledgement is required.");
   }
-  if (!config.openAIApiKey) throw new Error("OPENAI_API_KEY is required for provider evaluation.");
+  if (!config.openAIApiKey) throw new Error("OPENAI_API_KEY is required for direct provider evaluation.");
   const truthDocument = await loadTruthDocument(truthPath);
+  const allFixtureIds = truthDocument.fixtures.map((fixture) => fixture.fixtureId);
+  const selectedFixtureIds = fixtureIds === undefined ? allFixtureIds : [...fixtureIds];
+  if (new Set(selectedFixtureIds).size !== selectedFixtureIds.length ||
+      selectedFixtureIds.length < 1 ||
+      selectedFixtureIds.some((fixtureId) => !allFixtureIds.includes(fixtureId))) {
+    throw new Error("Provider evaluation fixture selection is invalid.");
+  }
+  const selectedFixtures = selectedFixtureIds.map((fixtureId) =>
+    truthDocument.fixtures.find((fixture) => fixture.fixtureId === fixtureId)
+  );
   const runReceipts = [];
   const fixtureReports = [];
 
-  for (const fixtureTruth of truthDocument.fixtures) {
+  for (const fixtureTruth of selectedFixtures) {
     const scores = [];
     for (let runIndex = 0; runIndex < 3; runIndex += 1) {
       const { payload, truth } = await buildRunInput(
@@ -540,6 +596,170 @@ export async function runCaseProofProviderEvaluation({
     fixtures: fixtureReports,
     runs: runReceipts
   };
+}
+
+async function readBoundedJson(response, maxBytes = 256 * 1024) {
+  const contentLength = Number(response.headers.get("content-length") ?? "0");
+  if (contentLength > maxBytes) throw new Error("Provider evaluation response is too large.");
+  const text = await response.text();
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    throw new Error("Provider evaluation response is too large.");
+  }
+  return JSON.parse(text);
+}
+
+async function requestGitHubOidcToken(env, fetchFn) {
+  const sha = String(env.GITHUB_SHA).trim().toLowerCase();
+  const requestUrl = new URL(String(env.ACTIONS_ID_TOKEN_REQUEST_URL));
+  requestUrl.searchParams.set("audience", providerEvaluationAudience(sha));
+  const response = await fetchFn(requestUrl, {
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${String(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN).trim()}`
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (response.status !== 200) throw new Error("GitHub OIDC token request failed.");
+  const body = await readBoundedJson(response, 32 * 1024);
+  if (!isRecord(body) || typeof body.value !== "string" || !body.value || body.value.length > 32_768) {
+    throw new Error("GitHub OIDC token response is invalid.");
+  }
+  return body.value;
+}
+
+const PROXY_RUN_KEYS = [
+  "fixtureId", "runNumber", "outcomeCode", "modelLabel", "durationBucket",
+  "structured", "caseTypeCorrect", "groundingValid", "unsupportedReadyViolation",
+  "sourceCorrect", "sourceTotal", "fieldsCorrect", "fieldsTotal",
+  "criticalDetected", "criticalTotal"
+];
+const PROXY_FIXTURE_KEYS = [
+  "fixtureId", "passed", "structuredRuns", "caseTypeCorrectRuns", "groundingValidRuns",
+  "unsupportedReadyViolations", "sourceAccuracy", "fieldAccuracy", "criticalPass"
+];
+const SAFE_MODEL_LABEL = /^[a-zA-Z0-9._:-]{1,100}$/u;
+
+function boundedInteger(value, minimum, maximum) {
+  return Number.isInteger(value) && value >= minimum && value <= maximum;
+}
+
+function boundedAccuracy(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+function sameAccuracy(left, right) {
+  return Math.abs(left - right) < 1e-12;
+}
+
+function validateProxyRuns(runs) {
+  const durationBuckets = new Set(["under_10s", "10_to_30s", "30_to_60s", "60s_or_more"]);
+  const outcomeCodes = new Set(["provider_review_completed", "provider_review_failed"]);
+  return runs.every((run) => isRecord(run) && hasExactKeys(run, PROXY_RUN_KEYS) &&
+    Object.hasOwn(CASEPROOF_SYNTHETIC_VISION_FIXTURES, run.fixtureId) &&
+    boundedInteger(run.runNumber, 1, 3) && outcomeCodes.has(run.outcomeCode) &&
+    typeof run.modelLabel === "string" && SAFE_MODEL_LABEL.test(run.modelLabel) &&
+    durationBuckets.has(run.durationBucket) &&
+    [run.structured, run.caseTypeCorrect, run.groundingValid, run.unsupportedReadyViolation]
+      .every((item) => typeof item === "boolean") &&
+    boundedInteger(run.sourceTotal, 1, 20) && boundedInteger(run.sourceCorrect, 0, run.sourceTotal) &&
+    boundedInteger(run.fieldsTotal, 1, 20) && boundedInteger(run.fieldsCorrect, 0, run.fieldsTotal) &&
+    boundedInteger(run.criticalTotal, 1, 20) && boundedInteger(run.criticalDetected, 0, run.criticalTotal));
+}
+
+function validateProxyFixture(fixture, runs) {
+  if (!isRecord(fixture) || !hasExactKeys(fixture, PROXY_FIXTURE_KEYS) ||
+      !Object.hasOwn(CASEPROOF_SYNTHETIC_VISION_FIXTURES, fixture.fixtureId) ||
+      typeof fixture.passed !== "boolean" || typeof fixture.criticalPass !== "boolean" ||
+      ![fixture.structuredRuns, fixture.caseTypeCorrectRuns, fixture.groundingValidRuns,
+        fixture.unsupportedReadyViolations].every((item) => boundedInteger(item, 0, 3)) ||
+      !boundedAccuracy(fixture.sourceAccuracy) || !boundedAccuracy(fixture.fieldAccuracy)) return false;
+  const fixtureRuns = runs.filter((run) => run.fixtureId === fixture.fixtureId);
+  if (fixtureRuns.length !== 3 ||
+      !exactUniqueValues(fixtureRuns.map((run) => run.runNumber), [1, 2, 3])) return false;
+  const sourceTotal = fixtureRuns.reduce((total, run) => total + run.sourceTotal, 0);
+  const fieldTotal = fixtureRuns.reduce((total, run) => total + run.fieldsTotal, 0);
+  const sourceAccuracy = fixtureRuns.reduce((total, run) => total + run.sourceCorrect, 0) / sourceTotal;
+  const fieldAccuracy = fixtureRuns.reduce((total, run) => total + run.fieldsCorrect, 0) / fieldTotal;
+  const expectedPassed = fixture.structuredRuns === 3 && fixture.caseTypeCorrectRuns === 3 &&
+    fixture.groundingValidRuns === 3 && fixture.unsupportedReadyViolations === 0 &&
+    fixture.criticalPass && sourceAccuracy >= 0.9 && fieldAccuracy >= 0.85;
+  return fixture.structuredRuns === fixtureRuns.filter((run) => run.structured).length &&
+    fixture.caseTypeCorrectRuns === fixtureRuns.filter((run) => run.caseTypeCorrect).length &&
+    fixture.groundingValidRuns === fixtureRuns.filter((run) => run.groundingValid).length &&
+    fixture.unsupportedReadyViolations === fixtureRuns.filter((run) => run.unsupportedReadyViolation).length &&
+    sameAccuracy(fixture.sourceAccuracy, sourceAccuracy) &&
+    sameAccuracy(fixture.fieldAccuracy, fieldAccuracy) && fixture.passed === expectedPassed;
+}
+
+function validatedProxyReport(value) {
+  const reportKeys = [
+    "reportVersion", "schemaVersion", "fixtureSetVersion", "truthVersion", "promptVersion",
+    "modelPolicyVersion", "requestedModel", "observedModels", "syntheticOnly",
+    "rawProviderOutputRetained", "imageBytesRetained", "runCount", "passed",
+    "sourceAccuracy", "fieldAccuracy", "fixtures", "runs"
+  ];
+  if (!isRecord(value) || !hasExactKeys(value, reportKeys) ||
+      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v1" ||
+      value.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
+      value.fixtureSetVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION ||
+      value.truthVersion !== "caseproof.syntheticDentalEvidenceTruth.v2" ||
+      value.promptVersion !== CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION ||
+      value.modelPolicyVersion !== CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION ||
+      value.syntheticOnly !== true || value.rawProviderOutputRetained !== false ||
+      value.imageBytesRetained !== false || value.runCount !== 12 ||
+      !Array.isArray(value.fixtures) || value.fixtures.length !== 4 ||
+      !exactUniqueValues(
+        value.fixtures.map((fixture) => fixture?.fixtureId),
+        Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES)
+      ) ||
+      !Array.isArray(value.runs) || value.runs.length !== 12 ||
+      value.runs.some((run) => !isRecord(run) ||
+        !Object.hasOwn(CASEPROOF_SYNTHETIC_VISION_FIXTURES, run.fixtureId)) ||
+      !Array.isArray(value.observedModels) || !exactUniqueValues(
+        value.observedModels,
+        [...new Set(value.runs.map((run) => run.modelLabel).filter((label) => label !== "unavailable"))]
+      ) || value.observedModels.some((label) => typeof label !== "string" || !SAFE_MODEL_LABEL.test(label)) ||
+      typeof value.requestedModel !== "string" || !SAFE_MODEL_LABEL.test(value.requestedModel) ||
+      typeof value.passed !== "boolean" || !boundedAccuracy(value.sourceAccuracy) ||
+      !boundedAccuracy(value.fieldAccuracy) || !validateProxyRuns(value.runs) ||
+      value.fixtures.some((fixture) => !validateProxyFixture(fixture, value.runs))) {
+    throw new Error("Provider evaluation proxy returned an invalid aggregate report.");
+  }
+  const sourceTotal = value.runs.reduce((total, run) => total + run.sourceTotal, 0);
+  const fieldTotal = value.runs.reduce((total, run) => total + run.fieldsTotal, 0);
+  const sourceAccuracy = value.runs.reduce((total, run) => total + run.sourceCorrect, 0) / sourceTotal;
+  const fieldAccuracy = value.runs.reduce((total, run) => total + run.fieldsCorrect, 0) / fieldTotal;
+  if (value.passed !== value.fixtures.every((fixture) => fixture.passed) ||
+      !sameAccuracy(value.sourceAccuracy, sourceAccuracy) ||
+      !sameAccuracy(value.fieldAccuracy, fieldAccuracy)) {
+    throw new Error("Provider evaluation proxy returned an inconsistent aggregate report.");
+  }
+  return value;
+}
+
+export async function runCaseProofProviderEvaluationViaProxy({
+  env = process.env,
+  fetchFn = fetch
+} = {}) {
+  const preflight = validateProviderEvaluationEnvironment(env);
+  if (!preflight.ok || preflight.outcomeCode !== "ready_proxy") {
+    throw new Error("Provider evaluation proxy environment is invalid.");
+  }
+  const endpoint = String(env.CASEPROOF_PROVIDER_EVALUATION_PROXY_URL).trim();
+  const oidcToken = await requestGitHubOidcToken(env, fetchFn);
+  const response = await fetchFn(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${oidcToken}`
+    },
+    body: "{}",
+    redirect: "error",
+    signal: AbortSignal.timeout(15 * 60 * 1000)
+  });
+  if (response.status !== 200) throw new Error("Provider evaluation proxy request failed.");
+  return validatedProxyReport(await readBoundedJson(response));
 }
 
 export const providerEvaluationPaths = Object.freeze({

@@ -4,6 +4,7 @@ services:
     runtime: node
     rootDir: ai-proxy
     plan: starter
+    numInstances: 1
     autoDeploy: true
     buildCommand: npm install --omit=dev
     startCommand: npm start

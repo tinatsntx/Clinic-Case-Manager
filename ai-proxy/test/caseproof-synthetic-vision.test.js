@@ -191,6 +191,36 @@ function post(endpoint, body, token = "vision-token") {
   });
 }
 
+function get(endpoint, token = "github-oidc") {
+  return fetch(endpoint, { headers: { Authorization: `Bearer ${token}` } });
+}
+
+function stalledPost(endpoint, token = "github-oidc") {
+  const request = httpRequest(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Length": "2",
+      "Content-Type": "application/json"
+    }
+  });
+  const response = new Promise((resolve, reject) => {
+    request.once("response", resolve);
+    request.once("error", reject);
+  });
+  request.flushHeaders();
+  return { request, response };
+}
+
+async function pollEvaluation(endpoint, token = "github-oidc") {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const response = await get(endpoint, token);
+    if (response.status !== 202) return response;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error("Provider evaluation test job did not settle.");
+}
+
 test("accepts all four exact opaque fixture bindings", async () => {
   for (const fixtureId of Object.keys(fixtureFiles)) {
     const parsed = validateSyntheticVisionReviewRequest(await input(fixtureId));
@@ -403,10 +433,16 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
     openAIModelFallbacks: ["fallback-model"],
     openAIReasoningEffort: "high"
   }), {
-    providerEvaluationVerifier: async (token, { expectedSha }) =>
-      token === "github-oidc" && expectedSha === "a".repeat(40)
-        ? { runId: "32561160527", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }
-        : null,
+    providerEvaluationVerifier: async (token, { expectedSha }) => {
+      if (expectedSha !== "a".repeat(40)) return null;
+      if (token === "github-oidc") {
+        return { runId: "32561160527", runAttempt: "1", expiresAtSeconds: 2_000_000_000 };
+      }
+      if (token === "other-oidc") {
+        return { runId: "32561160528", runAttempt: "1", expiresAtSeconds: 2_000_000_000 };
+      }
+      return null;
+    },
     providerEvaluationRunner: async (options) => {
       runnerOptions = options;
       evaluationStarted();
@@ -421,11 +457,16 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
     {},
     "github-oidc"
   );
+  const startResponse = await evaluation;
+  assert.equal(startResponse.status, 202);
+  assert.deepEqual(await startResponse.json(), { status: "running", pollAfterMs: 10_000 });
   await evaluationStartedPromise;
+  assert.equal((await get(evaluationEndpoint, "other-oidc")).status, 404);
+  assert.equal((await post(evaluationEndpoint, {}, "other-oidc")).status, 409);
   const competing = await post(endpoint, await input());
   assert.equal(competing.status, 409);
   releaseEvaluation();
-  const response = await evaluation;
+  const response = await pollEvaluation(evaluationEndpoint);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), aggregate);
   assert.equal(runnerOptions.fixtureIds, undefined);
@@ -446,44 +487,100 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
   assert.equal(malformed.status, 400);
 });
 
-test("provider evaluation keeps final failure status and cancels on disconnect", async (t) => {
+test("provider evaluation publishes final failure status without restarting", async (t) => {
   const failed = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
     providerEvaluationVerifier: async () => ({ runId: "failed", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }),
     providerEvaluationRunner: async () => { throw new Error("private provider detail"); }
   });
   t.after(async () => closeServer(failed.server));
-  const failedResponse = await post(failed.evaluationEndpoint, {}, "github-oidc");
+  assert.equal((await get(failed.evaluationEndpoint)).status, 404);
+  const startResponse = await post(failed.evaluationEndpoint, {}, "github-oidc");
+  assert.equal(startResponse.status, 202);
+  const failedResponse = await pollEvaluation(failed.evaluationEndpoint);
   assert.equal(failedResponse.status, 502);
   assert.deepEqual(Object.keys(await failedResponse.json()).sort(), ["error", "request_id"]);
+});
 
+test("provider evaluation reserves concurrent starts and aborts an abandoned poll lease", async (t) => {
+  let releaseEvaluation;
   let evaluationStarted;
-  let evaluationAborted;
   const started = new Promise((resolve) => { evaluationStarted = resolve; });
-  const aborted = new Promise((resolve) => { evaluationAborted = resolve; });
-  const disconnected = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
-    providerEvaluationVerifier: async () => ({ runId: "disconnected", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }),
-    providerEvaluationRunner: async ({ signal }) => {
+  const release = new Promise((resolve) => { releaseEvaluation = resolve; });
+  let runnerCalls = 0;
+  const concurrent = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
+    providerEvaluationVerifier: async (token) => ({
+      runId: token === "run-a" ? "a" : "b",
+      runAttempt: "1",
+      expiresAtSeconds: 2_000_000_000
+    }),
+    providerEvaluationRunner: async () => {
+      runnerCalls += 1;
       evaluationStarted();
+      await release;
+      return { fixtures: [], passed: false };
+    }
+  });
+  t.after(async () => closeServer(concurrent.server));
+  const starts = await Promise.all([
+    post(concurrent.evaluationEndpoint, {}, "run-a"),
+    post(concurrent.evaluationEndpoint, {}, "run-b")
+  ]);
+  assert.deepEqual(starts.map((response) => response.status).sort(), [202, 409]);
+  await started;
+  assert.equal(runnerCalls, 1);
+  releaseEvaluation();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  let evaluationAborted;
+  const aborted = new Promise((resolve) => { evaluationAborted = resolve; });
+  const abandoned = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
+    providerEvaluationVerifier: async () => ({ runId: "abandoned", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }),
+    providerEvaluationPollLeaseMs: 20,
+    providerEvaluationRunner: async ({ signal }) => {
       await new Promise((_resolve, reject) => signal.addEventListener("abort", () => {
         evaluationAborted();
         reject(signal.reason);
       }, { once: true }));
     }
   });
-  t.after(async () => closeServer(disconnected.server));
-  const request = httpRequest(disconnected.evaluationEndpoint, {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer github-oidc",
-      "Content-Length": "2",
-      "Content-Type": "application/json"
-    }
-  });
-  request.on("error", () => {});
-  request.end("{}");
-  await started;
-  request.destroy();
+  t.after(async () => closeServer(abandoned.server));
+  assert.equal((await post(abandoned.evaluationEndpoint, {}, "github-oidc")).status, 202);
   await aborted;
+  assert.equal((await pollEvaluation(abandoned.evaluationEndpoint)).status, 502);
+
+  let resolveAfterAbort;
+  const raced = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
+    providerEvaluationVerifier: async () => ({ runId: "abort-race", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }),
+    providerEvaluationPollLeaseMs: 20,
+    providerEvaluationRunner: async ({ signal }) => new Promise((resolve) => {
+      resolveAfterAbort = () => resolve({ fixtures: [], passed: true });
+      signal.addEventListener("abort", resolveAfterAbort, { once: true });
+    })
+  });
+  t.after(async () => closeServer(raced.server));
+  assert.equal((await post(raced.evaluationEndpoint, {}, "github-oidc")).status, 202);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  resolveAfterAbort?.();
+  assert.equal((await pollEvaluation(raced.evaluationEndpoint)).status, 502);
+});
+
+test("provider evaluation releases the global lock when a request body stalls", async (t) => {
+  const timed = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
+    providerEvaluationVerifier: async (token) => ({
+      runId: token === "slow" ? "slow" : "next",
+      runAttempt: "1",
+      expiresAtSeconds: 2_000_000_000
+    }),
+    providerEvaluationBodyTimeoutMs: 20,
+    providerEvaluationRunner: async () => ({ fixtures: [], passed: false })
+  });
+  t.after(async () => closeServer(timed.server));
+  const slow = stalledPost(timed.evaluationEndpoint, "slow");
+  await assert.rejects(slow.response);
+
+  const next = await post(timed.evaluationEndpoint, {}, "next");
+  assert.equal(next.status, 202);
+  assert.notEqual((await pollEvaluation(timed.evaluationEndpoint, "next")).status, 409);
 });
 
 test("handler rejects substituted fixture assets before contacting OpenAI", async (t) => {

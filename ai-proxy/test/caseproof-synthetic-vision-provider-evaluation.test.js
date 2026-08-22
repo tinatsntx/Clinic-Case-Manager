@@ -48,11 +48,11 @@ test("provider aggregate transport permits the bounded twelve-call response wind
   const actual = await requestProviderEvaluationAggregate(
     "https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation",
     "synthetic-oidc-token",
-    requestFn
+    { requestFn }
   );
 
-  assert.deepEqual(actual, expected);
-  assert.equal(observed.timeoutMs, 15 * 60 * 1000);
+  assert.deepEqual(actual, { statusCode: 200, body: expected });
+  assert.equal(observed.timeoutMs, 30 * 1000);
   assert.equal(observed.body, "{}");
   assert.equal(observed.options.method, "POST");
   assert.equal(observed.options.headers.Authorization, "Bearer synthetic-oidc-token");
@@ -63,7 +63,7 @@ test("provider aggregate transport pins its endpoint and rejects truncated respo
     requestProviderEvaluationAggregate(
       "https://example.com/v1/caseproof/provider-evaluation",
       "synthetic-oidc-token",
-      () => assert.fail("request must not start")
+      { requestFn: () => assert.fail("request must not start") }
     ),
     /endpoint is invalid/i
   );
@@ -90,7 +90,7 @@ test("provider aggregate transport pins its endpoint and rejects truncated respo
     requestProviderEvaluationAggregate(
       "https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation",
       "synthetic-oidc-token",
-      requestFn
+      { requestFn }
     ),
     /response was aborted/i
   );
@@ -296,6 +296,7 @@ test("retrieves one fixed aggregate-only provider report using a short-lived Git
     ACTIONS_ID_TOKEN_REQUEST_TOKEN: "github-request-token"
   };
   let calls = 0;
+  let providerCalls = 0;
   const report = await runCaseProofProviderEvaluationViaProxy({
     env,
     fetchFn: async (url, options) => {
@@ -310,14 +311,21 @@ test("retrieves one fixed aggregate-only provider report using a short-lived Git
       }
       throw new Error(`unexpected fetch: ${url}`);
     },
-    providerRequestFn: async (url, token) => {
+    providerRequestFn: async (url, token, { method }) => {
       calls += 1;
+      providerCalls += 1;
       assert.equal(url, env.CASEPROOF_PROVIDER_EVALUATION_PROXY_URL);
       assert.equal(token, "signed-oidc-token");
-      return providerReport;
-    }
+      if (providerCalls === 1) {
+        assert.equal(method, "POST");
+        return { statusCode: 202, body: { status: "running", pollAfterMs: 10_000 } };
+      }
+      assert.equal(method, "GET");
+      return { statusCode: 200, body: providerReport };
+    },
+    sleepFn: async (milliseconds) => assert.equal(milliseconds, 10_000)
   });
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);
   assert.equal(report.passed, true, JSON.stringify(report, null, 2));
   assert.equal(report.runCount, 12);
   assert.doesNotMatch(JSON.stringify(report), /github-request-token|signed-oidc-token/u);
@@ -331,11 +339,11 @@ test("retrieves one fixed aggregate-only provider report using a short-lived Git
         }
         throw new Error(`unexpected fetch: ${url}`);
       },
-      providerRequestFn: async () => ({
+      providerRequestFn: async () => ({ statusCode: 200, body: {
           ...providerReport,
           fixtures: providerReport.fixtures.map((fixture, index) =>
             index === 0 ? { ...fixture, sourceAccuracy: 0, passed: true } : fixture)
-        })
+        } })
     }),
     /invalid aggregate report/i
   );

@@ -251,7 +251,7 @@ describe("CaseProof module states", () => {
       });
 
       expect(
-        await screen.findByRole("button", { name: "Start AI packet review" })
+        await screen.findByRole("button", { name: "Retry sources" })
       ).toBeEnabled();
       expect(screen.queryByText(/workspace unavailable/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/start guided onboarding/i)).not.toBeInTheDocument();

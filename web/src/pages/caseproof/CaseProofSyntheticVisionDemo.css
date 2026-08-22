@@ -409,6 +409,14 @@
   gap: 9px;
 }
 
+.caseproof-vision-entry-note {
+  max-width: 760px;
+  margin: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 .caseproof-vision-quiet-button {
   color: var(--ccm-primary-blue);
   background: transparent;

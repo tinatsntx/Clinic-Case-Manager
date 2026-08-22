@@ -46,7 +46,7 @@ function nextSteps() {
     `  1. Open ${SYNTHETIC_STAGING_WEB_URL}`,
     '  2. Click "Sign in", then "Sign in as admin"',
     "  3. Open CaseProof, then start the four-packet AI evidence review",
-    '  4. For a human trial, choose "Begin facilitated four-packet test"',
+    '  4. For a human trial, choose "Run facilitated tester session"',
     "  5. Review all 20 synthetic images before recording asset acceptance",
     "",
     "  Stop it with: npm run caseproof:demo:stop  (from sync-backend/)",

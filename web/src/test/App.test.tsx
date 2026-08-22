@@ -1592,7 +1592,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("Patients")).not.toBeInTheDocument();
     expect(screen.queryByText("CDL Cases")).not.toBeInTheDocument();
     expect(screen.queryByText("Settings")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Begin facilitated four-packet test" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run facilitated tester session" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Tina keeps control/i)).not.toBeInTheDocument();
     expect(listFixtures).toHaveBeenCalledTimes(1);
     expect(health).not.toHaveBeenCalled();
@@ -1647,7 +1647,7 @@ describe("Clinic Case Manager web app", () => {
       />
     );
 
-    await userEvent.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run facilitated tester session" }));
     const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
     await userEvent.click(within(handoff).getByRole("button", { name: "Prepare synthetic trial workspace" }));
 

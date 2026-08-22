@@ -132,7 +132,7 @@ function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {})
 async function startAndReview(client = makeClient()) {
   const user = userEvent.setup();
   render(<CaseProofSyntheticVisionDemo client={client} />);
-  await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+  await user.click(await screen.findByRole("button", { name: "Explore one packet" }));
   await screen.findByRole("img", { name: /synthetic evidence source/i });
   document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
   await user.click(screen.getByRole("button", { name: "Run AI review" }));
@@ -180,12 +180,29 @@ async function selectEveryHumanDecision(user: ReturnType<typeof userEvent.setup>
 describe("CaseProofSyntheticVisionDemo", () => {
   it("shows a neutral four-packet queue and does not expose case labels before AI classification", async () => {
     render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
-    await screen.findByRole("button", { name: "Start AI packet review" });
+    await screen.findByRole("button", { name: "Run facilitated tester session" });
     expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 1");
     expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 2");
     expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 3");
     expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 4");
     expect(screen.queryByText(/partial denture|complete denture|single crown|implant crown/i)).not.toBeInTheDocument();
+  });
+
+  it("makes the recorded facilitated test the primary admin action and labels exploration as unrecorded", async () => {
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={makeClient({ getAssetAcceptance: vi.fn().mockResolvedValue(null) })} />);
+
+    const facilitated = await screen.findByRole("button", { name: "Run facilitated tester session" });
+    const explore = screen.getByRole("button", { name: "Explore one packet" });
+    expect(facilitated).not.toHaveClass("caseproof-vision-quiet-button");
+    expect(explore).toHaveClass("caseproof-vision-quiet-button");
+    expect(explore).toHaveAttribute("aria-describedby", "caseproof-admin-entry-note");
+    expect(screen.getByRole("status")).toHaveTextContent("Explore one packet creates no session record");
+
+    await user.click(facilitated);
+    const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
+    expect(within(handoff).getByText("Image 1 of 20")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run AI review" })).not.toBeInTheDocument();
   });
 
   it("gives a tester one self-guided primary action with persistent packet progress", async () => {
@@ -198,7 +215,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(status).toHaveTextContent("Packet 1 of 4");
     expect(status).toHaveTextContent("0 reviewed");
     expect(screen.getByRole("list", { name: "Synthetic packet queue" }).querySelectorAll("button")).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Begin facilitated four-packet test" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run facilitated tester session" })).not.toBeInTheDocument();
   });
 
   it("keeps stage-specific evidence guidance visible in tester and facilitated review", async () => {
@@ -227,7 +244,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
     const facilitated = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
-    await facilitated.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    await facilitated.click(await screen.findByRole("button", { name: "Explore one packet" }));
     guide = screen.getByRole("region", { name: "Current review task" });
     expect(guide).toHaveTextContent("Packet 1 of 4");
     expect(guide).toHaveTextContent("Confirm only what the cited source visibly supports");
@@ -245,7 +262,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
 
-    await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    await user.click(await screen.findByRole("button", { name: "Explore one packet" }));
     expect(await screen.findByRole("img", { name: /Source image 1, synthetic evidence source/u })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Source 2 could not be loaded");
     const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
@@ -269,7 +286,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
 
-    await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    await user.click(await screen.findByRole("button", { name: "Explore one packet" }));
     const staleSelectedImage = await screen.findByRole("img", {
       name: "Source image 1, synthetic evidence source"
     });
@@ -353,7 +370,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const improvementEvent = vi.fn();
     render(<CaseProofSyntheticVisionDemo client={client} onImprovementEvent={improvementEvent} />);
 
-    const beginFacilitated = await screen.findByRole("button", { name: "Begin facilitated four-packet test" });
+    const beginFacilitated = await screen.findByRole("button", { name: "Run facilitated tester session" });
     await waitFor(() => expect(beginFacilitated).toBeEnabled());
     await user.click(beginFacilitated);
 
@@ -474,7 +491,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
 
-    const beginFacilitated = await screen.findByRole("button", { name: "Begin facilitated four-packet test" });
+    const beginFacilitated = await screen.findByRole("button", { name: "Run facilitated tester session" });
     await user.click(beginFacilitated);
     const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
     const prepare = within(handoff).getByRole("button", { name: "Prepare synthetic trial workspace" });
@@ -508,7 +525,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
 
-    await user.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    await user.click(await screen.findByRole("button", { name: "Run facilitated tester session" }));
     const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
     const acceptance = within(handoff).getByRole("region", { name: "Synthetic asset-set acceptance" });
     expect(within(acceptance).getByText("Held for revision")).toBeInTheDocument();
@@ -525,7 +542,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
 
-    await user.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    await user.click(await screen.findByRole("button", { name: "Run facilitated tester session" }));
     const preflight = screen.getByRole("group", { name: "Visual asset preflight" });
     expect(await within(preflight).findByRole("alert")).toHaveTextContent("Image unavailable");
     const assessment = within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" });
@@ -556,7 +573,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
 
-    await user.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    await user.click(await screen.findByRole("button", { name: "Run facilitated tester session" }));
     const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
     await user.click(within(handoff).getByRole("button", { name: "Prepare synthetic trial workspace" }));
     expect(await within(handoff).findByRole("button", { name: "Refresh observation access" })).toBeEnabled();
@@ -575,7 +592,8 @@ describe("CaseProofSyntheticVisionDemo", () => {
   ])("fails closed when the four-packet fixture contract is %s", async (_label, suppliedFixtures) => {
     render(<CaseProofSyntheticVisionDemo client={makeClient({ listFixtures: vi.fn().mockResolvedValue({ fixtures: suppliedFixtures }) })} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("four-packet synthetic set is unavailable");
-    expect(screen.getByRole("button", { name: "Begin facilitated four-packet test" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry sources" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Explore one packet" })).toBeDisabled();
     expect(within(screen.getByRole("list", { name: "Synthetic packet queue" })).queryAllByRole("listitem")).toHaveLength(0);
   });
 
@@ -594,7 +612,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
     await user.click(await screen.findByRole("button", { name: /Packet 4/i }));
-    await user.click(screen.getByRole("button", { name: "Start AI packet review" }));
+    await user.click(screen.getByRole("button", { name: "Explore one packet" }));
     await screen.findByRole("img", { name: /synthetic evidence source/i });
     document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
     await user.click(screen.getByRole("button", { name: "Run AI review" }));
@@ -759,7 +777,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     render(<CaseProofSyntheticVisionDemo client={client} />);
 
     for (let index = 0; index < fixtures.length; index += 1) {
-      if (index === 0) await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+      if (index === 0) await user.click(await screen.findByRole("button", { name: "Explore one packet" }));
       else await user.click(screen.getByRole("button", { name: "Review next packet" }));
       await screen.findByRole("img", { name: /synthetic evidence source/i });
       document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
@@ -836,19 +854,19 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const client = makeClient({ reviewFixture: vi.fn(() => new Promise<SyntheticVisionReview>((resolve) => { resolveReview = resolve; })) });
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
-    await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    await user.click(await screen.findByRole("button", { name: "Explore one packet" }));
     await screen.findByRole("img", { name: /synthetic evidence source/i });
     document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((image) => fireEvent.load(image));
     await user.click(screen.getByRole("button", { name: "Run AI review" }));
     await user.click(screen.getByRole("button", { name: "Reset" }));
     resolveReview?.(reviewFor());
-    expect(await screen.findByRole("button", { name: "Start AI packet review" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Run facilitated tester session" })).toBeInTheDocument();
     expect(screen.queryByText("Model classification needs human confirmation")).not.toBeInTheDocument();
   });
 
   it("contains no upload, camera, arbitrary text, or free-text controls", async () => {
     const { container } = render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
-    await screen.findByRole("button", { name: "Start AI packet review" });
+    await screen.findByRole("button", { name: "Run facilitated tester session" });
     expect(container.querySelectorAll('input[type="file"], input[type="text"], textarea, video, [capture]')).toHaveLength(0);
   });
 });

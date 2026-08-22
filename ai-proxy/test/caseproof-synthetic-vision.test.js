@@ -5,6 +5,7 @@ import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 
 import {
+  CASEPROOF_REQUIRED_REQUIREMENT_KEYS,
   CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
   CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
@@ -120,13 +121,13 @@ function output(payload, caseType = "single_crown") {
       reasonCode: "visible_text",
       evidence: [cite(ids[0])]
     })),
-    requirements: [{
-      requirementKey: "rx_document",
-      presence: "appears_present",
+    requirements: (CASEPROOF_REQUIRED_REQUIREMENT_KEYS[caseType] ?? ["rx_document"]).map((requirementKey) => ({
+      requirementKey,
+      presence: requirementKey === "requested_return_date" ? "appears_missing" : "appears_present",
       confidenceBand: "high",
-      reasonCode: "visible_text",
+      reasonCode: requirementKey === "requested_return_date" ? "required_evidence_absent" : "visible_text",
       evidence: [cite(ids[0])]
-    }],
+    })),
     qualityFindings: [{
       qualityCode: "void_or_pull",
       state: "observed",
@@ -298,6 +299,13 @@ test("validates bounded grounded v2 output and rejects unsafe evidence", async (
   crossFixture.requirements[0].evidence[0].evidenceId = "evidence:source-99";
   assert.throws(() => validateSyntheticVisionReviewOutput(crossFixture, payload), /unknown evidence/i);
 
+  const incompleteRequirements = output(payload);
+  incompleteRequirements.requirements.pop();
+  assert.throws(
+    () => validateSyntheticVisionReviewOutput(incompleteRequirements, payload),
+    /incomplete case requirement set/i
+  );
+
   const rxOnlyClassification = output(payload);
   rxOnlyClassification.caseClassification.evidence = [cite(payload.images[0].evidenceId)];
   assert.throws(
@@ -311,6 +319,21 @@ test("validates bounded grounded v2 output and rejects unsafe evidence", async (
     () => validateSyntheticVisionReviewOutput(singleSourceConflict, payload),
     /at least two sources/i
   );
+});
+
+test("enforces the exact requirement contract for every known case family", async () => {
+  const payload = validateSyntheticVisionReviewRequest(await input());
+  for (const caseType of ["partial_denture", "implant_crown", "complete_denture"]) {
+    const valid = output(payload, caseType);
+    assert.equal(validateSyntheticVisionReviewOutput(valid, payload).caseClassification.caseType, caseType);
+
+    const incomplete = output(payload, caseType);
+    incomplete.requirements.pop();
+    assert.throws(
+      () => validateSyntheticVisionReviewOutput(incomplete, payload),
+      /incomplete case requirement set/i
+    );
+  }
 });
 
 test("strict response schema is request-scoped and uses bounded arrays", async () => {
@@ -353,6 +376,8 @@ test("OpenAI request is blinded, grounded, strict, and store false", async (t) =
   assert.match(prompt, /material color/i);
   assert.match(prompt, /exactly one sourceClassification/u);
   assert.match(prompt, /Required field keys are:/u);
+  assert.match(prompt, /Complete requirement-key sets are:/u);
+  assert.match(prompt, /single_crown rx_document, requested_return_date, scan_or_impression, opposing, bite, impression_quality/u);
   assert.match(prompt, /round preparation impression/u);
   assert.match(prompt, /Extract every visible bounded field/u);
   assert.doesNotMatch(prompt, /fixed synthetic dental crown/i);
@@ -425,8 +450,38 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
   const evaluationStartedPromise = new Promise((resolve) => { evaluationStarted = resolve; });
   const evaluationReleasePromise = new Promise((resolve) => { releaseEvaluation = resolve; });
   let runnerOptions;
+  const providerFixtures = [
+    ["synthetic-evidence-case-01-v2", "single_crown", 5, 2],
+    ["synthetic-evidence-case-02-v2", "partial_denture", 4, 2],
+    ["synthetic-evidence-case-03-v2", "implant_crown", 6, 2],
+    ["synthetic-evidence-case-04-v2", "complete_denture", 4, 1]
+  ];
+  const providerRuns = providerFixtures.flatMap(([fixtureId, observedCaseType, fieldsTotal, criticalTotal]) =>
+    Array.from({ length: 3 }, (_value, index) => ({
+      fixtureId,
+      runNumber: index + 1,
+      outcomeCode: "provider_review_completed",
+      failureCode: "none",
+      observedCaseType,
+      modelLabel: "gpt-5.6-sol",
+      durationBucket: "10_to_30s",
+      structured: true,
+      requirementsComplete: true,
+      caseTypeCorrect: true,
+      groundingValid: true,
+      unsupportedReadyViolation: false,
+      sourceCorrect: 5,
+      sourceTotal: 5,
+      fieldsCorrect: fieldsTotal,
+      unexpectedFieldCount: 0,
+      fieldsTotal,
+      criticalDetected: criticalTotal,
+      criticalTotal,
+      criticalFindingDetections: Array.from({ length: criticalTotal }, () => true)
+    }))
+  );
   const aggregate = {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v4",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v5",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: "caseproof.syntheticDentalEvidenceTruth.v2",
@@ -439,11 +494,22 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
     imageBytesRetained: false,
     runCount: 12,
     passed: true,
+    requirementCoverage: 1,
     sourceAccuracy: 1,
     fieldAccuracy: 1,
-    fixtures: Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES).map((fixtureId) => ({ fixtureId, passed: true })),
-    runs: Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES).flatMap((fixtureId) =>
-      Array.from({ length: 3 }, () => ({ fixtureId })))
+    fixtures: providerFixtures.map(([fixtureId]) => ({
+      fixtureId,
+      passed: true,
+      structuredRuns: 3,
+      requirementsCompleteRuns: 3,
+      caseTypeCorrectRuns: 3,
+      groundingValidRuns: 3,
+      unsupportedReadyViolations: 0,
+      sourceAccuracy: 1,
+      fieldAccuracy: 1,
+      criticalPass: true
+    })),
+    runs: providerRuns
   };
   const { server, endpoint, evaluationEndpoint } = await startServer(proxyConfig({
     caseProofProviderEvaluationEnabled: true,

@@ -14,11 +14,21 @@ import {
   scoreDentalEvidenceRun,
   validateProviderEvaluationEnvironment
 } from "../src/caseproof-synthetic-vision-provider-evaluation.js";
+import { CASEPROOF_REQUIRED_REQUIREMENT_KEYS } from "../src/caseproof-synthetic-vision.js";
 import { getSyntheticVisionFixture } from "../src/caseproof-synthetic-vision-fixtures.js";
 
 const truthDocument = JSON.parse(await readFile(providerEvaluationPaths.truthPath, "utf8"));
 const truthByFixture = new Map(truthDocument.fixtures.map((fixture) => [fixture.fixtureId, fixture]));
 const region = Object.freeze({ x: 100, y: 100, width: 250, height: 250 });
+
+test("provider prompt requirement contract matches every blinded truth fixture", () => {
+  for (const truth of truthDocument.fixtures) {
+    assert.deepEqual(
+      [...CASEPROOF_REQUIRED_REQUIREMENT_KEYS[truth.caseType]].sort(),
+      [...truth.requiredRequirements].sort()
+    );
+  }
+});
 
 test("provider aggregate transport permits the bounded twelve-call response window", async () => {
   const expected = { passed: false, runCount: 12 };
@@ -219,6 +229,54 @@ test("evaluation structure rejects a field value from the wrong bounded field", 
   assert.equal(score.structured, false);
 });
 
+test("evaluation requires the exact blinded requirement set for the inferred case family", async () => {
+  let observedPayload;
+  await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    fixtureIds: ["synthetic-evidence-case-01-v2"],
+    reviewFn: async ({ payload }) => {
+      observedPayload ??= payload;
+      return { model: "synthetic-provider-test-model", result: providerResult(payload) };
+    }
+  });
+  const truth = remappedTruth(observedPayload);
+  const complete = providerResult(observedPayload);
+  const omitted = { ...complete, requirements: complete.requirements.slice(1) };
+  const extra = {
+    ...complete,
+    requirements: [...complete.requirements, {
+      requirementKey: "unsupported_requirement",
+      presence: "appears_present",
+      confidenceBand: "high",
+      reasonCode: "visible_geometry",
+      evidence: [{ evidenceId: complete.sourceClassifications[0].evidenceId, region }]
+    }]
+  };
+  const malformed = { ...complete, requirements: [...complete.requirements, null] };
+  const candidate = (result) => ({
+    ...result,
+    fixtureId: observedPayload.fixtureId,
+    review: { status: "requires_human_review" },
+    humanReviewRequired: true,
+    autonomousApprovalAllowed: false
+  });
+
+  const completeScore = scoreDentalEvidenceRun(truth, candidate(complete));
+  const omittedScore = scoreDentalEvidenceRun(truth, candidate(omitted));
+  const extraScore = scoreDentalEvidenceRun(truth, candidate(extra));
+  const malformedScore = scoreDentalEvidenceRun(truth, candidate(malformed));
+
+  assert.equal(completeScore.requirementsComplete, true);
+  assert.equal(completeScore.structured, true);
+  assert.equal(omittedScore.requirementsComplete, false);
+  assert.equal(omittedScore.structured, false);
+  assert.equal(extraScore.requirementsComplete, false);
+  assert.equal(extraScore.structured, false);
+  assert.equal(malformedScore.requirementsComplete, false);
+  assert.equal(malformedScore.structured, false);
+});
+
 test("field accuracy penalizes an unsupported but schema-bounded field", async () => {
   const report = await runCaseProofProviderEvaluation({
     acknowledgement: "synthetic_fixture_only",
@@ -340,10 +398,13 @@ test("runs three blinded orders for all four fixtures and emits aggregate-only r
   });
   assert.equal(report.passed, true, JSON.stringify(report, null, 2));
   assert.equal(report.runCount, 12);
-  assert.equal(report.reportVersion, "caseproof.syntheticDentalEvidenceProviderEvaluation.v4");
+  assert.equal(report.reportVersion, "caseproof.syntheticDentalEvidenceProviderEvaluation.v5");
   assert.equal(report.fixtures.length, 4);
   assert.equal(report.sourceAccuracy, 1);
   assert.equal(report.fieldAccuracy, 1);
+  assert.equal(report.requirementCoverage, 1);
+  assert.equal(report.fixtures.every((fixture) => fixture.requirementsCompleteRuns === 3), true);
+  assert.equal(report.runs.every((run) => run.requirementsComplete), true);
   assert.equal(report.rawProviderOutputRetained, false);
   assert.equal(report.imageBytesRetained, false);
   assert.equal(report.runs.every((run) => run.failureCode === "none"), true);
@@ -419,6 +480,97 @@ test("retrieves one fixed aggregate-only provider report using a short-lived Git
           ...providerReport,
           fixtures: providerReport.fixtures.map((fixture, index) =>
             index === 0 ? { ...fixture, sourceAccuracy: 0, passed: true } : fixture)
+        } })
+    }),
+    /invalid aggregate report/i
+  );
+
+  await assert.rejects(
+    runCaseProofProviderEvaluationViaProxy({
+      env,
+      fetchFn: async (url) => {
+        if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
+          return new Response(JSON.stringify({ value: "signed-oidc-token" }), { status: 200 });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      providerRequestFn: async () => ({ statusCode: 200, body: {
+          ...providerReport,
+          runs: providerReport.runs.map((run) =>
+            run.fixtureId === "synthetic-evidence-case-03-v2" && run.runNumber === 1 ? {
+              ...run,
+              unexpectedFieldCount: 1,
+              fieldsTotal: 7
+            } : run
+          )
+        } })
+    }),
+    /invalid aggregate report/i
+  );
+
+  await assert.rejects(
+    runCaseProofProviderEvaluationViaProxy({
+      env,
+      fetchFn: async (url) => {
+        if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
+          return new Response(JSON.stringify({ value: "signed-oidc-token" }), { status: 200 });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      providerRequestFn: async () => ({ statusCode: 200, body: {
+        ...providerReport,
+        runs: providerReport.runs.map((run, index) => index === 0 ? {
+          ...run,
+          outcomeCode: "provider_review_failed",
+          failureCode: "provider_timeout",
+          observedCaseType: "unavailable"
+        } : run)
+      } })
+    }),
+    /invalid aggregate report/i
+  );
+
+  await assert.rejects(
+    runCaseProofProviderEvaluationViaProxy({
+      env,
+      fetchFn: async (url) => {
+        if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
+          return new Response(JSON.stringify({ value: "signed-oidc-token" }), { status: 200 });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      providerRequestFn: async () => ({ statusCode: 200, body: {
+          ...providerReport,
+          runs: providerReport.runs.map((run, index) => index === 0 ? {
+            ...run,
+            sourceCorrect: 1,
+            sourceTotal: 1,
+            fieldsCorrect: 1,
+            fieldsTotal: 1
+          } : run)
+        } })
+    }),
+    /invalid aggregate report/i
+  );
+
+  await assert.rejects(
+    runCaseProofProviderEvaluationViaProxy({
+      env,
+      fetchFn: async (url) => {
+        if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
+          return new Response(JSON.stringify({ value: "signed-oidc-token" }), { status: 200 });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      providerRequestFn: async () => ({ statusCode: 200, body: {
+          ...providerReport,
+          runs: providerReport.runs.map((run, index) => index < 2 ? {
+            ...run,
+            criticalDetected: run.criticalDetected - 1,
+            criticalFindingDetections: run.criticalFindingDetections.map((detected, findingIndex) =>
+              findingIndex === 0 ? false : detected
+            )
+          } : run)
         } })
     }),
     /invalid aggregate report/i

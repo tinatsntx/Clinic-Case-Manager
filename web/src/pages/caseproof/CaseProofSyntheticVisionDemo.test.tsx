@@ -46,7 +46,7 @@ function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionRevi
     providerLabel: "OpenAI",
     modelLabel: "vision-model-v2",
     durationMs: 245,
-    evaluationBaseline: { schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2", fixtureVersion: fixture.assetVersion, promptVersion: "caseproof.syntheticDentalEvidencePrompt.v5", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
+    evaluationBaseline: { schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2", fixtureVersion: fixture.assetVersion, promptVersion: "caseproof.syntheticDentalEvidencePrompt.v6", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
     humanReviewRequired: true,
     autonomousApprovalAllowed: false,
     ...overrides
@@ -110,6 +110,7 @@ async function startAndReview(client = makeClient()) {
 }
 
 async function continueToHumanReview(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Inspect Source 2" }));
   await user.click(screen.getByRole("button", { name: "Confirm case type" }));
   await user.click(screen.getByRole("button", { name: "Continue to inspect" }));
   await user.click(screen.getByRole("button", { name: "Continue to cross-check" }));
@@ -158,6 +159,38 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(status).toHaveTextContent("0 reviewed");
     expect(screen.getByRole("list", { name: "Synthetic packet queue" }).querySelectorAll("button")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Begin facilitated four-packet test" })).not.toBeInTheDocument();
+  });
+
+  it("keeps stage-specific evidence guidance visible in tester and facilitated review", async () => {
+    const testerClient = makeClient();
+    const tester = userEvent.setup();
+    const testerView = render(<CaseProofSyntheticVisionDemo client={testerClient} sessionMode="tester_controlled" />);
+
+    await tester.click(await screen.findByRole("button", { name: "Start Packet 1" }));
+    let guide = screen.getByRole("region", { name: "Current review task" });
+    expect(guide).not.toHaveAttribute("aria-live");
+    const progress = within(guide).getByRole("status");
+    expect(progress).toHaveAttribute("aria-live", "polite");
+    expect(progress).toHaveAttribute("aria-atomic", "true");
+    expect(progress).toHaveTextContent("Capture");
+    expect(progress).toHaveTextContent("Packet 1 of 4");
+    expect(guide).toHaveTextContent("Do this now");
+    expect(guide).toHaveTextContent("all five are visible");
+    expect(guide).toHaveTextContent("Never confirm from the AI label alone");
+    await screen.findByRole("img", { name: /synthetic evidence source/i });
+    document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+    await tester.click(screen.getByRole("button", { name: "Run AI review" }));
+    guide = await screen.findByRole("region", { name: "Current review task" });
+    expect(guide).toHaveTextContent("Inspect the cited source");
+    expect(guide).toHaveTextContent("case type is confirmed from evidence");
+    testerView.unmount();
+
+    const facilitated = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
+    await facilitated.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    guide = screen.getByRole("region", { name: "Current review task" });
+    expect(guide).toHaveTextContent("Packet 1 of 4");
+    expect(guide).toHaveTextContent("Confirm only what the cited source visibly supports");
   });
 
   it("keeps successful source images visible and names a failed source before retry", async () => {
@@ -446,6 +479,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
   it("highlights the exact evidence region bound to a selected finding", async () => {
     const { user } = await startAndReview();
+    await user.click(screen.getByRole("button", { name: "Inspect Source 2" }));
     await user.click(screen.getByRole("button", { name: "Confirm case type" }));
     await user.click(screen.getByRole("button", { name: "Continue to inspect" }));
 
@@ -497,6 +531,9 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.getByRole("button", { name: "Inspect Source 2" })).toBeInTheDocument();
     expect(screen.queryByText(/evidence:source-02/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue to inspect" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirm case type" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Inspect Source 2" }));
+    expect(screen.getByRole("button", { name: "Confirm case type" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Confirm case type" }));
     expect(screen.getByRole("button", { name: "Continue to inspect" })).toBeEnabled();
   });

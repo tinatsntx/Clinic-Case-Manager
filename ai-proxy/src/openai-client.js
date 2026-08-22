@@ -1,5 +1,6 @@
 import { HttpError } from "./validate.js";
 import {
+  CASEPROOF_REQUIRED_REQUIREMENT_KEYS,
   syntheticVisionResponseSchema,
   validateSyntheticVisionReviewOutput
 } from "./caseproof-synthetic-vision.js";
@@ -545,6 +546,9 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
 }
 
 function buildSyntheticVisionPrompt() {
+  const requirementContract = Object.entries(CASEPROOF_REQUIRED_REQUIREMENT_KEYS)
+    .map(([caseType, requirementKeys]) => `${caseType} ${requirementKeys.join(", ")}`)
+    .join("; ");
   return [
     "Review only the supplied synthetic dental-laboratory evidence.",
     "Infer the case family from visible evidence: single_crown, partial_denture, implant_crown, complete_denture, or unknown.",
@@ -556,7 +560,8 @@ function buildSyntheticVisionPrompt() {
     "A conventional single-tooth preparation impression plus a tooth-specific fixed-restorative Rx and crown material supports single_crown, even when the prepared-tooth cavity is round.",
     "Distinguish a positive stone/resin model with raised teeth from a negative elastomer impression with recessed tooth anatomy. A bite registration records the relationship between arches rather than a working or opposing arch by itself.",
     "Use arch bite for a bite_registration source, not upper, lower, or not_applicable. Use not_applicable for an Rx document or component evidence. Use visible dental anatomy to classify an impression or model as upper or lower.",
-    "Extract only schema-bounded fields. Report only requirements, quality findings, and cross-checks that are relevant to visible evidence; do not invent findings merely to fill an array.",
+    "Extract only schema-bounded fields. After inferring a known case family, return exactly its complete requirement-key set and assess each key as appears_present, appears_missing, unclear, or not_applicable. Report only quality findings and cross-checks relevant to visible evidence; do not invent those findings merely to fill an array.",
+    `Complete requirement-key sets are: ${requirementContract}.`,
     "Extract every visible bounded field, including optional fields such as shade or prescribed_arch, not only the minimum required keys for the chosen case family.",
     "Use only matching field/value pairs: tooth_or_site with tooth_## or site_##; shade with shade_*; prescribed_arch with upper, lower, or both_arches; retention_mode with screw_retained or cement_retained; return_date_status with provided or not_provided; material_or_design with an allowed material/design code.",
     "Required field keys are: single_crown tooth_or_site, shade, return_date_status, material_or_design; partial_denture prescribed_arch, return_date_status, material_or_design; implant_crown tooth_or_site, shade, retention_mode, return_date_status, material_or_design; complete_denture prescribed_arch, return_date_status, material_or_design.",

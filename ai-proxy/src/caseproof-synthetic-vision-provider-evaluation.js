@@ -89,7 +89,7 @@ function isRecord(value) {
 }
 
 function arrayRecords(value) {
-  return Array.isArray(value) ? value.filter(isRecord) : [];
+  return Array.isArray(value) && value.every(isRecord) ? value : [];
 }
 
 function hasExactKeys(value, expected) {
@@ -180,10 +180,12 @@ function collectCitations(value) {
 function emptyScore(truth) {
   return {
     structured: false,
+    requirementsComplete: false,
     caseTypeCorrect: false,
     sourceCorrect: 0,
     sourceTotal: truth.sources.length,
     fieldsCorrect: 0,
+    expectedFieldsTotal: Object.keys(truth.fields).length,
     fieldsTotal: Object.keys(truth.fields).length,
     criticalDetected: Object.fromEntries(
       truth.criticalFindings.map((finding) => [`${finding.kind}:${finding.key}`, false])
@@ -239,6 +241,10 @@ function validCandidateShape(candidate, truth, knownEvidence) {
   if (
     requirements.length < 1 || requirements.length > 12 ||
     new Set(requirements.map((item) => item.requirementKey)).size !== requirements.length ||
+    !exactUniqueValues(
+      requirements.map((item) => item.requirementKey),
+      truth.requiredRequirements
+    ) ||
     requirements.some((item) =>
       !hasExactKeys(item, ["requirementKey", "presence", "confidenceBand", "reasonCode", "evidence"]) ||
       !validEvidenceRefs(item.evidence, knownEvidence)
@@ -274,6 +280,10 @@ export function scoreDentalEvidenceRun(truth, candidate) {
   const knownEvidence = new Set(truth.sources.map((source) => source.evidenceId));
   const citations = collectCitations(candidate);
   const expectedFieldKeys = new Set(Object.keys(truth.fields));
+  const requirementsComplete = exactUniqueValues(
+    requirements.map((requirement) => requirement.requirementKey),
+    truth.requiredRequirements
+  );
   const unexpectedFieldCount = fieldSuggestions.filter(
     (field) => !expectedFieldKeys.has(String(field.fieldKey))
   ).length;
@@ -298,6 +308,7 @@ export function scoreDentalEvidenceRun(truth, candidate) {
 
   return {
     structured: validCandidateShape(candidate, truth, knownEvidence),
+    requirementsComplete,
     caseTypeCorrect: caseClassification.caseType === truth.caseType,
     sourceCorrect: truth.sources.filter((expected) => sourceClassifications.some(
       (actual) =>
@@ -309,6 +320,7 @@ export function scoreDentalEvidenceRun(truth, candidate) {
     fieldsCorrect: Object.entries(truth.fields).filter(([key, value]) =>
       fieldSuggestions.some((field) => field.fieldKey === key && field.valueCode === value)
     ).length,
+    expectedFieldsTotal: expectedFieldKeys.size,
     fieldsTotal: expectedFieldKeys.size + unexpectedFieldCount,
     criticalDetected,
     groundingValid:
@@ -348,6 +360,7 @@ export function evaluateThreeRunReleaseGate(scores) {
       scores.length === 3 &&
       scores.every((score) =>
         score.structured &&
+        score.requirementsComplete &&
         score.caseTypeCorrect &&
         score.groundingValid &&
         !score.unsupportedReadyViolation
@@ -399,6 +412,13 @@ function assertTruthDocument(value) {
 async function loadTruthDocument(truthPath = TRUTH_PATH) {
   return assertTruthDocument(JSON.parse(await readFile(truthPath, "utf8")));
 }
+
+const PROXY_TRUTH_BY_FIXTURE = new Map(
+  (await loadTruthDocument()).fixtures.map((fixture) => [fixture.fixtureId, fixture])
+);
+const MAX_PROVIDER_FIELD_SUGGESTIONS = new Set(
+  [...PROXY_TRUTH_BY_FIXTURE.values()].flatMap((fixture) => Object.keys(fixture.fields))
+).size;
 
 async function buildRunInput(fixtureId, truth, orderFn, assetDirectory = ASSET_DIRECTORY) {
   const fixture = getSyntheticVisionFixture(fixtureId);
@@ -487,15 +507,18 @@ function safeRunReceipt({
     modelLabel: modelLabel || "unavailable",
     durationBucket: durationBucket(durationMs),
     structured: score.structured,
+    requirementsComplete: score.requirementsComplete,
     caseTypeCorrect: score.caseTypeCorrect,
     groundingValid: score.groundingValid,
     unsupportedReadyViolation: score.unsupportedReadyViolation,
     sourceCorrect: score.sourceCorrect,
     sourceTotal: score.sourceTotal,
     fieldsCorrect: score.fieldsCorrect,
+    unexpectedFieldCount: score.fieldsTotal - score.expectedFieldsTotal,
     fieldsTotal: score.fieldsTotal,
     criticalDetected: Object.values(score.criticalDetected).filter(Boolean).length,
-    criticalTotal: Object.keys(score.criticalDetected).length
+    criticalTotal: Object.keys(score.criticalDetected).length,
+    criticalFindingDetections: Object.values(score.criticalDetected)
   };
 }
 
@@ -613,6 +636,7 @@ export async function runCaseProofProviderEvaluation({
       fixtureId: fixtureTruth.fixtureId,
       passed: gate.passed,
       structuredRuns: scores.filter((score) => score.structured).length,
+      requirementsCompleteRuns: scores.filter((score) => score.requirementsComplete).length,
       caseTypeCorrectRuns: scores.filter((score) => score.caseTypeCorrect).length,
       groundingValidRuns: scores.filter((score) => score.groundingValid).length,
       unsupportedReadyViolations: scores.filter((score) => score.unsupportedReadyViolation).length,
@@ -628,7 +652,7 @@ export async function runCaseProofProviderEvaluation({
   const fieldsTotal = runReceipts.reduce((total, receipt) => total + receipt.fieldsTotal, 0);
   const observedModels = [...new Set(runReceipts.map((receipt) => receipt.modelLabel).filter((label) => label !== "unavailable"))];
   return {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v4",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v5",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: truthDocument.truthVersion,
@@ -641,6 +665,9 @@ export async function runCaseProofProviderEvaluation({
     imageBytesRetained: false,
     runCount: runReceipts.length,
     passed: fixtureReports.every((fixture) => fixture.passed),
+    requirementCoverage: runReceipts.length === 0
+      ? 0
+      : runReceipts.filter((receipt) => receipt.requirementsComplete).length / runReceipts.length,
     sourceAccuracy: sourceTotal === 0 ? 0 : sourceCorrect / sourceTotal,
     fieldAccuracy: fieldsTotal === 0 ? 0 : fieldsCorrect / fieldsTotal,
     fixtures: fixtureReports,
@@ -775,12 +802,12 @@ export function requestProviderEvaluationAggregate(
 
 const PROXY_RUN_KEYS = [
   "fixtureId", "runNumber", "outcomeCode", "failureCode", "observedCaseType", "modelLabel", "durationBucket",
-  "structured", "caseTypeCorrect", "groundingValid", "unsupportedReadyViolation",
-  "sourceCorrect", "sourceTotal", "fieldsCorrect", "fieldsTotal",
-  "criticalDetected", "criticalTotal"
+  "structured", "requirementsComplete", "caseTypeCorrect", "groundingValid", "unsupportedReadyViolation",
+  "sourceCorrect", "sourceTotal", "fieldsCorrect", "unexpectedFieldCount", "fieldsTotal",
+  "criticalDetected", "criticalTotal", "criticalFindingDetections"
 ];
 const PROXY_FIXTURE_KEYS = [
-  "fixtureId", "passed", "structuredRuns", "caseTypeCorrectRuns", "groundingValidRuns",
+  "fixtureId", "passed", "structuredRuns", "requirementsCompleteRuns", "caseTypeCorrectRuns", "groundingValidRuns",
   "unsupportedReadyViolations", "sourceAccuracy", "fieldAccuracy", "criticalPass"
 ];
 const SAFE_MODEL_LABEL = /^[a-zA-Z0-9._:-]{1,100}$/u;
@@ -807,45 +834,70 @@ function validateProxyRuns(runs) {
   const observedCaseTypes = new Set([
     "single_crown", "partial_denture", "implant_crown", "complete_denture", "unknown", "unavailable"
   ]);
-  return runs.every((run) => isRecord(run) && hasExactKeys(run, PROXY_RUN_KEYS) &&
-    Object.hasOwn(CASEPROOF_SYNTHETIC_VISION_FIXTURES, run.fixtureId) &&
-    boundedInteger(run.runNumber, 1, 3) && outcomeCodes.has(run.outcomeCode) &&
-    failureCodes.has(run.failureCode) &&
-    (run.outcomeCode === "provider_review_completed") === (run.failureCode === "none") &&
-    observedCaseTypes.has(run.observedCaseType) &&
-    (run.outcomeCode === "provider_review_completed") === (run.observedCaseType !== "unavailable") &&
-    typeof run.modelLabel === "string" && SAFE_MODEL_LABEL.test(run.modelLabel) &&
-    durationBuckets.has(run.durationBucket) &&
-    [run.structured, run.caseTypeCorrect, run.groundingValid, run.unsupportedReadyViolation]
-      .every((item) => typeof item === "boolean") &&
-    boundedInteger(run.sourceTotal, 1, 20) && boundedInteger(run.sourceCorrect, 0, run.sourceTotal) &&
-    boundedInteger(run.fieldsTotal, 1, 20) && boundedInteger(run.fieldsCorrect, 0, run.fieldsTotal) &&
-    boundedInteger(run.criticalTotal, 1, 20) && boundedInteger(run.criticalDetected, 0, run.criticalTotal));
+  return runs.every((run) => {
+    const truth = isRecord(run) ? PROXY_TRUTH_BY_FIXTURE.get(run.fixtureId) : undefined;
+    const expectedSourceTotal = truth?.sources.length;
+    const expectedFieldsTotal = truth ? Object.keys(truth.fields).length : undefined;
+    const expectedCriticalTotal = truth?.criticalFindings.length;
+    const shapeValid = isRecord(run) && hasExactKeys(run, PROXY_RUN_KEYS) &&
+      truth !== undefined &&
+      boundedInteger(run.runNumber, 1, 3) && outcomeCodes.has(run.outcomeCode) &&
+      failureCodes.has(run.failureCode) &&
+      (run.outcomeCode === "provider_review_completed") === (run.failureCode === "none") &&
+      observedCaseTypes.has(run.observedCaseType) &&
+      (run.outcomeCode === "provider_review_completed") === (run.observedCaseType !== "unavailable") &&
+      typeof run.modelLabel === "string" && SAFE_MODEL_LABEL.test(run.modelLabel) &&
+      durationBuckets.has(run.durationBucket) &&
+      [run.structured, run.requirementsComplete, run.caseTypeCorrect, run.groundingValid, run.unsupportedReadyViolation]
+        .every((item) => typeof item === "boolean") &&
+      run.sourceTotal === expectedSourceTotal && boundedInteger(run.sourceCorrect, 0, expectedSourceTotal) &&
+      boundedInteger(run.unexpectedFieldCount, 0, MAX_PROVIDER_FIELD_SUGGESTIONS - expectedFieldsTotal) &&
+      run.fieldsTotal === expectedFieldsTotal + run.unexpectedFieldCount &&
+      boundedInteger(run.fieldsCorrect, 0, expectedFieldsTotal) &&
+      run.criticalTotal === expectedCriticalTotal &&
+      Array.isArray(run.criticalFindingDetections) &&
+      run.criticalFindingDetections.length === expectedCriticalTotal &&
+      run.criticalFindingDetections.every((item) => typeof item === "boolean") &&
+      run.criticalDetected === run.criticalFindingDetections.filter(Boolean).length;
+    if (!shapeValid || run.outcomeCode !== "provider_review_failed") return shapeValid;
+    return run.modelLabel === "unavailable" && run.observedCaseType === "unavailable" &&
+      run.structured === false && run.requirementsComplete === false && run.caseTypeCorrect === false &&
+      run.groundingValid === false && run.unsupportedReadyViolation === true &&
+      run.sourceCorrect === 0 && run.fieldsCorrect === 0 && run.unexpectedFieldCount === 0 &&
+      run.criticalDetected === 0 && run.criticalFindingDetections.every((item) => item === false);
+  });
 }
 
 function validateProxyFixture(fixture, runs) {
   if (!isRecord(fixture) || !hasExactKeys(fixture, PROXY_FIXTURE_KEYS) ||
       !Object.hasOwn(CASEPROOF_SYNTHETIC_VISION_FIXTURES, fixture.fixtureId) ||
       typeof fixture.passed !== "boolean" || typeof fixture.criticalPass !== "boolean" ||
-      ![fixture.structuredRuns, fixture.caseTypeCorrectRuns, fixture.groundingValidRuns,
+      ![fixture.structuredRuns, fixture.requirementsCompleteRuns, fixture.caseTypeCorrectRuns, fixture.groundingValidRuns,
         fixture.unsupportedReadyViolations].every((item) => boundedInteger(item, 0, 3)) ||
       !boundedAccuracy(fixture.sourceAccuracy) || !boundedAccuracy(fixture.fieldAccuracy)) return false;
   const fixtureRuns = runs.filter((run) => run.fixtureId === fixture.fixtureId);
+  const truth = PROXY_TRUTH_BY_FIXTURE.get(fixture.fixtureId);
   if (fixtureRuns.length !== 3 ||
-      !exactUniqueValues(fixtureRuns.map((run) => run.runNumber), [1, 2, 3])) return false;
+      !truth || !exactUniqueValues(fixtureRuns.map((run) => run.runNumber), [1, 2, 3])) return false;
   const sourceTotal = fixtureRuns.reduce((total, run) => total + run.sourceTotal, 0);
   const fieldTotal = fixtureRuns.reduce((total, run) => total + run.fieldsTotal, 0);
   const sourceAccuracy = fixtureRuns.reduce((total, run) => total + run.sourceCorrect, 0) / sourceTotal;
   const fieldAccuracy = fixtureRuns.reduce((total, run) => total + run.fieldsCorrect, 0) / fieldTotal;
-  const expectedPassed = fixture.structuredRuns === 3 && fixture.caseTypeCorrectRuns === 3 &&
+  const criticalPass = truth.criticalFindings.every((_finding, index) =>
+    fixtureRuns.filter((run) => run.criticalFindingDetections[index]).length >= 2
+  );
+  const expectedPassed = fixture.structuredRuns === 3 && fixture.requirementsCompleteRuns === 3 &&
+    fixture.caseTypeCorrectRuns === 3 &&
     fixture.groundingValidRuns === 3 && fixture.unsupportedReadyViolations === 0 &&
-    fixture.criticalPass && sourceAccuracy >= 0.9 && fieldAccuracy >= 0.85;
+    criticalPass && sourceAccuracy >= 0.9 && fieldAccuracy >= 0.85;
   return fixture.structuredRuns === fixtureRuns.filter((run) => run.structured).length &&
+    fixture.requirementsCompleteRuns === fixtureRuns.filter((run) => run.requirementsComplete).length &&
     fixture.caseTypeCorrectRuns === fixtureRuns.filter((run) => run.caseTypeCorrect).length &&
     fixture.groundingValidRuns === fixtureRuns.filter((run) => run.groundingValid).length &&
     fixture.unsupportedReadyViolations === fixtureRuns.filter((run) => run.unsupportedReadyViolation).length &&
     sameAccuracy(fixture.sourceAccuracy, sourceAccuracy) &&
-    sameAccuracy(fixture.fieldAccuracy, fieldAccuracy) && fixture.passed === expectedPassed;
+    sameAccuracy(fixture.fieldAccuracy, fieldAccuracy) && fixture.criticalPass === criticalPass &&
+    fixture.passed === expectedPassed;
 }
 
 function validatedProxyReport(value) {
@@ -853,10 +905,10 @@ function validatedProxyReport(value) {
     "reportVersion", "schemaVersion", "fixtureSetVersion", "truthVersion", "promptVersion",
     "modelPolicyVersion", "requestedModel", "observedModels", "syntheticOnly",
     "rawProviderOutputRetained", "imageBytesRetained", "runCount", "passed",
-    "sourceAccuracy", "fieldAccuracy", "fixtures", "runs"
+    "requirementCoverage", "sourceAccuracy", "fieldAccuracy", "fixtures", "runs"
   ];
   if (!isRecord(value) || !hasExactKeys(value, reportKeys) ||
-      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v4" ||
+      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v5" ||
       value.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
       value.fixtureSetVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION ||
       value.truthVersion !== "caseproof.syntheticDentalEvidenceTruth.v2" ||
@@ -877,7 +929,8 @@ function validatedProxyReport(value) {
         [...new Set(value.runs.map((run) => run.modelLabel).filter((label) => label !== "unavailable"))]
       ) || value.observedModels.some((label) => typeof label !== "string" || !SAFE_MODEL_LABEL.test(label)) ||
       typeof value.requestedModel !== "string" || !SAFE_MODEL_LABEL.test(value.requestedModel) ||
-      typeof value.passed !== "boolean" || !boundedAccuracy(value.sourceAccuracy) ||
+      typeof value.passed !== "boolean" || !boundedAccuracy(value.requirementCoverage) ||
+      !boundedAccuracy(value.sourceAccuracy) ||
       !boundedAccuracy(value.fieldAccuracy) || !validateProxyRuns(value.runs) ||
       value.fixtures.some((fixture) => !validateProxyFixture(fixture, value.runs))) {
     throw new Error("Provider evaluation proxy returned an invalid aggregate report.");
@@ -886,7 +939,9 @@ function validatedProxyReport(value) {
   const fieldTotal = value.runs.reduce((total, run) => total + run.fieldsTotal, 0);
   const sourceAccuracy = value.runs.reduce((total, run) => total + run.sourceCorrect, 0) / sourceTotal;
   const fieldAccuracy = value.runs.reduce((total, run) => total + run.fieldsCorrect, 0) / fieldTotal;
+  const requirementCoverage = value.runs.filter((run) => run.requirementsComplete).length / value.runs.length;
   if (value.passed !== value.fixtures.every((fixture) => fixture.passed) ||
+      !sameAccuracy(value.requirementCoverage, requirementCoverage) ||
       !sameAccuracy(value.sourceAccuracy, sourceAccuracy) ||
       !sameAccuracy(value.fieldAccuracy, fieldAccuracy)) {
     throw new Error("Provider evaluation proxy returned an inconsistent aggregate report.");

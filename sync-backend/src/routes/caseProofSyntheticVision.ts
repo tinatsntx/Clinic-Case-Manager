@@ -35,7 +35,7 @@ export {
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
 };
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0];
-export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticDentalEvidencePrompt.v5";
+export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticDentalEvidencePrompt.v6";
 export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.syntheticDentalEvidenceModelPolicy.v2";
 export const CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION = "caseproof.packetCompletenessEvaluator.v2";
 export const CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION = "caseproof.syntheticDentalEvidenceTrial.v2";

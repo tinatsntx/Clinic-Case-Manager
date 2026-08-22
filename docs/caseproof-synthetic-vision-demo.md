@@ -8,7 +8,7 @@ The Trial must show a causal dental-lab intake workflow:
 
 `synthetic images -> inferred case/source/arch -> quality and consistency review -> fixed human decisions -> packet status and action plan`
 
-The primary action is **Start AI packet review**. The six stages are Capture, Classify, Inspect, Cross-check, Human Review, and Packet Status.
+The primary action is **Start AI packet review**. The six stages are Capture, Classify, Inspect, Cross-check, Human Review, and Packet Status. After packet entry, a persistent stage-aware task guide tells both facilitated and tester-controlled users what to do now, what completes the stage, the packet/remaining-work context, and that Confirm requires visible cited-source support rather than trust in the AI label.
 
 For human evaluation, Tina may start an **owner-facilitated four-packet test**. Tina retains control of the admin browser while the unfamiliar tester directs the workflow. After all four packets, the app exposes only fixed session-memory choices for each of the 20 synthetic images (`acceptable`, `needs_revision`, or `not_assessed`) and six comprehension checks (`demonstrated`, `needs_review`, or `not_assessed`). These checks do not alter evidence, human packet decisions, readiness, or actions. No identity, notes, free text, per-item checklist answers, or detailed usability evidence is persisted; only aggregate assessment counts and fixed safety boundaries may be recorded. Completion is not a pass, outside-lab validation, asset acceptance, or M1 graduation.
 
@@ -72,7 +72,8 @@ Each fixture runs three times against the operator-side versioned truth manifest
 - every deliberate critical blocker detected in at least two of three runs;
 - no unsupported ready result or automatic approval;
 - at least 90% source and arch classification accuracy; and
-- at least 85% exact bounded-field accuracy.
+- at least 85% exact bounded-field accuracy;
+- exact complete per-family requirement coverage in every structured run.
 
 M1 closes only after Tina and an unfamiliar dental tester complete all four live cases without narration and can explain the AI evidence, conflicts, human overrides, packet status, and next actions. Generated synthetic assets also require Tina's visual-quality acceptance.
 

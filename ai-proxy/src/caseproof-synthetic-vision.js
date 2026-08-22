@@ -9,7 +9,7 @@ import { HttpError } from "./validate.js";
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION =
   "caseproof.syntheticDentalEvidenceReview.v2";
 export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION =
-  "caseproof.syntheticDentalEvidencePrompt.v5";
+  "caseproof.syntheticDentalEvidencePrompt.v6";
 export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION =
   "caseproof.syntheticDentalEvidenceModelPolicy.v2";
 
@@ -33,6 +33,20 @@ const REQUIREMENT_KEYS = new Set([
   "opposing", "bite", "partial_design", "complete_design", "rx_consistency", "implant_parts_confirmed",
   "impression_quality"
 ]);
+export const CASEPROOF_REQUIRED_REQUIREMENT_KEYS = Object.freeze({
+  single_crown: Object.freeze([
+    "rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite", "impression_quality"
+  ]),
+  partial_denture: Object.freeze([
+    "rx_document", "requested_return_date", "working_model_or_impression", "opposing", "bite", "partial_design", "rx_consistency"
+  ]),
+  implant_crown: Object.freeze([
+    "rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite", "implant_parts_confirmed", "impression_quality"
+  ]),
+  complete_denture: Object.freeze([
+    "rx_document", "requested_return_date", "working_model_or_impression", "opposing", "bite", "complete_design", "rx_consistency"
+  ])
+});
 const QUALITY_CODES = new Set([
   "void_or_pull", "distortion", "incomplete_anatomy", "model_damage",
   "design_marking_visibility", "bite_capture", "image_quality", "component_label_legibility"
@@ -369,6 +383,17 @@ export function validateSyntheticVisionReviewOutput(value, payload) {
       };
     }
   });
+  if (caseClassification.caseType !== "unknown") {
+    const expectedRequirementKeys = CASEPROOF_REQUIRED_REQUIREMENT_KEYS[caseClassification.caseType];
+    const actualRequirementKeys = requirements.map((item) => item.requirementKey);
+    if (
+      actualRequirementKeys.length !== expectedRequirementKeys.length ||
+      new Set(actualRequirementKeys).size !== actualRequirementKeys.length ||
+      expectedRequirementKeys.some((key) => !actualRequirementKeys.includes(key))
+    ) {
+      throw new HttpError(502, "AI provider returned an incomplete case requirement set.");
+    }
+  }
 
   const qualityFindings = validateFindingArray(output.qualityFindings, "quality findings", {
     min: 0,

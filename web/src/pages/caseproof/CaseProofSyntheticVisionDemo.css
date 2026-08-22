@@ -97,6 +97,31 @@
 
 .caseproof-vision-stages li[data-state="complete"] { color: #17653d; }
 
+.caseproof-vision-task-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px 22px;
+  padding: 14px 16px;
+  border-left: 4px solid var(--ccm-primary-blue);
+  background: var(--ccm-selected-field);
+}
+
+.caseproof-vision-task-guide > div { display: grid; gap: 4px; }
+.caseproof-vision-task-guide span { color: var(--ccm-secondary-text); font-size: 0.78rem; font-weight: 700; }
+.caseproof-vision-task-guide strong { font-size: 0.88rem; }
+.caseproof-vision-task-guide p { margin: 0; color: var(--ccm-secondary-text); font-size: 0.84rem; line-height: 1.45; }
+.caseproof-vision-task-rule {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid var(--ccm-divider);
+  color: var(--ccm-body-text) !important;
+  font-weight: 700;
+}
+.caseproof-vision-task-rule svg { flex: 0 0 auto; color: #17653d; }
+
 .caseproof-vision-start,
 .caseproof-vision-step {
   padding: 22px;
@@ -625,7 +650,9 @@
   .caseproof-vision-review-list article { grid-template-columns: 1fr; }
   .caseproof-vision-review-progress { grid-template-columns: 1fr; }
   .caseproof-vision-inspection-progress,
-  .caseproof-vision-decision-guide dl { grid-template-columns: 1fr; }
+  .caseproof-vision-decision-guide dl,
+  .caseproof-vision-task-guide { grid-template-columns: 1fr; }
+  .caseproof-vision-task-rule { grid-column: 1; }
   .caseproof-vision-observed-status { grid-template-columns: 1fr; gap: 6px; }
   .caseproof-vision-observed-status > span { white-space: normal; }
   .caseproof-vision-scope-preparation { align-items: stretch; flex-direction: column; }

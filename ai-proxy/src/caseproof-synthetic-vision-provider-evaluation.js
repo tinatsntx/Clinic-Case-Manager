@@ -500,7 +500,8 @@ export async function runCaseProofProviderEvaluation({
   assetDirectory = ASSET_DIRECTORY,
   fixtureIds,
   logger = silentLogger,
-  now = Date.now
+  now = Date.now,
+  signal
 } = {}) {
   if (acknowledgement !== "synthetic_fixture_only") {
     throw new Error("Synthetic fixture evaluation acknowledgement is required.");
@@ -523,6 +524,7 @@ export async function runCaseProofProviderEvaluation({
   for (const fixtureTruth of selectedFixtures) {
     const scores = [];
     for (let runIndex = 0; runIndex < 3; runIndex += 1) {
+      signal?.throwIfAborted();
       const { payload, truth } = await buildRunInput(
         fixtureTruth.fixtureId,
         fixtureTruth,
@@ -539,7 +541,8 @@ export async function runCaseProofProviderEvaluation({
           config,
           logger,
           requestId: randomUUID(),
-          deadline: startedAt + config.caseProofSyntheticVisionRequestDeadlineMs
+          deadline: startedAt + config.caseProofSyntheticVisionRequestDeadlineMs,
+          signal
         });
         modelLabel = reviewed.model;
         score = scoreDentalEvidenceRun(
@@ -547,6 +550,7 @@ export async function runCaseProofProviderEvaluation({
           evaluatedCandidate(fixtureTruth.fixtureId, reviewed.result)
         );
       } catch {
+        signal?.throwIfAborted();
         outcomeCode = "provider_review_failed";
         score = emptyScore(truth);
       }

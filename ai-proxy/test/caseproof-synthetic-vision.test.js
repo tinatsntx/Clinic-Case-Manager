@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -432,6 +433,7 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
   assert.equal(runnerOptions.config.maxRetries, 0);
   assert.deepEqual(runnerOptions.config.openAIModelFallbacks, []);
   assert.equal(runnerOptions.config.openAIReasoningEffort, undefined);
+  assert.equal(runnerOptions.signal instanceof AbortSignal, true);
 
   const replay = await post(
     evaluationEndpoint,
@@ -442,6 +444,46 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
 
   const malformed = await post(evaluationEndpoint, { fixtureId: "unknown" }, "github-oidc");
   assert.equal(malformed.status, 400);
+});
+
+test("provider evaluation keeps final failure status and cancels on disconnect", async (t) => {
+  const failed = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
+    providerEvaluationVerifier: async () => ({ runId: "failed", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }),
+    providerEvaluationRunner: async () => { throw new Error("private provider detail"); }
+  });
+  t.after(async () => closeServer(failed.server));
+  const failedResponse = await post(failed.evaluationEndpoint, {}, "github-oidc");
+  assert.equal(failedResponse.status, 502);
+  assert.deepEqual(Object.keys(await failedResponse.json()).sort(), ["error", "request_id"]);
+
+  let evaluationStarted;
+  let evaluationAborted;
+  const started = new Promise((resolve) => { evaluationStarted = resolve; });
+  const aborted = new Promise((resolve) => { evaluationAborted = resolve; });
+  const disconnected = await startServer(proxyConfig({ caseProofProviderEvaluationEnabled: true }), {
+    providerEvaluationVerifier: async () => ({ runId: "disconnected", runAttempt: "1", expiresAtSeconds: 2_000_000_000 }),
+    providerEvaluationRunner: async ({ signal }) => {
+      evaluationStarted();
+      await new Promise((_resolve, reject) => signal.addEventListener("abort", () => {
+        evaluationAborted();
+        reject(signal.reason);
+      }, { once: true }));
+    }
+  });
+  t.after(async () => closeServer(disconnected.server));
+  const request = httpRequest(disconnected.evaluationEndpoint, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer github-oidc",
+      "Content-Length": "2",
+      "Content-Type": "application/json"
+    }
+  });
+  request.on("error", () => {});
+  request.end("{}");
+  await started;
+  request.destroy();
+  await aborted;
 });
 
 test("handler rejects substituted fixture assets before contacting OpenAI", async (t) => {

@@ -249,10 +249,13 @@ function extractionModels(config) {
 async function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = options.signal
+    ? AbortSignal.any([controller.signal, options.signal])
+    : controller.signal;
   try {
     return await fetch(url, {
       ...options,
-      signal: controller.signal
+      signal
     });
   } finally {
     clearTimeout(timeout);
@@ -568,7 +571,8 @@ async function runSyntheticVisionReview({
   logger,
   requestId,
   reasoningEffort,
-  deadline
+  deadline,
+  signal
 }) {
   const url = openAIChatCompletionsURL(config.openAIBaseUrl);
   const models = extractionModels(config);
@@ -576,6 +580,7 @@ async function runSyntheticVisionReview({
   let lastError;
 
   for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+    signal?.throwIfAborted();
     const model = models[modelIndex];
     const requestBody = buildSyntheticVisionRequestBody({
       payload,
@@ -583,6 +588,7 @@ async function runSyntheticVisionReview({
       reasoningEffort
     });
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      signal?.throwIfAborted();
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) {
         lastError = new HttpError(502, "AI provider request timed out.");
@@ -597,7 +603,8 @@ async function runSyntheticVisionReview({
               Authorization: `Bearer ${config.openAIApiKey}`,
               "Content-Type": "application/json"
             },
-            body: JSON.stringify(requestBody)
+            body: JSON.stringify(requestBody),
+            signal
           },
           Math.min(config.requestTimeoutMs, remainingMs)
         );
@@ -645,7 +652,7 @@ async function runSyntheticVisionReview({
   throw new HttpError(502, "AI provider request failed.");
 }
 
-export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId, deadline }) {
+export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId, deadline, signal }) {
   const requestDeadline = Number.isFinite(deadline)
     ? deadline
     : Date.now() + config.caseProofSyntheticVisionRequestDeadlineMs;
@@ -658,7 +665,8 @@ export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, 
       logger,
       requestId,
       reasoningEffort,
-      deadline: requestDeadline
+      deadline: requestDeadline,
+      signal
     });
   } catch (error) {
     if (reasoningEffort && isReasoningEffortUnsupportedError(error)) {
@@ -675,7 +683,8 @@ export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, 
           logger,
           requestId,
           reasoningEffort: undefined,
-          deadline: requestDeadline
+          deadline: requestDeadline,
+          signal
         });
       } catch (fallbackError) {
         logger.error("openai.synthetic_vision_failure", {

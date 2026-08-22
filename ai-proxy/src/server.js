@@ -17,6 +17,8 @@ import { verifyProviderEvaluationOidcToken } from "./github-actions-oidc.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
 
 const CASEPROOF_PROVIDER_EVALUATION_PATH = "/v1/caseproof/provider-evaluation";
+const PROVIDER_EVALUATION_HEARTBEAT_INTERVAL_MS = 10_000;
+const PROVIDER_EVALUATION_DEADLINE_MS = 14 * 60 * 1000;
 
 function writeJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
@@ -72,6 +74,48 @@ function isAuthorized(req, config) {
     return false;
   }
   return constantTimeEqual(readBearerToken(req), config.aiProxyBearerToken);
+}
+
+function beginProviderEvaluationLifecycle(res) {
+  const controller = new AbortController();
+  let finished = false;
+  let aborted = false;
+  let heartbeat;
+  let deadline;
+  const stopTimers = () => {
+    clearInterval(heartbeat);
+    clearTimeout(deadline);
+  };
+  const abort = (message) => {
+    if (finished || aborted) return;
+    aborted = true;
+    stopTimers();
+    controller.abort(new Error(message));
+  };
+  const writeProcessing = () => {
+    try {
+      if (res.destroyed || res.writableEnded) {
+        abort("Provider evaluation client disconnected.");
+      } else {
+        res.writeProcessing();
+      }
+    } catch {
+      abort("Provider evaluation keepalive failed.");
+    }
+  };
+  heartbeat = setInterval(writeProcessing, PROVIDER_EVALUATION_HEARTBEAT_INTERVAL_MS);
+  heartbeat.unref();
+  deadline = setTimeout(() => abort("Provider evaluation deadline exceeded."), PROVIDER_EVALUATION_DEADLINE_MS);
+  deadline.unref();
+  res.once("close", () => abort("Provider evaluation client disconnected."));
+  writeProcessing();
+  const finish = (statusCode, payload) => {
+    if (finished) return;
+    finished = true;
+    stopTimers();
+    if (!res.destroyed && !res.writableEnded) writeJson(res, statusCode, payload);
+  };
+  return { signal: controller.signal, finish };
 }
 
 async function handleExtract(req, res, requestId, config, logger) {
@@ -329,6 +373,7 @@ async function handleProviderEvaluation(
   });
 
   reviewState.inFlight = true;
+  const lifecycle = beginProviderEvaluationLifecycle(res);
   try {
     logger.info("provider_evaluation.request", { requestId, fixtureCount: Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES).length });
     const report = await runEvaluation({
@@ -339,7 +384,8 @@ async function handleProviderEvaluation(
         openAIModelFallbacks: [],
         openAIReasoningEffort: undefined
       },
-      logger
+      logger,
+      signal: lifecycle.signal
     });
     logger.info("provider_evaluation.success", {
       requestId,
@@ -347,13 +393,13 @@ async function handleProviderEvaluation(
       durationMs: Date.now() - startedAt,
       passed: report.passed
     });
-    writeJson(res, 200, report);
+    lifecycle.finish(200, report);
   } catch {
     logger.error("provider_evaluation.failure", {
       requestId,
       durationMs: Date.now() - startedAt
     });
-    errorResponse(res, 502, "Provider evaluation failed.", requestId);
+    lifecycle.finish(502, { error: "Provider evaluation failed.", request_id: requestId });
   } finally {
     reviewState.inFlight = false;
   }

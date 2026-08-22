@@ -651,6 +651,18 @@ function crossCheckLabel(checkKey: z.infer<typeof consistencyCheckKeySchema>) {
   return "Case type agrees across sources";
 }
 
+export function pruneSyntheticVisionReviewStarts(
+  startedReviewTimes: Map<string, number[]>,
+  now: number
+): void {
+  const cutoff = now - CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS;
+  for (const [key, startedAtValues] of startedReviewTimes) {
+    const recent = startedAtValues.filter((startedAt) => startedAt > cutoff);
+    if (recent.length === 0) startedReviewTimes.delete(key);
+    else if (recent.length !== startedAtValues.length) startedReviewTimes.set(key, recent);
+  }
+}
+
 export function registerCaseProofSyntheticVisionRoutes(
   app: FastifyInstance,
   config: AppConfig,
@@ -704,6 +716,7 @@ export function registerCaseProofSyntheticVisionRoutes(
 
       const rateKey = `${request.actor!.id}\u0000${fixture.fixtureId}`;
       const now = Date.now();
+      pruneSyntheticVisionReviewStarts(startedReviewTimes, now);
       const recentReviews = (startedReviewTimes.get(rateKey) ?? []).filter(
         (startedAt) => startedAt > now - CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS
       );

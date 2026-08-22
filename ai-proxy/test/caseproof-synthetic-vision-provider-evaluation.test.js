@@ -1,0 +1,205 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  providerEvaluationPaths,
+  runCaseProofProviderEvaluation,
+  validateProviderEvaluationEnvironment
+} from "../src/caseproof-synthetic-vision-provider-evaluation.js";
+import { getSyntheticVisionFixture } from "../src/caseproof-synthetic-vision-fixtures.js";
+
+const truthDocument = JSON.parse(await readFile(providerEvaluationPaths.truthPath, "utf8"));
+const truthByFixture = new Map(truthDocument.fixtures.map((fixture) => [fixture.fixtureId, fixture]));
+const region = Object.freeze({ x: 100, y: 100, width: 250, height: 250 });
+
+function config() {
+  return {
+    openAIApiKey: "synthetic-provider-test-key",
+    openAIModel: "synthetic-provider-test-model",
+    caseProofSyntheticVisionRequestDeadlineMs: 30_000
+  };
+}
+
+function remappedTruth(payload) {
+  const canonical = truthByFixture.get(payload.fixtureId);
+  const fixture = getSyntheticVisionFixture(payload.fixtureId);
+  assert.ok(canonical && fixture);
+  const receiptByEvidence = new Map(payload.assetReceipts.map((receipt) => [receipt.evidenceId, receipt]));
+  return {
+    ...canonical,
+    sources: payload.images.map((image) => {
+      const receipt = receiptByEvidence.get(image.evidenceId);
+      const canonicalIndex = fixture.assets.findIndex((asset) => asset.sha256 === receipt?.sha256);
+      assert.notEqual(canonicalIndex, -1);
+      return { ...canonical.sources[canonicalIndex], evidenceId: image.evidenceId };
+    })
+  };
+}
+
+function providerResult(payload, mutate = (value) => value) {
+  const truth = remappedTruth(payload);
+  const evidence = (evidenceId = truth.sources[0].evidenceId, x = 100) => [{
+    evidenceId,
+    region: { ...region, x }
+  }];
+  const physicalEvidenceId = truth.sources.find((source) => source.sourceType !== "rx_document")?.evidenceId;
+  assert.ok(physicalEvidenceId);
+  const result = {
+    schemaVersion: truthDocument.schemaVersion,
+    caseClassification: {
+      caseType: truth.caseType,
+      confidenceBand: "high",
+      reasonCode: "visible_anatomy",
+      evidence: evidence(physicalEvidenceId)
+    },
+    sourceClassifications: truth.sources.map((source) => ({
+      ...source,
+      role: "working",
+      confidenceBand: "high",
+      reasonCode: source.sourceType === "rx_document" ? "visible_text" : "visible_anatomy",
+      regions: [region]
+    })),
+    fieldSuggestions: Object.entries(truth.fields).map(([fieldKey, valueCode]) => ({
+      fieldKey,
+      valueCode,
+      confidenceBand: "high",
+      reasonCode: "visible_text",
+      evidence: evidence()
+    })),
+    requirements: truth.requiredRequirements.map((requirementKey) => {
+      const critical = truth.criticalFindings.find(
+        (finding) => finding.kind === "requirement" && finding.key === requirementKey
+      );
+      return {
+        requirementKey,
+        presence: critical?.acceptedStates[0] ?? "appears_present",
+        confidenceBand: "high",
+        reasonCode: critical ? "required_evidence_absent" : "visible_geometry",
+        evidence: evidence()
+      };
+    }),
+    qualityFindings: truth.criticalFindings
+      .filter((finding) => finding.kind === "quality")
+      .map((finding) => ({
+        qualityCode: finding.key,
+        state: finding.acceptedStates[0],
+        confidenceBand: "high",
+        reasonCode: "quality_defect_visible",
+        evidence: evidence(physicalEvidenceId)
+      })),
+    crossChecks: [
+      { key: "case_type_match", state: "consistent", critical: false },
+      ...truth.criticalFindings
+        .filter((finding) => finding.kind === "consistency" && finding.key !== "case_type_match")
+        .map((finding) => ({ key: finding.key, state: finding.acceptedStates[0], critical: true }))
+    ].map((finding) => ({
+      checkKey: finding.key,
+      status: finding.state,
+      confidenceBand: "high",
+      reasonCode: finding.critical ? "sources_conflict" : "sources_consistent",
+      evidence: [
+        ...evidence(truth.sources[0].evidenceId),
+        ...evidence(physicalEvidenceId, 400)
+      ]
+    }))
+  };
+  return mutate(result);
+}
+
+function passingReview({ payload }) {
+  return Promise.resolve({ model: "synthetic-provider-test-model", result: providerResult(payload) });
+}
+
+test("provider evaluation preflight requires explicit synthetic acknowledgement and a key", () => {
+  assert.deepEqual(validateProviderEvaluationEnvironment({}), {
+    ok: false,
+    outcomeCode: "synthetic_fixture_ack_required"
+  });
+  assert.deepEqual(validateProviderEvaluationEnvironment({
+    CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only"
+  }), { ok: false, outcomeCode: "openai_api_key_missing" });
+  assert.deepEqual(validateProviderEvaluationEnvironment({
+    CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
+    OPENAI_API_KEY: "test-key"
+  }), { ok: true, outcomeCode: "ready" });
+});
+
+test("runs three blinded orders for all four fixtures and emits aggregate-only receipts", async () => {
+  const report = await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    reviewFn: passingReview,
+    orderFn: (items) => [...items].reverse(),
+    now: (() => {
+      let value = 0;
+      return () => (value += 12_000);
+    })()
+  });
+  assert.equal(report.passed, true, JSON.stringify(report, null, 2));
+  assert.equal(report.runCount, 12);
+  assert.equal(report.fixtures.length, 4);
+  assert.equal(report.sourceAccuracy, 1);
+  assert.equal(report.fieldAccuracy, 1);
+  assert.equal(report.rawProviderOutputRetained, false);
+  assert.equal(report.imageBytesRetained, false);
+  const serialized = JSON.stringify(report);
+  assert.doesNotMatch(serialized, /imageBase64|provider response|synthetic-provider-test-key/i);
+});
+
+test("fails the release gate for wrong provider behavior", async () => {
+  const report = await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    orderFn: (items) => items,
+    reviewFn: async ({ payload }) => ({
+      model: "synthetic-provider-test-model",
+      result: providerResult(payload, (result) => ({
+        ...result,
+        caseClassification: { ...result.caseClassification, caseType: "single_crown" }
+      }))
+    })
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.fixtures.find((fixture) => fixture.fixtureId === "synthetic-evidence-case-02-v2")?.passed, false);
+});
+
+test("records provider failures without retaining error details", async () => {
+  const report = await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    orderFn: (items) => items,
+    reviewFn: async () => {
+      throw new Error("secret provider body must never be retained");
+    }
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.runs.every((run) => run.outcomeCode === "provider_review_failed"), true);
+  assert.doesNotMatch(JSON.stringify(report), /secret provider body/i);
+});
+
+test("verifies fixture bytes before calling the provider", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "caseproof-provider-evaluation-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(providerEvaluationPaths.assetDirectory, directory, { recursive: true });
+  const alteredPath = join(directory, "fixture-01-source-01-v2.png");
+  const altered = await readFile(alteredPath);
+  altered[altered.length - 1] ^= 0xff;
+  await writeFile(alteredPath, altered);
+  let providerCalls = 0;
+  await assert.rejects(
+    runCaseProofProviderEvaluation({
+      acknowledgement: "synthetic_fixture_only",
+      config: config(),
+      assetDirectory: directory,
+      reviewFn: async () => {
+        providerCalls += 1;
+        return { model: "unreachable", result: {} };
+      }
+    }),
+    /hash verification failed/i
+  );
+  assert.equal(providerCalls, 0);
+});

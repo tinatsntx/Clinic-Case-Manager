@@ -82,7 +82,7 @@ Equipment and operational-system reminders:
 2. Copy env template and set your server-side key:
    - `cp .env.example .env`
    - set `OPENAI_API_KEY=...`
-   - set `AI_PROXY_BEARER_TOKEN=...` for any shared or internet-exposed deployment
+   - set `AI_PROXY_BEARER_TOKEN=...`; extraction fails closed when it is absent
    - optional `OPENAI_MODEL` override (default `gpt-5.6-sol`)
    - optional `OPENAI_MODEL_FALLBACKS` comma-separated fallback list (default `gpt-5.6-terra,gpt-5.5`)
    - optional payload limits: `MAX_IMAGE_BYTES` (default `8388608`), `MAX_BODY_BYTES` (default `16777216`)

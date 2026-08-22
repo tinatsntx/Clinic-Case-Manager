@@ -495,6 +495,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (caseProofSyntheticVisionDemoEnabled) {
     requireCaseProofSyntheticVisionProxyUrl(nodeEnv, aiProxyUrl);
+    if (nodeEnv === "production" && (devAuthEnabled || authMode !== "oidc")) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED in production requires DEV_AUTH_ENABLED=false and AUTH_MODE=oidc."
+      );
+    }
   }
 
   if (caseProofSyntheticStagingEnabled && nodeEnv === "production") {

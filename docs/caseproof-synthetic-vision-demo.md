@@ -1,6 +1,6 @@
 # CaseProof Dental Evidence Intelligence Trial
 
-Status: locally implemented candidate, not yet published or graduated. The published one-crown baseline is insufficient; M1 remains open pending real provider scoring and human usability proof.
+Status: the four-case workflow is published and live at `939dae74`, with exact-SHA Web Sync and AI Proxy CI green. It is not graduated: M1 remains open pending the executable real-provider score and human usability proof.
 
 ## Product Outcome
 
@@ -48,6 +48,8 @@ Review state is browser-session-only. Refresh, reset, actor change, fixture chan
 
 `CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED` is admin-only and false by default in the backend and proxy. The browser may send only `{schemaVersion, fixtureId}`. The backend and proxy independently allowlist exact committed PNG bytes and fixture/version binding. Missing authentication, wrong hash/signature, unknown fixture, malformed output, invalid region, duplicate/cross-fixture evidence, timeout, concurrency, rate limit, or provider failure fails closed with no deterministic fallback.
 
+Production backend admission additionally requires OIDC with development authentication disabled. The proxy's generic extraction route rejects every request when its dedicated bearer is absent. The review limiter prunes expired actor/fixture keys; the current hosted deployment is single-instance, and a shared limiter is required before proxy or backend scale-out.
+
 OpenAI calls use `store:false`. One review may run at a time. Logs contain only safe operational metadata such as status, duration bucket, byte count, and allowlisted model label.
 
 ## Evidence Board
@@ -56,7 +58,7 @@ The web Trial shows a neutral case queue, a large contain-fit source viewer, gro
 
 ## Evaluation Gates
 
-Each fixture runs three times against hidden versioned truth manifests. Release requires:
+Each fixture runs three times against the operator-side versioned truth manifest through `docs/caseproof-provider-evaluation.md`. Truth is omitted from model and browser inputs, although the tracked manifest remains inspectable to repository readers. Release requires:
 
 - 100% valid structured responses and evidence references;
 - every deliberate critical blocker detected in at least two of three runs;

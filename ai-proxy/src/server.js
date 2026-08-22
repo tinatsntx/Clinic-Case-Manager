@@ -64,7 +64,7 @@ function constantTimeEqual(left, right) {
 
 function isAuthorized(req, config) {
   if (!config.aiProxyBearerToken) {
-    return true;
+    return false;
   }
   return constantTimeEqual(readBearerToken(req), config.aiProxyBearerToken);
 }

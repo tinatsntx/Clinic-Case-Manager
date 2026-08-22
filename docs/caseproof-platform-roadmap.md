@@ -6,6 +6,8 @@ The published one-crown proof is not enough. The active Phase 2 ladder is now: n
 
 The fixtures are a crown with a quality concern and missing return date, a removable partial with pencil design and a deliberate Rx/model arch conflict, an implant crown with unclear platform/component evidence, and complete upper/lower dentures with impressions and models but missing jaw-relation evidence. Every finding cites a neutral source and normalized region. Impression/model color, source order, and filenames must not reveal the answer. A non-unknown case-family inference needs non-Rx evidence.
 
+Engineering publication and guarded live rollout are complete at `939dae74`. M1 is still open. The immediate ladder is: execute the 12-call provider gate in `docs/caseproof-provider-evaluation.md` -> Tina accepts the generated assets -> Tina and an unfamiliar dental tester complete all four cases without narration -> record findings and remediate failures. Hosted admission and improvement runtime remain deferred until those gates pass.
+
 The authoritative CaseProof evaluator includes `partial_denture` and `complete_denture` templates. Human confirmation selects the template; AI never approves or directly sets readiness. Release requires the three-run accuracy, blocker, grounding, and no-unsupported-ready gates plus responsive live usability by Tina and an unfamiliar dental tester. Hosted admission and the bounded improvement runtime remain deferred. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, and clinical behavior remain closed.
 
 ## Current Product Ladder: Bounded Continuous Improvement

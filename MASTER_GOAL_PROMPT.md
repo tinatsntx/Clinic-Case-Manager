@@ -6,6 +6,8 @@ It supersedes the previous parity-only goal after owner approval. The old parity
 
 ## Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
+The four-case workflow is published and live at `939dae74`, with exact-SHA Web Sync CI `32556085422` and AI Proxy CI `32556085449` green. Engineering publication is not M1 graduation. Execute the privacy-safe 12-run real-provider gate in `docs/caseproof-provider-evaluation.md`, then obtain Tina's synthetic-asset acceptance and narration-free completion by Tina plus an unfamiliar dental tester. Do not substitute deterministic tests, CI, or browser rehearsal for provider or human evidence.
+
 The published single-crown proof is not a complete Trial. Replace it with the four-case blinded workflow defined in `docs/caseproof-synthetic-vision-demo.md`: `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. The model must infer case family, source type, arch, bounded Rx fields, visible quality findings, cross-source conflicts, missing requirements, and grounded evidence regions without being given the expected case type.
 
 Use the existing authenticated AI proxy, OpenAI `store:false` transport, CaseProof requirement templates, completeness evaluator, auth, and human-review boundaries. Keep `partial_denture` and `complete_denture` in the authoritative template system rather than creating parallel readiness logic. Opaque fixture/source IDs, generic prompts, neutral order, and material colors must not leak fixture truth. A non-unknown case-family inference must cite at least one non-Rx source.

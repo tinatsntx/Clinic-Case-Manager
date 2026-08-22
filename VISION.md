@@ -16,6 +16,8 @@ The visible Trial sequence is `Capture -> Classify -> Inspect -> Cross-check -> 
 
 M1 remains open until all four cases meet repeatability gates and Tina plus an unfamiliar dental tester can complete and explain the evidence chain without narration. The bounded improvement runtime and hosted admission remain deferred. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, treatment advice, VA/external sharing, and unrelated production capabilities remain closed.
 
+The four-case engineering workflow is published and live at `939dae74`; this proves deployment, not model accuracy or usability. The next evidence is the aggregate-only 12-run real-provider contract in `docs/caseproof-provider-evaluation.md`, followed by human acceptance. The tracked truth manifest is excluded from model/browser inputs but is not secret from repository readers.
+
 ### Current Product Direction: Bounded Continuous Improvement
 
 CaseProof and Clinic Case Manager are not complete when they merely render a safe demo. The next product direction is a bounded improvement loop that learns only from synthetic cases and PHI-free operational metadata, beginning with the iPhone app, then expanding to the web app and CaseProof. M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use it without narration. Hosted admission remains deferred.

@@ -134,6 +134,29 @@ describe("app config", () => {
     expect(config.caseProofPacketReadinessEnabled).toBe(true);
   });
 
+  it("permits the synthetic vision demo in production only behind OIDC", () => {
+    const productionOidc = {
+      NODE_ENV: "production",
+      DATABASE_URL: "postgres://production-placeholder",
+      DEV_AUTH_ENABLED: "false",
+      AUTH_MODE: "oidc",
+      CORS_ORIGIN: "https://example.invalid",
+      OIDC_ISSUER: "https://identity.example.invalid/tenant/v2.0",
+      OIDC_AUDIENCE: "clinic-case-manager-sync-api",
+      OIDC_JWKS_URL: "https://identity.example.invalid/tenant/discovery/keys",
+      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
+      AI_PROXY_URL: "https://ai.example.invalid",
+      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "synthetic-vision-token"
+    };
+    expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
+    expect(() => loadConfig({
+      ...productionOidc,
+      AUTH_MODE: "token",
+      SYNC_API_TOKEN: "production-token-at-least-24-characters",
+      SYNC_API_ACTOR_ID: "production-synthetic-admin"
+    })).toThrow(/requires DEV_AUTH_ENABLED=false and AUTH_MODE=oidc/i);
+  });
+
   it("permits the synthetic trial-workspace runtime only with its non-production dependencies", () => {
     const enabled = loadConfig({
       NODE_ENV: "development",

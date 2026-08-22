@@ -111,6 +111,21 @@ test("allows authenticated extraction requests to proceed to payload validation"
   assert.equal(payload.error, "`ocr_text` must be a string.");
 });
 
+test("fails closed for extraction whenever no bearer token is configured", async (t) => {
+  const { server, baseUrl } = await startTestServer({
+    aiProxyBearerToken: ""
+  });
+  t.after(async () => closeServer(server));
+
+  const response = await fetch(`${baseUrl}/v1/cdl/extract-fields`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}"
+  });
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "Unauthorized.");
+});
+
 test("health response does not disclose secret-bearing deployment state", async (t) => {
   const { server, baseUrl } = await startTestServer({
     aiFallbackEnabled: false,

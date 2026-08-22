@@ -13,7 +13,7 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
 1. Copy env template:
    - `cp .env.example .env`
 2. Set `OPENAI_API_KEY` in `.env`.
-   - Set `AI_PROXY_BEARER_TOKEN` in `.env` for any non-local or shared deployment.
+   - Set `AI_PROXY_BEARER_TOKEN` in `.env`; extraction fails closed when it is absent.
    - Optional: set `OPENAI_MODEL` (default is `gpt-5.6-sol`).
    - Optional: set `OPENAI_MODEL_FALLBACKS` as a comma-separated fallback list (default is `gpt-5.6-terra,gpt-5.5`).
    - Optional: set `OPENAI_REASONING_EFFORT` to `minimal`, `low`, `medium`, or `high` (default is `low`). Card extraction is transcription rather than deliberation, so low effort returns sooner; any other value leaves the parameter off and uses the model's own default. If the provider rejects the parameter the request is retried without it.
@@ -31,7 +31,7 @@ Service default port is `8787` and should be configured in app settings as:
 - Raw OCR text and image bytes are never logged.
 - OpenAI calls set `store: false`.
 - Images use `detail: auto`; GPT-5.6 treats this as original-resolution analysis to preserve small handwriting.
-- When `AI_PROXY_BEARER_TOKEN` is configured, callers must send `Authorization: Bearer <token>`.
+- Callers must send `Authorization: Bearer <token>` matching `AI_PROXY_BEARER_TOKEN`; the extraction endpoint rejects every request when the token is absent.
 
 ## CaseProof synthetic dental-evidence review
 

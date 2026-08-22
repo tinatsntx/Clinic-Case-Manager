@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "evaluate:caseproof-provider": "node scripts/evaluate-caseproof-synthetic-vision.mjs"
   }
 }

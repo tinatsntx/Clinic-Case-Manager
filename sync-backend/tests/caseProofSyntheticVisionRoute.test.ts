@@ -16,7 +16,9 @@ import {
   CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION,
   CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
   CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
-  CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
+  CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS,
+  CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+  pruneSyntheticVisionReviewStarts
 } from "../src/routes/caseProofSyntheticVision";
 
 const adminHeaders = { "x-dev-user": "synthetic-admin@example.invalid", "x-dev-role": "admin" };
@@ -27,6 +29,21 @@ const region = { x: 100, y: 100, width: 300, height: 300 };
 
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+describe("synthetic vision review limiter retention", () => {
+  it("prunes expired actor and fixture keys without removing active windows", () => {
+    const now = 2 * CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS;
+    const starts = new Map<string, number[]>([
+      ["expired", [1, CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS - 1]],
+      ["mixed", [1, now - 10]],
+      ["active", [now - 20]]
+    ]);
+    pruneSyntheticVisionReviewStarts(starts, now);
+    expect(starts.has("expired")).toBe(false);
+    expect(starts.get("mixed")).toEqual([now - 10]);
+    expect(starts.get("active")).toEqual([now - 20]);
+  });
 });
 
 function reviewBody(fixtureId = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]) {

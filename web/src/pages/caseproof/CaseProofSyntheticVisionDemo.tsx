@@ -60,6 +60,12 @@ interface ReviewedPacketResult {
   decisions: DecisionMap;
 }
 
+interface ReviewedFollowUp {
+  action: string;
+  blockerLabels: string[];
+  evidenceIds: string[];
+}
+
 const stages: Array<{ id: Exclude<DemoStage, "start">; label: string; icon: typeof ImageIcon }> = [
   { id: "capture", label: "Capture", icon: ImageIcon },
   { id: "classify", label: "Classify", icon: ScanLine },
@@ -218,6 +224,63 @@ function actionPlanFrom(review: SyntheticVisionReview | null, decisions: Decisio
     }
   }
   return [...actions];
+}
+
+function reviewedFollowUps(result: ReviewedPacketResult): ReviewedFollowUp[] {
+  const followUps = new Map<string, { blockerLabels: Set<string>; evidenceIds: Set<string> }>();
+  const add = (action: string, blockerLabel: string, evidenceIds: string[]) => {
+    const current = followUps.get(action) ?? { blockerLabels: new Set<string>(), evidenceIds: new Set<string>() };
+    current.blockerLabels.add(blockerLabel);
+    evidenceIds.forEach((evidenceId) => current.evidenceIds.add(evidenceId));
+    followUps.set(action, current);
+  };
+  const { review, decisions } = result;
+
+  if (decisions.classification !== "confirm" || review.classification.caseType === "unknown") {
+    add("Request technician classification", "Case type needs review", review.classification.evidenceIds);
+  }
+  review.sourceClassifications.forEach((source, index) => {
+    if (
+      decisions[humanItemKey("source", source.sourceId)] !== "confirm" ||
+      source.sourceType === "unknown" ||
+      source.arch === "unknown" ||
+      source.role === "unknown" ||
+      source.confidenceBand === "low"
+    ) {
+      add("Request source classification review", `Source ${index + 1} classification`, source.evidenceIds);
+    }
+  });
+  review.fieldSuggestions.forEach((field) => {
+    if (
+      reviewedDisposition(
+        "field",
+        decisions[humanItemKey("field", field.fieldKey)],
+        field.value === "Not detected" ? "not_detected" : "detected",
+        field.required
+      ) === "blocked"
+    ) {
+      add("Request human technician review", field.label, field.evidenceIds);
+    }
+  });
+  reviewItems(review).forEach(({ decisionKey, item }) => {
+    const kind = item.itemKey.startsWith("quality:")
+      ? "quality"
+      : item.itemKey.startsWith("cross_check:")
+        ? "cross_check"
+        : "requirement";
+    if (reviewedDisposition(kind, decisions[decisionKey], item.state, item.required) === "blocked") {
+      add(actionByRequirement[item.requirementKey] ?? "Request human technician review", item.label, item.evidenceIds);
+    }
+  });
+
+  return result.actionPlan.map((action) => {
+    const detail = followUps.get(action);
+    return {
+      action,
+      blockerLabels: detail ? [...detail.blockerLabels] : [],
+      evidenceIds: detail ? [...detail.evidenceIds] : []
+    };
+  });
 }
 
 function StageTracker({ stage }: { stage: DemoStage }) {
@@ -625,6 +688,15 @@ export function CaseProofSyntheticVisionDemo({
   const reviewedPacketCount = Object.keys(reviewedPackets).length;
   const nextUnreviewedFixture = fixtures.find((fixture) => !reviewedPackets[fixture.fixtureId]);
   const selectedPacketIndex = selectedFixture ? fixtures.findIndex((fixture) => fixture.fixtureId === selectedFixture.fixtureId) + 1 : 0;
+  const nextPacketIndex = nextUnreviewedFixture
+    ? fixtures.findIndex((fixture) => fixture.fixtureId === nextUnreviewedFixture.fixtureId) + 1
+    : 0;
+  const currentStageLabel = stages.find((item) => item.id === stage)?.label ?? "Packet queue";
+  const testerRemainingWork = stage === "human_review"
+    ? `${decisionKeys.length - reviewedDecisionCount} decisions remain`
+    : stage === "packet_status"
+      ? `${fixtures.length - reviewedPacketCount} packets remain`
+      : "Follow the highlighted next action";
   const facilitatedSessionActive = facilitatedSessionState === "in_progress" || facilitatedSessionState === "checklist_complete";
   const facilitatedAssetKeys = fixtures.flatMap((fixture) => fixture.assets.map((asset) => assetAssessmentKey(fixture.fixtureId, asset.assetId)));
   const facilitatedChecklistReady =
@@ -765,6 +837,7 @@ export function CaseProofSyntheticVisionDemo({
   return <section className="caseproof-vision-demo" aria-labelledby="caseproof-vision-heading">
     <header className="caseproof-vision-header"><div><span className="eyebrow-label">Synthetic-only dental evidence intelligence</span><h1 id="caseproof-vision-heading">See AI identify the case and what it needs.</h1><p>The AI classifies each packet from its photos, identifies the evidence, and checks what that case requires. A person decides what counts.</p></div><span className="caseproof-vision-boundary"><ShieldCheck size={17} aria-hidden="true" /> Human review required</span></header>
     {sessionMode === "admin_facilitated" && (facilitatedSessionState === "in_progress" || facilitatedSessionState === "checklist_complete") && stage !== "start" ? <section className="caseproof-vision-observed-status" aria-label="Facilitated usability session status"><div><strong>Facilitated session in progress</strong><span>Packet {selectedPacketIndex} of 4</span></div><span>Synthetic data only</span><span>Tester details are not collected</span></section> : null}
+    {sessionMode === "tester_controlled" ? <section className="caseproof-vision-observed-status" aria-label="Synthetic evidence test status"><div><strong>Packet {selectedPacketIndex || nextPacketIndex || 1} of {fixtures.length || 4}</strong><span>{currentStageLabel}</span></div><span>{reviewedPacketCount} reviewed</span><span>{testerRemainingWork}</span></section> : null}
     {stage !== "start" ? <StageTracker stage={stage} /> : null}
     {stage === "start" ? <section className="caseproof-vision-start">
       {sessionMode === "admin_facilitated" && facilitatedSessionState === "handoff" ? <section className="caseproof-vision-handoff" aria-label="Facilitated usability session preparation">
@@ -772,10 +845,15 @@ export function CaseProofSyntheticVisionDemo({
         <ul><li>Four fixed synthetic dental packets and 20 images</li><li>Existing in-app guidance only</li><li>Fixed image and comprehension checks stay in memory</li><li>No tester identity, notes, free text, or checklist answers are persisted</li></ul>
         <div className="caseproof-vision-actions"><button type="button" onClick={beginFacilitatedSession} disabled={loadingFixtures || fixtures.length !== 4}><ChevronRight size={17} aria-hidden="true" /> Start facilitated session</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setFacilitatedSessionState("idle")}>Cancel</button></div>
       </section> : <>
-        <div><Sparkles size={28} aria-hidden="true" /><h2>{reviewedPacketCount === fixtures.length && fixtures.length ? "Four-packet trial complete" : "Choose a synthetic packet"}</h2><p>{reviewedPacketCount} of {fixtures.length} packets reviewed in this session. Case type stays hidden until the model reviews the evidence.</p></div>
-        <ul className="caseproof-vision-packet-queue" aria-label="Synthetic packet queue">{fixtures.map((fixture, index) => { const completed = reviewedPackets[fixture.fixtureId]; return <li key={fixture.fixtureId}><button type="button" aria-pressed={selectedFixture?.fixtureId === fixture.fixtureId} onClick={() => setSelectedFixture(fixture)}><span>Packet {index + 1}</span><small>{completed ? `${caseTypeLabels[completed.caseType]} - ${completed.readiness}` : `${fixture.assets.length} source images`}</small>{completed ? <strong>Reviewed</strong> : null}</button></li>; })}</ul>
+        <div><Sparkles size={28} aria-hidden="true" /><h2>{reviewedPacketCount === fixtures.length && fixtures.length ? "Four-packet trial complete" : sessionMode === "tester_controlled" ? "Review four synthetic dental packets" : "Choose a synthetic packet"}</h2><p>{reviewedPacketCount} of {fixtures.length} packets reviewed in this session. Case type stays hidden until the model reviews the evidence.</p></div>
+        {sessionMode === "tester_controlled" && reviewedPacketCount === 0 ? <section className="caseproof-vision-test-briefing" aria-label="How this test works">
+          <div><strong>How this test works</strong><span>Complete each packet in order. Nothing is saved after this browser session.</span></div>
+          <ol><li>Let AI suggest the case type, source types, and possible concerns.</li><li>Inspect each cited image and highlighted region.</li><li>Use only the fixed human decisions to confirm, mark missing, unclear, or not applicable.</li><li>Read the human-reviewed packet status and every follow-up action.</li></ol>
+          <p><ShieldCheck size={16} aria-hidden="true" /> AI never approves a packet. Your fixed decisions determine its status.</p>
+        </section> : null}
+        <ul className="caseproof-vision-packet-queue" aria-label="Synthetic packet queue">{fixtures.map((fixture, index) => { const completed = reviewedPackets[fixture.fixtureId]; const summary = completed ? `${caseTypeLabels[completed.caseType]} - ${completed.readiness}` : `${fixture.assets.length} source images`; return <li key={fixture.fixtureId}>{sessionMode === "tester_controlled" ? <div className={index + 1 === nextPacketIndex ? "caseproof-vision-packet-status caseproof-vision-packet-status--next" : "caseproof-vision-packet-status"}><span>Packet {index + 1}</span><small>{summary}</small>{completed ? <strong>Reviewed</strong> : index + 1 === nextPacketIndex ? <strong>Next</strong> : null}</div> : <button type="button" aria-pressed={selectedFixture?.fixtureId === fixture.fixtureId} onClick={() => setSelectedFixture(fixture)}><span>Packet {index + 1}</span><small>{summary}</small>{completed ? <strong>Reviewed</strong> : null}</button>}</li>; })}</ul>
         {fixtureError ? <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />{fixtureError}</p> : null}
-        <div className="caseproof-vision-actions"><button type="button" onClick={fixtureError ? () => void loadFixtures() : start} disabled={loadingFixtures || (!fixtureError && !fixtures.length)}>{loadingFixtures ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : fixtureError ? <RefreshCw size={17} aria-hidden="true" /> : <ScanLine size={17} aria-hidden="true" />}{fixtureError ? "Retry sources" : selectedFixture && reviewedPackets[selectedFixture.fixtureId] ? "Open reviewed packet" : "Start AI packet review"}</button>{sessionMode === "admin_facilitated" && facilitatedSessionState === "idle" && !reviewedPacketCount ? <button type="button" className="caseproof-vision-quiet-button" onClick={prepareFacilitatedSession} disabled={loadingFixtures || fixtures.length !== 4}><ClipboardCheck size={16} aria-hidden="true" /> Begin facilitated four-packet test</button> : null}{reviewedPacketCount ? <button type="button" className="caseproof-vision-quiet-button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> Reset four-packet trial</button> : null}</div>
+        <div className="caseproof-vision-actions"><button type="button" onClick={fixtureError ? () => void loadFixtures() : start} disabled={loadingFixtures || (!fixtureError && !fixtures.length)}>{loadingFixtures ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : fixtureError ? <RefreshCw size={17} aria-hidden="true" /> : <ScanLine size={17} aria-hidden="true" />}{fixtureError ? "Retry sources" : sessionMode === "tester_controlled" ? reviewedPacketCount === fixtures.length && fixtures.length ? "Open final readout" : `Start Packet ${nextPacketIndex || 1}` : selectedFixture && reviewedPackets[selectedFixture.fixtureId] ? "Open reviewed packet" : "Start AI packet review"}</button>{sessionMode === "admin_facilitated" && facilitatedSessionState === "idle" && !reviewedPacketCount ? <button type="button" className="caseproof-vision-quiet-button" onClick={prepareFacilitatedSession} disabled={loadingFixtures || fixtures.length !== 4}><ClipboardCheck size={16} aria-hidden="true" /> Begin facilitated four-packet test</button> : null}{reviewedPacketCount ? <button type="button" className="caseproof-vision-quiet-button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> Reset four-packet trial</button> : null}</div>
       </>}
     </section> : null}
     {stage === "capture" && selectedFixture ? <section className="caseproof-vision-step"><div className="caseproof-vision-step-heading"><div><span>1. Capture</span><h2>{selectedFixture.packetLabel}</h2><p>Authenticated synthetic images are loaded into this browser session only.</p></div><span className={`caseproof-vision-badge${allAssetsDecoded ? " caseproof-vision-badge--captured" : assetLoadError ? " caseproof-vision-badge--blocked" : ""}`}>{allAssetsDecoded ? "Captured" : assetLoadError ? "Source unavailable" : "Loading sources"}</span></div><EvidenceBoard fixture={selectedFixture} assetUrls={assetUrls} selectedAssetId={selectedAssetId} focusedEvidenceRegions={focusedEvidenceRegions} onSelectedAsset={selectAsset} onAssetLoad={(id) => setDecodedAssetIds((items) => ({ ...items, [id]: true }))} onAssetError={recordAssetLoadFailure} />{assetLoadError || reviewError ? <p className="caseproof-vision-error" role="alert"><CircleAlert size={17} aria-hidden="true" />{assetLoadError ?? reviewError}</p> : null}<div className="caseproof-vision-actions"><button type="button" onClick={assetLoadError ? () => setAssetReloadKey((value) => value + 1) : () => void runReview()} disabled={reviewing || (!assetLoadError && !allAssetsDecoded)}>{reviewing || (!assetLoadError && !allAssetsDecoded) ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : <Bot size={17} aria-hidden="true" />}{reviewing ? "Reviewing fixture" : assetLoadError ? "Retry source images" : !allAssetsDecoded ? "Loading source images" : reviewError ? "Retry vision review" : "Run AI review"}</button><button type="button" className="caseproof-vision-quiet-button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> Reset</button></div></section> : null}
@@ -791,7 +869,7 @@ export function CaseProofSyntheticVisionDemo({
       <section className="caseproof-vision-action-plan" aria-label="Human-reviewed action plan"><h3>Action plan</h3>{actionPlan.length ? <ul>{actionPlan.map((action) => <li key={action}>{action}</li>)}</ul> : <p>No follow-up action is required by the selected human decisions.</p>}</section>
       {reviewedPacketCount === fixtures.length ? <section className="caseproof-vision-trial-readout" aria-label="Four-packet trial readout">
         <div><h3>{facilitatedSessionActive ? facilitatedSessionState === "checklist_complete" ? "Facilitated session checklist complete" : "Facilitated session review" : "Four-packet trial complete"}</h3><p>{facilitatedSessionActive ? "All four packets have human-reviewed status and next actions. Complete the fixed session checks below before clearing this browser memory." : "Each packet has a human-reviewed status and next action for this browser session."}</p></div>
-        <ul>{fixtures.map((fixture, index) => { const result = reviewedPackets[fixture.fixtureId]; return result ? <li key={fixture.fixtureId}><div><strong>Packet {index + 1}: {caseTypeLabels[result.caseType]}</strong><span>{result.readiness === "ready" ? "Ready for human handoff" : "Blocked for follow-up"}</span></div><span>{result.actionPlan[0] ?? "No follow-up action"}</span><button type="button" className="caseproof-vision-quiet-button" onClick={() => openReviewedPacket(fixture, result)}><Eye size={16} aria-hidden="true" /> Open reviewed packet</button></li> : null; })}</ul>
+        <ul>{fixtures.map((fixture, index) => { const result = reviewedPackets[fixture.fixtureId]; const followUps = result ? reviewedFollowUps(result) : []; return result ? <li key={fixture.fixtureId}><div><strong>Packet {index + 1}: {caseTypeLabels[result.caseType]}</strong><span>{result.readiness === "ready" ? "Ready for human handoff" : "Blocked for follow-up"}</span></div><div className="caseproof-vision-readout-actions">{followUps.length ? followUps.map((followUp) => <div key={followUp.action}><strong>{followUp.action}</strong><span>{followUp.blockerLabels.join("; ") || "Human review required"}</span><small>{followUp.evidenceIds.length ? `Cited ${followUp.evidenceIds.map(evidenceDisplayLabel).join(", ")}` : "No cited source"}</small></div>) : <span>No follow-up action</span>}</div><button type="button" className="caseproof-vision-quiet-button" onClick={() => openReviewedPacket(fixture, result)}><Eye size={16} aria-hidden="true" /> Open reviewed packet</button></li> : null; })}</ul>
         {facilitatedSessionActive ? <FacilitatedSessionChecklist fixtures={fixtures} assetAssessments={assetAssessments} comprehensionAssessments={comprehensionAssessments} complete={facilitatedSessionState === "checklist_complete"} ready={facilitatedChecklistReady} onAssetAssessment={recordAssetAssessment} onComprehensionAssessment={recordComprehensionAssessment} onComplete={completeFacilitatedChecklist} /> : null}
       </section> : null}
       <div className="caseproof-vision-actions">{nextUnreviewedFixture ? <button type="button" onClick={reviewNextPacket}><ChevronRight size={17} aria-hidden="true" /> Review next packet</button> : null}{facilitatedSessionActive && reviewedPacketCount === fixtures.length ? <button type="button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> End and clear facilitated session</button> : null}{!facilitatedSessionActive ? <button type="button" className="caseproof-vision-quiet-button" onClick={clearActivePacket}>Return to packet queue</button> : null}<button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("human_review")}><Eye size={16} aria-hidden="true" /> Change decisions</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => beginFixture(selectedFixture)}><RefreshCw size={16} aria-hidden="true" /> Review packet again</button></div>

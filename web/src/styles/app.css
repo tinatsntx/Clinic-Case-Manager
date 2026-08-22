@@ -7207,6 +7207,17 @@ label.ai-filled {
   gap: 8px;
 }
 
+.caseproof-tester-login-closed {
+  width: max-content;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #b7791f;
+  border-radius: 6px;
+  background: #fff8e6;
+  color: #7a4b00;
+  font-weight: 700;
+}
+
 .caseproof-tester-login nav {
   display: flex;
   flex-wrap: wrap;

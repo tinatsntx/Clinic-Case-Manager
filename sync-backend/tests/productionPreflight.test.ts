@@ -42,6 +42,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "false",
     CASEPROOF_SYNTHETIC_STAGING_ENABLED: "false",
+    CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "false",
     CASEPROOF_SYNTHETIC_TESTER_ENABLED: "false",
     CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
@@ -111,6 +112,7 @@ describe("web sync production preflight", () => {
       CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_STAGING_ENABLED: undefined,
+      CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: undefined,
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: undefined,
       CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED: undefined,
       AI_EXTRACT_ENABLED: undefined,
@@ -141,6 +143,7 @@ describe("web sync production preflight", () => {
       "CASEPROOF_SYNTHETIC_TRIAL_REVIEW_PROGRESS_ENABLED",
       "CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED",
       "CASEPROOF_SYNTHETIC_STAGING_ENABLED",
+      "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED",
       "CASEPROOF_SYNTHETIC_TESTER_ENABLED",
       "CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED",
       "AI_EXTRACT_ENABLED",
@@ -352,10 +355,12 @@ describe("web sync production preflight", () => {
   });
 
   it("requires synthetic tester admission to be explicitly disabled in production", async () => {
-    for (const value of ["true", undefined]) {
-      const result = await run({ CASEPROOF_SYNTHETIC_TESTER_ENABLED: value });
-      expect(result.ok).toBe(false);
-      expect(failureNames(result)).toContain("CASEPROOF_SYNTHETIC_TESTER_ENABLED");
+    for (const key of ["CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED", "CASEPROOF_SYNTHETIC_TESTER_ENABLED"]) {
+      for (const value of ["true", undefined]) {
+        const result = await run({ [key]: value });
+        expect(result.ok).toBe(false);
+        expect(failureNames(result)).toContain(key);
+      }
     }
   });
 

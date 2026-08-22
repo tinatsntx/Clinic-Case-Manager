@@ -88,6 +88,8 @@ services:
         value: "false"
       - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED
         value: "true"
+      - key: CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED
+        value: "false"
       - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED
         value: "false"
       - key: IMPROVEMENT_SYSTEM_ENABLED

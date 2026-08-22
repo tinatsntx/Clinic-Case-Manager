@@ -2,14 +2,6 @@
 # No deployment is performed by this file. Ingress remains deny-all until separately reviewed.
 # This stack contains no clinic data, seed, migrations, uploads, sync, exchange, or persistence.
 
-databases:
-  - name: caseproof-synthetic-tester-db
-    databaseName: caseproof_synthetic_tester
-    user: caseproof_synthetic_tester
-    plan: starter
-    region: oregon
-    ipAllowList: []
-
 services:
   - type: web
     name: caseproof-synthetic-tester-backend
@@ -25,10 +17,6 @@ services:
         value: production
       - key: PORT
         value: "8788"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: caseproof-synthetic-tester-db
-          property: connectionString
       - key: DEV_AUTH_ENABLED
         value: "false"
       - key: AUTH_MODE
@@ -59,10 +47,12 @@ services:
         value: "false"
       - key: SEED_SYNTHETIC_DATA
         value: "false"
+      - key: CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED
+        value: "true"
       - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED
-        value: "true"
+        value: "false"
       - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED
-        value: "true"
+        value: "false"
       - key: AI_PROXY_URL
         value: https://clinic-case-manager-ai-proxy.onrender.com
       - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN
@@ -188,7 +178,7 @@ services:
       - key: VITE_CASEPROOF_BROWSER_DEMO_ENABLED
         value: "false"
       - key: VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED
-        value: "true"
+        value: "false"
       - key: VITE_CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED
         value: "true"
       - key: VITE_OIDC_AUTHORITY

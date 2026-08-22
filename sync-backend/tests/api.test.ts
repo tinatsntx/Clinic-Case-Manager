@@ -222,7 +222,9 @@ describe("sync backend API", () => {
 
   it("structurally registers only the CaseProof tester surface", async () => {
     const app = appWithSeed({
+      caseProofSyntheticTesterHostEnabled: true,
       caseProofSyntheticTesterEnabled: true,
+      caseProofSyntheticVisionDemoEnabled: true,
       patientSyncEnabled: true,
       taskItemSyncEnabled: true,
       doctorContactSyncEnabled: true,
@@ -258,6 +260,31 @@ describe("sync backend API", () => {
         const response = await app.inject({ ...request, headers });
         expect(response.statusCode, `${request.method} ${request.url}`).toBe(404);
       }
+    }
+    await app.close();
+  });
+
+  it("keeps the isolated tester host health-only while activation flags are off", async () => {
+    const app = appWithSeed({
+      caseProofSyntheticTesterHostEnabled: true,
+      caseProofSyntheticTesterEnabled: false,
+      caseProofSyntheticVisionDemoEnabled: false,
+      patientSyncEnabled: true,
+      caseProofAccountsEnabled: true
+    });
+
+    const health = await app.inject({ method: "GET", url: "/health" });
+    expect(health.statusCode).toBe(200);
+    expect(health.json().service).toBe("caseproof-synthetic-tester-backend");
+
+    for (const url of [
+      "/v1/me",
+      "/v1/cdl-cases",
+      "/v1/caseproof/account-scopes",
+      "/v1/internal/caseproof/synthetic-vision/fixtures"
+    ]) {
+      const response = await app.inject({ method: "GET", url, headers: caseProofTesterHeaders });
+      expect(response.statusCode, url).toBe(404);
     }
     await app.close();
   });

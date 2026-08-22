@@ -3,7 +3,7 @@ import { requireAnyRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 
 export function registerIdentityRoute(app: FastifyInstance, config: AppConfig): void {
-  const allowedRoles = config.caseProofSyntheticTesterEnabled
+  const allowedRoles = config.caseProofSyntheticTesterHostEnabled
     ? (["caseproof_tester"] as const)
     : (["viewer", "operator", "admin"] as const);
 

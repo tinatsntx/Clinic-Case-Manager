@@ -192,11 +192,10 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
   if (observed) {
     await page.getByRole("region", { name: "Facilitated usability session status" }).getByText(`Packet ${packetIndex + 1} of 4`).waitFor();
   } else if (!resumed) {
-    await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
+    await page.getByRole("button", { name: `Start Packet ${packetIndex + 1}` }).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
       throw new Error(`Packet queue did not render at ${page.url()}: ${await page.locator("body").innerText()}`);
     });
-    await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).click();
-    await page.getByRole("button", { name: "Start AI packet review" }).click();
+    await page.getByRole("button", { name: `Start Packet ${packetIndex + 1}` }).click();
   }
   await page.getByRole("button", { name: "Run AI review" }).waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Run AI review" }).click();
@@ -325,6 +324,11 @@ try {
     await installApiRoutes(page, apiRequests);
     await page.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
     await page.getByText("Synthetic evidence test").waitFor();
+    await page.getByRole("region", { name: "How this test works" }).waitFor();
+    await page.getByRole("region", { name: "Synthetic evidence test status" }).getByText("Packet 1 of 4").waitFor();
+    if (await page.getByRole("button", { name: /^Start Packet /u }).count() !== 1) {
+      throw new Error("Restricted tester did not receive exactly one primary packet action");
+    }
     if (await page.getByText("Dashboard", { exact: true }).count()) throw new Error("Restricted tester rendered the CCM Dashboard navigation");
     if (await page.getByText("Patients", { exact: true }).count()) throw new Error("Restricted tester rendered patient navigation");
     if (apiRequests.some((requestPath) => !requestPath.startsWith("/v1/internal/caseproof/synthetic-vision/"))) {
@@ -363,8 +367,9 @@ try {
         ) throw new Error(`CaseProof readout overflows at ${viewport.width}px: ${JSON.stringify(readoutLayout)}`);
         await page.getByRole("button", { name: "Return to packet queue" }).click();
         await page.getByRole("heading", { name: "Four-packet trial complete" }).waitFor();
+        await page.getByRole("button", { name: "Open final readout" }).waitFor();
         await page.getByRole("button", { name: "Reset four-packet trial" }).click();
-        await page.getByRole("heading", { name: "Choose a synthetic packet" }).waitFor();
+        await page.getByRole("heading", { name: "Review four synthetic dental packets" }).waitFor();
       } else {
         await page.getByRole("button", { name: "Review next packet" }).click();
       }

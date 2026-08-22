@@ -5,12 +5,13 @@
   "environmentLabel": "caseproof-synthetic-tester",
   "webOrigin": "https://caseproof-synthetic-tester-web.onrender.com",
   "backendOrigin": "https://caseproof-synthetic-tester-backend.onrender.com",
-  "blueprintSha256": "d8cfafb7c47b4ce1feaf4df8bbcc70d462a78a37fcc04238cca5a1f0aa02c373",
+  "blueprintSha256": "450986e9c8b5a71a583ee8517567722ef63a2d1ffcd0b7c5d8f4bdfb32166ab8",
   "provider": "render",
   "providerReady": false,
   "ingress": {
     "control": "cidr_allowlist",
     "defaultDeny": true,
+    "scope": "backend_web",
     "rulesReviewed": false,
     "operatorCidrs": []
   },

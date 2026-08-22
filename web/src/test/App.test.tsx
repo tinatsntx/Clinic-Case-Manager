@@ -625,6 +625,7 @@ describe("Clinic Case Manager web app", () => {
         apiClient={makeApi()}
         initialSession={null}
         authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+        caseProofSyntheticVisionDemoEnabled
         caseProofSyntheticTesterHostEnabled
       />
     );
@@ -1583,7 +1584,7 @@ describe("Clinic Case Manager web app", () => {
       />
     );
 
-    expect(await screen.findByRole("button", { name: "Start AI packet review" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start Packet 1" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/caseproof/internal-test");
     expect(screen.getByText("Synthetic evidence test")).toBeInTheDocument();
     expect(screen.getByText("No clinic, patient, or case records are available in this session.")).toBeInTheDocument();
@@ -1641,6 +1642,28 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "CaseProof evidence test" })).toBeInTheDocument();
     expect(screen.queryByText("Clinic Case Manager")).not.toBeInTheDocument();
     expect(oidcHandlers.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the isolated tester entry visibly closed before runtime activation", async () => {
+    const oidcHandlers = {
+      signIn: vi.fn().mockResolvedValue(undefined),
+      completeSignIn: vi.fn(),
+      signOut: vi.fn().mockResolvedValue(undefined)
+    };
+    render(
+      <App
+        apiClient={makeApi()}
+        initialSession={null}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+        caseProofSyntheticVisionDemoEnabled={false}
+        caseProofSyntheticTesterHostEnabled
+      />
+    );
+
+    expect(await screen.findByRole("heading", { name: "CaseProof evidence test" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Evaluator access is closed");
+    expect(screen.queryByRole("button", { name: "Sign in to the test" })).not.toBeInTheDocument();
+    expect(oidcHandlers.signIn).not.toHaveBeenCalled();
   });
 
   it("keeps the explicit browser-only CaseProof demo reachable for a production admin", async () => {

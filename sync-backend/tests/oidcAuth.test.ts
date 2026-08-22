@@ -173,7 +173,11 @@ describe("OIDC auth", () => {
   });
 
   it("admits only an exact scalar tester role on the isolated tester surface", async () => {
-    const app = oidcApp({ caseProofSyntheticTesterEnabled: true });
+    const app = oidcApp({
+      caseProofSyntheticTesterHostEnabled: true,
+      caseProofSyntheticTesterEnabled: true,
+      caseProofSyntheticVisionDemoEnabled: true
+    });
     const tester = await app.inject({
       method: "GET",
       url: "/v1/me",

@@ -106,6 +106,19 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.queryByText(/partial denture|complete denture|single crown|implant crown/i)).not.toBeInTheDocument();
   });
 
+  it("gives a tester one self-guided primary action with persistent packet progress", async () => {
+    render(<CaseProofSyntheticVisionDemo client={makeClient()} sessionMode="tester_controlled" />);
+
+    expect(await screen.findByRole("button", { name: "Start Packet 1" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "How this test works" })).toHaveTextContent(/AI suggest/u);
+    expect(screen.getByRole("region", { name: "How this test works" })).toHaveTextContent("AI never approves");
+    const status = screen.getByRole("region", { name: "Synthetic evidence test status" });
+    expect(status).toHaveTextContent("Packet 1 of 4");
+    expect(status).toHaveTextContent("0 reviewed");
+    expect(screen.getByRole("list", { name: "Synthetic packet queue" }).querySelectorAll("button")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Begin facilitated four-packet test" })).not.toBeInTheDocument();
+  });
+
   it("runs a fixed owner-facilitated four-packet session and clears every assessment", async () => {
     const client = makeClient();
     const user = userEvent.setup();
@@ -348,7 +361,11 @@ describe("CaseProofSyntheticVisionDemo", () => {
             evidenceIds: ["evidence:source-02"],
             evidenceRegions: [{ evidenceId: "evidence:source-02", region: { x: 210, y: 180, width: 260, height: 220 } }],
             reasonCode: "evidence_classified"
-          }
+          },
+          ...(index === 0 ? {
+            qualityFindings: [{ ...reviewFor(fixtures[index]).qualityFindings[0], state: "observed" as const }],
+            crossChecks: [{ ...reviewFor(fixtures[index]).crossChecks[0], state: "conflict" as const }]
+          } : {})
         }));
       })
     });
@@ -372,6 +389,11 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(readout).toHaveTextContent("Packet 2: Removable partial");
     expect(readout).toHaveTextContent("Packet 3: Implant crown");
     expect(readout).toHaveTextContent("Packet 4: Complete denture");
+    expect(readout).toHaveTextContent("Request a new impression");
+    expect(readout).toHaveTextContent("Request Rx or model clarification");
+    expect(readout).toHaveTextContent("Impression defect");
+    expect(readout).toHaveTextContent("Rx and model arch");
+    expect(readout).toHaveTextContent("Cited Source 2");
     expect(within(readout).getAllByRole("button", { name: "Open reviewed packet" })).toHaveLength(4);
 
     await user.click(screen.getByRole("button", { name: "Return to packet queue" }));

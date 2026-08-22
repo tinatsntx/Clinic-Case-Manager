@@ -92,6 +92,8 @@ describe("app config", () => {
     expect(testConfig().caseProofSyntheticStagingProfile).toBe("exact_local");
     expect(loadConfig({}).caseProofHostedHumanTrialEnabled).toBe(false);
     expect(testConfig().caseProofHostedHumanTrialEnabled).toBe(false);
+    expect(loadConfig({}).caseProofSyntheticTesterHostEnabled).toBe(false);
+    expect(testConfig().caseProofSyntheticTesterHostEnabled).toBe(false);
     expect(loadConfig({}).caseProofSyntheticTesterEnabled).toBe(false);
     expect(testConfig().caseProofSyntheticTesterEnabled).toBe(false);
   });
@@ -153,15 +155,27 @@ describe("app config", () => {
       AI_PROXY_URL: "https://ai.example.invalid",
       CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "synthetic-vision-token-at-least-32-chars"
     };
+    const testerHostOidc = {
+      ...productionOidc,
+      DATABASE_URL: undefined,
+      CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true"
+    };
     expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
     expect(loadConfig({
-      ...productionOidc,
+      ...testerHostOidc,
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true"
     }).caseProofSyntheticTesterEnabled).toBe(true);
     expect(() => loadConfig({ CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true" }))
-      .toThrow(/requires CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED=true/i);
+      .toThrow(/requires CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED=true/i);
+    expect(loadConfig({
+      ...testerHostOidc,
+      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false"
+    }).caseProofSyntheticTesterHostEnabled).toBe(true);
     expect(() => loadConfig({
-      ...productionOidc,
+      ...testerHostOidc
+    })).toThrow(/activation flags to be both false or both true/i);
+    expect(() => loadConfig({
+      ...testerHostOidc,
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
       SYNTHETIC_OIDC_IDP_ENABLED: "true",
       SYNTHETIC_OIDC_CLIENT_ID: "synthetic-browser",
@@ -174,17 +188,35 @@ describe("app config", () => {
       SYNC_API_ACTOR_ID: "production-synthetic-admin"
     })).toThrow(/requires DEV_AUTH_ENABLED=false and AUTH_MODE=oidc/i);
     expect(() => loadConfig({
-      ...productionOidc,
+      ...testerHostOidc,
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
       PATIENT_SYNC_ENABLED: "true"
     })).toThrow(/non-vision runtime features.*PATIENT_SYNC_ENABLED/i);
+    for (const override of [
+      { OIDC_USER_ID_CLAIM: "oid" },
+      { OIDC_EMAIL_CLAIM: "preferred_username" },
+      { OIDC_ROLE_CLAIM: "roles" },
+      { OIDC_MFA_CLAIM: "email" },
+      { OIDC_REQUIRED_MFA_VALUE: "verified" }
+    ]) {
+      expect(() => loadConfig({
+        ...testerHostOidc,
+        CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+        ...override
+      })).toThrow(/exact sub, email, ccm_role, and amr=mfa/i);
+    }
     expect(() => loadConfig({
-      ...productionOidc,
+      ...testerHostOidc,
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
-      OIDC_ROLE_CLAIM: "roles"
-    })).toThrow(/exact ccm_role claim/i);
+      OIDC_JWKS_URL: "https://keys.example.invalid/tenant/discovery/keys"
+    })).toThrow(/same reviewed origin/i);
     expect(() => loadConfig({
-      ...productionOidc,
+      ...testerHostOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+      DATABASE_URL: "postgres://must-not-exist"
+    })).toThrow(/DATABASE_URL to remain unset/i);
+    expect(() => loadConfig({
+      ...testerHostOidc,
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
       CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "too-short"
     })).toThrow(/at least 32 characters/i);

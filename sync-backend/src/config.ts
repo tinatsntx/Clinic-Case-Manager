@@ -69,6 +69,7 @@ export interface AppConfig {
   caseProofHostedHumanTrialEnabled: boolean;
   caseProofHostedHumanTrialWindowExpiresAt?: number;
   caseProofSyntheticVisionDemoEnabled: boolean;
+  caseProofSyntheticTesterHostEnabled: boolean;
   caseProofSyntheticTesterEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
@@ -484,6 +485,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED,
     false
   );
+  const caseProofSyntheticTesterHostEnabled = boolEnv(
+    env.CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED,
+    false
+  );
   const caseProofSyntheticTesterEnabled = boolEnv(
     env.CASEPROOF_SYNTHETIC_TESTER_ENABLED,
     false
@@ -507,23 +512,41 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       );
     }
   }
-  if (caseProofSyntheticTesterEnabled && !caseProofSyntheticVisionDemoEnabled) {
+  if (caseProofSyntheticTesterEnabled && !caseProofSyntheticTesterHostEnabled) {
     throw new Error(
-      "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED=true."
+      "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED=true."
     );
   }
   if (
-    caseProofSyntheticTesterEnabled &&
+    caseProofSyntheticTesterHostEnabled &&
     (nodeEnv !== "production" || devAuthEnabled || authMode !== "oidc" || syntheticOidcIdpEnabled)
   ) {
     throw new Error(
-      "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires NODE_ENV=production and provider-managed OIDC with DEV_AUTH_ENABLED=false and SYNTHETIC_OIDC_IDP_ENABLED=false."
+      "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires NODE_ENV=production and provider-managed OIDC with DEV_AUTH_ENABLED=false and SYNTHETIC_OIDC_IDP_ENABLED=false."
     );
   }
-  if (caseProofSyntheticTesterEnabled) {
-    if (oidcRoleClaim !== "ccm_role" || !oidcMfaClaim || !oidcRequiredMfaValue) {
+  if (caseProofSyntheticTesterHostEnabled) {
+    if (
+      oidcUserIdClaim !== "sub" ||
+      oidcEmailClaim !== "email" ||
+      oidcRoleClaim !== "ccm_role" ||
+      oidcMfaClaim !== "amr" ||
+      oidcRequiredMfaValue !== "mfa" ||
+      !oidcIssuer ||
+      !oidcJwksUrl
+    ) {
       throw new Error(
-        "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires the exact ccm_role claim and enforced OIDC MFA."
+        "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires exact sub, email, ccm_role, and amr=mfa OIDC bindings."
+      );
+    }
+    if (new URL(oidcIssuer).origin !== new URL(oidcJwksUrl).origin) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires OIDC issuer and JWKS URLs on the same reviewed origin."
+      );
+    }
+    if (databaseUrl) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires DATABASE_URL to remain unset."
       );
     }
     const forbiddenTesterFeatures = [
@@ -571,11 +594,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ].flatMap(([name, enabled]) => (enabled ? [name] : []));
     if (forbiddenTesterFeatures.length > 0) {
       throw new Error(
-        `CASEPROOF_SYNTHETIC_TESTER_ENABLED requires all non-vision runtime features to remain false: ${forbiddenTesterFeatures.join(
+        `CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires all non-vision runtime features to remain false: ${forbiddenTesterFeatures.join(
           ", "
         )}.`
       );
     }
+    if (caseProofSyntheticTesterEnabled !== caseProofSyntheticVisionDemoEnabled) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires tester and vision activation flags to be both false or both true."
+      );
+    }
+  }
+  if (caseProofSyntheticTesterEnabled) {
     if (
       !caseProofSyntheticVisionProxyBearerToken ||
       caseProofSyntheticVisionProxyBearerToken.length < 32 ||
@@ -906,7 +936,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (devAuthEnabled) {
       throw new Error("DEV_AUTH_ENABLED must be false in production.");
     }
-    if (!databaseUrl) {
+    if (!databaseUrl && !caseProofSyntheticTesterHostEnabled) {
       throw new Error("DATABASE_URL is required in production.");
     }
     if (authMode === "token" && (!syncApiToken || syncApiToken.length < 24)) {
@@ -990,6 +1020,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofHostedHumanTrialEnabled,
     caseProofHostedHumanTrialWindowExpiresAt,
     caseProofSyntheticVisionDemoEnabled,
+    caseProofSyntheticTesterHostEnabled,
     caseProofSyntheticTesterEnabled,
     aiExtractEnabled,
     aiProxyUrl,
@@ -1057,6 +1088,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofHostedHumanTrialEnabled: false,
     caseProofHostedHumanTrialWindowExpiresAt: undefined,
     caseProofSyntheticVisionDemoEnabled: false,
+    caseProofSyntheticTesterHostEnabled: false,
     caseProofSyntheticTesterEnabled: false,
     aiExtractEnabled: false,
     ...overrides

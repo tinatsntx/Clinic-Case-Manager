@@ -55,6 +55,7 @@ function reviewBody(fixtureId = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]) {
 function enabledConfig() {
   return testConfig({
     caseProofSyntheticVisionDemoEnabled: true,
+    caseProofSyntheticTesterHostEnabled: true,
     caseProofSyntheticTesterEnabled: true,
     aiProxyUrl: "https://ai.example.invalid",
     caseProofSyntheticVisionProxyBearerToken: "vision-token"

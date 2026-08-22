@@ -1099,7 +1099,7 @@ function ClinicAppContent({
 
   if (!session) {
     if (caseProofSyntheticTesterHostEnabled) {
-      return <CaseProofTesterLoginPage onSignIn={startOidcSignIn} authError={authError} />;
+      return <CaseProofTesterLoginPage onSignIn={startOidcSignIn} authError={authError} available={caseProofSyntheticVisionDemoEnabled} />;
     }
     return <LoginPage devAuthEnabled={devAuthEnabled} authMode={authMode} onOidcSignIn={startOidcSignIn} authError={authError} />;
   }

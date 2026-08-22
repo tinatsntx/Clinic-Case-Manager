@@ -69,7 +69,17 @@ const syntheticVisionDemoControls = [
   "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN"
 ];
 
-const syntheticTesterControls = ["CASEPROOF_SYNTHETIC_TESTER_ENABLED"];
+const syntheticTesterControls = [
+  "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED",
+  "CASEPROOF_SYNTHETIC_TESTER_ENABLED"
+];
+
+const webCaseProofRuntimeControls = [
+  "CASEPROOF_BROWSER_DEMO_ENABLED",
+  "CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED",
+  "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED",
+  "CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED"
+];
 
 const plannedFlags = [
   "CASEPROOF_CASE_PACKETS_ENABLED",
@@ -108,6 +118,8 @@ const runtimeFlagFiles = [
 const implementedCaseProofRuntimeFlagFiles = [
   "sync-backend/src/config.ts",
   "sync-backend/.env.example",
+  "web/src/config.ts",
+  "web/.env.example",
   "docker-compose.web-sync.yml",
   "scripts/web-sync-production-preflight.mjs",
   "scripts/web-sync-phi-production-gate.mjs",
@@ -691,7 +703,10 @@ describe("CaseProof runtime gate planning docs", () => {
 
     for (const relativePath of filesDefiningCaseProofFlags) {
       const source = readRepoFile(relativePath);
-      const flags = Array.from(new Set(source.match(/\bCASEPROOF_[A-Z0-9_]+\b/gu) ?? []));
+      const isWebRuntimeFile = ["web/src/config.ts", "web/.env.example"].includes(relativePath);
+      const flags = Array.from(new Set(isWebRuntimeFile
+        ? [...source.matchAll(/VITE_(CASEPROOF_[A-Z0-9_]+)/gu)].map((match) => match[1])
+        : source.match(/\bCASEPROOF_[A-Z0-9_]+\b/gu) ?? []));
       const hasHostedSyntheticControls = [
         "sync-backend/src/config.ts",
         "sync-backend/.env.example",
@@ -701,6 +716,10 @@ describe("CaseProof runtime gate planning docs", () => {
         relativePath === "sync-backend/src/config.ts" ||
         relativePath === "sync-backend/.env.example" ||
         relativePath.startsWith("deploy/render/");
+      if (isWebRuntimeFile) {
+        expect(flags.sort(), relativePath).toEqual([...webCaseProofRuntimeControls].sort());
+        continue;
+      }
       const expectedFlags = relativePath === "docker-compose.web-sync.yml"
         ? runtimeOnlyFlags
         : hasHostedSyntheticControls

@@ -297,7 +297,11 @@ export function buildApp({
     throw new Error("IMPROVEMENT_HASH_SECRET must contain at least 32 characters when the improvement system is enabled.");
   }
   const caseStore: CaseStore =
-    store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
+    store ?? (config.caseProofSyntheticTesterHostEnabled
+      ? new MemoryCaseStore()
+      : config.databaseUrl
+        ? new PostgresCaseStore(config.databaseUrl)
+        : new MemoryCaseStore());
   const shouldResolveCaseProofAccountStore =
     config.improvementSystemEnabled ||
     config.caseProofAccountsEnabled ||
@@ -387,7 +391,7 @@ export function buildApp({
       "X-Import-Session-Code"
     ]
   });
-  if (!config.caseProofSyntheticTesterEnabled) {
+  if (!config.caseProofSyntheticTesterHostEnabled) {
     app.register(formBody);
     app.register(multipart, {
       preservePath: true,
@@ -404,18 +408,26 @@ export function buildApp({
 
   app.get("/health", async () => ({
     ok: true,
-    service: config.caseProofSyntheticTesterEnabled
+    service: config.caseProofSyntheticTesterHostEnabled
       ? "caseproof-synthetic-tester-backend"
       : "clinic-case-manager-sync-backend",
     time: new Date().toISOString()
   }));
 
-  registerIdentityRoute(app, config);
-  registerCaseProofSyntheticVisionRoutes(app, config, {
-    fetchFn,
-    ...caseProofSyntheticVision
-  });
-  if (!config.caseProofSyntheticTesterEnabled) {
+  if (config.caseProofSyntheticTesterHostEnabled) {
+    if (config.caseProofSyntheticTesterEnabled && config.caseProofSyntheticVisionDemoEnabled) {
+      registerIdentityRoute(app, config);
+      registerCaseProofSyntheticVisionRoutes(app, config, {
+        fetchFn,
+        ...caseProofSyntheticVision
+      });
+    }
+  } else {
+    registerIdentityRoute(app, config);
+    registerCaseProofSyntheticVisionRoutes(app, config, {
+      fetchFn,
+      ...caseProofSyntheticVision
+    });
     registerSyntheticOidcIdpRoutes(app, config);
     registerCaseProofRuntimePostureRoute(app, config);
     registerCDLCaseRoutes(app, config, service);

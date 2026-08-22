@@ -105,11 +105,11 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
     const id = stringClaim(claims[config.oidcUserIdClaim]);
     const roleClaim = claims[config.oidcRoleClaim];
     const role =
-      config.caseProofSyntheticTesterEnabled ||
+      config.caseProofSyntheticTesterHostEnabled ||
       config.caseProofSyntheticStagingProfile === "hosted_synthetic"
         ? normalizeRole(roleClaim)
         : highestRecognizedRole(roleClaim);
-    if (config.caseProofSyntheticTesterEnabled && role !== "caseproof_tester") {
+    if (config.caseProofSyntheticTesterHostEnabled && role !== "caseproof_tester") {
       return { actor: null, reason: roleFailureReason(roleClaim) };
     }
     if (!id || !role) {

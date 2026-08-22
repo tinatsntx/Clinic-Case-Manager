@@ -250,6 +250,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED),
+    "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED",
+    "Set CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED=false; the isolated fixture host must be a separate runtime."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.CASEPROOF_SYNTHETIC_TESTER_ENABLED),
     "CASEPROOF_SYNTHETIC_TESTER_ENABLED",
     "Set CASEPROOF_SYNTHETIC_TESTER_ENABLED=false; tester admission requires isolated synthetic ingress."

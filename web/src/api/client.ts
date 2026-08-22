@@ -54,6 +54,8 @@ import type {
 } from "../types";
 import type {
   SyntheticVisionFixture,
+  SyntheticVisionObservationInput,
+  SyntheticVisionObservationReceipt,
   SyntheticVisionReview
 } from "../pages/caseproof/CaseProofSyntheticVisionTypes";
 import type {
@@ -227,6 +229,13 @@ export interface ApiClient {
   listCaseProofSyntheticVisionFixtures?(): Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewCaseProofSyntheticVisionFixture?(fixtureId: string): Promise<SyntheticVisionReview>;
   loadCaseProofSyntheticVisionAsset?(fixtureId: string, assetId: string): Promise<string>;
+  getCaseProofSyntheticVisionFacilitatedObservation?(): Promise<SyntheticVisionObservationReceipt | null>;
+  recordCaseProofSyntheticVisionFacilitatedObservation?(
+    input: SyntheticVisionObservationInput
+  ): Promise<SyntheticVisionObservationReceipt>;
+  closeCaseProofSyntheticVisionFacilitatedObservation?(
+    receipt: SyntheticVisionObservationReceipt
+  ): Promise<SyntheticVisionObservationReceipt>;
   postImprovementEvents?(payload: ImprovementEventBatchV1): Promise<ImprovementBatchReceipt>;
   getImprovementSummary?(): Promise<ImprovementSummary>;
   getImprovementConfig?(): Promise<ImprovementConfig>;
@@ -400,6 +409,48 @@ function parseCaseProofSyntheticVisionFixtures(value: unknown): { fixtures: Synt
       };
     })
   };
+}
+
+function parseCaseProofSyntheticVisionObservationReceipt(value: unknown): SyntheticVisionObservationReceipt {
+  const envelope = objectRecord(value);
+  const source = objectRecord(envelope?.receipt);
+  const assetCounts = objectRecord(source?.assetAssessmentCounts);
+  const comprehensionCounts = objectRecord(source?.comprehensionAssessmentCounts);
+  const conditions = objectRecord(source?.sessionConditions);
+  const keys = [
+    "receiptId", "schemaVersion", "fixtureSetVersion", "fixtureCount", "assetCount",
+    "assetAssessmentCounts", "comprehensionAssessmentCounts", "sessionContext", "sessionConditions",
+    "status", "revision", "recordedAt", "closedAt", "observationScope", "independentHumanIdentity",
+    "outsideLabValidation", "approval", "production", "phi", "evidenceBasis", "workflowCompletionProof"
+  ];
+  if (
+    !envelope || !hasExactKeys(envelope, ["receipt"]) || !source || !hasExactKeys(source, keys) ||
+    !isUuid(source.receiptId) || source.schemaVersion !== 1 ||
+    source.fixtureSetVersion !== "caseproof.syntheticDentalEvidenceFixtures.v2.4" ||
+    source.fixtureCount !== 4 || source.assetCount !== 20 ||
+    !assetCounts || !hasExactKeys(assetCounts, ["acceptable", "needsRevision", "notAssessed"]) ||
+    !comprehensionCounts || !hasExactKeys(comprehensionCounts, ["demonstrated", "needsReview", "notAssessed"]) ||
+    !conditions || !hasExactKeys(conditions, ["participantControlledBrowser", "visibleGuidanceOnly", "syntheticDataOnly", "ownerAttestedObservedSession"]) ||
+    conditions.participantControlledBrowser !== true || conditions.visibleGuidanceOnly !== true || conditions.syntheticDataOnly !== true || conditions.ownerAttestedObservedSession !== true ||
+    !["unfamiliar_dental_tester_observed", "assisted_rehearsal"].includes(String(source.sessionContext)) ||
+    !["recorded", "closed_synthetic_only"].includes(String(source.status)) ||
+    ![1, 2].includes(Number(source.revision)) || !isIsoDateTime(source.recordedAt) ||
+    !(source.closedAt === null || isIsoDateTime(source.closedAt)) ||
+    source.observationScope !== "facilitated_internal_synthetic" || source.independentHumanIdentity !== "not_proven" ||
+    source.outsideLabValidation !== "not_claimed" || source.approval !== "not_granted" ||
+    source.production !== "closed" || source.phi !== "excluded" ||
+    source.evidenceBasis !== "owner_attested_aggregate_only" || source.workflowCompletionProof !== "not_server_verified"
+  ) throw new Error("Malformed CaseProof facilitated observation receipt");
+  const assetValues = [assetCounts.acceptable, assetCounts.needsRevision, assetCounts.notAssessed].map(Number);
+  const comprehensionValues = [comprehensionCounts.demonstrated, comprehensionCounts.needsReview, comprehensionCounts.notAssessed].map(Number);
+  if (
+    [...assetValues, ...comprehensionValues].some((count) => !Number.isInteger(count) || count < 0) ||
+    assetValues.reduce((total, count) => total + count, 0) !== 20 ||
+    comprehensionValues.reduce((total, count) => total + count, 0) !== 6 ||
+    (source.status === "recorded" && (source.revision !== 1 || source.closedAt !== null)) ||
+    (source.status === "closed_synthetic_only" && (source.revision !== 2 || source.closedAt === null))
+  ) throw new Error("Malformed CaseProof facilitated observation receipt");
+  return source as unknown as SyntheticVisionObservationReceipt;
 }
 
 function parseSyntheticVisionRegions(value: unknown): Array<{ x: number; y: number; width: number; height: number }> | null {
@@ -2291,6 +2342,32 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         `/v1/internal/caseproof/synthetic-vision/fixtures/${encodeURIComponent(fixtureId)}/assets/${encodeURIComponent(assetId)}`
       );
     },
+    getCaseProofSyntheticVisionFacilitatedObservation: async () => {
+      const response = await request<unknown>(
+        "/v1/internal/caseproof/synthetic-vision/facilitated-observation"
+      );
+      const envelope = objectRecord(response);
+      if (envelope && hasExactKeys(envelope, ["receipt"]) && envelope.receipt === null) return null;
+      return parseCaseProofSyntheticVisionObservationReceipt(response);
+    },
+    recordCaseProofSyntheticVisionFacilitatedObservation: async (input) =>
+      parseCaseProofSyntheticVisionObservationReceipt(
+        await request<unknown>("/v1/internal/caseproof/synthetic-vision/facilitated-observation", {
+          method: "PUT",
+          body: JSON.stringify(input)
+        })
+      ),
+    closeCaseProofSyntheticVisionFacilitatedObservation: async (receipt) =>
+      parseCaseProofSyntheticVisionObservationReceipt(
+        await request<unknown>(
+          `/v1/internal/caseproof/synthetic-vision/facilitated-observation/${encodeURIComponent(receipt.receiptId)}/closeout`,
+          {
+            method: "PUT",
+            headers: { "If-Match": `\"${receipt.receiptId}:${receipt.revision}\"` },
+            body: JSON.stringify({ schemaVersion: 1, closeoutChoice: "closed_synthetic_only" })
+          }
+        )
+      ),
     postImprovementEvents: async (payload) => {
       if (payload.schemaVersion !== "ccm.improvementEventBatch.v1" || !Array.isArray(payload.events) || !payload.events.length) {
         throw new Error("Invalid improvement event batch");

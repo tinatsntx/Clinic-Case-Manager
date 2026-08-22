@@ -1,9 +1,13 @@
 # CaseProof Onboarding And Trial Readiness
 
 Generated: 2026-07-07
-Updated: 2026-08-16
+Updated: 2026-08-22
 
 ## Current Milestone
+
+The Dental Evidence Intelligence Trial now includes an admin-facilitated four-packet observation path. After four packets, 20 fixed image checks, and six fixed comprehension checks, an authenticated owner must attest the selected fixed context before saving one minimized aggregate receipt. The receipt is explicitly owner-attested and not server-verified; it proves neither tester identity, workflow completion, outside-lab validation, approval, production readiness, nor M1 graduation. Per-item answers remain browser-only, and no identity, notes, free text, images, packet decisions, or AI output persists. See `docs/caseproof-facilitated-vision-observation.md`.
+
+## Published Prior Milestone: Guided Handoff Inspection
 
 The Internal Synthetic Test now requires Guided Handoff Inspection. After Review is `15/15`, the accepted tester must open External Exchange Drafts before each existing Prepare or Record rehearsal transition can be recorded. Widget-only clicks cannot finish the Review-stage handoff gate. Inspection is session-only and packet-scoped and reuses the current handoff write. Regular Trial is unchanged. See `docs/caseproof-synthetic-handoff-inspection.md`.
 
@@ -38,6 +42,8 @@ Published at feature commit `bfa87aa8e13d743b2718073e64e2ef4e9f96098e` with brow
 ## Published Prior Milestone
 
 Trial readiness now includes a fixed owner-only Facilitated Session Context for every new internal observation. The owner selects `unfamiliar_dental_tester_observed` or `assisted_rehearsal`; automation always uses the latter, legacy records remain `not_recorded`, and the bounded follow-up retest inherits the source value. This improves evidence honesty without establishing identity, independent human completion, outside-lab validation, approval, production readiness, or PHI authority. See `docs/caseproof-facilitated-session-context.md`.
+
+The four-case vision workflow uses the same evidence-honesty rule through a separate minimized receipt. After all 20 fixed image outcomes and six fixed comprehension outcomes are selected, only aggregate counts and explicit synthetic/non-validation boundaries may persist. Per-item answers, identity, notes, free text, images, packet decisions, and AI output stay unstored. Owner closeout means only `closed_synthetic_only`. See `docs/caseproof-facilitated-vision-observation.md`.
 
 ## Current Mission Evidence
 

@@ -40,7 +40,8 @@ const caseProofTables = [
   "caseproof_synthetic_trial_onboarding_progress",
   "caseproof_synthetic_trial_production_hold_choices",
   "caseproof_synthetic_trial_report_back",
-  "caseproof_synthetic_trial_review_progress"
+  "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_vision_facilitated_observations"
 ];
 
 const catalogOutputs = {
@@ -322,15 +323,15 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     }).ok).toBe(false);
     expect(plan.ok).toBe(true);
     expect(EXPECTED_SCHEMA_FINGERPRINTS).toEqual({
-      columns: "57285bc6e399323ea33e4fcb6d231466fcd1effd68de296f473d20c293fc88ed",
-      constraints: "759f448e9eb1acbabe45d1557b73c31cac21cd3937698a743129806889028956",
-      indexes: "7917ee8fd26f7bdf1f2dcf37d9bdb97c6f51b01a506f21f6d669bc6e29de141f",
+      columns: "d676cb729a43f5a0fb5cbb4ee4051ff3f7a2282e195db7a7146583e9b88f0ffe",
+      constraints: "248f0a60d82c5760f49609ffdfe9b658b9a285ecf43c335fe386fd9d176b64f4",
+      indexes: "91e97830dcce34f725d7a6047e8178cfbbf75424675b9776f88ed7a4c3bd3343",
       altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-      owners: "0f998f0c4ef4d81ab011b55d1697c9c7d55ea96c80629a73b4c3acc8f1bdebc7"
+      owners: "c6c5c890ed99d1ef3b744decd61ff25ec1e8964ce4c505cbb67c927968ccc4df"
     });
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 17)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 19)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -347,7 +348,9 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "031_caseproof_synthetic_trial_follow_up_retests.sql",
       "032_caseproof_synthetic_trial_observation_context.sql",
       "033_caseproof_synthetic_trial_missing_information_resolutions.sql",
-      "034_caseproof_synthetic_trial_production_hold_choices.sql"
+      "034_caseproof_synthetic_trial_production_hold_choices.sql",
+      "035_bounded_improvement_system.sql",
+      "036_caseproof_synthetic_vision_facilitated_observations.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",

@@ -1,0 +1,30 @@
+# CaseProof Facilitated Vision Observation
+
+The four-case Dental Evidence Intelligence Trial can produce one minimized owner observation after all four synthetic packets, 20 fixed image checks, and six fixed comprehension checks are complete.
+
+## Stored Contract
+
+The authenticated owner explicitly attests that the selected fixed context describes the synthetic session they observed. The server stores only the fixture-set version, fixed aggregate counts, one owner-selected session context, four true synthetic-session conditions, timestamps, revision, and explicit boundary labels. It never stores tester identity, actor identity in the receipt, packet decisions, per-item checklist answers, notes, free text, images, OCR, Rx contents, prompts, raw model output, account IDs in API responses, or PHI.
+
+The session context is exactly `unfamiliar_dental_tester_observed` or `assisted_rehearsal`. Recording requires exactly 20 image outcomes and six comprehension outcomes. Exact replay is idempotent; conflicting replay, duplicate or ambiguous active membership, cross-account access, malformed state, and stale closeout fail closed.
+
+## Owner Closeout
+
+An admin-facilitated observation starts as `recorded`. The owner can make the one-way, ETag-bound transition to `closed_synthetic_only`. Closeout is not approval, asset acceptance, clinical validation, outside-lab validation, production readiness, or M1 graduation.
+
+The receipt always states:
+
+- scope: `facilitated_internal_synthetic`
+- independent human identity: `not_proven`
+- outside-lab validation: `not_claimed`
+- approval: `not_granted`
+- production: `closed`
+- PHI: `excluded`
+- evidence basis: `owner_attested_aggregate_only`
+- workflow completion proof: `not_server_verified`
+
+## Runtime Boundary
+
+These routes exist only on the ordinary authenticated admin host when the fixture-only synthetic vision feature and database-backed store are available. They do not register on the isolated tester host, which remains database-free and limited to its exact vision route tree.
+
+All real photos, uploads, PHI, persistence of packet evidence or AI output, sending, exchange, public links, automatic approval, production-case AI, and production enablement remain closed.

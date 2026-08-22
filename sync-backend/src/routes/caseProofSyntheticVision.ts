@@ -21,6 +21,11 @@ import {
   type CaseProofSyntheticVisionFixture,
   type CaseProofSyntheticVisionFixtureAsset
 } from "../platform/caseProofSyntheticDentalEvidenceRegistry";
+import {
+  CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION,
+  type CaseProofSyntheticVisionObservationStore,
+  type CaseProofSyntheticVisionObservationWriteResult
+} from "../platform/caseProofSyntheticVisionObservationStore";
 import type { CaseProofTemplateKey } from "../platform/caseRequirementTemplates";
 import type { FetchFn } from "./aiExtract";
 
@@ -299,9 +304,63 @@ const requirementEvidenceCategories: Record<z.infer<typeof requirementKeySchema>
 export interface CaseProofSyntheticVisionRouteOptions {
   fetchFn?: FetchFn;
   assetDirectory?: string;
+  observationStore?: CaseProofSyntheticVisionObservationStore;
   assetOrderFn?: (
     assets: readonly CaseProofSyntheticVisionFixtureAsset[]
   ) => readonly CaseProofSyntheticVisionFixtureAsset[];
+}
+
+const observationCountSchema = z.number().int().min(0).max(20);
+const observationBodySchema = z.object({
+  schemaVersion: z.literal(1),
+  fixtureSetVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION),
+  sessionContext: z.enum(["unfamiliar_dental_tester_observed", "assisted_rehearsal"]),
+  assetAssessmentCounts: z.object({
+    acceptable: observationCountSchema,
+    needsRevision: observationCountSchema,
+    notAssessed: observationCountSchema
+  }).strict(),
+  comprehensionAssessmentCounts: z.object({
+    demonstrated: observationCountSchema,
+    needsReview: observationCountSchema,
+    notAssessed: observationCountSchema
+  }).strict(),
+  sessionConditions: z.object({
+    participantControlledBrowser: z.literal(true),
+    visibleGuidanceOnly: z.literal(true),
+    syntheticDataOnly: z.literal(true),
+    ownerAttestedObservedSession: z.literal(true)
+  }).strict()
+}).strict().refine(
+  (value) => Object.values(value.assetAssessmentCounts).reduce((total, count) => total + count, 0) === 20 &&
+    Object.values(value.comprehensionAssessmentCounts).reduce((total, count) => total + count, 0) === 6,
+  { message: "Assessment counts must match the fixed four-packet fixture set." }
+);
+const observationReceiptParamsSchema = z.object({ receiptId: z.string().uuid() }).strict();
+const observationCloseBodySchema = z.object({
+  schemaVersion: z.literal(1),
+  closeoutChoice: z.literal("closed_synthetic_only")
+}).strict();
+
+function observationEtag(receiptId: string, revision: number): string {
+  return `\"${receiptId}:${revision}\"`;
+}
+
+function parseObservationIfMatch(value: unknown, receiptId: string): number | null {
+  if (typeof value !== "string") return null;
+  const match = /^"([0-9a-f-]{36}):(1|2)"$/u.exec(value);
+  return match && match[1] === receiptId ? Number(match[2]) : null;
+}
+
+function sendObservationWriteResult(reply: FastifyReply, result: CaseProofSyntheticVisionObservationWriteResult) {
+  if ("receipt" in result) {
+    reply.header("Cache-Control", "no-store, private");
+    reply.header("ETag", observationEtag(result.receipt.receiptId, result.receipt.revision));
+    return reply.code(result.kind === "saved" ? 201 : 200).send({ receipt: result.receipt });
+  }
+  if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
+  if (result.kind === "unavailable") return reply.code(503).send({ error: "observation_unavailable" });
+  return reply.code(409).send({ error: result.kind === "stale" ? "stale_observation" : "ambiguous_scope" });
 }
 
 function randomizedAssetOrder(
@@ -690,6 +749,7 @@ export function registerCaseProofSyntheticVisionRoutes(
     config,
     config.caseProofSyntheticTesterEnabled ? ["caseproof_tester", "admin"] : ["admin"]
   );
+  const requireObservationOwner = requireAnyRole(config, ["admin"]);
 
   app.get(
     "/v1/internal/caseproof/synthetic-vision/fixtures",
@@ -699,6 +759,57 @@ export function registerCaseProofSyntheticVisionRoutes(
       return reply.send(fixtureMetadata());
     }
   );
+
+  if (options.observationStore) {
+    app.get(
+      "/v1/internal/caseproof/synthetic-vision/facilitated-observation",
+      { onRequest: gate, preHandler: requireObservationOwner },
+      async (request, reply) => {
+        const result = await options.observationStore!.getLatestForActor(request.actor!.id);
+        if (result.kind === "ready") {
+          reply.header("Cache-Control", "no-store, private");
+          if (result.receipt) reply.header("ETag", observationEtag(result.receipt.receiptId, result.receipt.revision));
+          return reply.send({ receipt: result.receipt });
+        }
+        if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
+        if (result.kind === "unavailable") return reply.code(503).send({ error: "observation_unavailable" });
+        return reply.code(409).send({ error: "ambiguous_scope" });
+      }
+    );
+
+    app.put(
+      "/v1/internal/caseproof/synthetic-vision/facilitated-observation",
+      { onRequest: gate, preHandler: requireObservationOwner },
+      async (request, reply) => {
+        const parsed = observationBodySchema.safeParse(request.body);
+        if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
+        return sendObservationWriteResult(
+          reply,
+          await options.observationStore!.recordForActor(request.actor!.id, parsed.data)
+        );
+      }
+    );
+
+    app.put(
+      "/v1/internal/caseproof/synthetic-vision/facilitated-observation/:receiptId/closeout",
+      { onRequest: gate, preHandler: requireObservationOwner },
+      async (request, reply) => {
+        const params = observationReceiptParamsSchema.safeParse(request.params);
+        const body = observationCloseBodySchema.safeParse(request.body);
+        if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_request" });
+        const expectedRevision = parseObservationIfMatch(request.headers["if-match"], params.data.receiptId);
+        if (expectedRevision === null) return reply.code(428).send({ error: "if_match_required" });
+        return sendObservationWriteResult(
+          reply,
+          await options.observationStore!.closeForActor(
+            request.actor!.id,
+            params.data.receiptId,
+            expectedRevision
+          )
+        );
+      }
+    );
+  }
 
   app.get(
     "/v1/internal/caseproof/synthetic-vision/fixtures/:fixtureId/assets/:assetId",

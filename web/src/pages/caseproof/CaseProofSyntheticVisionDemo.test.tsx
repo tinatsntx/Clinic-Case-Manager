@@ -6,6 +6,7 @@ import {
   reviewedDisposition,
   type CaseProofSyntheticVisionDemoClient,
   type SyntheticVisionFixture,
+  type SyntheticVisionObservationReceipt,
   type SyntheticVisionReview
 } from "./CaseProofSyntheticVisionDemo";
 
@@ -52,11 +53,40 @@ function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionRevi
   };
 }
 
+function observationReceipt(status: "recorded" | "closed_synthetic_only" = "recorded"): SyntheticVisionObservationReceipt {
+  return {
+    receiptId: "22222222-2222-4222-8222-222222222222",
+    schemaVersion: 1,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    fixtureCount: 4,
+    assetCount: 20,
+    sessionContext: "unfamiliar_dental_tester_observed",
+    assetAssessmentCounts: { acceptable: 18, needsRevision: 1, notAssessed: 1 },
+    comprehensionAssessmentCounts: { demonstrated: 4, needsReview: 1, notAssessed: 1 },
+    sessionConditions: { participantControlledBrowser: true, visibleGuidanceOnly: true, syntheticDataOnly: true, ownerAttestedObservedSession: true },
+    status,
+    revision: status === "recorded" ? 1 : 2,
+    recordedAt: "2026-08-22T12:00:00.000Z",
+    closedAt: status === "recorded" ? null : "2026-08-22T12:05:00.000Z",
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded",
+    evidenceBasis: "owner_attested_aggregate_only",
+    workflowCompletionProof: "not_server_verified"
+  };
+}
+
 function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {}): CaseProofSyntheticVisionDemoClient {
   return {
     listFixtures: vi.fn().mockResolvedValue({ fixtures }),
     reviewFixture: vi.fn((fixtureId: string) => Promise.resolve(reviewFor(fixtures.find((fixture) => fixture.fixtureId === fixtureId)))),
     loadAsset: vi.fn((_fixtureId, assetId) => Promise.resolve(`data:image/png;base64,${assetId}`)),
+    getFacilitatedObservation: vi.fn().mockResolvedValue(null),
+    recordFacilitatedObservation: vi.fn().mockResolvedValue(observationReceipt()),
+    closeFacilitatedObservation: vi.fn().mockResolvedValue(observationReceipt("closed_synthetic_only")),
     ...overrides
   };
 }
@@ -186,9 +216,11 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
     const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
     expect(handoff).toHaveTextContent("Tina keeps control of this admin browser");
-    expect(handoff).toHaveTextContent("No tester identity, notes, free text, or checklist answers are persisted");
+    expect(handoff).toHaveTextContent("Only aggregate counts and safety boundaries are saved");
+    expect(handoff).toHaveTextContent("no tester identity, notes, free text, per-item answers, images, or AI output");
     expect(client.reviewFixture).not.toHaveBeenCalled();
 
+    await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
     await user.click(within(handoff).getByRole("button", { name: "Start facilitated session" }));
     expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Packet 1 of 4");
     expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Tester details are not collected");
@@ -215,29 +247,34 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(comprehensionAssessments).toHaveLength(6);
     for (const [index, select] of imageAssessments.entries()) await user.selectOptions(select, index === 0 ? "needs_revision" : index === 1 ? "not_assessed" : "acceptable");
     for (const [index, select] of comprehensionAssessments.entries()) await user.selectOptions(select, index === 0 ? "needs_review" : index === 1 ? "not_assessed" : "demonstrated");
-    await user.click(within(checklist).getByRole("button", { name: "Complete facilitated checklist" }));
-    const summary = within(readout).getByRole("region", { name: "Facilitated session summary" });
-    expect(summary).toHaveTextContent("Facilitated session checklist complete");
-    expect(summary).toHaveTextContent("not a pass, validation, or production approval");
+    await user.click(within(checklist).getByRole("button", { name: "Record facilitated outcome" }));
+    const summary = await within(readout).findByRole("region", { name: "Facilitated session summary" });
+    expect(summary).toHaveTextContent("Owner-attested synthetic observation recorded");
+    expect(summary).toHaveTextContent("Workflow completion was not server-verified");
     expect(summary).toHaveTextContent("Tester identity is not verified or recorded");
     expect(summary).toHaveTextContent("Outside-lab validation is not claimed");
     expect(document.querySelectorAll('input, textarea, [contenteditable="true"]')).toHaveLength(0);
     expect(storageWrite).not.toHaveBeenCalled();
     expect(improvementEvent).not.toHaveBeenCalled();
+    expect(client.recordFacilitatedObservation).toHaveBeenCalledWith({
+      schemaVersion: 1,
+      fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+      sessionContext: "unfamiliar_dental_tester_observed",
+      assetAssessmentCounts: { acceptable: 18, needsRevision: 1, notAssessed: 1 },
+      comprehensionAssessmentCounts: { demonstrated: 4, needsReview: 1, notAssessed: 1 },
+      sessionConditions: { participantControlledBrowser: true, visibleGuidanceOnly: true, syntheticDataOnly: true, ownerAttestedObservedSession: true }
+    });
+    expect(JSON.stringify(vi.mocked(client.recordFacilitatedObservation!).mock.calls)).not.toMatch(/testerId|notes|freeText|image|AI output/iu);
 
-    await user.click(within(readout).getAllByRole("button", { name: "Open reviewed packet" })[0]);
-    await user.click(screen.getByRole("button", { name: "Change decisions" }));
-    await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Unclear" }));
-    await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
-    expect(screen.queryByRole("region", { name: "Facilitated session summary" })).not.toBeInTheDocument();
-    const invalidatedChecklist = screen.getByRole("region", { name: "Facilitated session checklist" });
-    expect(within(invalidatedChecklist).getByRole("button", { name: "Complete facilitated checklist" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Close synthetic review" }));
+    await waitFor(() => expect(client.closeFacilitatedObservation).toHaveBeenCalledWith(observationReceipt()));
+    expect(summary).toHaveTextContent("Closed synthetic-only");
 
     await user.click(screen.getByRole("button", { name: "End and clear facilitated session" }));
     expect(screen.getByRole("heading", { name: "Choose a synthetic packet" })).toBeInTheDocument();
     expect(screen.getByText((_, element) => element?.tagName === "P" && element.textContent?.startsWith("0 of 4 packets reviewed in this session.") === true)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Facilitated usability session status" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Facilitated session checklist complete")).not.toBeInTheDocument();
+    expect(screen.queryByText("Owner-attested synthetic observation recorded")).not.toBeInTheDocument();
   }, 30_000);
 
   it.each([

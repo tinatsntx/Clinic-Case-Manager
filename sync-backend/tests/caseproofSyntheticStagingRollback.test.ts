@@ -21,7 +21,7 @@ function safeEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 const sourceSnapshot = {
-  contractVersion: 9,
+  contractVersion: 10,
   cdlCases: 3,
   auditEvents: 7,
   caseProofAccounts: 2,
@@ -42,6 +42,7 @@ const sourceSnapshot = {
   caseProofEvaluationReceiptRows: 0,
   caseProofObservationRows: 0,
   caseProofFollowUpRetestRows: 0,
+  caseProofSyntheticVisionObservationRows: 0,
   caseProofInvitationRows: 2,
   caseProofPendingInvitationRows: 0,
   caseProofAcceptedInvitationRows: 0,
@@ -63,6 +64,7 @@ const sourceSnapshot = {
   evaluationReceiptFingerprint: "dddddddddddddddddddddddddddddddd",
   observationFingerprint: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   followUpRetestFingerprint: "ffffffffffffffffffffffffffffffff",
+  syntheticVisionObservationFingerprint: "12121212121212121212121212121212",
   invitationFingerprint: "99999999999999999999999999999999",
   caseSummaryFingerprint: "66666666666666666666666666666666",
   auditFingerprint: "55555555555555555555555555555555"
@@ -85,6 +87,7 @@ const requiredArchiveTables = [
   "caseproof_synthetic_trial_evaluation_receipts",
   "caseproof_synthetic_trial_observations",
   "caseproof_synthetic_trial_follow_up_retests",
+  "caseproof_synthetic_vision_facilitated_observations",
   "caseproof_synthetic_trial_invitations",
   "caseproof_synthetic_trial_case_summaries"
 ];
@@ -310,7 +313,7 @@ describe("CaseProof synthetic staging rollback", () => {
     ]));
     expect(kinds.indexOf("backup-promote")).toBeLessThan(kinds.indexOf("terminate"));
     expect(kinds.indexOf("restart")).toBeLessThan(kinds.indexOf("backup-cleanup"));
-    expect(snapshotSql).toContain("'contractVersion', 9");
+    expect(snapshotSql).toContain("'contractVersion', 10");
     expect(snapshotSql).toContain(
       "'caseProofMissingInformationResolutionRows', (SELECT count(*) FROM caseproof_synthetic_trial_missing_information_resolutions)"
     );
@@ -340,6 +343,11 @@ describe("CaseProof synthetic staging rollback", () => {
     );
     expect(snapshotSql).toContain("'followUpRetestFingerprint'");
     expect(snapshotSql).toContain("FROM caseproof_synthetic_trial_follow_up_retests");
+    expect(snapshotSql).toContain(
+      "'caseProofSyntheticVisionObservationRows', (SELECT count(*) FROM caseproof_synthetic_vision_facilitated_observations)"
+    );
+    expect(snapshotSql).toContain("'syntheticVisionObservationFingerprint'");
+    expect(snapshotSql).toContain("FROM caseproof_synthetic_vision_facilitated_observations");
     expect(report).toContain("PASS: CaseProof synthetic staging backup/restore rollback passed.");
     expect(report).toContain("exact isolated stack identity");
     expect(report).toContain("required tables present in backup");

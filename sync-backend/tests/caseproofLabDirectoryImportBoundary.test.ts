@@ -46,7 +46,15 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/app.ts"
   },
   {
+    modulePath: "./platform/caseProofPostgresSyntheticVisionObservationStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
     modulePath: "./platform/caseProofSyntheticTrialWorkspaceStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
+    modulePath: "./platform/caseProofSyntheticVisionObservationStore",
     relativePath: "sync-backend/src/app.ts"
   },
   {
@@ -167,6 +175,10 @@ const approvedRuntimePlatformImports = [
   },
   {
     modulePath: "../platform/caseProofSyntheticDentalEvidenceRegistry",
+    relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
+  },
+  {
+    modulePath: "../platform/caseProofSyntheticVisionObservationStore",
     relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
   },
   {

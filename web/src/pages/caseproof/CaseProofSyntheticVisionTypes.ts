@@ -103,8 +103,51 @@ export interface SyntheticVisionReview {
   autonomousApprovalAllowed: false;
 }
 
+export type SyntheticVisionObservationSessionContext =
+  | "unfamiliar_dental_tester_observed"
+  | "assisted_rehearsal";
+
+export interface SyntheticVisionObservationInput {
+  schemaVersion: 1;
+  fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4";
+  sessionContext: SyntheticVisionObservationSessionContext;
+  assetAssessmentCounts: { acceptable: number; needsRevision: number; notAssessed: number };
+  comprehensionAssessmentCounts: { demonstrated: number; needsReview: number; notAssessed: number };
+  sessionConditions: {
+    participantControlledBrowser: true;
+    visibleGuidanceOnly: true;
+    syntheticDataOnly: true;
+    ownerAttestedObservedSession: true;
+  };
+}
+
+export interface SyntheticVisionObservationReceipt extends SyntheticVisionObservationInput {
+  receiptId: string;
+  fixtureCount: 4;
+  assetCount: 20;
+  status: "recorded" | "closed_synthetic_only";
+  revision: 1 | 2;
+  recordedAt: string;
+  closedAt: string | null;
+  observationScope: "facilitated_internal_synthetic";
+  independentHumanIdentity: "not_proven";
+  outsideLabValidation: "not_claimed";
+  approval: "not_granted";
+  production: "closed";
+  phi: "excluded";
+  evidenceBasis: "owner_attested_aggregate_only";
+  workflowCompletionProof: "not_server_verified";
+}
+
 export interface CaseProofSyntheticVisionDemoClient {
   listFixtures: () => Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewFixture: (fixtureId: string) => Promise<SyntheticVisionReview>;
   loadAsset: (fixtureId: string, assetId: string) => Promise<string>;
+  getFacilitatedObservation?: () => Promise<SyntheticVisionObservationReceipt | null>;
+  recordFacilitatedObservation?: (
+    input: SyntheticVisionObservationInput
+  ) => Promise<SyntheticVisionObservationReceipt>;
+  closeFacilitatedObservation?: (
+    receipt: SyntheticVisionObservationReceipt
+  ) => Promise<SyntheticVisionObservationReceipt>;
 }

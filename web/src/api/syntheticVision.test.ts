@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "./client";
+import type { SyntheticVisionObservationReceipt } from "../pages/caseproof/CaseProofSyntheticVisionTypes";
 
 const schemaVersion = "caseproof.syntheticDentalEvidenceReview.v2";
 const fixtureId = "synthetic-evidence-case-01-v2";
@@ -35,6 +36,32 @@ function reviewResponse(caseType = "single_crown") {
     evaluationBaseline: { schemaVersion, fixtureVersion: "synthetic-evidence-assets-01-v2", promptVersion: "caseproof.syntheticDentalEvidencePrompt.v5", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
     humanReviewRequired: true, autonomousApprovalAllowed: false
   };
+}
+
+function observationResponse(status: "recorded" | "closed_synthetic_only" = "recorded"): { receipt: SyntheticVisionObservationReceipt } {
+  return { receipt: {
+    receiptId: "22222222-2222-4222-8222-222222222222",
+    schemaVersion: 1,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    fixtureCount: 4,
+    assetCount: 20,
+    assetAssessmentCounts: { acceptable: 18, needsRevision: 1, notAssessed: 1 },
+    comprehensionAssessmentCounts: { demonstrated: 5, needsReview: 1, notAssessed: 0 },
+    sessionContext: "unfamiliar_dental_tester_observed",
+    sessionConditions: { participantControlledBrowser: true, visibleGuidanceOnly: true, syntheticDataOnly: true, ownerAttestedObservedSession: true },
+    status,
+    revision: status === "recorded" ? 1 : 2,
+    recordedAt: "2026-08-22T12:00:00.000Z",
+    closedAt: status === "recorded" ? null : "2026-08-22T12:05:00.000Z",
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded",
+    evidenceBasis: "owner_attested_aggregate_only",
+    workflowCompletionProof: "not_server_verified"
+  } };
 }
 
 function client() {
@@ -104,5 +131,37 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
     await expect(client().loadCaseProofSyntheticVisionAsset?.(fixtureId, "source-03")).resolves.toBe("blob:synthetic-source");
     expect(fetchMock.mock.calls[0]?.[0]).toBe("http://test.local/v1/internal/caseproof/synthetic-vision/fixtures/synthetic-evidence-case-01-v2/assets/source-03");
     expect(createObjectUrl).toHaveBeenCalledOnce();
+  });
+
+  it("records only the fixed facilitated aggregate contract and validates the receipt", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(201, observationResponse()));
+    const input = {
+      schemaVersion: 1 as const,
+      fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4" as const,
+      assetAssessmentCounts: { acceptable: 18, needsRevision: 1, notAssessed: 1 },
+      comprehensionAssessmentCounts: { demonstrated: 5, needsReview: 1, notAssessed: 0 },
+      sessionContext: "unfamiliar_dental_tester_observed" as const,
+      sessionConditions: { participantControlledBrowser: true as const, visibleGuidanceOnly: true as const, syntheticDataOnly: true as const, ownerAttestedObservedSession: true as const }
+    };
+    await expect(client().recordCaseProofSyntheticVisionFacilitatedObservation?.(input))
+      .resolves.toMatchObject({ receiptId: "22222222-2222-4222-8222-222222222222", production: "closed" });
+    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(request.body))).toEqual(input);
+    expect(String(request.body)).not.toMatch(/testerId|patient|caseId|notes|freeText|raw|image|ocr/iu);
+  });
+
+  it("sends the exact receipt revision for one-way closeout and rejects malformed boundaries", async () => {
+    const recorded = observationResponse().receipt;
+    fetchMock.mockResolvedValue(jsonResponse(200, observationResponse("closed_synthetic_only")));
+    await client().closeCaseProofSyntheticVisionFacilitatedObservation?.(recorded);
+    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(new Headers(request.headers).get("If-Match")).toBe('"22222222-2222-4222-8222-222222222222:1"');
+    expect(JSON.parse(String(request.body))).toEqual({ schemaVersion: 1, closeoutChoice: "closed_synthetic_only" });
+
+    fetchMock.mockResolvedValue(jsonResponse(200, {
+      receipt: { ...observationResponse().receipt, outsideLabValidation: "validated" }
+    }));
+    await expect(client().getCaseProofSyntheticVisionFacilitatedObservation?.())
+      .rejects.toThrow("Malformed CaseProof facilitated observation receipt");
   });
 });

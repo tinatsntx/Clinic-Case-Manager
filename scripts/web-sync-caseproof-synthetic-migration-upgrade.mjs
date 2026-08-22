@@ -18,7 +18,7 @@ const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-stagi
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([
-  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34
+  18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 36
 ]);
 const REQUIRED_SERVICES = Object.freeze([
   "caseproof-synthetic-staging-backend",
@@ -30,11 +30,11 @@ const EXPECTED_VOLUME =
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777";
 export const EXPECTED_SCHEMA_FINGERPRINTS = Object.freeze({
-  columns: "57285bc6e399323ea33e4fcb6d231466fcd1effd68de296f473d20c293fc88ed",
-  constraints: "759f448e9eb1acbabe45d1557b73c31cac21cd3937698a743129806889028956",
-  indexes: "7917ee8fd26f7bdf1f2dcf37d9bdb97c6f51b01a506f21f6d669bc6e29de141f",
+  columns: "d676cb729a43f5a0fb5cbb4ee4051ff3f7a2282e195db7a7146583e9b88f0ffe",
+  constraints: "248f0a60d82c5760f49609ffdfe9b658b9a285ecf43c335fe386fd9d176b64f4",
+  indexes: "91e97830dcce34f725d7a6047e8178cfbbf75424675b9776f88ed7a4c3bd3343",
   altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-  owners: "0f998f0c4ef4d81ab011b55d1697c9c7d55ea96c80629a73b4c3acc8f1bdebc7"
+  owners: "c6c5c890ed99d1ef3b744decd61ff25ec1e8964ce4c505cbb67c927968ccc4df"
 });
 const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["account", "memberships"]),
@@ -52,7 +52,8 @@ const REQUIRED_TABLE_PARTS = Object.freeze([
   Object.freeze(["synthetic", "trial", "handoff", "rehearsal", "events"]),
   Object.freeze(["synthetic", "trial", "onboarding", "progress"]),
   Object.freeze(["synthetic", "trial", "report", "back"]),
-  Object.freeze(["synthetic", "trial", "review", "progress"])
+  Object.freeze(["synthetic", "trial", "review", "progress"]),
+  Object.freeze(["synthetic", "vision", "facilitated", "observations"])
 ]);
 const FIXED_CHECKS = Object.freeze([
   "pre_caseproof_baseline",
@@ -92,6 +93,7 @@ const SAFE_FAILURE_CODES = new Set([
   "caseproof_evaluation_receipt_schema_contract_changed",
   "caseproof_observation_schema_contract_changed",
   "caseproof_follow_up_retest_schema_contract_changed",
+  "caseproof_synthetic_vision_observation_schema_contract_changed",
   "caseproof_handoff_rehearsal_schema_contract_changed",
   "failed_migration_left_partial_schema"
 ]);
@@ -639,6 +641,43 @@ export function assertFollowUpRetestSchemaContract(contract) {
   }
 }
 
+export function assertSyntheticVisionObservationSchemaContract(contract) {
+  const tableName = "caseproof_synthetic_vision_facilitated_observations";
+  const expectedColumns = [
+    "id", "account_id", "account_kind", "synthetic", "schema_version", "fixture_set_version",
+    "fixture_count", "asset_count", "asset_acceptable_count", "asset_needs_revision_count",
+    "asset_not_assessed_count", "comprehension_demonstrated_count", "comprehension_needs_review_count",
+    "comprehension_not_assessed_count", "session_context", "participant_controlled_browser",
+    "visible_guidance_only", "synthetic_data_only", "owner_attested_observed_session", "status",
+    "revision", "observation_scope", "independent_human_identity", "outside_lab_validation",
+    "approval", "production", "phi", "evidence_basis", "workflow_completion_proof", "recorded_at", "closed_at"
+  ].map((column) => `${tableName}.${column}`).sort();
+  const expectedConstraintNames = [
+    `${tableName}_account_fk`, `${tableName}_asset_counts`, `${tableName}_comprehension_counts`, `${tableName}_status_shape`
+  ].sort();
+  const expectedIndexNames = [
+    `${tableName}_account_recorded_idx`, `${tableName}_open_account_fixture_idx`
+  ].sort();
+  const uncheckedColumns = new Set(["id", "account_id", "recorded_at", "closed_at"]);
+  const expectedCheckConstraintColumns = expectedColumns.filter(
+    (key) => !uncheckedColumns.has(key.slice(tableName.length + 1))
+  );
+  const actualColumns = contract.columnKeys.filter((key) => key.startsWith(`${tableName}.`)).sort();
+  const actualConstraintNames = contract.constraintNames.filter((name) => name.startsWith(`${tableName}_`)).sort();
+  const actualIndexNames = contract.indexNames.filter((name) => name.startsWith(`${tableName}_`)).sort();
+  const actualCheckConstraintColumns = (contract.checkConstraintColumnKeys ?? [])
+    .filter((key) => key.startsWith(`${tableName}.`)).sort();
+  if (
+    !contract.tableNames.includes(tableName) ||
+    actualColumns.join("|") !== expectedColumns.join("|") ||
+    actualConstraintNames.join("|") !== expectedConstraintNames.join("|") ||
+    actualIndexNames.join("|") !== expectedIndexNames.join("|") ||
+    actualCheckConstraintColumns.join("|") !== expectedCheckConstraintColumns.join("|")
+  ) {
+    throw new Error("caseproof_synthetic_vision_observation_schema_contract_changed");
+  }
+}
+
 async function expectedCaseProofSchema(upgradeFiles) {
   const sources = await Promise.all(
     upgradeFiles.map((fileName) => readFile(resolve(MIGRATIONS_DIR, fileName), "utf8"))
@@ -659,6 +698,7 @@ async function expectedCaseProofSchema(upgradeFiles) {
   assertEvaluationReceiptSchemaContract(contract);
   assertObservationSchemaContract(contract);
   assertFollowUpRetestSchemaContract(contract);
+  assertSyntheticVisionObservationSchemaContract(contract);
   return contract;
 }
 

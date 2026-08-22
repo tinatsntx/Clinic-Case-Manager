@@ -10,6 +10,11 @@ import {
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
   listCaseProofSyntheticVisionFixtures
 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
+import type {
+  CaseProofSyntheticVisionObservationInput,
+  CaseProofSyntheticVisionObservationReceipt,
+  CaseProofSyntheticVisionObservationStore
+} from "../src/platform/caseProofSyntheticVisionObservationStore";
 import type { FetchFn } from "../src/routes/aiExtract";
 import {
   CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION,
@@ -45,6 +50,126 @@ describe("synthetic vision review limiter retention", () => {
     expect(starts.has("expired")).toBe(false);
     expect(starts.get("mixed")).toEqual([now - 10]);
     expect(starts.get("active")).toEqual([now - 20]);
+  });
+});
+
+function observationInput(): CaseProofSyntheticVisionObservationInput {
+  return {
+    schemaVersion: 1,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    sessionContext: "unfamiliar_dental_tester_observed",
+    assetAssessmentCounts: { acceptable: 18, needsRevision: 1, notAssessed: 1 },
+    comprehensionAssessmentCounts: { demonstrated: 5, needsReview: 1, notAssessed: 0 },
+    sessionConditions: { participantControlledBrowser: true, visibleGuidanceOnly: true, syntheticDataOnly: true, ownerAttestedObservedSession: true }
+  };
+}
+
+function observationReceipt(
+  status: "recorded" | "closed_synthetic_only" = "recorded"
+): CaseProofSyntheticVisionObservationReceipt {
+  return {
+    receiptId: "22222222-2222-4222-8222-222222222222",
+    ...observationInput(),
+    fixtureCount: 4,
+    assetCount: 20,
+    status,
+    revision: status === "recorded" ? 1 : 2,
+    recordedAt: "2026-08-22T12:00:00.000Z",
+    closedAt: status === "recorded" ? null : "2026-08-22T12:05:00.000Z",
+    observationScope: "facilitated_internal_synthetic",
+    independentHumanIdentity: "not_proven",
+    outsideLabValidation: "not_claimed",
+    approval: "not_granted",
+    production: "closed",
+    phi: "excluded",
+    evidenceBasis: "owner_attested_aggregate_only",
+    workflowCompletionProof: "not_server_verified"
+  };
+}
+
+function observationStore(): CaseProofSyntheticVisionObservationStore {
+  return {
+    getLatestForActor: async () => ({ kind: "ready", receipt: observationReceipt() }),
+    recordForActor: async (_actorId, input) => ({ kind: "saved", receipt: { ...observationReceipt(), ...input } }),
+    closeForActor: async () => ({ kind: "closed", receipt: observationReceipt("closed_synthetic_only") })
+  };
+}
+
+function observationConfig() {
+  return testConfig({
+    caseProofSyntheticVisionDemoEnabled: true,
+    caseProofSyntheticTesterHostEnabled: false,
+    caseProofSyntheticTesterEnabled: false,
+    aiProxyUrl: "https://ai.example.invalid",
+    caseProofSyntheticVisionProxyBearerToken: "vision-token"
+  });
+}
+
+describe("facilitated synthetic vision observation receipt", () => {
+  it("records only the strict fixed aggregate body and returns a minimized receipt", async () => {
+    const store = observationStore();
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: store } });
+    const response = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation",
+      headers: adminHeaders,
+      payload: observationInput()
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.headers.etag).toBe('"22222222-2222-4222-8222-222222222222:1"');
+    expect(response.json()).toEqual({ receipt: observationReceipt() });
+    await app.close();
+  });
+
+  it("rejects unknown fields, incomplete counts, and non-admin roles", async () => {
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: observationStore() } });
+    const unknownField = await app.inject({
+      method: "PUT", url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation",
+      headers: adminHeaders, payload: { ...observationInput(), notes: "must not be accepted" }
+    });
+    const incomplete = await app.inject({
+      method: "PUT", url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation",
+      headers: adminHeaders,
+      payload: { ...observationInput(), assetAssessmentCounts: { acceptable: 1, needsRevision: 0, notAssessed: 0 } }
+    });
+    const viewer = await app.inject({
+      method: "GET", url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation", headers: viewerHeaders
+    });
+    expect(unknownField.statusCode).toBe(400);
+    expect(incomplete.statusCode).toBe(400);
+    expect(viewer.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("requires an exact receipt ETag for one-way closeout", async () => {
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: observationStore() } });
+    const missing = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation/22222222-2222-4222-8222-222222222222/closeout",
+      headers: adminHeaders,
+      payload: { schemaVersion: 1, closeoutChoice: "closed_synthetic_only" }
+    });
+    const closed = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation/22222222-2222-4222-8222-222222222222/closeout",
+      headers: { ...adminHeaders, "if-match": '"22222222-2222-4222-8222-222222222222:1"' },
+      payload: { schemaVersion: 1, closeoutChoice: "closed_synthetic_only" }
+    });
+    expect(missing.statusCode).toBe(428);
+    expect(closed.statusCode).toBe(200);
+    expect(closed.json().receipt.status).toBe("closed_synthetic_only");
+    await app.close();
+  });
+
+  it("does not expose observation routes on the isolated tester host", async () => {
+    const app = buildApp({ config: enabledConfig(), caseProofSyntheticVision: { observationStore: observationStore() } });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation",
+      headers: testerHeaders
+    });
+    expect(response.statusCode).toBe(404);
+    await app.close();
   });
 });
 

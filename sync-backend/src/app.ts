@@ -21,6 +21,8 @@ import {
 } from "./platform/caseProofPostgresExternalExchangeDraftStore";
 import { PostgresCaseProofSyntheticTrialWorkspaceStore } from "./platform/caseProofPostgresSyntheticTrialWorkspaceStore";
 import type { CaseProofSyntheticTrialWorkspaceStore } from "./platform/caseProofSyntheticTrialWorkspaceStore";
+import { PostgresCaseProofSyntheticVisionObservationStore } from "./platform/caseProofPostgresSyntheticVisionObservationStore";
+import type { CaseProofSyntheticVisionObservationStore } from "./platform/caseProofSyntheticVisionObservationStore";
 import type { ImprovementStore } from "./platform/improvementStore";
 import { PostgresImprovementStore } from "./platform/postgresImprovementStore";
 import type { AuditWriter } from "./routes/deviceRecords";
@@ -121,6 +123,10 @@ type ClosableCaseProofExternalExchangeDraftStore = CaseProofExternalExchangeDraf
 };
 
 type ClosableCaseProofSyntheticTrialWorkspaceStore = CaseProofSyntheticTrialWorkspaceStore & {
+  close?: () => Promise<void>;
+};
+
+type ClosableCaseProofSyntheticVisionObservationStore = CaseProofSyntheticVisionObservationStore & {
   close?: () => Promise<void>;
 };
 
@@ -280,6 +286,20 @@ function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore
   return store;
 }
 
+function postgresCaseProofSyntheticVisionObservationStore(
+  databaseUrl: string
+): ClosableCaseProofSyntheticVisionObservationStore {
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+  });
+  const store = new PostgresCaseProofSyntheticVisionObservationStore(
+    pool
+  ) as ClosableCaseProofSyntheticVisionObservationStore;
+  store.close = () => pool.end();
+  return store;
+}
+
 export function buildApp({
   config,
   store,
@@ -343,6 +363,16 @@ export function buildApp({
     improvementStore ??
     (config.improvementSystemEnabled && config.databaseUrl
       ? postgresImprovementStore(config.databaseUrl)
+      : undefined);
+  const injectedSyntheticVisionObservationStore = caseProofSyntheticVision?.observationStore;
+  const { observationStore: _ignoredObservationStore, ...syntheticVisionRouteOptions } =
+    caseProofSyntheticVision ?? {};
+  const resolvedSyntheticVisionObservationStore: ClosableCaseProofSyntheticVisionObservationStore | undefined =
+    injectedSyntheticVisionObservationStore ??
+    (!config.caseProofSyntheticTesterHostEnabled &&
+    config.caseProofSyntheticVisionDemoEnabled &&
+    config.databaseUrl
+      ? postgresCaseProofSyntheticVisionObservationStore(config.databaseUrl)
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
@@ -419,14 +449,15 @@ export function buildApp({
       registerIdentityRoute(app, config);
       registerCaseProofSyntheticVisionRoutes(app, config, {
         fetchFn,
-        ...caseProofSyntheticVision
+        ...syntheticVisionRouteOptions
       });
     }
   } else {
     registerIdentityRoute(app, config);
     registerCaseProofSyntheticVisionRoutes(app, config, {
       fetchFn,
-      ...caseProofSyntheticVision
+      ...syntheticVisionRouteOptions,
+      observationStore: resolvedSyntheticVisionObservationStore
     });
     registerSyntheticOidcIdpRoutes(app, config);
     registerCaseProofRuntimePostureRoute(app, config);
@@ -492,6 +523,7 @@ export function buildApp({
     await resolvedCaseProofLabDirectoryStore?.close?.();
     await resolvedCaseProofExternalExchangeDraftStore?.close?.();
     await resolvedCaseProofSyntheticTrialWorkspaceStore?.close?.();
+    await resolvedSyntheticVisionObservationStore?.close?.();
     await resolvedImprovementStore?.close?.();
   });
 

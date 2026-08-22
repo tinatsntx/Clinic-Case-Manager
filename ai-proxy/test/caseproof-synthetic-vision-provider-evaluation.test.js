@@ -16,6 +16,7 @@ import {
 } from "../src/caseproof-synthetic-vision-provider-evaluation.js";
 import { CASEPROOF_REQUIRED_REQUIREMENT_KEYS } from "../src/caseproof-synthetic-vision.js";
 import { getSyntheticVisionFixture } from "../src/caseproof-synthetic-vision-fixtures.js";
+import { getConfig } from "../src/config.js";
 
 const truthDocument = JSON.parse(await readFile(providerEvaluationPaths.truthPath, "utf8"));
 const truthByFixture = new Map(truthDocument.fixtures.map((fixture) => [fixture.fixtureId, fixture]));
@@ -340,6 +341,26 @@ test("provider evaluation preflight requires acknowledgement and direct or fixed
 test("pins the deployed provider-evaluation gate off in the Render manifest", async () => {
   const manifest = await readFile(new URL("../../render.yaml", import.meta.url), "utf8");
   assert.match(manifest, /- key: CASEPROOF_PROVIDER_EVALUATION_ENABLED\r?\n\s+value: "false"/u);
+  assert.match(
+    manifest,
+    /- key: CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS\r?\n\s+value: "90000"/u
+  );
+  const exampleEnvironment = await readFile(new URL("../.env.example", import.meta.url), "utf8");
+  assert.match(exampleEnvironment, /^CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS=90000$/mu);
+});
+
+test("defaults synthetic dental-evidence reviews to the bounded 90-second deadline", () => {
+  const previous = process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS;
+  delete process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS;
+  try {
+    assert.equal(getConfig().caseProofSyntheticVisionRequestDeadlineMs, 90_000);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS;
+    } else {
+      process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS = previous;
+    }
+  }
 });
 
 test("manual provider workflow bounds the paid gate to twelve attempts", async () => {

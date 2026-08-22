@@ -30,7 +30,7 @@ services:
       - key: CASEPROOF_PROVIDER_EVALUATION_ENABLED
         value: "false"
       - key: CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS
-        value: "30000"
+        value: "90000"
       - key: AI_PROXY_BEARER_TOKEN
         sync: false
       - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN

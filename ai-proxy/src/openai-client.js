@@ -654,7 +654,7 @@ async function runSyntheticVisionReview({
             body: JSON.stringify(requestBody),
             signal
           },
-          Math.min(config.requestTimeoutMs, remainingMs)
+          remainingMs
         );
         if (!response.ok) {
           const statusCode = response.status;

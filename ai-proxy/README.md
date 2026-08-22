@@ -46,7 +46,7 @@ The proxy accepts only the versioned opaque fixture IDs and exact PNG byte
 hashes compiled into the service. A valid bearer token cannot submit a new
 image, change an asset, or move an asset between fixture packets. Requests are
 limited to one global in-flight review and a strict deadline controlled by
-`CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS` (default 30000). The model is
+`CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS` (default 90000). The model is
 not told the expected case family and no deterministic answer is returned when
 the provider fails.
 

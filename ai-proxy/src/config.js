@@ -70,7 +70,7 @@ export function getConfig() {
     requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 20_000, { min: 1_000, max: 120_000 }),
     caseProofSyntheticVisionRequestDeadlineMs: parseIntSafe(
       process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS,
-      30_000,
+      90_000,
       { min: 5_000, max: 90_000 }
     ),
     maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),

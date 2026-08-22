@@ -806,6 +806,29 @@ test("strict request deadline fails closed and releases the global review slot",
   assert.equal(retried.status, 200);
 });
 
+test("synthetic vision uses its dedicated deadline instead of the extraction timeout", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const payload = validateSyntheticVisionReviewRequest(await input());
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) {
+      return originalFetch(url, options);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(output(payload)) } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const { server, endpoint } = await startServer(proxyConfig({
+    caseProofSyntheticVisionRequestDeadlineMs: 300,
+    requestTimeoutMs: 10
+  }));
+  t.after(async () => closeServer(server));
+
+  const response = await post(endpoint, await input());
+  assert.equal(response.status, 200);
+});
+
 test("provider failure returns no deterministic fixture answer", async (t) => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {

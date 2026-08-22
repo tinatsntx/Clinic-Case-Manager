@@ -138,11 +138,23 @@ async function waitForServer() {
   throw new Error("Vite did not start for the CaseProof browser proof");
 }
 
-async function installApiRoutes(page, apiRequests) {
+async function installApiRoutes(page, apiRequests, observationWrites = [], apiEvents = []) {
   await page.route("http://localhost:8788/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     apiRequests.push(url.pathname);
+    apiEvents.push({ method: request.method(), path: url.pathname, hasBody: Boolean(request.postData()) });
+    if (
+      url.pathname.startsWith("/v1/internal/caseproof/synthetic-vision/facilitated-observation") &&
+      request.method() !== "GET"
+    ) observationWrites.push({ method: request.method(), path: url.pathname });
+    if (
+      url.pathname === "/v1/internal/caseproof/synthetic-vision/facilitated-observation" &&
+      request.method() === "GET"
+    ) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ receipt: null }) });
+      return;
+    }
     if (url.pathname === "/v1/internal/caseproof/synthetic-vision/fixtures") {
       await route.fulfill({
         status: 200,
@@ -252,6 +264,10 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
     await inspector.waitFor({ state: "hidden" });
   }
 
+  const classificationEvidenceLinks = page.locator(".caseproof-vision-classification .caseproof-vision-evidence-link");
+  for (let index = 0; index < await classificationEvidenceLinks.count(); index += 1) {
+    await classificationEvidenceLinks.nth(index).click();
+  }
   await page.getByRole("button", { name: "Confirm case type" }).click();
   await page.getByRole("button", { name: "Continue to inspect" }).click();
   await page.getByRole("button", { name: "Continue to cross-check" }).click();
@@ -315,6 +331,91 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
   };
 }
 
+async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites, apiEvents) {
+  await page.getByRole("button", { name: "Begin facilitated four-packet test" }).waitFor();
+  await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
+  const preflight = page.getByRole("group", { name: "Visual asset preflight" });
+  await preflight.waitFor();
+
+  const firstImage = preflight.getByRole("img", { name: "Packet 1, source 1, synthetic image under acceptance review" });
+  await firstImage.waitFor();
+  await firstImage.evaluate((image) => image.complete && image.naturalWidth > 0
+    ? undefined
+    : new Promise((resolve, reject) => {
+      image.addEventListener("load", resolve, { once: true });
+      image.addEventListener("error", reject, { once: true });
+    }));
+  const firstMetrics = await firstImage.evaluate((image) => ({ naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight }));
+  if (firstMetrics.naturalWidth < 1 || firstMetrics.naturalHeight < 1) {
+    throw new Error(`Facilitated preflight did not decode its first image at ${viewport.width}px`);
+  }
+  for (let index = 0; index < 20; index += 1) {
+    const packetNumber = Math.floor(index / 5) + 1;
+    const sourceNumber = (index % 5) + 1;
+    const sourceName = `Packet ${packetNumber}, source ${sourceNumber}`;
+    const image = preflight.getByRole("img", { name: `${sourceName}, synthetic image under acceptance review` });
+    await image.waitFor();
+    await image.evaluate((node) => node.complete && node.naturalWidth > 0
+      ? undefined
+      : new Promise((resolve, reject) => {
+        node.addEventListener("load", resolve, { once: true });
+        node.addEventListener("error", reject, { once: true });
+      }));
+    const metrics = await image.evaluate((node) => ({ naturalWidth: node.naturalWidth, naturalHeight: node.naturalHeight }));
+    if (metrics.naturalWidth < 1 || metrics.naturalHeight < 1) {
+      throw new Error(`${sourceName} did not decode during facilitated preflight at ${viewport.width}px`);
+    }
+    const choice = index === 0 ? "Needs revision" : index === 1 ? "Not assessed" : "Acceptable";
+    const assessment = preflight.getByRole("group", { name: `${sourceName} image assessment` });
+    await assessment.getByRole("button", { name: choice }).click();
+    if (index < 19) await preflight.getByText(`Image ${index + 2} of 20`).waitFor();
+  }
+  await preflight.getByText("20 of 20 assessed").waitFor();
+  await preflight.getByRole("button", { name: "Previous image" }).click();
+  await preflight.getByText("Image 19 of 20").waitFor();
+  const revisitedDecision = preflight.getByRole("group", { name: "Packet 4, source 4 image assessment" }).getByRole("button", { name: "Acceptable" });
+  if ((await revisitedDecision.getAttribute("aria-pressed")) !== "true") throw new Error("Facilitated preflight did not retain its source-bound fixed choice in browser memory");
+
+  if (await preflight.locator('input[type="file"], input[type="text"], input[type="email"], textarea, [contenteditable="true"]').count()) {
+    throw new Error("Facilitated visual preflight exposed an upload, identity, or free-text control");
+  }
+  if (observationWrites.length) {
+    throw new Error(`Facilitated visual preflight persisted per-image state: ${JSON.stringify(observationWrites)}`);
+  }
+  const preflightApiWrites = apiEvents.filter((event) => event.method !== "GET");
+  if (preflightApiWrites.length) throw new Error(`Facilitated visual preflight issued an API write: ${JSON.stringify(preflightApiWrites)}`);
+  const layout = await page.evaluate(() => ({
+    viewportWidth: window.innerWidth,
+    documentScrollWidth: document.documentElement.scrollWidth,
+    bodyScrollWidth: document.body.scrollWidth,
+    preflightScrollWidth: document.querySelector(".caseproof-vision-asset-reviewer")?.scrollWidth ?? 0,
+    preflightClientWidth: document.querySelector(".caseproof-vision-asset-reviewer")?.clientWidth ?? 0
+  }));
+  if (
+    layout.documentScrollWidth > layout.viewportWidth + 1 ||
+    layout.bodyScrollWidth > layout.viewportWidth + 1 ||
+    layout.preflightScrollWidth > layout.preflightClientWidth + 1
+  ) throw new Error(`Facilitated visual preflight overflows at ${viewport.width}px: ${JSON.stringify(layout)}`);
+  const overflowingDescendants = await page.locator(".caseproof-vision-asset-reviewer button, .caseproof-vision-asset-reviewer img, .caseproof-vision-asset-reviewer [role='group']").evaluateAll((nodes) => nodes.flatMap((node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.left < -1 || rect.right > window.innerWidth + 1 || rect.width > window.innerWidth + 1
+      ? [{ label: node.getAttribute("aria-label") ?? node.textContent?.trim() ?? node.tagName, left: rect.left, right: rect.right, width: rect.width }]
+      : [];
+  }));
+  if (overflowingDescendants.length) throw new Error(`Facilitated visual preflight descendants overflow at ${viewport.width}px: ${JSON.stringify(overflowingDescendants)}`);
+  if (screenshotDir) {
+    await page.screenshot({ path: path.join(screenshotDir, `caseproof-facilitated-preflight-${viewport.width}.png`), fullPage: true });
+  }
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
+  const freshPreflight = page.getByRole("group", { name: "Visual asset preflight" });
+  await freshPreflight.getByText("Image 1 of 20").waitFor();
+  await freshPreflight.getByText("0 of 20 assessed").waitFor();
+  const clearedChoice = freshPreflight.getByRole("group", { name: "Packet 1, source 1 image assessment" }).getByRole("button", { name: "Needs revision" });
+  if ((await clearedChoice.getAttribute("aria-pressed")) !== "false") throw new Error("Facilitated image choices survived a browser refresh");
+  return { viewport: viewport.width, firstImage: firstMetrics, assessed: 20, persistedWrites: observationWrites.length, refreshCleared: true };
+}
+
 const vite = spawn(process.execPath, [path.join(webRoot, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
   cwd: webRoot,
   env: {
@@ -334,6 +435,19 @@ try {
   if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
   const results = [];
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
+    const adminContext = await browser.newContext({ viewport });
+    await adminContext.addInitScript(() => {
+      window.localStorage.setItem("clinic-case-manager-web-token-session", JSON.stringify({ userId: "synthetic-browser-owner", role: "admin", authMode: "dev", backendVerified: true }));
+    });
+    const adminPage = await adminContext.newPage();
+    const adminApiRequests = [];
+    const observationWrites = [];
+    const adminApiEvents = [];
+    await installApiRoutes(adminPage, adminApiRequests, observationWrites, adminApiEvents);
+    await adminPage.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
+    results.push({ facilitatedPreflight: await verifyFacilitatedAssetPreflight(adminPage, viewport, observationWrites, adminApiEvents) });
+    await adminContext.close();
+
     const context = await browser.newContext({ viewport });
     await context.addInitScript(() => {
       window.localStorage.setItem("clinic-case-manager-web-token-session", JSON.stringify({ userId: "synthetic-browser-tester", role: "caseproof_tester", authMode: "dev", backendVerified: true }));

@@ -5,7 +5,7 @@ import {
   reviewCasePacketWithTemplate,
   type CasePacketReviewResult
 } from "./casePacketReview";
-import { type CaseProofTemplateKey } from "./caseRequirementTemplates";
+import { caseProofTemplateKeys, type CaseProofTemplateKey } from "./caseRequirementTemplates";
 import {
   caseProofExternalExchangeDraftServerContextSchema,
   type CaseProofExternalExchangeDraftServerContext
@@ -43,7 +43,7 @@ const boundedIdentifier = z
   .max(160)
   .regex(/^[A-Za-z0-9._:-]+$/u, "Expected a safe CaseProof draft source-fact identifier.");
 
-const templateKeySchema = z.enum(["single_crown", "bridge", "implant_crown"]);
+const templateKeySchema = z.enum(caseProofTemplateKeys);
 
 const routingDecisionFactSchema = z
   .object({

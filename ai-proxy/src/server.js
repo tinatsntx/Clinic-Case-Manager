@@ -137,8 +137,34 @@ async function handleExtract(req, res, requestId, config, logger) {
   }
 }
 
-async function handleSyntheticVisionReview(req, res, requestId, config, logger) {
+function deadlineError() {
+  return new HttpError(502, "Synthetic vision request deadline exceeded.");
+}
+
+async function withDeadline(operation, deadline) {
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) {
+    throw deadlineError();
+  }
+  let timer;
+  try {
+    return await Promise.race([
+      operation(),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(deadlineError()), remainingMs);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleSyntheticVisionReview(req, res, requestId, config, logger, reviewState) {
   const startedAt = Date.now();
+  if (!config.caseProofSyntheticVisionDemoEnabled) {
+    errorResponse(res, 404, "Not found.", requestId);
+    return;
+  }
   if (!config.caseProofSyntheticVisionProxyBearerToken) {
     errorResponse(res, 503, "Synthetic vision review is unavailable.", requestId);
     return;
@@ -148,32 +174,67 @@ async function handleSyntheticVisionReview(req, res, requestId, config, logger) 
     unauthorizedResponse(res, requestId);
     return;
   }
-  if (!config.openAIApiKey || !isJsonRequest(req)) {
+  if (!config.openAIApiKey) {
     errorResponse(res, 503, "Synthetic vision review is unavailable.", requestId);
     return;
   }
+  if (!isJsonRequest(req)) {
+    errorResponse(res, 415, "Content-Type must be application/json.", requestId);
+    return;
+  }
+  if (reviewState.inFlight) {
+    res.setHeader("Retry-After", "1");
+    errorResponse(res, 409, "Synthetic vision review is already in progress.", requestId);
+    return;
+  }
+  reviewState.inFlight = true;
+  const deadline = startedAt + config.caseProofSyntheticVisionRequestDeadlineMs;
   try {
     const payload = validateSyntheticVisionReviewRequest(
-      await readJsonBody(req, config.maxBodyBytes)
+      await withDeadline(() => readJsonBody(req, config.maxBodyBytes), deadline)
     );
     logger.info("synthetic_vision.request", {
       requestId,
-      imageCount: payload.images.length
+      imageCount: payload.images.length,
+      imageBytes: payload.totalImageBytes
     });
-    const reviewed = await reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId });
+    const reviewed = await withDeadline(
+      () => reviewSyntheticVisionViaOpenAI({
+        payload,
+        config,
+        logger,
+        requestId,
+        deadline
+      }),
+      deadline
+    );
     logger.info("synthetic_vision.success", {
       requestId,
       durationMs: Date.now() - startedAt,
-      observationCount: reviewed.result.observations.length
+      modelLabel: reviewed.model,
+      sourceCount: reviewed.result.sourceClassifications.length,
+      fieldCount: reviewed.result.fieldSuggestions.length,
+      requirementCount: reviewed.result.requirements.length,
+      qualityFindingCount: reviewed.result.qualityFindings.length,
+      crossCheckCount: reviewed.result.crossChecks.length
     });
     writeJson(res, 200, {
       schemaVersion: reviewed.result.schemaVersion,
+      fixtureSetVersion: payload.fixtureSetVersion,
+      fixtureId: payload.fixtureId,
+      fixtureVersion: payload.fixtureVersion,
+      requestNonce: payload.requestNonce,
+      assetReceipts: payload.assetReceipts,
       providerLabel: "openai",
       modelLabel: reviewed.model,
       modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
       promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
+      caseClassification: reviewed.result.caseClassification,
+      sourceClassifications: reviewed.result.sourceClassifications,
       fieldSuggestions: reviewed.result.fieldSuggestions,
-      observations: reviewed.result.observations
+      requirements: reviewed.result.requirements,
+      qualityFindings: reviewed.result.qualityFindings,
+      crossChecks: reviewed.result.crossChecks
     });
   } catch (error) {
     const statusCode = error instanceof HttpError && error.statusCode === 400 ? 400 : 502;
@@ -188,10 +249,13 @@ async function handleSyntheticVisionReview(req, res, requestId, config, logger) 
       statusCode === 400 ? "Invalid synthetic vision request." : "Synthetic vision review failed.",
       requestId
     );
+  } finally {
+    reviewState.inFlight = false;
   }
 }
 
 export function createServer({ config = getConfig(), logger = createLogger(config.logLevel) } = {}) {
+  const syntheticVisionReviewState = { inFlight: false };
   return http.createServer(async (req, res) => {
     const requestId = randomUUID();
     res.setHeader("X-Request-Id", requestId);
@@ -217,7 +281,14 @@ export function createServer({ config = getConfig(), logger = createLogger(confi
     }
 
     if (req.method === "POST" && url.pathname === "/v1/caseproof/synthetic-vision-review") {
-      await handleSyntheticVisionReview(req, res, requestId, config, logger);
+      await handleSyntheticVisionReview(
+        req,
+        res,
+        requestId,
+        config,
+        logger,
+        syntheticVisionReviewState
+      );
       return;
     }
 

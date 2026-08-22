@@ -1,12 +1,12 @@
 # CaseProof Platform Roadmap
 
-## Current Milestone: Capture-to-Vision (M1 Reopened)
+## Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
-M1 is reopened because the previous Trial did not capture or analyze packet evidence. The active Phase 2 ladder is now: authenticated synthetic sources -> real vision review -> fixed human check -> human-derived packet status -> readout. The live Trial must start this workflow with one primary action and must not lead with an unavailable workspace or unfinished module catalogue. See `docs/caseproof-synthetic-vision-demo.md`.
+The published one-crown proof is not enough. The active Phase 2 ladder is now: neutral three-case queue -> blinded case/source/arch classification -> visible evidence inspection -> cross-source checks -> fixed human review -> human-derived packet status and action plan. See `docs/caseproof-synthetic-vision-demo.md`.
 
-The first fixture is a single-crown packet with an Rx, lower preparation impression, upper opposing impression, and bite registration. Requested return date is the deliberate required gap. Neutral source IDs prevent the model from receiving predetermined upper/lower or evidence-role answers; provenance must show which pixels support each suggestion. Impression color is not a classifier.
+The fixtures are a crown with a quality concern and missing return date, a removable partial with pencil design and a deliberate Rx/model arch conflict, and an implant crown with unclear platform/component evidence. Every finding cites a neutral source and normalized region. Impression/model color, source order, and filenames must not reveal the answer. A non-unknown case-family inference needs non-Rx evidence.
 
-Local tests, builds, Compose, audits, safe-log review, and authenticated desktop/390px/320px browser rehearsal are green. After direct-main publication and exact-SHA CI, enable only the admin-only synthetic vision demo in the current live app and complete the responsive usability review. M1 closes only when Tina and an unfamiliar tester understand the causal workflow without narration. Hosted admission remains next, not current. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, and clinical behavior remain closed.
+The authoritative CaseProof evaluator gains a `partial_denture` template. Human confirmation selects the template; AI never approves or directly sets readiness. Release requires the three-run accuracy, blocker, grounding, and no-unsupported-ready gates plus responsive live usability by Tina and an unfamiliar dental tester. Hosted admission and the bounded improvement runtime remain deferred. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, and clinical behavior remain closed.
 
 ## Current Product Ladder: Bounded Continuous Improvement
 

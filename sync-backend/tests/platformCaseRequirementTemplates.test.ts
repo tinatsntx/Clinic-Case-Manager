@@ -32,11 +32,12 @@ function packet(overrides: Partial<CasePacket> = {}): CasePacket {
 }
 
 describe("CaseProof requirement templates", () => {
-  it("lists the first three CaseProof Dental templates with stable keys", () => {
+  it("lists the supported CaseProof Dental templates with stable keys", () => {
     expect(listRequirementTemplates().map((template) => template.templateKey)).toEqual([
       "single_crown",
       "bridge",
-      "implant_crown"
+      "implant_crown",
+      "partial_denture"
     ]);
   });
 
@@ -116,6 +117,34 @@ describe("CaseProof requirement templates", () => {
         expect.objectContaining({ requirementKey: "implant_parts_confirmed" })
       ])
     );
+  });
+
+  it("requires a working record, opposing, bite, design, arch, and Rx consistency for partial dentures", () => {
+    const incomplete = evaluateTemplateRequirements(
+      "partial_denture",
+      packet({ caseType: "Removable Partial Denture", tooth: null })
+    );
+    expect(incomplete.ready).toBe(false);
+    expect(incomplete.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ requirementKey: "prescribed_arch" }),
+      expect.objectContaining({ requirementKey: "working_model_or_impression" }),
+      expect.objectContaining({ requirementKey: "partial_design" }),
+      expect.objectContaining({ requirementKey: "rx_consistency" })
+    ]));
+
+    const complete = evaluateTemplateRequirements("partial_denture", packet({
+      caseType: "Removable Partial Denture",
+      tooth: null,
+      requirementSummary: [
+        { requirementKey: "prescribed_arch", status: "received", waiverReason: null },
+        { requirementKey: "working_model_or_impression", status: "received", waiverReason: null },
+        { requirementKey: "opposing", status: "received", waiverReason: null },
+        { requirementKey: "bite", status: "received", waiverReason: null },
+        { requirementKey: "partial_design", status: "received", waiverReason: null },
+        { requirementKey: "rx_consistency", status: "received", waiverReason: null }
+      ]
+    }));
+    expect(complete.ready).toBe(true);
   });
 
   it("defines photo and scan requirements as evidence expectations only", () => {

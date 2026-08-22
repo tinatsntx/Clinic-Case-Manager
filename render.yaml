@@ -24,6 +24,10 @@ services:
         value: "8388608"
       - key: MAX_BODY_BYTES
         value: "16777216"
+      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED
+        value: "false"
+      - key: CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS
+        value: "30000"
       - key: AI_PROXY_BEARER_TOKEN
         sync: false
       - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN

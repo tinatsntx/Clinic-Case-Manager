@@ -5,6 +5,7 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
 ## Endpoint
 
 - `POST /v1/cdl/extract-fields`
+- `POST /v1/caseproof/synthetic-vision-review` (disabled by default; allowlisted synthetic fixtures only)
 - `GET /health`
 
 ## Local Run (Node 20+)
@@ -31,6 +32,23 @@ Service default port is `8787` and should be configured in app settings as:
 - OpenAI calls set `store: false`.
 - Images use `detail: auto`; GPT-5.6 treats this as original-resolution analysis to preserve small handwriting.
 - When `AI_PROXY_BEARER_TOKEN` is configured, callers must send `Authorization: Bearer <token>`.
+
+## CaseProof synthetic dental-evidence review
+
+The CaseProof endpoint is a separate, fail-closed demo surface. It requires all
+of the following:
+
+- `CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED=true`
+- `CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN` set to a dedicated token
+- `OPENAI_API_KEY` configured
+
+The proxy accepts only the versioned opaque fixture IDs and exact PNG byte
+hashes compiled into the service. A valid bearer token cannot submit a new
+image, change an asset, or move an asset between fixture packets. Requests are
+limited to one global in-flight review and a strict deadline controlled by
+`CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS` (default 30000). The model is
+not told the expected case family and no deterministic answer is returned when
+the provider fails.
 
 ## Contract
 

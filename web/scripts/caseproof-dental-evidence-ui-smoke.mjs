@@ -1,0 +1,257 @@
+import { spawn } from "node:child_process";
+import { mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+import { chromium } from "playwright";
+
+const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(webRoot, "..");
+const assetRoot = path.join(repoRoot, "sync-backend", "assets", "caseproof-synthetic-vision");
+const port = 5187;
+const origin = `http://127.0.0.1:${port}`;
+const screenshotDir = process.env.CASEPROOF_UI_SMOKE_SCREENSHOT_DIR
+  ? path.resolve(process.env.CASEPROOF_UI_SMOKE_SCREENSHOT_DIR)
+  : null;
+
+const fixtureDefinitions = [
+  {
+    fixtureId: "synthetic-evidence-case-01-v2",
+    packetLabel: "Synthetic packet 1",
+    assetVersion: "synthetic-evidence-assets-01-v2",
+    caseType: "single_crown",
+    files: ["fixture-01-source-01-v2.png", "fixture-01-source-02-v2.png", "fixture-01-source-03-v2.png", "fixture-01-source-04-v2.png"]
+  },
+  {
+    fixtureId: "synthetic-evidence-case-02-v2",
+    packetLabel: "Synthetic packet 2",
+    assetVersion: "synthetic-evidence-assets-02-v2",
+    caseType: "partial_denture",
+    files: ["fixture-02-source-01-v2.png", "fixture-02-source-02-v2.png", "fixture-02-source-03-v2.png", "fixture-02-source-04-v2.png"]
+  },
+  {
+    fixtureId: "synthetic-evidence-case-03-v2",
+    packetLabel: "Synthetic packet 3",
+    assetVersion: "synthetic-evidence-assets-03-v2",
+    caseType: "implant_crown",
+    files: ["fixture-03-source-01-v2.png", "fixture-03-source-02-v2.png", "fixture-03-source-03-v2.png", "fixture-03-source-04-v2.png", "fixture-03-source-05-v2.png"]
+  }
+];
+
+const fixtures = fixtureDefinitions.map((fixture) => ({
+  fixtureId: fixture.fixtureId,
+  packetLabel: fixture.packetLabel,
+  assetVersion: fixture.assetVersion,
+  assets: fixture.files.map((_, index) => ({
+    assetId: `source-${String(index + 1).padStart(2, "0")}`,
+    sourceLabel: `Source image ${index + 1}`,
+    evidenceId: `evidence:source-${String(index + 1).padStart(2, "0")}`,
+    mediaType: "image/png"
+  }))
+}));
+
+function makeReview(definition) {
+  const fixture = fixtures.find((candidate) => candidate.fixtureId === definition.fixtureId);
+  const sourceClassifications = fixture.assets.map((asset, index) => {
+    const lastIndex = fixture.assets.length - 1;
+    const component = definition.caseType === "implant_crown" && index === lastIndex;
+    const bite = !component && index === (definition.caseType === "implant_crown" ? 3 : lastIndex);
+    return {
+      sourceId: asset.assetId,
+      sourceType: index === 0 ? "rx_document" : component ? "component_evidence" : bite ? "bite_registration" : definition.caseType === "partial_denture" ? "model" : "impression",
+      arch: index === 0 ? "not_applicable" : component ? "not_applicable" : bite ? "bite" : index === 1 ? (definition.caseType === "single_crown" ? "lower" : "upper") : (definition.caseType === "single_crown" ? "upper" : "lower"),
+      role: index === 0 ? "prescription" : component ? "component" : bite ? "bite" : index === 1 ? "working" : "opposing",
+      confidenceBand: component ? "medium" : "high",
+      evidenceIds: [asset.evidenceId],
+      regions: [{ x: 80, y: 90, width: 760, height: 720 }]
+    };
+  });
+  const deliberateState = definition.caseType === "partial_denture" ? "conflict" : "consistent";
+  const requirements = [
+    { itemKey: "requirement:rx_document", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], required: true, regions: [] },
+    { itemKey: "requirement:bite_registration", requirementKey: "bite_registration", label: "Bite registration", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: [`evidence:source-${String(definition.files.length === 5 ? 4 : definition.files.length).padStart(2, "0")}`], required: true, regions: [] }
+  ];
+  const qualityFindings = [
+    { itemKey: "quality:working_evidence", requirementKey: "working_evidence_quality", label: "Working evidence quality", state: definition.caseType === "single_crown" ? "observed" : "not_observed", confidenceBand: "high", reasonCode: definition.caseType === "single_crown" ? "visible_void" : "not_observed", evidenceIds: ["evidence:source-02"], required: true, regions: [{ x: 360, y: 310, width: 180, height: 170 }] }
+  ];
+  const crossChecks = [
+    { itemKey: "cross_check:rx_physical", requirementKey: "rx_physical_consistency", label: "Rx and physical evidence", state: deliberateState, confidenceBand: "high", reasonCode: deliberateState, evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }
+  ];
+  return {
+    schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
+    fixtureId: definition.fixtureId,
+    assetVersion: definition.assetVersion,
+    evidence: fixture.assets.map((asset) => ({ sourceId: asset.assetId, sourceLabel: asset.sourceLabel, evidenceId: asset.evidenceId, mediaType: asset.mediaType })),
+    classification: {
+      caseType: definition.caseType,
+      confidenceBand: "high",
+      evidenceIds: ["evidence:source-01", "evidence:source-02"],
+      reasonCode: "evidence_classified"
+    },
+    sourceClassifications,
+    fieldSuggestions: [
+      { fieldKey: "tooth_or_arch", label: "Tooth or arch", value: definition.caseType === "partial_denture" ? "Upper arch" : definition.caseType === "single_crown" ? "30" : "19", evidenceIds: ["evidence:source-01"], confidenceBand: "high", required: true, regions: [{ x: 110, y: 180, width: 390, height: 100 }] },
+      { fieldKey: "restoration", label: "Restoration", value: definition.caseType.replaceAll("_", " "), evidenceIds: ["evidence:source-01", "evidence:source-02"], confidenceBand: "high", required: true, regions: [{ x: 100, y: 300, width: 430, height: 110 }] }
+    ],
+    qualityFindings,
+    crossChecks,
+    review: { status: "requires_human_review", requirements, issues: [] },
+    telemetry: { providerLabel: "openai", modelLabel: "bounded-browser-proof", durationMs: 120 },
+    evaluationBaseline: {
+      schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
+      fixtureVersion: definition.assetVersion,
+      promptVersion: "caseproof.syntheticDentalEvidencePrompt.v2",
+      modelLabel: "bounded-browser-proof",
+      modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2",
+      evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2",
+      configurationVersion: "caseproof.syntheticVisionDemo.v2"
+    },
+    humanReviewRequired: true,
+    autonomousApprovalAllowed: false
+  };
+}
+
+async function waitForServer() {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(origin);
+      if (response.ok) return;
+    } catch {
+      // Vite has not bound the port yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Vite did not start for the CaseProof browser proof");
+}
+
+async function installApiRoutes(page) {
+  await page.route("http://localhost:8788/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/v1/internal/caseproof/synthetic-vision/fixtures") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
+          fixtures: fixtures.map((fixture) => ({
+            fixtureId: fixture.fixtureId,
+            packetLabel: fixture.packetLabel,
+            assetVersion: fixture.assetVersion,
+            evidenceAssets: fixture.assets.map((asset) => ({ sourceId: asset.assetId, sourceLabel: asset.sourceLabel, evidenceId: asset.evidenceId, mediaType: asset.mediaType }))
+          }))
+        })
+      });
+      return;
+    }
+    if (url.pathname === "/v1/internal/caseproof/synthetic-vision/reviews") {
+      const payload = JSON.parse(request.postData() ?? "{}");
+      const definition = fixtureDefinitions.find((fixture) => fixture.fixtureId === payload.fixtureId);
+      await route.fulfill(definition
+        ? { status: 200, contentType: "application/json", body: JSON.stringify(makeReview(definition)) }
+        : { status: 404, contentType: "application/json", body: "{}" });
+      return;
+    }
+    const assetMatch = url.pathname.match(/^\/v1\/internal\/caseproof\/synthetic-vision\/fixtures\/([^/]+)\/assets\/(source-\d{2})$/u);
+    if (assetMatch) {
+      const definition = fixtureDefinitions.find((fixture) => fixture.fixtureId === decodeURIComponent(assetMatch[1]));
+      const index = Number(assetMatch[2].slice(-2)) - 1;
+      if (definition?.files[index]) {
+        await route.fulfill({ status: 200, contentType: "image/png", body: await readFile(path.join(assetRoot, definition.files[index])) });
+        return;
+      }
+    }
+    if (url.pathname === "/health") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+      return;
+    }
+    if (url.pathname === "/v1/cdl-cases") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }) });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
+  });
+}
+
+async function completeReview(page, packetIndex) {
+  await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
+    throw new Error(`Packet queue did not render at ${page.url()}: ${await page.locator("body").innerText()}`);
+  });
+  await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).click();
+  await page.getByRole("button", { name: "Start AI packet review" }).click();
+  await page.getByRole("button", { name: "Run AI review" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Run AI review" }).click();
+  await page.getByRole("heading", { name: "Model classification needs human confirmation" }).waitFor();
+
+  const imageMetrics = await page.locator(".caseproof-evidence-image img").evaluateAll((images) => images.map((image) => ({ naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight })));
+  if (!imageMetrics.length || imageMetrics.some((image) => image.naturalWidth < 1 || image.naturalHeight < 1)) {
+    throw new Error(`Packet ${packetIndex + 1} did not render its evidence image`);
+  }
+
+  await page.getByRole("button", { name: "Confirm case type" }).click();
+  await page.getByRole("button", { name: "Continue to inspect" }).click();
+  await page.getByRole("button", { name: "Continue to cross-check" }).click();
+  await page.getByRole("button", { name: "Continue to human review" }).click();
+  const fieldsets = page.locator(".caseproof-vision-step fieldset");
+  for (let index = 0; index < await fieldsets.count(); index += 1) {
+    const controls = fieldsets.nth(index).getByRole("button");
+    const confirm = controls.first();
+    if (await confirm.isEnabled()) await confirm.click();
+    else await controls.getByRole("button", { name: "Missing" }).click();
+  }
+  await page.getByRole("button", { name: "Continue to packet status" }).click();
+  await page.getByRole("heading", { name: /Packet (ready|remains blocked)/u }).waitFor();
+
+  return {
+    packet: packetIndex + 1,
+    classification: fixtureDefinitions[packetIndex].caseType,
+    image: imageMetrics[0],
+    status: await page.getByRole("heading", { name: /Packet (ready|remains blocked)/u }).textContent()
+  };
+}
+
+const vite = spawn(process.execPath, [path.join(webRoot, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+  cwd: webRoot,
+  env: {
+    ...process.env,
+    VITE_API_BASE_URL: "http://localhost:8788",
+    VITE_DEV_AUTH_ENABLED: "true",
+    VITE_AUTH_MODE: "token",
+    VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"
+  },
+  stdio: "ignore"
+});
+
+let browser;
+try {
+  await waitForServer();
+  browser = await chromium.launch({ headless: true });
+  if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
+  const results = [];
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
+    const context = await browser.newContext({ viewport });
+    await context.addInitScript(() => {
+      window.localStorage.setItem("clinic-case-manager-web-token-session", JSON.stringify({ userId: "synthetic-browser-admin", role: "admin", authMode: "dev", backendVerified: true }));
+    });
+    const page = await context.newPage();
+    await installApiRoutes(page);
+    await page.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
+    const packetIndexes = viewport.width === 1440 ? [0, 1, 2] : [0];
+    for (const packetIndex of packetIndexes) {
+      results.push({ viewport: viewport.width, ...(await completeReview(page, packetIndex)) });
+      if (screenshotDir && packetIndex === 0) {
+        await page.screenshot({ path: path.join(screenshotDir, `caseproof-dental-evidence-${viewport.width}.png`), fullPage: true });
+      }
+      await page.getByRole("button", { name: "Start a new synthetic review" }).click();
+    }
+    const layout = await page.locator(".caseproof-vision-demo").evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
+    if (layout.scrollWidth > layout.clientWidth + 1) throw new Error(`CaseProof overflows at ${viewport.width}px`);
+    await context.close();
+  }
+  process.stdout.write(`${JSON.stringify({ status: "passed", results }, null, 2)}\n`);
+} finally {
+  await browser?.close();
+  vite.kill();
+}

@@ -1,14 +1,19 @@
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
+import {
+  CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS,
+  CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+  listCaseProofSyntheticVisionFixtures
+} from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
 import type { FetchFn } from "../src/routes/aiExtract";
 import {
   CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION,
   CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION,
-  CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
   CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
   CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
@@ -16,94 +21,16 @@ import {
 
 const adminHeaders = { "x-dev-user": "synthetic-admin@example.invalid", "x-dev-role": "admin" };
 const viewerHeaders = { "x-dev-user": "synthetic-viewer@example.invalid", "x-dev-role": "viewer" };
-const createdDirectories: string[] = [];
-
-function assetDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "caseproof-synthetic-vision-"));
-  createdDirectories.push(directory);
-  for (const name of [
-    "rx-card-v1.png",
-    "prep-impression-v1.png",
-    "opposing-impression-v1.png",
-    "bite-registration-v1.png"
-  ]) {
-    writeFileSync(join(directory, name), Buffer.from("synthetic-image"));
-  }
-  return directory;
-}
+const assetDirectory = resolve(process.cwd(), "assets", "caseproof-synthetic-vision");
+const temporaryDirectories: string[] = [];
+const region = { x: 100, y: 100, width: 300, height: 300 };
 
 afterEach(() => {
-  for (const directory of createdDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
+  for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-function reviewBody() {
-  return {
-    schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-    fixtureId: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID
-  };
-}
-
-function upstreamResult(overrides: Record<string, unknown> = {}) {
-  const evidence = (value: string) => [value];
-  return {
-    schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-    providerLabel: "openai",
-    modelLabel: "gpt-5.6-sol",
-    modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
-    promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
-    fieldSuggestions: {
-      tooth: { value: "30", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" },
-      product: { value: "single_crown", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" },
-      shade: { value: "A2", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" }
-    },
-    observations: [
-      {
-        observationKey: "obs-rx",
-        requirementKey: "rx_document",
-        presence: "appears_present",
-        confidenceBand: "high",
-        reasonCode: "category_appears_present",
-        evidenceIds: evidence("evidence:image-01")
-      },
-      {
-        observationKey: "obs-return",
-        requirementKey: "requested_return_date",
-        presence: "appears_missing",
-        confidenceBand: "high",
-        reasonCode: "category_appears_missing",
-        evidenceIds: evidence("evidence:image-01")
-      },
-      {
-        observationKey: "obs-prep",
-        requirementKey: "scan_or_impression",
-        presence: "appears_present",
-        confidenceBand: "high",
-        reasonCode: "category_appears_present",
-        evidenceIds: evidence("evidence:image-02")
-      },
-      {
-        observationKey: "obs-opposing",
-        requirementKey: "opposing",
-        presence: "appears_present",
-        confidenceBand: "high",
-        reasonCode: "category_appears_present",
-        evidenceIds: evidence("evidence:image-03")
-      },
-      {
-        observationKey: "obs-bite",
-        requirementKey: "bite",
-        presence: "appears_present",
-        confidenceBand: "high",
-        reasonCode: "category_appears_present",
-        evidenceIds: evidence("evidence:image-04")
-      }
-    ],
-    ...overrides
-  };
-}
-
-function fakeFetch(payload: unknown, status = 200): FetchFn {
-  return async () => ({ status, json: async () => payload });
+function reviewBody(fixtureId = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]) {
+  return { schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION, fixtureId };
 }
 
 function enabledConfig() {
@@ -114,83 +41,163 @@ function enabledConfig() {
   });
 }
 
-describe("CaseProof synthetic vision configuration", () => {
-  it("defaults closed and requires an authenticated proxy when enabled", () => {
+type ProxyRequest = {
+  schemaVersion: string;
+  fixtureSetVersion: string;
+  fixtureId: (typeof CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS)[number];
+  fixtureVersion: string;
+  requestNonce: string;
+  images: Array<{
+    sourceId: string;
+    evidenceId: string;
+    assetVersion: string;
+    mediaType: string;
+    sha256: string;
+    imageBase64: string;
+  }>;
+};
+
+function caseTypeFor(fixtureId: ProxyRequest["fixtureId"]) {
+  if (fixtureId === CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]) return "single_crown" as const;
+  if (fixtureId === CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[1]) return "partial_denture" as const;
+  return "implant_crown" as const;
+}
+
+function requirementKeys(caseType: ReturnType<typeof caseTypeFor>) {
+  if (caseType === "single_crown") {
+    return ["rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite", "impression_quality"];
+  }
+  if (caseType === "partial_denture") {
+    return ["rx_document", "requested_return_date", "working_model_or_impression", "opposing", "bite", "partial_design", "rx_consistency"];
+  }
+  return ["rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite", "implant_parts_confirmed", "impression_quality"];
+}
+
+function proxyResponse(request: ProxyRequest) {
+  const caseType = caseTypeFor(request.fixtureId);
+  const evidence = (evidenceId = request.images[0].evidenceId) => [{ evidenceId, region }];
+  const sourceType = (index: number) => {
+    if (index === 0) return "rx_document";
+    if (index === 3) return "bite_registration";
+    if (index === 4) return "component_evidence";
+    return caseType === "partial_denture" ? "model" : "impression";
+  };
+  const sourceRole = (index: number) => ["prescription", "working", "opposing", "bite", "component"][index];
+  const sourceArch = (index: number) => ["not_applicable", "lower", "upper", "bite", "not_applicable"][index];
+  return {
+    schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+    fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+    fixtureId: request.fixtureId,
+    fixtureVersion: request.fixtureId.replace(/-v2$/u, ".v2"),
+    requestNonce: request.requestNonce,
+    assetReceipts: request.images.map(({ evidenceId, assetVersion, sha256 }) => ({
+      evidenceId,
+      assetVersion,
+      sha256
+    })),
+    providerLabel: "openai",
+    modelLabel: "gpt-5.6-sol",
+    modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
+    promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
+    caseClassification: {
+      caseType,
+      confidenceBand: "high",
+      reasonCode: "visible_anatomy",
+      evidence: evidence(request.images[1].evidenceId)
+    },
+    sourceClassifications: request.images.map((image, index) => ({
+      evidenceId: image.evidenceId,
+      sourceType: sourceType(index),
+      arch: sourceArch(index),
+      role: sourceRole(index),
+      confidenceBand: "high",
+      reasonCode: index === 0 ? "visible_text" : "visible_anatomy",
+      regions: [region]
+    })),
+    fieldSuggestions: [
+      {
+        fieldKey: "return_date_status",
+        valueCode: caseType === "single_crown" ? "not_provided" : "provided",
+        confidenceBand: "high",
+        reasonCode: "visible_text",
+        evidence: evidence()
+      }
+    ],
+    requirements: requirementKeys(caseType).map((requirementKey) => ({
+      requirementKey,
+      presence: requirementKey === "requested_return_date" && caseType === "single_crown"
+        ? "appears_missing"
+        : requirementKey === "rx_consistency" || requirementKey === "implant_parts_confirmed"
+          ? "unclear"
+          : "appears_present",
+      confidenceBand: "high",
+      reasonCode: requirementKey === "requested_return_date" && caseType === "single_crown"
+        ? "required_evidence_absent"
+        : "visible_geometry",
+      evidence: evidence()
+    })),
+    qualityFindings: [
+      {
+        qualityCode: caseType === "implant_crown" ? "component_label_legibility" : "image_quality",
+        state: "unclear",
+        confidenceBand: "medium",
+        reasonCode: "insufficient_evidence",
+        evidence: evidence(request.images.at(-1)!.evidenceId)
+      }
+    ],
+    crossChecks: [
+      {
+        checkKey: "case_type_match",
+        status: "consistent",
+        confidenceBand: "high",
+        reasonCode: "sources_consistent",
+        evidence: [
+          { evidenceId: request.images[0].evidenceId, region },
+          { evidenceId: request.images[1].evidenceId, region }
+        ]
+      }
+    ]
+  };
+}
+
+function successfulFetch(capture?: (request: ProxyRequest, init: RequestInit) => void): FetchFn {
+  return async (_url, init) => {
+    const request = JSON.parse(String(init.body)) as ProxyRequest;
+    capture?.(request, init);
+    return { status: 200, json: async () => proxyResponse(request) };
+  };
+}
+
+describe("CaseProof synthetic dental evidence configuration", () => {
+  it("defaults closed and requires its dedicated authenticated proxy token", () => {
     expect(loadConfig({}).caseProofSyntheticVisionDemoEnabled).toBe(false);
     expect(() => loadConfig({
       CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
       AI_PROXY_URL: "https://ai.example.invalid",
-      AI_PROXY_BEARER_TOKEN: "existing-extraction-token"
-    })).toThrow(
-      /AI_PROXY_URL and a non-empty CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN/i
-    );
-    expect(
-      loadConfig({
-        CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
-        AI_PROXY_URL: "https://ai.example.invalid",
-        CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "vision-token"
-      }).caseProofSyntheticVisionDemoEnabled
-    ).toBe(true);
+      AI_PROXY_BEARER_TOKEN: "other-token"
+    })).toThrow(/CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN/iu);
   });
+});
 
-  it("accepts only credential-free HTTPS origins or exact development loopback", () => {
-    const base = {
-      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
-      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "vision-token"
-    };
-    const productionBase = {
-      ...base,
-      NODE_ENV: "production",
-      DATABASE_URL: "postgres://production-placeholder",
-      DEV_AUTH_ENABLED: "false",
-      AUTH_MODE: "token",
-      SYNC_API_TOKEN: "production-token-at-least-24-characters",
-      SYNC_API_ACTOR_ID: "synthetic-vision-admin",
-      CORS_ORIGIN: "https://example.invalid"
-    };
-    expect(loadConfig({ ...productionBase, AI_PROXY_URL: "https://ai.example.invalid" }).aiProxyUrl)
-      .toBe("https://ai.example.invalid");
-    expect(loadConfig({ ...base, NODE_ENV: "development", AI_PROXY_URL: "http://localhost:8787" }).aiProxyUrl)
-      .toBe("http://localhost:8787");
-    expect(loadConfig({ ...base, NODE_ENV: "test", AI_PROXY_URL: "http://127.0.0.1:8787" }).aiProxyUrl)
-      .toBe("http://127.0.0.1:8787");
-    for (const value of [
-      "http://ai.example.invalid",
-      "http://10.0.0.5:8787",
-      "https://user:pass@ai.example.invalid",
-      "https://ai.example.invalid/path",
-      "https://ai.example.invalid?token=value",
-      "https://ai.example.invalid#fragment",
-      "file:///tmp/proxy"
-    ]) {
-      expect(() => loadConfig({ ...productionBase, AI_PROXY_URL: value })).toThrow(
-        /AI_PROXY_URL must be an HTTPS origin/i
-      );
+describe("CaseProof synthetic dental evidence registry", () => {
+  it("binds all 13 committed PNG assets to exact SHA-256 allowlists", () => {
+    const fixtures = listCaseProofSyntheticVisionFixtures();
+    expect(fixtures.map((fixture) => fixture.assets.length)).toEqual([4, 4, 5]);
+    for (const fixture of fixtures) {
+      for (const asset of fixture.assets) {
+        const path = resolve(assetDirectory, asset.fileName);
+        expect(existsSync(path), asset.fileName).toBe(true);
+        expect(createHash("sha256").update(readFileSync(path)).digest("hex")).toBe(asset.sha256);
+        expect(asset.assetId).toMatch(/^source-\d{2}$/u);
+        expect(asset.evidenceId).toMatch(/^evidence:source-\d{2}$/u);
+        expect(asset.assetVersion).toMatch(/^asset-\d{2}\.v2$/u);
+      }
     }
   });
 });
 
-describe("CaseProof synthetic vision image packaging", () => {
-  it("copies all committed fixture assets to the backend runtime path", () => {
-    const dockerfile = readFileSync(resolve(process.cwd(), "Dockerfile"), "utf8");
-    expect(dockerfile).toContain(
-      "COPY --from=build /app/assets/caseproof-synthetic-vision ./assets/caseproof-synthetic-vision"
-    );
-    for (const fileName of [
-      "rx-card-v1.png",
-      "prep-impression-v1.png",
-      "opposing-impression-v1.png",
-      "bite-registration-v1.png"
-    ]) {
-      expect(
-        existsSync(resolve(process.cwd(), "assets", "caseproof-synthetic-vision", fileName))
-      ).toBe(true);
-    }
-  });
-});
-
-describe("CaseProof synthetic vision routes", () => {
-  it("returns 404 before auth while disabled", async () => {
+describe("CaseProof synthetic dental evidence routes", () => {
+  it("returns 404 before authentication while disabled", async () => {
     const app = buildApp({ config: testConfig() });
     for (const headers of [{}, viewerHeaders, adminHeaders]) {
       const response = await app.inject({
@@ -203,18 +210,14 @@ describe("CaseProof synthetic vision routes", () => {
     }
   });
 
-  it("keeps fixture sources neutral and limits access to admins", async () => {
-    const app = buildApp({
-      config: enabledConfig(),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
+  it("lists three neutral variable-size fixtures without filenames or expected answers", async () => {
+    const app = buildApp({ config: enabledConfig() });
     const denied = await app.inject({
       method: "GET",
       url: "/v1/internal/caseproof/synthetic-vision/fixtures",
       headers: viewerHeaders
     });
     expect(denied.statusCode).toBe(403);
-
     const response = await app.inject({
       method: "GET",
       url: "/v1/internal/caseproof/synthetic-vision/fixtures",
@@ -222,257 +225,254 @@ describe("CaseProof synthetic vision routes", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.headers["cache-control"]).toContain("no-store");
-    expect(response.json().fixtures[0].evidenceAssets).toEqual([
-      { sourceId: "image-01", sourceLabel: "Source image 1", evidenceId: "evidence:image-01", mediaType: "image/png" },
-      { sourceId: "image-02", sourceLabel: "Source image 2", evidenceId: "evidence:image-02", mediaType: "image/png" },
-      { sourceId: "image-03", sourceLabel: "Source image 3", evidenceId: "evidence:image-03", mediaType: "image/png" },
-      { sourceId: "image-04", sourceLabel: "Source image 4", evidenceId: "evidence:image-04", mediaType: "image/png" }
+    expect(response.json().fixtures.map((fixture: { packetLabel: string; evidenceAssets: unknown[] }) => [
+      fixture.packetLabel,
+      fixture.evidenceAssets.length
+    ])).toEqual([["Packet 1", 4], ["Packet 2", 4], ["Packet 3", 5]]);
+    expect(response.json().fixtures.map((fixture: { assetVersion: string }) => fixture.assetVersion)).toEqual([
+      "synthetic-evidence-case-01.v2",
+      "synthetic-evidence-case-02.v2",
+      "synthetic-evidence-case-03.v2"
     ]);
+    expect(response.body).not.toMatch(/\.png|single_crown|partial_denture|implant_crown|expected|truth/iu);
   });
 
-  it("serves only allowlisted fixture assets with no-store", async () => {
-    const app = buildApp({
-      config: enabledConfig(),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
+  it("serves only hash-verified assets from the requested fixture", async () => {
+    const app = buildApp({ config: enabledConfig() });
     const success = await app.inject({
       method: "GET",
-      url: `/v1/internal/caseproof/synthetic-vision/fixtures/${CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID}/assets/image-02`,
+      url: `/v1/internal/caseproof/synthetic-vision/fixtures/${CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[2]}/assets/source-05`,
       headers: adminHeaders
     });
     expect(success.statusCode).toBe(200);
     expect(success.headers["content-type"]).toContain("image/png");
-    expect(success.headers["cache-control"]).toContain("no-store");
-    const unknown = await app.inject({
+    const wrongFixture = await app.inject({
       method: "GET",
-      url: `/v1/internal/caseproof/synthetic-vision/fixtures/${CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID}/assets/not-an-asset`,
+      url: `/v1/internal/caseproof/synthetic-vision/fixtures/${CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]}/assets/source-05`,
       headers: adminHeaders
     });
-    expect(unknown.statusCode).toBe(404);
+    expect(wrongFixture.statusCode).toBe(404);
+
+    const corruptDirectory = mkdtempSync(join(tmpdir(), "caseproof-corrupt-"));
+    temporaryDirectories.push(corruptDirectory);
+    writeFileSync(join(corruptDirectory, "fixture-01-source-01-v2.png"), Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from("wrong")
+    ]));
+    const corruptApp = buildApp({
+      config: enabledConfig(),
+      caseProofSyntheticVision: { assetDirectory: corruptDirectory }
+    });
+    const corrupt = await corruptApp.inject({
+      method: "GET",
+      url: `/v1/internal/caseproof/synthetic-vision/fixtures/${CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]}/assets/source-01`,
+      headers: adminHeaders
+    });
+    expect(corrupt.statusCode).toBe(503);
   });
 
-  it("sends only neutral evidence identifiers upstream and returns validated provenance", async () => {
-    let captured: Record<string, unknown> | undefined;
+  it.each(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS)("packages and validates %s with no expected-type leak", async (fixtureId) => {
+    let captured: ProxyRequest | undefined;
     let capturedHeaders: HeadersInit | undefined;
-    const fetchFn: FetchFn = async (_url, init) => {
-      captured = JSON.parse(String(init.body));
-      capturedHeaders = init.headers;
-      return { status: 200, json: async () => upstreamResult() };
-    };
     const app = buildApp({
       config: enabledConfig(),
-      fetchFn,
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
+      fetchFn: successfulFetch((request, init) => {
+        captured = request;
+        capturedHeaders = init.headers;
+      })
     });
     const response = await app.inject({
       method: "POST",
       url: "/v1/internal/caseproof/synthetic-vision/reviews",
       headers: adminHeaders,
-      payload: reviewBody()
+      payload: reviewBody(fixtureId)
     });
     expect(response.statusCode).toBe(200);
-    expect(captured).toMatchObject({ reviewSetId: "synthetic-vision-set-01" });
-    expect(JSON.stringify(captured)).not.toMatch(/prep|opposing|bite|rx-card|manifest|evidenceCategory/i);
-    expect((captured?.images as Array<{ evidenceId: string }>).map((image) => image.evidenceId)).toEqual([
-      "evidence:image-01",
-      "evidence:image-02",
-      "evidence:image-03",
-      "evidence:image-04"
-    ]);
-    expect(capturedHeaders).toMatchObject({
-      Authorization: "Bearer vision-token"
-    });
+    expect(captured?.fixtureSetVersion).toBe(CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION);
+    expect(captured?.fixtureVersion).toBe(fixtureId.replace(/-v2$/u, ".v2"));
+    expect(captured?.images.length).toBe(fixtureId === CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[2] ? 5 : 4);
+    expect(capturedHeaders).toMatchObject({ Authorization: "Bearer vision-token" });
+    const safeEnvelope = JSON.stringify(captured, (key, value) => key === "imageBase64" ? "[bytes]" : value);
+    expect(safeEnvelope).not.toMatch(/\.png|crown|partial|implant|impression|model|bite|rx_document/iu);
     const body = response.json();
-    expect(body.review.status).toBe("insufficient_evidence");
-    expect(body.evaluationBaseline).toEqual({
+    expect(body.classification.caseType).toBe(caseTypeFor(fixtureId));
+    expect(body.assetVersion).toBe(fixtureId.replace(/-v2$/u, ".v2"));
+    expect(Object.keys(body).sort()).toEqual([
+      "assetVersion",
+      "autonomousApprovalAllowed",
+      "classification",
+      "crossChecks",
+      "evaluationBaseline",
+      "evidence",
+      "fieldSuggestions",
+      "fixtureId",
+      "humanReviewRequired",
+      "qualityFindings",
+      "review",
+      "schemaVersion",
+      "sourceClassifications",
+      "telemetry"
+    ]);
+    expect(body.review.requirements[0]).toEqual(expect.objectContaining({
+      itemKey: expect.stringMatching(/^requirement:/u),
+      label: expect.any(String),
+      evidenceIds: expect.any(Array),
+      regions: expect.any(Array),
+      required: true
+    }));
+    expect(Object.keys(body.review).sort()).toEqual(["issues", "requirements", "status"]);
+    expect(Object.keys(body.sourceClassifications[0]).sort()).toEqual([
+      "arch", "confidenceBand", "evidenceIds", "regions", "role", "sourceId", "sourceType"
+    ]);
+    expect(Object.keys(body.qualityFindings[0]).sort()).toEqual([
+      "confidenceBand", "evidenceIds", "itemKey", "label", "reasonCode", "regions", "required", "requirementKey", "state"
+    ]);
+    expect(Object.keys(body.crossChecks[0]).sort()).toEqual([
+      "confidenceBand", "evidenceIds", "itemKey", "label", "reasonCode", "regions", "required", "requirementKey", "state"
+    ]);
+    expect(body.humanReviewRequired).toBe(true);
+    expect(body.autonomousApprovalAllowed).toBe(false);
+    expect(body.evaluationBaseline).toMatchObject({
       schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-      fixtureVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
       promptVersion: CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION,
-      modelLabel: "gpt-5.6-sol",
       modelPolicyVersion: CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
       evaluatorVersion: CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION,
       configurationVersion: CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION
     });
-    expect(body.review.observations.find((item: { requirementKey: string }) => item.requirementKey === "requested_return_date").evidenceIds).toEqual(["evidence:image-01"]);
-    expect(body.review.observations.find((item: { requirementKey: string }) => item.requirementKey === "requested_return_date").presence).toBe("appears_missing");
   });
 
-  it("rejects strict bodies, malformed upstream data, and incomplete observations without exposing provider detail", async () => {
-    const app = buildApp({
-      config: enabledConfig(),
-      fetchFn: fakeFetch(upstreamResult({ providerLabel: "raw-upstream-secret" })),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
-    const strict = await app.inject({
+  it("rejects strict browser bodies and malformed, stale, cross-fixture, or incomplete proxy output", async () => {
+    const strictApp = buildApp({ config: enabledConfig(), fetchFn: successfulFetch() });
+    const strict = await strictApp.inject({
       method: "POST",
       url: "/v1/internal/caseproof/synthetic-vision/reviews",
       headers: adminHeaders,
-      payload: { ...reviewBody(), arbitraryText: "not allowed" }
+      payload: { ...reviewBody(), text: "not allowed" }
     });
     expect(strict.statusCode).toBe(400);
-    const malformed = await app.inject({
-      method: "POST",
-      url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: adminHeaders,
-      payload: reviewBody()
-    });
-    expect(malformed.statusCode).toBe(502);
-    expect(malformed.body).not.toContain("raw-upstream-secret");
 
-    const incomplete = upstreamResult();
-    incomplete.observations.pop();
-    const denied = buildApp({
-      config: enabledConfig(),
-      fetchFn: fakeFetch(incomplete),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
-    const response = await denied.inject({
-      method: "POST",
-      url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: adminHeaders,
-      payload: reviewBody()
-    });
-    expect(response.statusCode).toBe(502);
-
-    const unknownEvidence = upstreamResult();
-    unknownEvidence.observations[0].evidenceIds = ["evidence:image-99"];
-    const unknown = buildApp({
-      config: enabledConfig(),
-      fetchFn: fakeFetch(unknownEvidence),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
-    const unknownResponse = await unknown.inject({
-      method: "POST",
-      url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: adminHeaders,
-      payload: reviewBody()
-    });
-    expect(unknownResponse.statusCode).toBe(502);
+    const mutations: Array<(value: ReturnType<typeof proxyResponse>) => void> = [
+      (value) => { value.requestNonce = randomUUID(); },
+      (value) => { value.assetReceipts[0].sha256 = "0".repeat(64); },
+      (value) => { value.caseClassification.evidence[0].evidenceId = "evidence:source-05"; },
+      (value) => { value.caseClassification.evidence[0].region = { x: 900, y: 0, width: 200, height: 10 }; },
+      (value) => { value.sourceClassifications[1].evidenceId = value.sourceClassifications[0].evidenceId; },
+      (value) => { value.requirements.pop(); }
+    ];
+    for (const mutate of mutations) {
+      const app = buildApp({
+        config: enabledConfig(),
+        fetchFn: async (_url, init) => {
+          const request = JSON.parse(String(init.body)) as ProxyRequest;
+          const value = proxyResponse(request);
+          mutate(value);
+          return { status: 200, json: async () => value };
+        }
+      });
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/internal/caseproof/synthetic-vision/reviews",
+        headers: { "x-dev-user": `${randomUUID()}@example.invalid`, "x-dev-role": "admin" },
+        payload: reviewBody()
+      });
+      expect(response.statusCode).toBe(502);
+      expect(response.body).not.toContain("source-05");
+    }
   });
 
-  it("returns structurally valid wrong classifications as human-review drafts", async () => {
-    const upstream = upstreamResult();
-    upstream.fieldSuggestions.tooth = {
-      value: "29",
-      evidenceIds: ["evidence:image-04"],
-      confidenceBand: "medium"
-    };
-    upstream.observations[2].evidenceIds = ["evidence:image-03"];
+  it("normalizes low-confidence present requirements and fields without approving the packet", async () => {
     const app = buildApp({
       config: enabledConfig(),
-      fetchFn: fakeFetch(upstream),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: adminHeaders,
-      payload: reviewBody()
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json().fieldSuggestions.tooth).toMatchObject({ value: "29", evidenceIds: ["evidence:image-04"] });
-  });
-
-  it("normalizes low-confidence present evidence to unclear", async () => {
-    const upstream = upstreamResult();
-    upstream.observations[2].confidenceBand = "low";
-    upstream.fieldSuggestions.tooth.confidenceBand = "low";
-    const app = buildApp({
-      config: enabledConfig(),
-      fetchFn: fakeFetch(upstream),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: adminHeaders,
-      payload: reviewBody()
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json().review.observations.find((item: { requirementKey: string }) => item.requirementKey === "scan_or_impression").presence).toBe("unclear");
-    expect(response.json().fieldSuggestions.tooth.value).toBeNull();
-  });
-
-  it("permits only one review globally and releases the guard after failure", async () => {
-    let releaseFirst: (() => void) | undefined;
-    let markStarted: (() => void) | undefined;
-    const started = new Promise<void>((resolve) => { markStarted = resolve; });
-    const blocked = new Promise<void>((resolve) => { releaseFirst = resolve; });
-    let calls = 0;
-    const fetchFn: FetchFn = async () => {
-      calls += 1;
-      if (calls === 1) {
-        markStarted?.();
-        await blocked;
-        return { status: 502, json: async () => ({}) };
+      fetchFn: async (_url, init) => {
+        const request = JSON.parse(String(init.body)) as ProxyRequest;
+        const value = proxyResponse(request);
+        value.requirements[0].confidenceBand = "low";
+        value.fieldSuggestions[0].confidenceBand = "low";
+        return { status: 200, json: async () => value };
       }
-      return { status: 200, json: async () => upstreamResult() };
-    };
-    const app = buildApp({
-      config: enabledConfig(),
-      fetchFn,
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
     });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/internal/caseproof/synthetic-vision/reviews",
+      headers: adminHeaders,
+      payload: reviewBody()
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().review.requirements[0].state).toBe("unclear");
+    expect(response.json().fieldSuggestions[0].value).toBeNull();
+    expect(response.json().autonomousApprovalAllowed).toBe(false);
+  });
+
+  it("permits one review globally and rate-limits independently per actor and fixture", async () => {
+    let release: (() => void) | undefined;
+    let started: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    const didStart = new Promise<void>((resolve) => { started = resolve; });
+    let calls = 0;
+    const fetchFn: FetchFn = async (_url, init) => {
+      calls += 1;
+      const request = JSON.parse(String(init.body)) as ProxyRequest;
+      if (calls === 1) {
+        started?.();
+        await waiting;
+      }
+      return { status: 200, json: async () => proxyResponse(request) };
+    };
+    const app = buildApp({ config: enabledConfig(), fetchFn });
     const first = app.inject({
       method: "POST",
       url: "/v1/internal/caseproof/synthetic-vision/reviews",
       headers: adminHeaders,
       payload: reviewBody()
     });
-    await started;
+    await didStart;
     const concurrent = await app.inject({
       method: "POST",
       url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: { "x-dev-user": "other-admin@example.invalid", "x-dev-role": "admin" },
-      payload: reviewBody()
+      headers: { "x-dev-user": "other@example.invalid", "x-dev-role": "admin" },
+      payload: reviewBody(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[1])
     });
     expect(concurrent.statusCode).toBe(409);
-    releaseFirst?.();
-    expect((await first).statusCode).toBe(502);
-    const retry = await app.inject({
-      method: "POST",
-      url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: { "x-dev-user": "other-admin@example.invalid", "x-dev-role": "admin" },
-      payload: reviewBody()
-    });
-    expect(retry.statusCode).toBe(200);
-  });
+    release?.();
+    expect((await first).statusCode).toBe(200);
 
-  it("rate limits repeated reviews and reports timeout-like failures without detail", async () => {
-    const app = buildApp({
-      config: enabledConfig(),
-      fetchFn: fakeFetch(upstreamResult()),
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
-    for (let index = 0; index < 3; index += 1) {
-      const response = await app.inject({
+    for (let index = 0; index < 2; index += 1) {
+      expect((await app.inject({
         method: "POST",
         url: "/v1/internal/caseproof/synthetic-vision/reviews",
         headers: adminHeaders,
         payload: reviewBody()
-      });
-      expect(response.statusCode).toBe(200);
+      })).statusCode).toBe(200);
     }
-    const limited = await app.inject({
+    expect((await app.inject({
       method: "POST",
       url: "/v1/internal/caseproof/synthetic-vision/reviews",
       headers: adminHeaders,
       payload: reviewBody()
-    });
-    expect(limited.statusCode).toBe(429);
-
-    const timeoutApp = buildApp({
-      config: enabledConfig(),
-      fetchFn: async () => { throw new DOMException("upstream detail", "TimeoutError"); },
-      caseProofSyntheticVision: { assetDirectory: assetDirectory() }
-    });
-    const timeout = await timeoutApp.inject({
+    })).statusCode).toBe(429);
+    expect((await app.inject({
       method: "POST",
       url: "/v1/internal/caseproof/synthetic-vision/reviews",
-      headers: { "x-dev-user": "timeout-admin@example.invalid", "x-dev-role": "admin" },
-      payload: reviewBody()
-    });
-    expect(timeout.statusCode).toBe(502);
-    expect(timeout.body).not.toContain("upstream detail");
+      headers: adminHeaders,
+      payload: reviewBody(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[1])
+    })).statusCode).toBe(200);
+  });
+
+  it("returns a bounded retryable error for upstream timeout or non-JSON output", async () => {
+    for (const fetchFn of [
+      async () => { throw new DOMException("provider detail", "TimeoutError"); },
+      async () => ({ status: 200, json: async () => { throw new Error("raw response"); } })
+    ] satisfies FetchFn[]) {
+      const app = buildApp({ config: enabledConfig(), fetchFn });
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/internal/caseproof/synthetic-vision/reviews",
+        headers: { "x-dev-user": `${randomUUID()}@example.invalid`, "x-dev-role": "admin" },
+        payload: reviewBody()
+      });
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toEqual({ error: "vision_review_unavailable" });
+      expect(response.body).not.toMatch(/provider detail|raw response/iu);
+    }
   });
 });

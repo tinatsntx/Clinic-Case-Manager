@@ -6,7 +6,14 @@ import {
   type CasePacketRequirement
 } from "./casePacket";
 
-export type CaseProofTemplateKey = "single_crown" | "bridge" | "implant_crown";
+export const caseProofTemplateKeys = [
+  "single_crown",
+  "bridge",
+  "implant_crown",
+  "partial_denture"
+] as const;
+
+export type CaseProofTemplateKey = (typeof caseProofTemplateKeys)[number];
 
 export type RequirementEvidenceKind =
   | "scalar_field"
@@ -95,8 +102,32 @@ const templates: Record<CaseProofTemplateKey, CaseRequirementTemplate> = {
       ...restorativeEvidenceRequirements,
       expected("implant_tissue_photo", "Tissue or implant site photo", "photo_expected", "recommended")
     ]
+  },
+  partial_denture: {
+    templateKey: "partial_denture",
+    label: "Removable Partial Denture",
+    requirements: [
+      ...commonRequiredRequirements,
+      scalar("case_type_or_product", "Case type or product", "required"),
+      scalar("prescribed_arch", "Prescribed arch", "required"),
+      scalar("shade", "Shade", "recommended", "Recommended when replacement teeth require a shade."),
+      expected(
+        "working_model_or_impression",
+        "Working model or impression",
+        "scan_or_impression_expected",
+        "required"
+      ),
+      expected("opposing", "Opposing model or impression", "human_confirmation", "required"),
+      expected("bite", "Bite record", "human_confirmation", "required"),
+      expected("partial_design", "Partial design markings or instructions", "human_confirmation", "required"),
+      expected("rx_consistency", "Prescription and physical evidence agree", "human_confirmation", "required")
+    ]
   }
 };
+
+export function isCaseProofTemplateKey(value: unknown): value is CaseProofTemplateKey {
+  return typeof value === "string" && caseProofTemplateKeys.includes(value as CaseProofTemplateKey);
+}
 
 export function listRequirementTemplates(): CaseRequirementTemplate[] {
   return Object.values(templates).map(cloneTemplate);

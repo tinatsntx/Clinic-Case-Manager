@@ -2,11 +2,13 @@
 
 ## Current Handoff Capsule
 
-M1 is reopened. Replace the live empty/unavailable Trial with the causal Capture-to-Vision workflow in `docs/caseproof-synthetic-vision-demo.md`. One admin-only action must lead through authenticated synthetic sources, a real `store:false` vision call, evidence-linked suggestions, fixed human review, human-derived packet status, and readout. Work on `main`, no PRs, use scoped helpers, preserve `tmp/`, and keep the master goal active.
+M1 is reopened. The active milestone is the three-case Dental Evidence Intelligence Trial in `docs/caseproof-synthetic-vision-demo.md`. The published one-crown proof is insufficient. Build one neutral queue through Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status. Work on `main`, no PRs, use scoped helpers, preserve `tmp/`, and keep the master goal active.
 
-The fixture includes a synthetic Rx, lower preparation impression, upper opposing impression, and bite registration; requested return date is absent. Source IDs sent to the proxy are neutral. The model must infer arch/evidence role from image content, never color or a hidden label, and cite the source used. Reuse the existing proxy and CaseProof evaluator. Do not create a parallel AI system or deterministic fallback.
+The model is blinded to fixture truth and must infer crown, removable partial, implant crown, or unknown; classify every source and arch from pixels/anatomy; extract bounded Rx fields; identify visible quality findings, missing requirements, and cross-source conflicts; and ground every finding in a neutral source plus normalized region. Colors and ordering are incidental. A non-unknown case-family inference requires non-Rx evidence.
 
-Local/full tests, builds, Compose, audits, privacy-safe logs, and the authenticated 1440px/390px/320px browser rehearsal are green. Hosted admission remains deferred until direct-main publication, exact-SHA CI, guarded live rollout, responsive live proof, and narration-free usability review pass. Only the fixture-only synthetic demo may be enabled. PHI, real photos/cases, uploads, persistence, sending, exchange, public links, automatic approval, clinical behavior, and unrelated production flags remain closed.
+Human confirmation selects the existing requirement template, including the new partial-denture template. Fixed decisions alone derive readiness and action codes; AI cannot approve. Run all three fixtures three times against hidden truth manifests and meet the published accuracy/grounding gates. Hosted admission and improvement runtime remain deferred. PHI, real photos/cases, uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, production-case AI, and unrelated production flags remain closed.
+
+The local candidate is implemented and green: proxy `30/30`, backend `1,837` plus `2` intentional skips, docs/static `444/444`, web `829/829`, builds/typechecks, Compose, audits, and production-built Playwright UI proof at 1440px/390px/320px. The browser smoke uses bounded mocked inference and is not provider-accuracy or human evidence. Publication, three real provider runs per fixture, Tina's generated-asset acceptance, guarded live proof, and unfamiliar-user validation remain open. Do not close M1.
 
 ## Current Improvement Contract
 

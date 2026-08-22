@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
+    "smoke:caseproof-dental-evidence": "node scripts/caseproof-dental-evidence-ui-smoke.mjs",
     "smoke:caseproof-synthetic-staging": "node scripts/caseproof-synthetic-staging-browser-smoke.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b"

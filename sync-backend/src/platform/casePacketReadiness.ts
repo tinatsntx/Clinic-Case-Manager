@@ -120,6 +120,9 @@ export function resolveCaseProofTemplateKey(
   if (tokens.has("implant") && tokens.has("crown")) {
     return "implant_crown";
   }
+  if (tokens.has("partial") || (tokens.has("removable") && tokens.has("denture"))) {
+    return "partial_denture";
+  }
   if (tokens.has("bridge")) {
     return "bridge";
   }

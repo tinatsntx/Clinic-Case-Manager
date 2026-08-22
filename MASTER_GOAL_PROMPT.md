@@ -1,22 +1,24 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-08-20. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-08-21. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
-## Current Milestone: Capture-to-Vision (M1 Reopened)
+## Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
-The previous visible Trial did not demonstrate packet capture or AI analysis and therefore did not satisfy M1. Reopen M1 and replace the live unavailable-workspace/module shell with one causal workflow: `synthetic images -> real vision analysis -> human check -> packet status -> readout`. The source of truth is `docs/caseproof-synthetic-vision-demo.md`.
+The published single-crown proof is not a complete Trial. Replace it with the three-case blinded workflow defined in `docs/caseproof-synthetic-vision-demo.md`: `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. The model must infer case family, source type, arch, bounded Rx fields, visible quality findings, cross-source conflicts, missing requirements, and grounded evidence regions without being given the expected case type.
 
-Use the existing authenticated AI proxy, OpenAI `store:false` transport, CaseProof requirement templates, completeness evaluator, auth, and human-review boundaries. Do not build a parallel AI or readiness system. The first versioned crown fixture contains an Rx, lower preparation impression, upper opposing impression, and bite registration; requested return date is deliberately absent. Impression color is incidental. Proxy-facing source IDs must be neutral so the model must infer arch and evidence type from pixels, then cite the source IDs it used.
+Use the existing authenticated AI proxy, OpenAI `store:false` transport, CaseProof requirement templates, completeness evaluator, auth, and human-review boundaries. Add `partial_denture` to the authoritative template system rather than creating parallel readiness logic. Opaque fixture/source IDs, generic prompts, neutral order, and material colors must not leak fixture truth. A non-unknown case-family inference must cite at least one non-Rx source.
 
-The browser may submit only `{schemaVersion, fixtureId}` and may offer only fixed human decisions. AI and human state are session-only. Readiness derives only from human-reviewed evidence. A real provider failure must remain a visible retryable failure; never substitute deterministic fixture answers. This admin-only synthetic live-demo approval permits only the new default-disabled flag and the fixture-only workflow. No uploads, real photos, PHI, persistence, sending, exchange, public links, automatic approval, production case behavior, VA/external sharing, or vendor action.
+The browser may submit only `{schemaVersion, fixtureId}` and may offer only fixed human decisions. Human confirmation of the inferred case family selects the requirement template. Readiness and deterministic next-action codes derive only from human-reviewed evidence. AI and human state are session-only. Real provider failure is a visible retryable failure; deterministic fixture answers are forbidden.
 
-M1 remains open until Tina and an unfamiliar tester can use the live workflow without narration and explain the image-to-observation provenance, human override, missing requested return date, readiness result, and reset behavior. Hosted admission is deferred until then. Success is a milestone and never master-goal completion.
+Release requires three runs per fixture with 100% valid structured responses/evidence references, each deliberate critical blocker found in at least two of three runs, no unsupported ready/approval result, at least 90% source/arch accuracy, and at least 85% exact bounded-field accuracy. M1 remains open until Tina and an unfamiliar dental tester complete all three cases without narration. Improvement runtime and hosted admission wait. Success is a milestone, never master-goal completion.
+
+No real photos, uploads, PHI, diagnosis, treatment recommendations, persistence, sending, exchange, public links, automatic approval, production-case AI, model fine-tuning, VA/external sharing, or vendor action.
 
 ## Current Direction: Bounded Continuous Improvement
 
-Finish the M1 engineering proof first. Its versioned Capture-to-Vision baseline is locally green, but M1 remains open until a live provider/browser run and narration-free use by Tina plus an unfamiliar tester are documented. Do not claim published, live, or human validation from local mocks, scripted rehearsal, or CI. Hosted admission remains deferred.
+Finish the Dental Evidence Intelligence Trial first. The one-crown baseline is published but insufficient; do not describe it as M1 completion. Do not claim published, live, or human validation from local mocks, scripted rehearsal, or CI. Hosted admission remains deferred.
 
 Then implement the bounded improvement loop in this order: iPhone local protected outbox and instrumentation, authenticated aggregate backend contracts, web expansion, then CaseProof expansion. Use the strict `ImprovementEventEnvelopeV1` contract: clients may send only UUID event/workflow-run tokens, timestamps, allowlisted surface/workflow/stage/event types, versions, and bounded allowlisted field/disposition/confidence/outcome/error/count/duration/version fields. The backend derives account scope and coarse role class from verified authentication. Reject unknown fields, client-supplied scope, free text, PHI-shaped content, identifiers, images, OCR, Rx contents, notes, raw values, raw model output, and arbitrary JSON.
 

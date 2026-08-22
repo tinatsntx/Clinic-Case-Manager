@@ -229,15 +229,14 @@ describe("CaseProof module states", () => {
     async (view) => {
       const syntheticVisionClient = {
         listFixtures: vi.fn().mockResolvedValue({
-          fixtures: [{
-            fixtureId: "synthetic-crown-missing-return-date-v1",
-            packetLabel: "Synthetic crown packet",
-            caseTypeLabel: "Single Crown",
-            assetVersion: "synthetic-crown-missing-return-date-v1",
+          fixtures: ["01", "02", "03"].map((suffix) => ({
+            fixtureId: `synthetic-evidence-case-${suffix}-v2`,
+            packetLabel: `Packet ${Number(suffix)}`,
+            assetVersion: `synthetic-evidence-assets-${suffix}-v2`,
             assets: [
-              { assetId: "image-01", evidenceId: "evidence:image-01", mediaType: "image/png" }
+              { assetId: "source-01", sourceLabel: "Source image 1", evidenceId: "evidence:source-01", mediaType: "image/png" as const }
             ]
-          }]
+          }))
         }),
         reviewFixture: vi.fn(),
         loadAsset: vi.fn()
@@ -252,7 +251,7 @@ describe("CaseProof module states", () => {
       });
 
       expect(
-        await screen.findByRole("button", { name: "Start synthetic packet review" })
+        await screen.findByRole("button", { name: "Start AI packet review" })
       ).toBeEnabled();
       expect(screen.queryByText(/workspace unavailable/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/start guided onboarding/i)).not.toBeInTheDocument();

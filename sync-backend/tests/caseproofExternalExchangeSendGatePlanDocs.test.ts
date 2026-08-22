@@ -206,6 +206,7 @@ describe("CaseProof external exchange and send gate planning docs", () => {
         /CASEPROOF_.*=true|CASEPROOF_.*EXCHANGE|caseProofExternalExchange|caseproof_exchange|caseproof_send|caseproof_delivery|caseproof_status_event|caseproof_lab_acceptance|labAcceptanceWriteAllowed|sendDispatchAllowed|missingInfoSendAllowed|externalExchangeDispatchAllowed|caseProof.*Autosend|caseProof.*PublicLink.*Exchange|caseProof.*Attachment.*Exchange|caseProof.*Ai.*Exchange/iu
       )
     ).toEqual([
+      "ai-proxy/README.md",
       "deploy/render/web-sync-caseproof-synthetic-staging.yaml",
       "deploy/render/web-sync-phi-production.yaml",
       "deploy/render/web-sync-prod-rehearsal.yaml",

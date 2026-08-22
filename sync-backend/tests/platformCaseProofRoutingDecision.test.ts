@@ -104,7 +104,7 @@ function decide(overrides: {
   accountScope?: unknown;
   labDirectoryEntry?: unknown;
   casePacket?: unknown;
-  templateKey?: "single_crown" | "bridge" | "implant_crown";
+  templateKey?: "single_crown" | "bridge" | "implant_crown" | "partial_denture";
   ownerApprovedExternalExchange?: boolean;
 } = {}) {
   return decideCaseProofRouting({

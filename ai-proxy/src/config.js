@@ -52,6 +52,10 @@ export function getConfig() {
     port: parseIntSafe(process.env.PORT, 8787, { min: 1, max: 65535 }),
     aiFallbackEnabled: parseBoolean(process.env.AI_IMPORT_FALLBACK_ENABLED, true),
     aiProxyBearerToken: (process.env.AI_PROXY_BEARER_TOKEN ?? "").trim(),
+    caseProofSyntheticVisionDemoEnabled: parseBoolean(
+      process.env.CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED,
+      false
+    ),
     caseProofSyntheticVisionProxyBearerToken: (process.env.CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN ?? "").trim(),
     openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
     openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.6-sol").trim(),
@@ -59,6 +63,11 @@ export function getConfig() {
     openAIReasoningEffort: parseReasoningEffort(process.env.OPENAI_REASONING_EFFORT),
     openAIBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").trim(),
     requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 20_000, { min: 1_000, max: 120_000 }),
+    caseProofSyntheticVisionRequestDeadlineMs: parseIntSafe(
+      process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS,
+      30_000,
+      { min: 5_000, max: 60_000 }
+    ),
     maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),
     maxImageBytes: parseIntSafe(process.env.MAX_IMAGE_BYTES, MAX_IMAGE_BYTES_DEFAULT, { min: 128 * 1024, max: 20 * 1024 * 1024 }),
     maxBodyBytes: parseIntSafe(process.env.MAX_BODY_BYTES, MAX_BODY_BYTES_DEFAULT, { min: 256 * 1024, max: 30 * 1024 * 1024 }),

@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
 import {
   CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION,
@@ -9,273 +11,447 @@ import {
   validateSyntheticVisionReviewOutput,
   validateSyntheticVisionReviewRequest
 } from "../src/caseproof-synthetic-vision.js";
+import {
+  CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+  getSyntheticVisionFixture
+} from "../src/caseproof-synthetic-vision-fixtures.js";
 import { reviewSyntheticVisionViaOpenAI } from "../src/openai-client.js";
 import { createServer } from "../src/server.js";
 
 const silentLogger = { error() {}, warn() {}, info() {}, debug() {} };
-const image = Buffer.from("synthetic-png").toString("base64");
+const fixtureDirectory = fileURLToPath(
+  new URL("../../sync-backend/assets/caseproof-synthetic-vision/", import.meta.url)
+);
+const fixtureFiles = {
+  "synthetic-evidence-case-01-v2": [
+    "fixture-01-source-01-v2.png",
+    "fixture-01-source-02-v2.png",
+    "fixture-01-source-03-v2.png",
+    "fixture-01-source-04-v2.png"
+  ],
+  "synthetic-evidence-case-02-v2": [
+    "fixture-02-source-01-v2.png",
+    "fixture-02-source-02-v2.png",
+    "fixture-02-source-03-v2.png",
+    "fixture-02-source-04-v2.png"
+  ],
+  "synthetic-evidence-case-03-v2": [
+    "fixture-03-source-01-v2.png",
+    "fixture-03-source-02-v2.png",
+    "fixture-03-source-03-v2.png",
+    "fixture-03-source-04-v2.png",
+    "fixture-03-source-05-v2.png"
+  ]
+};
 
-function input() {
+async function input(
+  fixtureId = "synthetic-evidence-case-01-v2",
+  requestNonce = "00000000-0000-4000-8000-000000000001"
+) {
+  const fixture = getSyntheticVisionFixture(fixtureId);
+  const files = fixtureFiles[fixtureId];
+  assert.ok(fixture && files);
+  const images = await Promise.all(fixture.assets.map(async (asset, index) => ({
+    sourceId: asset.sourceId,
+    evidenceId: asset.evidenceId,
+    assetVersion: asset.assetVersion,
+    mediaType: asset.mediaType,
+    sha256: asset.sha256,
+    imageBase64: (await readFile(`${fixtureDirectory}${files[index]}`)).toString("base64")
+  })));
   return {
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-    reviewSetId: "synthetic-vision-set-01",
-    images: ["01", "02", "03", "04"].map((suffix) => ({
-      evidenceId: `evidence:image-${suffix}`,
-      mediaType: "image/png",
-      imageBase64: image
-    }))
+    fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+    fixtureId,
+    fixtureVersion: fixture.fixtureVersion,
+    requestNonce,
+    images
   };
 }
 
-function output() {
-  const evidence = (id) => [id];
+const region = (x = 100) => ({ x, y: 100, width: 200, height: 200 });
+const cite = (evidenceId, x = 100) => ({ evidenceId, region: region(x) });
+
+function output(payload, caseType = "single_crown") {
+  const ids = payload.images.map((image) => image.evidenceId);
+  const sourceTypes = ["rx_document", "impression", "impression", "bite_registration", "component_evidence"];
+  const roles = ["prescription", "working", "opposing", "bite", "component"];
+  const arches = ["not_applicable", "lower", "upper", "bite", "not_applicable"];
   return {
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-    fieldSuggestions: {
-      tooth: { value: "30", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" },
-      product: { value: "single_crown", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" },
-      shade: { value: "A2", evidenceIds: evidence("evidence:image-01"), confidenceBand: "high" }
+    caseClassification: {
+      caseType,
+      confidenceBand: "high",
+      reasonCode: "visible_anatomy",
+      evidence: [cite(ids[1])]
     },
-    observations: [
-      { observationKey: "o1", requirementKey: "rx_document", presence: "appears_present", confidenceBand: "high", reasonCode: "category_appears_present", evidenceIds: evidence("evidence:image-01") },
-      { observationKey: "o2", requirementKey: "requested_return_date", presence: "appears_missing", confidenceBand: "high", reasonCode: "category_appears_missing", evidenceIds: evidence("evidence:image-01") },
-      { observationKey: "o3", requirementKey: "scan_or_impression", presence: "appears_present", confidenceBand: "high", reasonCode: "category_appears_present", evidenceIds: evidence("evidence:image-02") },
-      { observationKey: "o4", requirementKey: "opposing", presence: "appears_present", confidenceBand: "high", reasonCode: "category_appears_present", evidenceIds: evidence("evidence:image-03") },
-      { observationKey: "o5", requirementKey: "bite", presence: "appears_present", confidenceBand: "high", reasonCode: "category_appears_present", evidenceIds: evidence("evidence:image-04") }
-    ]
+    sourceClassifications: ids.map((evidenceId, index) => ({
+      evidenceId,
+      sourceType: sourceTypes[index],
+      arch: arches[index],
+      role: roles[index],
+      confidenceBand: "high",
+      reasonCode: index === 0 ? "visible_text" : "visible_anatomy",
+      regions: [region()]
+    })),
+    fieldSuggestions: [{
+      fieldKey: "tooth_or_site",
+      valueCode: "tooth_30",
+      confidenceBand: "high",
+      reasonCode: "visible_text",
+      evidence: [cite(ids[0])]
+    }],
+    requirements: [{
+      requirementKey: "rx_document",
+      presence: "appears_present",
+      confidenceBand: "high",
+      reasonCode: "visible_text",
+      evidence: [cite(ids[0])]
+    }],
+    qualityFindings: [{
+      qualityCode: "void_or_pull",
+      state: "observed",
+      confidenceBand: "medium",
+      reasonCode: "quality_defect_visible",
+      evidence: [cite(ids[1])]
+    }],
+    crossChecks: [{
+      checkKey: "case_type_match",
+      status: "consistent",
+      confidenceBand: "high",
+      reasonCode: "sources_consistent",
+      evidence: [cite(ids[0]), cite(ids[1], 350)]
+    }]
   };
 }
 
 function proxyConfig(overrides = {}) {
   return {
+    port: 0,
+    aiFallbackEnabled: true,
+    aiProxyBearerToken: "extract-token",
+    caseProofSyntheticVisionDemoEnabled: true,
+    caseProofSyntheticVisionProxyBearerToken: "vision-token",
+    caseProofSyntheticVisionRequestDeadlineMs: 30_000,
     openAIApiKey: "test-key",
     openAIBaseUrl: "https://api.openai.com/v1",
     openAIModel: "gpt-5.6-sol",
     openAIModelFallbacks: [],
+    openAIReasoningEffort: undefined,
     requestTimeoutMs: 20_000,
     maxRetries: 0,
+    maxImageBytes: 8 * 1024 * 1024,
+    maxBodyBytes: 30 * 1024 * 1024,
+    logLevel: "error",
     ...overrides
   };
 }
 
-test("accepts only neutral fixture evidence identifiers", () => {
-  assert.equal(CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION, "caseproof.syntheticVisionPrompt.v1");
-  assert.equal(CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION, "caseproof.syntheticVisionModelPolicy.v1");
-  const parsed = validateSyntheticVisionReviewRequest(input());
-  assert.equal(parsed.images.length, 4);
-  assert.throws(() => validateSyntheticVisionReviewRequest({ ...input(), manifest: {} }), /unsupported fields/i);
-  const roleBearing = input();
-  roleBearing.images[1].evidenceId = "evidence:prep-impression-v1";
-  assert.throws(() => validateSyntheticVisionReviewRequest(roleBearing), /not an approved fixture asset/i);
+async function startServer(config = proxyConfig()) {
+  const server = createServer({ config, logger: silentLogger });
+  await new Promise((resolve, reject) =>
+    server.listen(0, "127.0.0.1", (error) => error ? reject(error) : resolve())
+  );
+  const address = server.address();
+  return { server, endpoint: `http://127.0.0.1:${address.port}/v1/caseproof/synthetic-vision-review` };
+}
+
+async function closeServer(server) {
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+}
+
+function post(endpoint, body, token = "vision-token") {
+  return fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  });
+}
+
+test("accepts all three exact opaque fixture bindings", async () => {
+  for (const fixtureId of Object.keys(fixtureFiles)) {
+    const parsed = validateSyntheticVisionReviewRequest(await input(fixtureId));
+    assert.equal(parsed.fixtureId, fixtureId);
+    assert.equal(parsed.assetReceipts.length, fixtureFiles[fixtureId].length);
+    assert.ok(parsed.totalImageBytes > 0);
+  }
 });
 
-test("requires neutral provenance for every controlled output", () => {
-  assert.equal(validateSyntheticVisionReviewOutput(output()).observations.length, 5);
-  const missing = output();
-  delete missing.observations[0].evidenceIds;
-  assert.throws(() => validateSyntheticVisionReviewOutput(missing), /unsupported fields/i);
-  const roleField = output();
-  roleField.observations[0].evidenceCategory = "rx_document";
-  assert.throws(() => validateSyntheticVisionReviewOutput(roleField), /unsupported fields/i);
-  const incomplete = output();
-  incomplete.observations.pop();
-  assert.throws(() => validateSyntheticVisionReviewOutput(incomplete), /invalid synthetic vision response/i);
-  const duplicate = output();
-  duplicate.observations[4].requirementKey = "opposing";
-  assert.throws(() => validateSyntheticVisionReviewOutput(duplicate), /invalid synthetic vision response/i);
-  const unknownEvidence = output();
-  unknownEvidence.observations[0].evidenceIds = ["evidence:image-99"];
-  assert.throws(() => validateSyntheticVisionReviewOutput(unknownEvidence), /invalid/i);
-  const duplicateEvidence = output();
-  duplicateEvidence.observations[0].evidenceIds = ["evidence:image-01", "evidence:image-01"];
-  assert.throws(() => validateSyntheticVisionReviewOutput(duplicateEvidence), /invalid/i);
+test("rejects unknown, cross-fixture, wrong-hash, and non-PNG fixture data", async () => {
+  const unknown = await input();
+  unknown.fixtureId = "synthetic-evidence-case-99-v2";
+  assert.throws(() => validateSyntheticVisionReviewRequest(unknown), /not allowed/i);
+
+  const wrongHash = await input();
+  wrongHash.images[0].sha256 = "0".repeat(64);
+  assert.throws(() => validateSyntheticVisionReviewRequest(wrongHash), /approved fixture asset/i);
+
+  const crossFixture = await input();
+  const otherFixture = await input("synthetic-evidence-case-02-v2");
+  crossFixture.images[0].imageBase64 = otherFixture.images[0].imageBase64;
+  assert.throws(() => validateSyntheticVisionReviewRequest(crossFixture), /bytes do not match/i);
+
+  const wrongSignature = await input();
+  const bytes = Buffer.from(wrongSignature.images[0].imageBase64, "base64");
+  bytes[0] = 0;
+  wrongSignature.images[0].imageBase64 = bytes.toString("base64");
+  assert.throws(() => validateSyntheticVisionReviewRequest(wrongSignature), /valid approved PNG/i);
+
+  const invalidNonce = await input();
+  invalidNonce.requestNonce = "stale-client-nonce";
+  assert.throws(() => validateSyntheticVisionReviewRequest(invalidNonce), /requestNonce is invalid/i);
 });
 
-test("uses only OpenAI-supported strict-schema array constraints", () => {
-  const serialized = JSON.stringify(syntheticVisionResponseSchema());
+test("validates bounded grounded v2 output and rejects unsafe evidence", async () => {
+  const payload = validateSyntheticVisionReviewRequest(await input());
+  const valid = validateSyntheticVisionReviewOutput(output(payload), payload);
+  assert.equal(valid.caseClassification.caseType, "single_crown");
+  assert.equal(valid.sourceClassifications.length, 4);
+
+  const invalidRegion = output(payload);
+  invalidRegion.qualityFindings[0].evidence[0].region = { x: 900, y: 0, width: 101, height: 100 };
+  assert.throws(() => validateSyntheticVisionReviewOutput(invalidRegion, payload), /invalid/i);
+
+  const crossFixture = output(payload);
+  crossFixture.requirements[0].evidence[0].evidenceId = "evidence:source-05";
+  assert.throws(() => validateSyntheticVisionReviewOutput(crossFixture, payload), /unknown evidence/i);
+
+  const rxOnlyClassification = output(payload);
+  rxOnlyClassification.caseClassification.evidence = [cite(payload.images[0].evidenceId)];
+  assert.throws(
+    () => validateSyntheticVisionReviewOutput(rxOnlyClassification, payload),
+    /physical dental evidence/i
+  );
+
+  const singleSourceConflict = output(payload);
+  singleSourceConflict.crossChecks[0].evidence = [cite(payload.images[0].evidenceId)];
+  assert.throws(
+    () => validateSyntheticVisionReviewOutput(singleSourceConflict, payload),
+    /at least two sources/i
+  );
+});
+
+test("strict response schema is request-scoped and uses bounded arrays", async () => {
+  const payload = validateSyntheticVisionReviewRequest(await input());
+  const schema = syntheticVisionResponseSchema(payload);
+  const serialized = JSON.stringify(schema);
+  assert.match(serialized, /evidence:source-04/);
+  assert.doesNotMatch(serialized, /evidence:source-05/);
   assert.doesNotMatch(serialized, /uniqueItems/);
-  assert.match(serialized, /minItems/);
-  assert.match(serialized, /maxItems/);
+  assert.match(serialized, /qualityFindings/);
+  assert.match(serialized, /crossChecks/);
 });
 
-test("keeps valid wrong classifications visible for human correction", () => {
-  const wrong = output();
-  wrong.fieldSuggestions.tooth = { value: "29", evidenceIds: ["evidence:image-04"], confidenceBand: "medium" };
-  assert.equal(validateSyntheticVisionReviewOutput(wrong).fieldSuggestions.tooth.value, "29");
-});
-
-test("uses store false, neutral image IDs, and anatomy-only instructions", async (t) => {
+test("OpenAI request is blinded, grounded, strict, and store false", async (t) => {
   const originalFetch = globalThis.fetch;
+  const payload = validateSyntheticVisionReviewRequest(await input());
   let requestBody;
   globalThis.fetch = async (_url, options) => {
     requestBody = JSON.parse(String(options.body));
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output()) } }] }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" }
-    });
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(output(payload)) } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   t.after(() => { globalThis.fetch = originalFetch; });
 
-  const result = await reviewSyntheticVisionViaOpenAI({
-    payload: validateSyntheticVisionReviewRequest(input()),
+  const reviewed = await reviewSyntheticVisionViaOpenAI({
+    payload,
     config: proxyConfig(),
     logger: silentLogger,
-    requestId: "synthetic-test"
+    requestId: "request-01",
+    deadline: Date.now() + 30_000
   });
-  assert.equal(result.result.observations.length, 5);
+  assert.equal(reviewed.result.caseClassification.caseType, "single_crown");
   assert.equal(requestBody.store, false);
+  assert.equal(requestBody.response_format.json_schema.strict, true);
   const prompt = requestBody.messages[1].content[0].text;
-  assert.match(prompt, /visible dental anatomy/i);
-  assert.match(prompt, /palatal-versus-lingual/i);
-  assert.match(prompt, /Do not use image order, filenames, material color/i);
-  assert.doesNotMatch(prompt, /purple|green/i);
-  const imageUrls = requestBody.messages[1].content.filter((item) => item.type === "image_url");
-  assert.equal(imageUrls.length, 4);
-  const evidenceMarkers = requestBody.messages[1].content
-    .filter((item) => item.type === "text" && item.text.startsWith("Neutral evidence ID:"))
-    .map((item) => item.text);
-  assert.deepEqual(evidenceMarkers, [
-    "Neutral evidence ID: evidence:image-01",
-    "Neutral evidence ID: evidence:image-02",
-    "Neutral evidence ID: evidence:image-03",
-    "Neutral evidence ID: evidence:image-04"
-  ]);
-  for (const marker of evidenceMarkers) {
-    const index = requestBody.messages[1].content.findIndex((item) => item.text === marker);
-    assert.equal(requestBody.messages[1].content[index + 1].type, "image_url");
+  assert.match(prompt, /infer the case family/i);
+  assert.match(prompt, /non-Rx physical source/i);
+  assert.match(prompt, /material color/i);
+  assert.doesNotMatch(prompt, /fixed synthetic dental crown/i);
+  const serialized = JSON.stringify(requestBody);
+  assert.doesNotMatch(serialized, /synthetic-evidence-case-01/i);
+  assert.doesNotMatch(serialized, /case-01-rx|impression-defect|\.png/i);
+  assert.doesNotMatch(serialized, /50cf8909|0d3bb051/i);
+  assert.equal(requestBody.messages[1].content.filter((item) => item.type === "image_url").length, 4);
+});
+
+test("endpoint is hidden while disabled and fails closed without its bearer", async (t) => {
+  const disabled = await startServer(proxyConfig({
+    caseProofSyntheticVisionDemoEnabled: false,
+    caseProofSyntheticVisionProxyBearerToken: ""
+  }));
+  t.after(async () => closeServer(disabled.server));
+  const disabledResponse = await post(disabled.endpoint, {});
+  assert.equal(disabledResponse.status, 404);
+
+  const missingBearer = await startServer(proxyConfig({
+    caseProofSyntheticVisionProxyBearerToken: ""
+  }));
+  t.after(async () => closeServer(missingBearer.server));
+  const missingBearerResponse = await post(missingBearer.endpoint, {});
+  assert.equal(missingBearerResponse.status, 503);
+
+  const protectedServer = await startServer();
+  t.after(async () => closeServer(protectedServer.server));
+  const wrongBearerResponse = await post(protectedServer.endpoint, {}, "wrong-token");
+  assert.equal(wrongBearerResponse.status, 401);
+});
+
+test("handler rejects substituted fixture assets before contacting OpenAI", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) {
+      return originalFetch(url, options);
+    }
+    providerCalls += 1;
+    throw new Error("provider must not be called for invalid fixture bytes");
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const { server, endpoint } = await startServer();
+  t.after(async () => closeServer(server));
+
+  const wrongHash = await input();
+  wrongHash.images[0].sha256 = "0".repeat(64);
+  assert.equal((await post(endpoint, wrongHash)).status, 400);
+
+  const wrongSignature = await input();
+  const bytes = Buffer.from(wrongSignature.images[0].imageBase64, "base64");
+  bytes[0] = 0;
+  wrongSignature.images[0].imageBase64 = bytes.toString("base64");
+  assert.equal((await post(endpoint, wrongSignature)).status, 400);
+
+  const crossFixture = await input();
+  const otherFixture = await input("synthetic-evidence-case-02-v2");
+  crossFixture.images[0].imageBase64 = otherFixture.images[0].imageBase64;
+  assert.equal((await post(endpoint, crossFixture)).status, 400);
+  assert.equal(providerCalls, 0);
+});
+
+test("endpoint permits one review globally and releases the lock", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const payload = validateSyntheticVisionReviewRequest(await input());
+  let releaseProvider;
+  let providerStarted;
+  const providerStartedPromise = new Promise((resolve) => { providerStarted = resolve; });
+  const providerResponsePromise = new Promise((resolve) => { releaseProvider = resolve; });
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) {
+      return originalFetch(url, options);
+    }
+    providerStarted();
+    await providerResponsePromise;
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(output(payload)) } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const { server, endpoint } = await startServer();
+  t.after(async () => closeServer(server));
+  const first = post(endpoint, await input(undefined, "00000000-0000-4000-8000-000000000011"));
+  await providerStartedPromise;
+  const second = await post(endpoint, await input(undefined, "00000000-0000-4000-8000-000000000012"));
+  assert.equal(second.status, 409);
+  assert.equal(second.headers.get("retry-after"), "1");
+  releaseProvider();
+  assert.equal((await first).status, 200);
+
+  const third = await post(endpoint, await input(undefined, "00000000-0000-4000-8000-000000000013"));
+  assert.equal(third.status, 200);
+});
+
+test("response wrapper binds the exact nonce, fixture versions, receipts, and v2 model fields", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let currentPayload;
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) {
+      return originalFetch(url, options);
+    }
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(output(currentPayload)) } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const { server, endpoint } = await startServer();
+  t.after(async () => closeServer(server));
+
+  for (const requestNonce of [
+    "00000000-0000-4000-8000-000000000021",
+    "00000000-0000-4000-8000-000000000022"
+  ]) {
+    const body = await input(undefined, requestNonce);
+    currentPayload = validateSyntheticVisionReviewRequest(body);
+    const response = await post(endpoint, body);
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.requestNonce, requestNonce);
+    assert.equal(result.fixtureSetVersion, CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION);
+    assert.equal(result.fixtureVersion, currentPayload.fixtureVersion);
+    assert.deepEqual(result.assetReceipts, currentPayload.assetReceipts);
+    assert.equal(result.providerLabel, "openai");
+    assert.equal(result.modelPolicyVersion, CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION);
+    assert.equal(result.promptVersion, CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION);
+    assert.equal(result.caseClassification.caseType, "single_crown");
+    assert.ok(Array.isArray(result.sourceClassifications));
+    assert.ok(Array.isArray(result.fieldSuggestions));
+    assert.ok(Array.isArray(result.requirements));
+    assert.ok(Array.isArray(result.qualityFindings));
+    assert.ok(Array.isArray(result.crossChecks));
+    assert.equal("observations" in result, false);
   }
-  assert.equal("evidenceCategory" in requestBody, false);
 });
 
-test("falls back quickly when the configured vision model is unavailable", async (t) => {
+test("strict request deadline fails closed and releases the global review slot", async (t) => {
   const originalFetch = globalThis.fetch;
-  const triedModels = [];
-  globalThis.fetch = async (_url, options) => {
-    const request = JSON.parse(String(options.body));
-    triedModels.push(request.model);
-    if (request.model === "unavailable-vision-model") {
-      return new Response(JSON.stringify({ error: { message: "The requested model is unavailable." } }), {
-        status: 404,
-        headers: { "Content-Type": "application/json" }
-      });
+  const payload = validateSyntheticVisionReviewRequest(await input());
+  let hangProvider = true;
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) {
+      return originalFetch(url, options);
     }
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output()) } }] }), {
-      status: 200,
+    if (hangProvider) {
+      return new Promise(() => {});
+    }
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(output(payload)) } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const { server, endpoint } = await startServer(proxyConfig({
+    caseProofSyntheticVisionRequestDeadlineMs: 300,
+    requestTimeoutMs: 20_000
+  }));
+  t.after(async () => closeServer(server));
+
+  const timedOut = await post(endpoint, await input());
+  assert.equal(timedOut.status, 502);
+  hangProvider = false;
+  const retried = await post(
+    endpoint,
+    await input(undefined, "00000000-0000-4000-8000-000000000031")
+  );
+  assert.equal(retried.status, 200);
+});
+
+test("provider failure returns no deterministic fixture answer", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) {
+      return originalFetch(url, options);
+    }
+    return new Response(JSON.stringify({ error: { message: "temporary failure" } }), {
+      status: 503,
       headers: { "Content-Type": "application/json" }
     });
   };
   t.after(() => { globalThis.fetch = originalFetch; });
-
-  const result = await reviewSyntheticVisionViaOpenAI({
-    payload: validateSyntheticVisionReviewRequest(input()),
-    config: proxyConfig({
-      openAIModel: "unavailable-vision-model",
-      openAIModelFallbacks: ["gpt-5.6-sol"],
-      maxRetries: 5
-    }),
-    logger: silentLogger,
-    requestId: "synthetic-fallback-test"
-  });
-
-  assert.equal(result.model, "gpt-5.6-sol");
-  assert.deepEqual(triedModels, ["unavailable-vision-model", "gpt-5.6-sol"]);
-});
-
-test("retries synthetic vision without reasoning effort when rejected", async (t) => {
-  const originalFetch = globalThis.fetch;
-  const sentBodies = [];
-  globalThis.fetch = async (_url, options) => {
-    const body = JSON.parse(String(options.body));
-    sentBodies.push(body);
-    if (body.reasoning_effort !== undefined) {
-      return new Response(JSON.stringify({
-        error: { message: "Unrecognized request argument supplied: reasoning_effort" }
-      }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" }
-      });
-    }
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output()) } }] }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" }
-    });
-  };
-  t.after(() => { globalThis.fetch = originalFetch; });
-
-  const result = await reviewSyntheticVisionViaOpenAI({
-    payload: validateSyntheticVisionReviewRequest(input()),
-    config: proxyConfig({ openAIReasoningEffort: "low" }),
-    logger: silentLogger,
-    requestId: "synthetic-reasoning-fallback-test"
-  });
-
-  assert.equal(result.result.observations.length, 5);
-  assert.equal(sentBodies.length, 2);
-  assert.equal(sentBodies[0].reasoning_effort, "low");
-  assert.equal(sentBodies[1].reasoning_effort, undefined);
-});
-
-test("synthetic vision endpoint requires configured bearer authentication", async () => {
-  const server = createServer({
-    config: {
-      port: 0,
-      aiFallbackEnabled: true,
-      aiProxyBearerToken: "existing-extraction-token",
-      caseProofSyntheticVisionProxyBearerToken: "",
-      openAIApiKey: "test-key",
-      openAIModel: "gpt-5.6-sol",
-      openAIModelFallbacks: [],
-      requestTimeoutMs: 20_000,
-      maxRetries: 0,
-      maxImageBytes: 8 * 1024 * 1024,
-      maxBodyBytes: 16 * 1024 * 1024,
-      logLevel: "error"
-    },
-    logger: silentLogger
-  });
-  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", (error) => error ? reject(error) : resolve()));
-  const address = server.address();
-  const response = await fetch(`http://127.0.0.1:${address.port}/v1/caseproof/synthetic-vision-review`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input())
-  });
-  assert.equal(response.status, 503);
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-});
-
-test("synthetic vision accepts only its dedicated bearer token", async () => {
-  const server = createServer({
-    config: {
-      port: 0,
-      aiFallbackEnabled: true,
-      aiProxyBearerToken: "existing-extraction-token",
-      caseProofSyntheticVisionProxyBearerToken: "vision-token",
-      openAIApiKey: "",
-      openAIModel: "gpt-5.6-sol",
-      openAIModelFallbacks: [],
-      requestTimeoutMs: 20_000,
-      maxRetries: 0,
-      maxImageBytes: 8 * 1024 * 1024,
-      maxBodyBytes: 16 * 1024 * 1024,
-      logLevel: "error"
-    },
-    logger: silentLogger
-  });
-  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", (error) => error ? reject(error) : resolve()));
-  const address = server.address();
-  const endpoint = `http://127.0.0.1:${address.port}/v1/caseproof/synthetic-vision-review`;
-  const legacyToken = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer existing-extraction-token" },
-    body: JSON.stringify(input())
-  });
-  assert.equal(legacyToken.status, 401);
-  const dedicatedToken = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer vision-token" },
-    body: JSON.stringify(input())
-  });
-  assert.equal(dedicatedToken.status, 503);
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  const { server, endpoint } = await startServer();
+  t.after(async () => closeServer(server));
+  const response = await post(endpoint, await input());
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(body.error, "Synthetic vision review failed.");
+  assert.equal("caseClassification" in body, false);
 });

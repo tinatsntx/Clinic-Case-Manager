@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { accountKindSchema, membershipRoleSchema } from "./accountIsolation";
 import { requirementStatusSchema } from "./casePacket";
-import { type CaseProofTemplateKey } from "./caseRequirementTemplates";
+import { isCaseProofTemplateKey, type CaseProofTemplateKey } from "./caseRequirementTemplates";
 import {
   caseProofRoutingDecisionStatusSchema,
   caseProofRoutingReasonCodeSchema
@@ -288,9 +288,7 @@ export const caseProofCasePacketRequirementRowSchema = z
     requirementRowId: boundedIdentifier,
     packetId: boundedIdentifier,
     sourceAccountId: boundedIdentifier,
-    templateKey: z.custom<CaseProofTemplateKey>((value) =>
-      value === "single_crown" || value === "bridge" || value === "implant_crown"
-    ),
+    templateKey: z.custom<CaseProofTemplateKey>(isCaseProofTemplateKey),
     requirementKey: boundedIdentifier,
     requirementStatus: requirementStatusSchema,
     waiverReasonCode: caseProofWaiverReasonCodeSchema.nullable()
@@ -329,9 +327,7 @@ export const caseProofMissingInfoDraftRowSchema = z
     packetId: boundedIdentifier,
     sourceAccountId: boundedIdentifier,
     targetLabId: boundedIdentifier,
-    templateKey: z.custom<CaseProofTemplateKey>((value) =>
-      value === "single_crown" || value === "bridge" || value === "implant_crown"
-    ),
+    templateKey: z.custom<CaseProofTemplateKey>(isCaseProofTemplateKey),
     draftState: caseProofMissingInfoDraftStateSchema,
     missingRequirementKeys: z.array(boundedIdentifier).min(1).max(80),
     messagePreviewCode: boundedIdentifier.nullable()

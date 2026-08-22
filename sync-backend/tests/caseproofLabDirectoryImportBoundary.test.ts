@@ -166,6 +166,10 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
   },
   {
+    modulePath: "../platform/caseProofSyntheticDentalEvidenceRegistry",
+    relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
+  },
+  {
     modulePath: "../platform/caseRequirementTemplates",
     relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
   },

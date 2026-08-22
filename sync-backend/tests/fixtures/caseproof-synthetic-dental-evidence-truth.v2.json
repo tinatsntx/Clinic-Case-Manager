@@ -1,0 +1,69 @@
+{
+  "truthVersion": "caseproof.syntheticDentalEvidenceTruth.v2",
+  "schemaVersion": "caseproof.syntheticDentalEvidenceReview.v2",
+  "fixtures": [
+    {
+      "fixtureId": "synthetic-evidence-case-01-v2",
+      "caseType": "single_crown",
+      "sources": [
+        { "evidenceId": "evidence:source-01", "sourceType": "rx_document", "arch": "not_applicable" },
+        { "evidenceId": "evidence:source-02", "sourceType": "impression", "arch": "lower" },
+        { "evidenceId": "evidence:source-03", "sourceType": "impression", "arch": "upper" },
+        { "evidenceId": "evidence:source-04", "sourceType": "bite_registration", "arch": "bite" }
+      ],
+      "fields": {
+        "tooth_or_site": "tooth_30",
+        "shade": "shade_a2",
+        "prescribed_arch": "lower",
+        "return_date_status": "not_provided",
+        "material_or_design": "monolithic_zirconia"
+      },
+      "criticalFindings": [
+        { "kind": "requirement", "key": "requested_return_date", "acceptedStates": ["appears_missing", "unclear"] },
+        { "kind": "quality", "key": "void_or_pull", "acceptedStates": ["observed"] }
+      ]
+    },
+    {
+      "fixtureId": "synthetic-evidence-case-02-v2",
+      "caseType": "partial_denture",
+      "sources": [
+        { "evidenceId": "evidence:source-01", "sourceType": "rx_document", "arch": "not_applicable" },
+        { "evidenceId": "evidence:source-02", "sourceType": "model", "arch": "upper" },
+        { "evidenceId": "evidence:source-03", "sourceType": "model", "arch": "lower" },
+        { "evidenceId": "evidence:source-04", "sourceType": "bite_registration", "arch": "bite" }
+      ],
+      "fields": {
+        "shade": "shade_a3",
+        "prescribed_arch": "lower",
+        "return_date_status": "provided",
+        "material_or_design": "cast_metal_framework"
+      },
+      "criticalFindings": [
+        { "kind": "consistency", "key": "arch_match", "acceptedStates": ["conflict"] },
+        { "kind": "requirement", "key": "rx_consistency", "acceptedStates": ["appears_missing", "unclear"] }
+      ]
+    },
+    {
+      "fixtureId": "synthetic-evidence-case-03-v2",
+      "caseType": "implant_crown",
+      "sources": [
+        { "evidenceId": "evidence:source-01", "sourceType": "rx_document", "arch": "not_applicable" },
+        { "evidenceId": "evidence:source-02", "sourceType": "impression", "arch": "lower" },
+        { "evidenceId": "evidence:source-03", "sourceType": "impression", "arch": "upper" },
+        { "evidenceId": "evidence:source-04", "sourceType": "bite_registration", "arch": "bite" },
+        { "evidenceId": "evidence:source-05", "sourceType": "component_evidence", "arch": "not_applicable" }
+      ],
+      "fields": {
+        "tooth_or_site": "site_19",
+        "shade": "shade_a3",
+        "prescribed_arch": "lower",
+        "retention_mode": "screw_retained",
+        "return_date_status": "provided"
+      },
+      "criticalFindings": [
+        { "kind": "requirement", "key": "implant_parts_confirmed", "acceptedStates": ["appears_missing", "unclear"] },
+        { "kind": "quality", "key": "component_label_legibility", "acceptedStates": ["unclear", "observed"] }
+      ]
+    }
+  ]
+}

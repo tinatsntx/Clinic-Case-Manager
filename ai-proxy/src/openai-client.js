@@ -508,14 +508,15 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
 
 function buildSyntheticVisionPrompt() {
   return [
-    "Review only the fixed synthetic dental crown fixture supplied in this request.",
-    "All images are synthetic demonstration images. Do not infer diagnosis, treatment, clinical correctness, or patient identity.",
-    "Suggest a tooth number from 1 through 32, a product category, and a standard shade only when visible; otherwise use null.",
-    "Treat requested return date only as the required Rx-document observation, not as a scalar field suggestion.",
-    "For the neutral source images, infer lower preparation versus upper opposing impressions only from visible dental anatomy, tooth orientation, and palatal-versus-lingual form.",
-    "Do not use image order, filenames, material color, labels, or assumptions about fixture construction to classify an impression.",
-    "Identify the Rx document and bite registration only from their visible contents and anatomy.",
-    "Output every result as the JSON schema requires. Do not include prose, dates, free text, patient information, or additional fields."
+    "Review only the supplied synthetic dental-laboratory evidence.",
+    "Infer the case family from visible evidence: single_crown, partial_denture, implant_crown, or unknown.",
+    "Do not assume a case family from this instruction, image count, image order, neutral source ID, or material color.",
+    "Classify every source by visible contents, dental anatomy, tooth orientation, palatal-versus-lingual form, geometry, markings, and components.",
+    "For any non-unknown case classification, cite at least one non-Rx physical source in the caseClassification evidence.",
+    "Extract only schema-bounded fields. Identify required evidence, visible quality findings, and cross-source consistency or conflict.",
+    "Ground every classification and finding in one or more normalized evidence regions. Coordinates are integers from 0 through 1000, with positive width and height fully inside the image.",
+    "Use low confidence and unclear when evidence is insufficient. Never infer diagnosis, treatment, clinical correctness, patient identity, readiness, approval, or an unbounded next action.",
+    "All images are synthetic demonstrations. Return only JSON matching the schema, with no prose, dates, raw text, patient information, or additional fields."
   ].join("\n");
 }
 
@@ -549,9 +550,9 @@ function buildSyntheticVisionRequestBody({ payload, model, reasoningEffort }) {
     response_format: {
       type: "json_schema",
       json_schema: {
-        name: "caseproof_synthetic_vision_review",
+        name: "caseproof_synthetic_dental_evidence_review",
         strict: true,
-        schema: syntheticVisionResponseSchema()
+        schema: syntheticVisionResponseSchema(payload)
       }
     }
   };
@@ -615,7 +616,7 @@ async function runSyntheticVisionReview({
         const data = await response.json();
         const assistantContent = data?.choices?.[0]?.message?.content;
         const parsed = parseAssistantJson(assistantContent);
-        return { model, result: validateSyntheticVisionReviewOutput(parsed) };
+        return { model, result: validateSyntheticVisionReviewOutput(parsed, payload) };
       } catch (error) {
         lastError = error;
         if (attempt < maxAttempts && isRetryableError(error)) {
@@ -644,8 +645,10 @@ async function runSyntheticVisionReview({
   throw new HttpError(502, "AI provider request failed.");
 }
 
-export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId }) {
-  const deadline = Date.now() + 40_000;
+export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId, deadline }) {
+  const requestDeadline = Number.isFinite(deadline)
+    ? deadline
+    : Date.now() + config.caseProofSyntheticVisionRequestDeadlineMs;
   const reasoningEffort = config.openAIReasoningEffort;
 
   try {
@@ -655,7 +658,7 @@ export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, 
       logger,
       requestId,
       reasoningEffort,
-      deadline
+      deadline: requestDeadline
     });
   } catch (error) {
     if (reasoningEffort && isReasoningEffortUnsupportedError(error)) {
@@ -672,7 +675,7 @@ export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, 
           logger,
           requestId,
           reasoningEffort: undefined,
-          deadline
+          deadline: requestDeadline
         });
       } catch (fallbackError) {
         logger.error("openai.synthetic_vision_failure", {

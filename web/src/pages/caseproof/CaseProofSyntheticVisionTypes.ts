@@ -1,9 +1,22 @@
 export type SyntheticVisionConfidenceBand = "low" | "medium" | "high" | "not_applicable";
 export type SyntheticVisionPresence = "present" | "missing" | "unclear" | "not_applicable" | "not_reviewed";
+export type SyntheticVisionReviewState = SyntheticVisionPresence | "consistent" | "conflict" | "not_observed" | "observed";
 export type SyntheticVisionHumanDecision = "confirm" | "missing" | "unclear" | "not_applicable";
+export type SyntheticVisionCaseType = "single_crown" | "partial_denture" | "implant_crown" | "unknown";
+export type SyntheticVisionSourceType = "rx_document" | "impression" | "model" | "bite_registration" | "component_evidence" | "unknown";
+export type SyntheticVisionArch = "upper" | "lower" | "bite" | "not_applicable" | "unknown";
+export type SyntheticVisionRole = "prescription" | "working" | "opposing" | "bite" | "component" | "unknown";
+
+export interface SyntheticVisionRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export interface SyntheticVisionFixtureAsset {
   assetId: string;
+  sourceLabel: string;
   evidenceId: string;
   mediaType: "image/png";
 }
@@ -11,40 +24,59 @@ export interface SyntheticVisionFixtureAsset {
 export interface SyntheticVisionFixture {
   fixtureId: string;
   packetLabel: string;
-  caseTypeLabel: string;
   assetVersion: string;
   assets: SyntheticVisionFixtureAsset[];
+}
+
+export interface SyntheticVisionCaseClassification {
+  caseType: SyntheticVisionCaseType;
+  confidenceBand: SyntheticVisionConfidenceBand;
+  evidenceIds: string[];
+  reasonCode: string;
+}
+
+export interface SyntheticVisionSourceClassification {
+  sourceId: string;
+  sourceType: SyntheticVisionSourceType;
+  arch: SyntheticVisionArch;
+  role: SyntheticVisionRole;
+  confidenceBand: SyntheticVisionConfidenceBand;
+  evidenceIds: string[];
+  regions: SyntheticVisionRegion[];
 }
 
 export interface SyntheticVisionFieldSuggestion {
   fieldKey: string;
   label: string;
   value: string;
-  evidenceId: string;
-  evidenceIds?: string[];
+  evidenceIds: string[];
   confidenceBand: SyntheticVisionConfidenceBand;
   required: boolean;
+  regions: SyntheticVisionRegion[];
 }
 
-export interface SyntheticVisionObservation {
-  observationKey: string;
+export interface SyntheticVisionReviewItem {
+  itemKey: string;
   requirementKey: string;
   label: string;
-  evidenceCategory: string;
-  evidenceId: string;
-  evidenceIds?: string[];
-  presence: SyntheticVisionPresence;
+  state: SyntheticVisionReviewState;
   confidenceBand: SyntheticVisionConfidenceBand;
   reasonCode: string;
+  evidenceIds: string[];
   required: boolean;
+  regions: SyntheticVisionRegion[];
 }
 
 export interface SyntheticVisionReview {
-  schemaVersion: "caseproof.syntheticVisionReview.v1";
+  schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2";
   fixtureId: string;
   assetVersion: string;
+  classification: SyntheticVisionCaseClassification;
+  sourceClassifications: SyntheticVisionSourceClassification[];
   fieldSuggestions: SyntheticVisionFieldSuggestion[];
-  observations: SyntheticVisionObservation[];
+  qualityFindings: SyntheticVisionReviewItem[];
+  crossChecks: SyntheticVisionReviewItem[];
+  requirements: SyntheticVisionReviewItem[];
   status: string;
   providerLabel: string;
   modelLabel: string;

@@ -1,79 +1,72 @@
-# CaseProof Synthetic Vision Demo
+# CaseProof Dental Evidence Intelligence Trial
 
-Status: active M1 product contract. This capability is not complete until it passes live usability review.
+Status: locally implemented candidate, not yet published or graduated. The published one-crown baseline is insufficient; M1 remains open pending real provider scoring and human usability proof.
 
 ## Product Outcome
 
-The CaseProof Trial must demonstrate one causal workflow:
+The Trial must show a causal dental-lab intake workflow:
 
-`synthetic source images -> real vision analysis -> human check -> packet status -> readout`
+`synthetic images -> inferred case/source/arch -> quality and consistency review -> fixed human decisions -> packet status and action plan`
 
-The primary Trial action is **Start synthetic packet review**. The old unavailable-workspace message and unfinished module catalogue do not count as a trial.
+The primary action is **Start AI packet review**. The six stages are Capture, Classify, Inspect, Cross-check, Human Review, and Packet Status.
 
-The five visible stages are:
+## Blinded Fixture Set
 
-1. Capture
-2. AI Review
-3. Human Check
-4. Packet Status
-5. Readout
+The versioned queue contains three opaque packets:
 
-## Versioned Fixture
+1. A single crown with Rx, preparation impression, opposing impression, bite registration, one visible impression-quality concern, and no requested return date.
+2. A removable partial with Rx, upper and lower models, visible pencil design, bite registration, and a deliberate Rx/model arch conflict.
+3. An implant crown with Rx, working impression, opposing evidence, bite registration, component evidence, and a missing or unclear platform requirement.
 
-The first fixture is a synthetic single-crown packet for tooth 30. It contains:
+The model receives no expected case type, source type, arch, defect, blocker, or truth label. Fixture IDs, source IDs, filenames, order, prompts, and material colors are neutral. Color is never a classifier. A non-unknown case-family inference must cite at least one non-Rx source.
 
-- a synthetic laboratory Rx;
-- a lower preparation impression;
-- an upper opposing impression; and
-- a bite registration.
+Full dentures are explicitly deferred from this three-case milestone. The v2 taxonomy must allow a future fixture without weakening current strictness.
 
-The requested return date is deliberately not provided. That required gap keeps the human-reviewed packet blocked unless the reviewer determines that evidence is actually present.
+## AI Contract
 
-Impression color has no workflow meaning. Source images and proxy-facing evidence IDs are neutral. The model must distinguish arches and evidence types from visible anatomy and document content, never from color, filename, browser label, manifest category, or predetermined fixture answer.
+One strict schema covers all cases. It permits only:
 
-Models or casts with pencil design markings belong to a future partial-denture fixture and must not be blended into this crown fixture.
+- case family: `single_crown | partial_denture | implant_crown | unknown`;
+- source type, arch, and role classifications;
+- bounded Rx field suggestions;
+- requirement presence states and reason codes;
+- visible quality findings;
+- cross-source consistency findings;
+- confidence bands; and
+- neutral evidence IDs with integer normalized regions from 0 through 1000.
 
-## Runtime Contract
-
-`CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED` is admin-only and false by default. Enabling it requires a configured authenticated AI proxy.
-
-The backend exposes only:
-
-- `GET /v1/internal/caseproof/synthetic-vision/fixtures` for allowlisted neutral fixture metadata;
-- authenticated GETs for the committed fixture images; and
-- `POST /v1/internal/caseproof/synthetic-vision/reviews` with exactly `{schemaVersion, fixtureId}`.
-
-The browser cannot provide an image, URL, OCR text, prompt, packet ID, account ID, or arbitrary text. The backend loads the committed assets and sends neutral evidence IDs plus image bytes to the dedicated authenticated proxy route.
-
-The proxy performs a real OpenAI vision request with `store:false` and strict structured output. A successful result contains only allowlisted field suggestions, requirement observations, neutral evidence IDs, presence, confidence, and reason codes. No deterministic fixture-answer fallback is allowed.
-
-The backend validates provenance, re-evaluates observations through the existing CaseProof completeness evaluator, and normalizes low-confidence present claims to unclear. Unknown, malformed, contradictory, ungrounded, timed-out, rate-limited, or unauthenticated work fails closed.
+The model does not determine severity, readiness, approval, or free-text actions. The backend validates evidence isolation and regions, normalizes low-confidence present claims to unclear, and reuses the authoritative CaseProof evaluator. Deterministic action codes derive from reviewed gaps, including corrected Rx, new impression, opposing evidence, bite, design clarification, component verification, and technician review.
 
 ## Human Authority
 
-AI output is a draft. A person chooses only `confirm`, `missing`, `unclear`, or `not applicable` for each observation. Required evidence marked missing, unclear, or not applicable keeps readiness blocked. Packet readiness is derived only from those human decisions, never directly from the model.
+A person uses only `confirm`, `missing`, `unclear`, or `not_applicable`. Human confirmation of the inferred case family selects the requirement template, including `partial_denture`. Wrong, unknown, or unclear classification stays blocked. Readiness and the final action plan derive only from human-reviewed evidence. AI never approves a packet.
 
-AI output, human decisions, and authenticated fixture URLs remain browser-session-only. Refresh or reset starts a clean review. No output is persisted as a case record.
+Review state is browser-session-only. Refresh, reset, actor change, fixture change, or a superseded request clears the applicable state.
+
+## Runtime Contract
+
+`CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED` is admin-only and false by default in the backend and proxy. The browser may send only `{schemaVersion, fixtureId}`. The backend and proxy independently allowlist exact committed PNG bytes and fixture/version binding. Missing authentication, wrong hash/signature, unknown fixture, malformed output, invalid region, duplicate/cross-fixture evidence, timeout, concurrency, rate limit, or provider failure fails closed with no deterministic fallback.
+
+OpenAI calls use `store:false`. One review may run at a time. Logs contain only safe operational metadata such as status, duration bucket, byte count, and allowlisted model label.
+
+## Evidence Board
+
+The web Trial shows a neutral case queue, a large contain-fit source viewer, grounded region overlays, source classifications, bounded fields, quality observations, conflicts, confidence, fixed human controls, reviewed action plan, and evidence chain. It must work without overlap or cropped evidence at 1440px, 390px, and 320px.
+
+## Evaluation Gates
+
+Each fixture runs three times against hidden versioned truth manifests. Release requires:
+
+- 100% valid structured responses and evidence references;
+- every deliberate critical blocker detected in at least two of three runs;
+- no unsupported ready result or automatic approval;
+- at least 90% source and arch classification accuracy; and
+- at least 85% exact bounded-field accuracy.
+
+M1 closes only after Tina and an unfamiliar dental tester complete all three live cases without narration and can explain the AI evidence, conflicts, human overrides, packet status, and next actions. Generated synthetic assets also require Tina's visual-quality acceptance.
 
 ## Boundaries
 
-This slice permits no camera or file input, upload, storage expansion, real photo, PHI, real patient or case identifier, OCR persistence, raw model output, sending, exchange, public link, automatic approval, clinical decision, production case, VA/external sharing, or vendor action.
+No real photos, camera/file input, uploads, PHI, patient identifiers, diagnosis, treatment recommendations, storage, OCR persistence, raw model output persistence, sending, exchange, public links, automatic approval, production-case AI, model fine-tuning, VA/external sharing, or unrelated production enablement.
 
-Only safe operational metadata may be logged: status, duration, byte count, and an allowlisted model label. Image bytes, model output, prompts, evidence content, actor identity, and human decisions must not be logged.
-
-## Graduation
-
-M1 remains open until Tina and an unfamiliar tester can use the live Trial without narration and can answer all of these questions from the screen:
-
-- What images were reviewed?
-- Which source supports each AI suggestion?
-- Did the model distinguish the lower preparation impression, upper opposing impression, bite registration, and Rx from image content?
-- What did the human confirm or reject?
-- Why is the packet ready or blocked?
-- What does reset remove?
-
-Hosted synthetic admission resumes only after this workflow passes that live usability review.
-
-## Future Domain Adaptation
-
-A general vision model is the starting point, not proof of dental-lab competence. Future specialization must be driven by technician-labeled, synthetic or properly governed evaluation sets across distinct case types. Use measured error analysis to decide whether prompt and taxonomy refinement, retrieval, targeted fine-tuning, or a specialized model is warranted. Any future system remains a non-diagnostic packet-review assistant under human authority.
+Hosted admission and the bounded improvement runtime remain deferred until this milestone passes.

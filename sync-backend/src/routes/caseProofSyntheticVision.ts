@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -8,164 +8,275 @@ import type { AppConfig } from "../config";
 import {
   evaluateAiCaseReviewObservations,
   type AiCaseReviewInputManifest,
-  type AiCaseReviewObservation
+  type AiCaseReviewObservation,
+  type AiEvidenceCategory,
+  type AiEvidenceLabelCode
 } from "../platform/aiCasePacketReview";
-import { getRequirementTemplate } from "../platform/caseRequirementTemplates";
+import {
+  CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS,
+  CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+  CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+  getCaseProofSyntheticVisionFixture,
+  listCaseProofSyntheticVisionFixtures,
+  type CaseProofSyntheticVisionFixture,
+  type CaseProofSyntheticVisionFixtureAsset
+} from "../platform/caseProofSyntheticDentalEvidenceRegistry";
+import type { CaseProofTemplateKey } from "../platform/caseRequirementTemplates";
 import type { FetchFn } from "./aiExtract";
 
-export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID = "synthetic-crown-missing-return-date-v1";
-export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION = "caseproof.syntheticVisionReview.v1";
-export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticVisionPrompt.v1";
-export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.syntheticVisionModelPolicy.v1";
-export const CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION = "caseproof.packetCompletenessEvaluator.v1";
-export const CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION = "caseproof.syntheticVisionDemo.v1";
+export {
+  CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS,
+  CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+  CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
+};
+export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0];
+export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticDentalEvidencePrompt.v2";
+export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.syntheticDentalEvidenceModelPolicy.v2";
+export const CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION = "caseproof.packetCompletenessEvaluator.v2";
+export const CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION = "caseproof.syntheticDentalEvidenceTrial.v2";
 export const CASEPROOF_SYNTHETIC_VISION_TIMEOUT_MS = 45_000;
 export const CASEPROOF_SYNTHETIC_VISION_RATE_LIMIT = 3;
 export const CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS = 15 * 60 * 1000;
 
-type FixtureAsset = {
-  assetId: "image-01" | "image-02" | "image-03" | "image-04";
-  fileName: "rx-card-v1.png" | "prep-impression-v1.png" | "opposing-impression-v1.png" | "bite-registration-v1.png";
-  mediaType: "image/png";
-  evidenceId: "evidence:image-01" | "evidence:image-02" | "evidence:image-03" | "evidence:image-04";
-  evidenceCategory: "rx_document" | "scan_or_impression" | "opposing_record" | "bite_record";
-  labelCode: "rx_document" | "scan_or_impression" | "opposing_record" | "bite_record";
-};
-
-const fixtureAssets: readonly FixtureAsset[] = [
-  {
-    assetId: "image-01",
-    fileName: "rx-card-v1.png",
-    mediaType: "image/png",
-    evidenceId: "evidence:image-01",
-    evidenceCategory: "rx_document",
-    labelCode: "rx_document"
-  },
-  {
-    assetId: "image-02",
-    fileName: "prep-impression-v1.png",
-    mediaType: "image/png",
-    evidenceId: "evidence:image-02",
-    evidenceCategory: "scan_or_impression",
-    labelCode: "scan_or_impression"
-  },
-  {
-    assetId: "image-03",
-    fileName: "opposing-impression-v1.png",
-    mediaType: "image/png",
-    evidenceId: "evidence:image-03",
-    evidenceCategory: "opposing_record",
-    labelCode: "opposing_record"
-  },
-  {
-    assetId: "image-04",
-    fileName: "bite-registration-v1.png",
-    mediaType: "image/png",
-    evidenceId: "evidence:image-04",
-    evidenceCategory: "bite_record",
-    labelCode: "bite_record"
-  }
-] as const;
+const MAX_ASSET_BYTES = 8 * 1024 * 1024;
+const MAX_REVIEW_ASSET_BYTES = 16 * 1024 * 1024;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const confidenceBandSchema = z.enum(["high", "medium", "low"]);
+const caseTypeSchema = z.enum(["single_crown", "partial_denture", "implant_crown", "unknown"]);
+const sourceTypeSchema = z.enum([
+  "rx_document",
+  "impression",
+  "model",
+  "bite_registration",
+  "component_evidence",
+  "unknown"
+]);
+const archSchema = z.enum(["upper", "lower", "bite", "not_applicable", "unknown"]);
+const sourceRoleSchema = z.enum(["prescription", "working", "opposing", "bite", "component", "unknown"]);
+const presenceSchema = z.enum(["appears_present", "appears_missing", "unclear", "not_applicable"]);
+const reasonCodeSchema = z.enum([
+  "visible_text",
+  "visible_anatomy",
+  "visible_geometry",
+  "visible_component",
+  "visible_marking",
+  "quality_defect_visible",
+  "required_evidence_absent",
+  "sources_consistent",
+  "sources_conflict",
+  "insufficient_evidence",
+  "low_image_quality",
+  "not_applicable"
+]);
+const requirementKeySchema = z.enum([
+  "rx_document",
+  "requested_return_date",
+  "scan_or_impression",
+  "working_model_or_impression",
+  "opposing",
+  "bite",
+  "partial_design",
+  "rx_consistency",
+  "implant_parts_confirmed",
+  "impression_quality"
+]);
+const qualityCategorySchema = z.enum([
+  "void_or_pull",
+  "distortion",
+  "incomplete_anatomy",
+  "model_damage",
+  "design_marking_visibility",
+  "bite_capture",
+  "image_quality",
+  "component_label_legibility"
+]);
+const consistencyCheckKeySchema = z.enum(["case_type_match", "arch_match", "component_match"]);
+const evidenceIdSchema = z.string().regex(/^evidence:source-\d{2}$/u);
+const regionSchema = z
+  .object({
+    x: z.number().int().min(0).max(999),
+    y: z.number().int().min(0).max(999),
+    width: z.number().int().min(1).max(1000),
+    height: z.number().int().min(1).max(1000)
+  })
+  .strict()
+  .refine((region) => region.x + region.width <= 1000 && region.y + region.height <= 1000, {
+    message: "Evidence regions must remain inside normalized bounds."
+  });
+const citationSchema = z
+  .object({ evidenceId: evidenceIdSchema, region: regionSchema })
+  .strict();
+const citationsSchema = z.array(citationSchema).min(1).max(8);
 
 const reviewBodySchema = z
   .object({
     schemaVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION),
-    fixtureId: z.literal(CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID)
+    fixtureId: z.enum(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS)
+  })
+  .strict();
+const fixtureParamsSchema = z.object({ fixtureId: z.enum(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS) }).strict();
+const assetParamsSchema = z
+  .object({
+    fixtureId: z.enum(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS),
+    assetId: z.string().regex(/^source-\d{2}$/u)
   })
   .strict();
 
-const fixtureParamsSchema = z
-  .object({ fixtureId: z.literal(CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID) })
-  .strict();
-
-const assetParamsSchema = fixtureParamsSchema
-  .extend({ assetId: z.enum(["image-01", "image-02", "image-03", "image-04"]) })
-  .strict();
-
-const proxyEvidenceIdSchema = z.enum([
-  "evidence:image-01",
-  "evidence:image-02",
-  "evidence:image-03",
-  "evidence:image-04"
+const fieldKeySchema = z.enum([
+  "tooth_or_site",
+  "shade",
+  "prescribed_arch",
+  "retention_mode",
+  "return_date_status",
+  "material_or_design"
 ]);
-
-const toothValueSchema = z.enum([
-  "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
-  "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32"
-]);
-const productValueSchema = z.enum(["single_crown", "bridge", "implant_crown", "partial_denture", "full_denture"]);
-const shadeValueSchema = z.enum([
-  "A1", "A2", "A3", "A3.5", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D2", "D3", "D4",
-  "BL1", "BL2", "BL3", "BL4"
-]);
-const uniqueProxyEvidenceIds = z.array(proxyEvidenceIdSchema).min(1).max(4).refine(
-  (evidenceIds) => new Set(evidenceIds).size === evidenceIds.length,
-  "Evidence IDs must be unique."
+const fieldValueCodeSchema = z.string().regex(
+  /^(?:(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])|shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])|upper|lower|screw_retained|cement_retained|provided|not_provided|monolithic_zirconia|cast_metal_framework|pencil_design_visible|other_visible)$/u
 );
-
-function fieldSuggestionSchema<Value extends z.ZodTypeAny>(value: Value) {
-  return z
-    .object({
-      value,
-      evidenceIds: uniqueProxyEvidenceIds,
-      confidenceBand: z.enum(["high", "medium", "low"])
-    })
-    .strict();
-}
 
 const upstreamResponseSchema = z
   .object({
     schemaVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION),
+    fixtureSetVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION),
+    fixtureId: z.enum(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS),
+    fixtureVersion: z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/u),
+    requestNonce: z.string().uuid(),
+    assetReceipts: z
+      .array(
+        z
+          .object({
+            evidenceId: evidenceIdSchema,
+            assetVersion: z.string().regex(/^asset-\d{2}\.v2$/u),
+            sha256: z.string().regex(/^[a-f0-9]{64}$/u)
+          })
+          .strict()
+      )
+      .min(1)
+      .max(8),
     providerLabel: z.literal("openai"),
     modelLabel: z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/u),
     modelPolicyVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION),
     promptVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION),
-    fieldSuggestions: z
+    caseClassification: z
       .object({
-        tooth: fieldSuggestionSchema(z.union([toothValueSchema, z.null()])),
-        product: fieldSuggestionSchema(z.union([productValueSchema, z.null()])),
-        shade: fieldSuggestionSchema(z.union([shadeValueSchema, z.null()]))
+        caseType: caseTypeSchema,
+        confidenceBand: confidenceBandSchema,
+        reasonCode: reasonCodeSchema,
+        evidence: citationsSchema
       })
       .strict(),
-    observations: z
+    sourceClassifications: z
       .array(
         z
           .object({
-            observationKey: z.string().regex(/^[A-Za-z0-9._:-]{1,160}$/u),
-            requirementKey: z.enum(["rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite"]),
-            presence: z.enum([
-              "appears_present",
-              "appears_missing",
-              "unclear",
-              "not_applicable",
-              "not_reviewed"
-            ]),
-            confidenceBand: z.enum(["high", "medium", "low", "not_applicable"]),
-            reasonCode: z.enum([
-              "metadata_match",
-              "category_appears_present",
-              "category_appears_missing",
-              "category_unclear",
-              "human_confirmation_needed",
-              "not_applicable_to_template",
-              "not_reviewed"
-            ]),
-            evidenceIds: uniqueProxyEvidenceIds
+            evidenceId: evidenceIdSchema,
+            sourceType: sourceTypeSchema,
+            arch: archSchema,
+            role: sourceRoleSchema,
+            confidenceBand: confidenceBandSchema,
+            reasonCode: reasonCodeSchema,
+            regions: z.array(regionSchema).min(1).max(4)
           })
           .strict()
       )
-      .length(5)
-      .superRefine((observations, context) => {
-        const required = ["rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite"] as const;
-        for (const requirementKey of required) {
-          if (observations.filter((observation) => observation.requirementKey === requirementKey).length !== 1) {
-            context.addIssue({ code: z.ZodIssueCode.custom, message: "Each required observation must appear exactly once." });
-            return;
-          }
-        }
-      })
+      .min(1)
+      .max(8),
+    fieldSuggestions: z.array(
+      z.object({
+        fieldKey: fieldKeySchema,
+        valueCode: fieldValueCodeSchema,
+        confidenceBand: confidenceBandSchema,
+        reasonCode: reasonCodeSchema,
+        evidence: citationsSchema
+      }).strict()
+    ).max(6),
+    requirements: z
+      .array(
+        z
+          .object({
+            requirementKey: requirementKeySchema,
+            presence: presenceSchema,
+            confidenceBand: confidenceBandSchema,
+            reasonCode: reasonCodeSchema,
+            evidence: citationsSchema
+          })
+          .strict()
+      )
+      .max(16),
+    qualityFindings: z
+      .array(
+        z
+          .object({
+            qualityCode: qualityCategorySchema,
+            state: z.enum(["observed", "not_observed", "unclear"]),
+            confidenceBand: confidenceBandSchema,
+            reasonCode: reasonCodeSchema,
+            evidence: citationsSchema
+          })
+          .strict()
+      )
+      .max(16),
+    crossChecks: z
+      .array(
+        z
+          .object({
+            checkKey: consistencyCheckKeySchema,
+            status: z.enum(["consistent", "conflict", "unclear", "not_applicable"]),
+            confidenceBand: confidenceBandSchema,
+            reasonCode: reasonCodeSchema,
+            evidence: citationsSchema
+          })
+          .strict()
+      )
+      .min(1)
+      .max(3)
   })
   .strict();
+
+type Upstream = z.infer<typeof upstreamResponseSchema>;
+type UpstreamRequirement = Upstream["requirements"][number];
+
+const requirementSets: Record<Exclude<z.infer<typeof caseTypeSchema>, "unknown">, readonly z.infer<typeof requirementKeySchema>[]> = {
+  single_crown: [
+    "rx_document",
+    "requested_return_date",
+    "scan_or_impression",
+    "opposing",
+    "bite",
+    "impression_quality"
+  ],
+  partial_denture: [
+    "rx_document",
+    "requested_return_date",
+    "working_model_or_impression",
+    "opposing",
+    "bite",
+    "partial_design",
+    "rx_consistency"
+  ],
+  implant_crown: [
+    "rx_document",
+    "requested_return_date",
+    "scan_or_impression",
+    "opposing",
+    "bite",
+    "implant_parts_confirmed",
+    "impression_quality"
+  ]
+};
+
+const requirementEvidenceCategories: Record<z.infer<typeof requirementKeySchema>, AiEvidenceCategory> = {
+  rx_document: "rx_document",
+  requested_return_date: "rx_document",
+  scan_or_impression: "scan_or_impression",
+  working_model_or_impression: "scan_or_impression",
+  opposing: "opposing_record",
+  bite: "bite_record",
+  partial_design: "scan_or_impression",
+  rx_consistency: "rx_document",
+  implant_parts_confirmed: "implant_parts",
+  impression_quality: "scan_or_impression"
+};
 
 export interface CaseProofSyntheticVisionRouteOptions {
   fetchFn?: FetchFn;
@@ -176,113 +287,25 @@ function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
 }
 
-function fixtureManifest(): AiCaseReviewInputManifest {
+function fixtureMetadata() {
   return {
-    manifestId: "caseproof:synthetic-crown-missing-return-date-v1:vision",
-    packetId: "synthetic-crown-missing-return-date-v1",
-    reviewContext: "pre_ship_review",
-    templateKey: "single_crown",
-    payloadIncluded: false,
-    expectedEvidence: [
-      {
-        requirementKey: "rx_document",
-        evidenceCategory: "rx_document",
-        required: true,
-        labelCode: "rx_document"
-      },
-      {
-        requirementKey: "requested_return_date",
-        evidenceCategory: "rx_document",
-        required: true,
-        labelCode: "rx_document"
-      },
-      {
-        requirementKey: "scan_or_impression",
-        evidenceCategory: "scan_or_impression",
-        required: true,
-        labelCode: "scan_or_impression"
-      },
-      {
-        requirementKey: "opposing",
-        evidenceCategory: "opposing_record",
-        required: true,
-        labelCode: "opposing_record"
-      },
-      {
-        requirementKey: "bite",
-        evidenceCategory: "bite_record",
-        required: true,
-        labelCode: "bite_record"
-      }
-    ],
-    availableEvidence: fixtureAssets.map((asset) => ({
-      evidenceId: asset.evidenceId,
-      evidenceCategory: asset.evidenceCategory,
-      labelCode: asset.labelCode,
-      payloadIncluded: false
+    schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+    fixtures: listCaseProofSyntheticVisionFixtures().map((fixture) => ({
+      fixtureId: fixture.fixtureId,
+      packetLabel: fixture.packetLabel,
+      assetVersion: fixture.fixtureVersion,
+      evidenceAssets: fixture.assets.map(({ assetId, evidenceId, mediaType }, index) => ({
+        sourceId: assetId,
+        sourceLabel: `Source image ${index + 1}`,
+        evidenceId,
+        mediaType
+      }))
     }))
   };
 }
 
-function fixtureMetadata() {
-  const template = getRequirementTemplate("single_crown");
-  return {
-    schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-    fixtures: [
-      {
-        fixtureId: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
-        template: {
-          templateKey: template.templateKey,
-          label: template.label,
-          requirements: template.requirements.map(({ key, label, evidenceKind, importance }) => ({
-            key,
-            label,
-            evidenceKind,
-            importance
-          }))
-        },
-        evidenceAssets: fixtureAssets.map(({ assetId, evidenceId, mediaType }, index) => ({
-          sourceId: assetId,
-          sourceLabel: `Source image ${index + 1}`,
-          evidenceId,
-          mediaType
-        }))
-      }
-    ]
-  };
-}
-
-function assetForId(assetId: string): FixtureAsset | undefined {
-  return fixtureAssets.find((asset) => asset.assetId === assetId);
-}
-
-function evaluationObservation(
-  observation: z.infer<typeof upstreamResponseSchema>["observations"][number]
-): AiCaseReviewObservation {
-  const categories = {
-    rx_document: "rx_document",
-    requested_return_date: "rx_document",
-    scan_or_impression: "scan_or_impression",
-    opposing: "opposing_record",
-    bite: "bite_record"
-  } as const;
-  const { evidenceIds: _evidenceIds, ...withoutProvenance } = observation;
-  return {
-    ...withoutProvenance,
-    evidenceCategory: categories[observation.requirementKey]
-  };
-}
-
-function normalizedFieldSuggestions(fields: z.infer<typeof upstreamResponseSchema>["fieldSuggestions"]) {
-  const normalize = <Value>(suggestion: { value: Value; confidenceBand: "high" | "medium" | "low"; evidenceIds: string[] }) =>
-    suggestion.value !== null && suggestion.confidenceBand === "low"
-      ? { ...suggestion, value: null }
-      : suggestion;
-  return {
-    tooth: normalize(fields.tooth),
-    product: normalize(fields.product),
-    shade: normalize(fields.shade)
-  };
+function assetForId(fixture: CaseProofSyntheticVisionFixture, assetId: string) {
+  return fixture.assets.find((asset) => asset.assetId === assetId);
 }
 
 async function defaultFetch(url: string, init: RequestInit) {
@@ -290,12 +313,269 @@ async function defaultFetch(url: string, init: RequestInit) {
   return { status: response.status, json: () => response.json() as Promise<unknown> };
 }
 
-async function loadFixtureAsset(assetDirectory: string, asset: FixtureAsset): Promise<Buffer> {
+async function loadFixtureAsset(assetDirectory: string, asset: CaseProofSyntheticVisionFixtureAsset): Promise<Buffer> {
   const bytes = await readFile(resolve(assetDirectory, asset.fileName));
-  if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) {
+  if (
+    bytes.length === 0 ||
+    bytes.length > MAX_ASSET_BYTES ||
+    bytes.length < PNG_SIGNATURE.length ||
+    !bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) ||
+    createHash("sha256").update(bytes).digest("hex") !== asset.sha256
+  ) {
     throw new Error("fixture_asset_unavailable");
   }
   return bytes;
+}
+
+function validateUpstreamForFixture(
+  upstream: Upstream,
+  fixture: CaseProofSyntheticVisionFixture,
+  requestNonce: string
+): boolean {
+  if (
+    upstream.fixtureId !== fixture.fixtureId ||
+    upstream.fixtureSetVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION ||
+    upstream.fixtureVersion !== fixture.fixtureVersion ||
+    upstream.requestNonce !== requestNonce
+  ) {
+    return false;
+  }
+  if (
+    upstream.assetReceipts.length !== fixture.assets.length ||
+    new Set(upstream.assetReceipts.map((receipt) => receipt.evidenceId)).size !== upstream.assetReceipts.length ||
+    fixture.assets.some((asset) => !upstream.assetReceipts.some(
+      (receipt) =>
+        receipt.evidenceId === asset.evidenceId &&
+        receipt.assetVersion === asset.assetVersion &&
+        receipt.sha256 === asset.sha256
+    ))
+  ) {
+    return false;
+  }
+  const evidenceIds = new Set(fixture.assets.map((asset) => asset.evidenceId));
+  const classifications = upstream.sourceClassifications;
+  if (
+    classifications.length !== fixture.assets.length ||
+    new Set(classifications.map((classification) => classification.evidenceId)).size !== classifications.length ||
+    classifications.some((classification) => !evidenceIds.has(classification.evidenceId))
+  ) {
+    return false;
+  }
+
+  const allCitations = [
+    ...upstream.caseClassification.evidence,
+    ...upstream.fieldSuggestions.flatMap((field) => field.evidence),
+    ...upstream.requirements.flatMap((requirement) => requirement.evidence),
+    ...upstream.qualityFindings.flatMap((finding) => finding.evidence),
+    ...upstream.crossChecks.flatMap((check) => check.evidence)
+  ];
+  if (allCitations.some((citation) => !evidenceIds.has(citation.evidenceId))) return false;
+
+  const nonRxCaseEvidence = upstream.caseClassification.evidence.some((citation) =>
+    classifications.some(
+      (classification) =>
+        classification.evidenceId === citation.evidenceId && classification.sourceType !== "rx_document"
+    )
+  );
+  if (!nonRxCaseEvidence) return false;
+
+  const caseType = upstream.caseClassification.caseType;
+  const expectedRequirements = caseType === "unknown" ? [] : requirementSets[caseType];
+  if (caseType !== "unknown" && !exactUniqueKeys(upstream.requirements.map((item) => item.requirementKey), expectedRequirements)) {
+    return false;
+  }
+  if (new Set(upstream.requirements.map((item) => item.requirementKey)).size !== upstream.requirements.length) return false;
+  if (new Set(upstream.fieldSuggestions.map((item) => item.fieldKey)).size !== upstream.fieldSuggestions.length) return false;
+  if (upstream.fieldSuggestions.some((item) => !fieldValueAllowed(item.fieldKey, item.valueCode))) return false;
+  if (new Set(upstream.crossChecks.map((item) => item.checkKey)).size !== upstream.crossChecks.length) return false;
+  return true;
+}
+
+function fieldValueAllowed(fieldKey: z.infer<typeof fieldKeySchema>, valueCode: string): boolean {
+  if (fieldKey === "tooth_or_site") return /^(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])$/u.test(valueCode);
+  if (fieldKey === "shade") return /^shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])$/u.test(valueCode);
+  if (fieldKey === "prescribed_arch") return valueCode === "upper" || valueCode === "lower";
+  if (fieldKey === "retention_mode") return valueCode === "screw_retained" || valueCode === "cement_retained";
+  if (fieldKey === "return_date_status") return valueCode === "provided" || valueCode === "not_provided";
+  return ["monolithic_zirconia", "cast_metal_framework", "pencil_design_visible", "other_visible"].includes(valueCode);
+}
+
+function exactUniqueKeys(actual: readonly string[], expected: readonly string[]): boolean {
+  return actual.length === expected.length &&
+    new Set(actual).size === actual.length &&
+    expected.every((key) => actual.includes(key));
+}
+
+function availableEvidence(upstream: Upstream) {
+  const result: AiCaseReviewInputManifest["availableEvidence"] = [];
+  for (const source of upstream.sourceClassifications) {
+    const category = sourceEvidenceCategory(source.sourceType, source.role);
+    if (!category) continue;
+    result.push({
+      evidenceId: source.evidenceId,
+      evidenceCategory: category,
+      labelCode: evidenceLabelCode(category),
+      payloadIncluded: false
+    });
+  }
+  return result;
+}
+
+function evidenceLabelCode(category: AiEvidenceCategory): AiEvidenceLabelCode {
+  return category === "case_packet_scalar_fields" ? "case_fields" : category;
+}
+
+function sourceEvidenceCategory(
+  sourceType: z.infer<typeof sourceTypeSchema>,
+  role: z.infer<typeof sourceRoleSchema>
+): AiEvidenceCategory | null {
+  if (sourceType === "rx_document") return "rx_document";
+  if (sourceType === "bite_registration") return "bite_record";
+  if (sourceType === "component_evidence") return "implant_parts";
+  if ((sourceType === "impression" || sourceType === "model") && role === "opposing") return "opposing_record";
+  if (sourceType === "impression" || sourceType === "model") return "scan_or_impression";
+  return null;
+}
+
+function buildManifest(
+  fixture: CaseProofSyntheticVisionFixture,
+  templateKey: CaseProofTemplateKey,
+  upstream: Upstream
+): AiCaseReviewInputManifest {
+  return {
+    manifestId: `caseproof:${fixture.fixtureId}:vision-v2`,
+    packetId: fixture.fixtureId,
+    reviewContext: "pre_ship_review",
+    templateKey,
+    payloadIncluded: false,
+    expectedEvidence: requirementSets[templateKey as keyof typeof requirementSets].map((requirementKey) => ({
+      requirementKey,
+      evidenceCategory: requirementEvidenceCategories[requirementKey],
+      required: true,
+      labelCode: evidenceLabelCode(requirementEvidenceCategories[requirementKey])
+    })),
+    availableEvidence: availableEvidence(upstream)
+  };
+}
+
+function normalizedRequirement(requirement: UpstreamRequirement): UpstreamRequirement {
+  return requirement.presence === "appears_present" && requirement.confidenceBand === "low"
+    ? { ...requirement, presence: "unclear", reasonCode: "insufficient_evidence" }
+    : requirement;
+}
+
+function evaluationObservation(requirement: UpstreamRequirement): AiCaseReviewObservation {
+  const reasonCode = requirement.presence === "appears_present"
+    ? "category_appears_present"
+    : requirement.presence === "appears_missing"
+      ? "category_appears_missing"
+      : requirement.presence === "not_applicable"
+        ? "not_applicable_to_template"
+        : "category_unclear";
+  return {
+    observationKey: `obs:${requirement.requirementKey}`,
+    requirementKey: requirement.requirementKey,
+    evidenceCategory: requirementEvidenceCategories[requirement.requirementKey],
+    presence: requirement.presence,
+    confidenceBand: requirement.confidenceBand,
+    reasonCode
+  };
+}
+
+function normalizedFields(fields: Upstream["fieldSuggestions"]) {
+  return fields.map((field) => field.confidenceBand === "low"
+    ? { ...field, valueCode: null, reasonCode: "insufficient_evidence" as const }
+    : field
+  );
+}
+
+const fieldLabels: Record<z.infer<typeof fieldKeySchema>, string> = {
+  tooth_or_site: "Tooth or implant site",
+  shade: "Shade",
+  prescribed_arch: "Prescribed arch",
+  retention_mode: "Retention mode",
+  return_date_status: "Return date",
+  material_or_design: "Material or design"
+};
+
+const requirementLabels: Record<z.infer<typeof requirementKeySchema>, string> = {
+  rx_document: "Prescription",
+  requested_return_date: "Requested return date",
+  scan_or_impression: "Working scan or impression",
+  working_model_or_impression: "Working model or impression",
+  opposing: "Opposing evidence",
+  bite: "Bite registration",
+  partial_design: "Partial design",
+  rx_consistency: "Prescription and physical evidence agree",
+  implant_parts_confirmed: "Implant components confirmed",
+  impression_quality: "Impression quality"
+};
+
+function displayFieldValue(valueCode: string | null): string | null {
+  if (valueCode === null) return null;
+  const numbered = /^(?:tooth|site)_(\d{2})$/u.exec(valueCode);
+  if (numbered) return String(Number(numbered[1]));
+  if (valueCode.startsWith("shade_")) {
+    return valueCode.slice("shade_".length).replace("_", ".").toUpperCase();
+  }
+  const labels: Record<string, string> = {
+    upper: "Upper",
+    lower: "Lower",
+    screw_retained: "Screw retained",
+    cement_retained: "Cement retained",
+    provided: "Provided",
+    not_provided: "Not provided",
+    monolithic_zirconia: "Monolithic zirconia",
+    cast_metal_framework: "Cast metal framework",
+    pencil_design_visible: "Pencil design visible",
+    other_visible: "Other visible material or design"
+  };
+  return labels[valueCode] ?? null;
+}
+
+function fieldRequired(fieldKey: z.infer<typeof fieldKeySchema>, templateKey: CaseProofTemplateKey | null): boolean {
+  if (fieldKey === "return_date_status" || fieldKey === "material_or_design") return true;
+  if (fieldKey === "tooth_or_site") return templateKey === "single_crown" || templateKey === "implant_crown";
+  if (fieldKey === "shade") return templateKey === "single_crown" || templateKey === "implant_crown";
+  if (fieldKey === "prescribed_arch") return templateKey === "partial_denture";
+  return templateKey === "implant_crown";
+}
+
+function requirementState(presence: UpstreamRequirement["presence"]) {
+  if (presence === "appears_present") return "present" as const;
+  if (presence === "appears_missing") return "missing" as const;
+  return presence;
+}
+
+function evidenceIds(evidence: Array<{ evidenceId: string }>): string[] {
+  return [...new Set(evidence.map((item) => item.evidenceId))];
+}
+
+function evidenceRegions(evidence: Array<{ region: z.infer<typeof regionSchema> }>) {
+  return evidence.map((item) => item.region);
+}
+
+function qualityRequirementKey(qualityCode: z.infer<typeof qualityCategorySchema>) {
+  if (qualityCode === "design_marking_visibility") return "partial_design";
+  if (qualityCode === "component_label_legibility") return "implant_parts_confirmed";
+  if (qualityCode === "bite_capture") return "bite";
+  return "impression_quality";
+}
+
+function qualityLabel(qualityCode: z.infer<typeof qualityCategorySchema>) {
+  return qualityCode.split("_").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+}
+
+function crossCheckRequirementKey(checkKey: z.infer<typeof consistencyCheckKeySchema>) {
+  if (checkKey === "arch_match") return "rx_consistency";
+  if (checkKey === "component_match") return "implant_parts_confirmed";
+  return "case_type_classification";
+}
+
+function crossCheckLabel(checkKey: z.infer<typeof consistencyCheckKeySchema>) {
+  if (checkKey === "arch_match") return "Prescription arch matches physical evidence";
+  if (checkKey === "component_match") return "Implant component evidence matches prescription";
+  return "Case type agrees across sources";
 }
 
 export function registerCaseProofSyntheticVisionRoutes(
@@ -308,9 +588,7 @@ export function registerCaseProofSyntheticVisionRoutes(
   const startedReviewTimes = new Map<string, number[]>();
   let reviewInFlight = false;
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!config.caseProofSyntheticVisionDemoEnabled) {
-      return disabled(request, reply);
-    }
+    if (!config.caseProofSyntheticVisionDemoEnabled) return disabled(request, reply);
   };
 
   app.get(
@@ -328,8 +606,9 @@ export function registerCaseProofSyntheticVisionRoutes(
     async (request, reply) => {
       const parsed = assetParamsSchema.safeParse(request.params);
       if (!parsed.success) return reply.code(404).send({ error: "not_found" });
-      const asset = assetForId(parsed.data.assetId);
-      if (!asset) return reply.code(404).send({ error: "not_found" });
+      const fixture = getCaseProofSyntheticVisionFixture(parsed.data.fixtureId);
+      const asset = fixture && assetForId(fixture, parsed.data.assetId);
+      if (!fixture || !asset) return reply.code(404).send({ error: "not_found" });
       try {
         const bytes = await loadFixtureAsset(assetDirectory, asset);
         reply.header("Cache-Control", "no-store, private");
@@ -346,47 +625,56 @@ export function registerCaseProofSyntheticVisionRoutes(
     async (request, reply) => {
       const parsed = reviewBodySchema.safeParse(request.body);
       if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
+      const fixture = getCaseProofSyntheticVisionFixture(parsed.data.fixtureId);
+      if (!fixture) return reply.code(404).send({ error: "not_found" });
 
-      const actorId = request.actor!.id;
+      const rateKey = `${request.actor!.id}\u0000${fixture.fixtureId}`;
       const now = Date.now();
-      const recentReviews = (startedReviewTimes.get(actorId) ?? []).filter(
+      const recentReviews = (startedReviewTimes.get(rateKey) ?? []).filter(
         (startedAt) => startedAt > now - CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS
       );
       if (recentReviews.length >= CASEPROOF_SYNTHETIC_VISION_RATE_LIMIT) {
         return reply.code(429).send({ error: "rate_limited" });
       }
-      if (reviewInFlight) {
-        return reply.code(409).send({ error: "review_in_progress" });
-      }
+      if (reviewInFlight) return reply.code(409).send({ error: "review_in_progress" });
 
       reviewInFlight = true;
-      startedReviewTimes.set(actorId, [...recentReviews, now]);
+      startedReviewTimes.set(rateKey, [...recentReviews, now]);
       const startedAt = Date.now();
       try {
         const loadedAssets = await Promise.all(
-          fixtureAssets.map(async (asset) => ({ asset, bytes: await loadFixtureAsset(assetDirectory, asset) }))
+          fixture.assets.map(async (asset) => ({ asset, bytes: await loadFixtureAsset(assetDirectory, asset) }))
         );
-        const manifest = fixtureManifest();
-        const upstreamResponse = await fetchFn(new URL(
-          "/v1/caseproof/synthetic-vision-review",
-          config.aiProxyUrl
-        ).toString(), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${config.caseProofSyntheticVisionProxyBearerToken}`
-          },
-          body: JSON.stringify({
-            schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-            reviewSetId: "synthetic-vision-set-01",
-            images: loadedAssets.map(({ asset, bytes }) => ({
-              evidenceId: asset.evidenceId,
-              mediaType: asset.mediaType,
-              imageBase64: bytes.toString("base64")
-            }))
-          }),
-          signal: AbortSignal.timeout(CASEPROOF_SYNTHETIC_VISION_TIMEOUT_MS)
-        });
+        if (loadedAssets.reduce((total, item) => total + item.bytes.length, 0) > MAX_REVIEW_ASSET_BYTES) {
+          return reply.code(503).send({ error: "fixture_unavailable" });
+        }
+        const requestNonce = randomUUID();
+        const upstreamResponse = await fetchFn(
+          new URL("/v1/caseproof/synthetic-vision-review", config.aiProxyUrl).toString(),
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${config.caseProofSyntheticVisionProxyBearerToken}`
+            },
+            body: JSON.stringify({
+              schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+              fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+              fixtureId: fixture.fixtureId,
+              fixtureVersion: fixture.fixtureVersion,
+              requestNonce,
+              images: loadedAssets.map(({ asset, bytes }) => ({
+                sourceId: asset.assetId,
+                evidenceId: asset.evidenceId,
+                assetVersion: asset.assetVersion,
+                mediaType: asset.mediaType,
+                sha256: asset.sha256,
+                imageBase64: bytes.toString("base64")
+              }))
+            }),
+            signal: AbortSignal.timeout(CASEPROOF_SYNTHETIC_VISION_TIMEOUT_MS)
+          }
+        );
         if (upstreamResponse.status !== 200) {
           return reply.code(502).send({ error: "vision_review_unavailable" });
         }
@@ -396,51 +684,115 @@ export function registerCaseProofSyntheticVisionRoutes(
         } catch {
           return reply.code(502).send({ error: "vision_review_unavailable" });
         }
-        const upstream = upstreamResponseSchema.safeParse(upstreamPayload);
-        if (!upstream.success) {
+        const parsedUpstream = upstreamResponseSchema.safeParse(upstreamPayload);
+        if (!parsedUpstream.success || !validateUpstreamForFixture(parsedUpstream.data, fixture, requestNonce)) {
           return reply.code(502).send({ error: "vision_review_unavailable" });
         }
-        const result = evaluateAiCaseReviewObservations(
-          manifest,
-          upstream.data.observations.map(evaluationObservation),
-          { resultId: `caseproof:synthetic-vision:${randomUUID()}` }
-        );
-        const fieldSuggestions = normalizedFieldSuggestions(upstream.data.fieldSuggestions);
+        const upstream = parsedUpstream.data;
+        const normalizedRequirements = upstream.requirements.map(normalizedRequirement);
+        const inferredCaseType = upstream.caseClassification.confidenceBand === "low"
+          ? "unknown"
+          : upstream.caseClassification.caseType;
+        const templateKey: CaseProofTemplateKey | null = inferredCaseType === "unknown" ? null : inferredCaseType;
+        const result = templateKey
+          ? evaluateAiCaseReviewObservations(
+              buildManifest(fixture, templateKey, upstream),
+              normalizedRequirements.map(evaluationObservation),
+              { resultId: `caseproof:synthetic-vision:${randomUUID()}` }
+            )
+          : null;
+        const normalizedFieldSuggestions = normalizedFields(upstream.fieldSuggestions);
+        const publicRequirements = normalizedRequirements.map((requirement) => ({
+          itemKey: `requirement:${requirement.requirementKey}`,
+          requirementKey: requirement.requirementKey,
+          label: requirementLabels[requirement.requirementKey],
+          state: requirementState(requirement.presence),
+          confidenceBand: requirement.confidenceBand,
+          reasonCode: requirement.reasonCode,
+          evidenceIds: evidenceIds(requirement.evidence),
+          required: true,
+          regions: evidenceRegions(requirement.evidence)
+        }));
+
         reply.header("Cache-Control", "no-store, private");
         return reply.send({
           schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-          fixtureId: parsed.data.fixtureId,
-          evidence: fixtureAssets.map(({ assetId, evidenceId, mediaType }, index) => ({
+          fixtureId: fixture.fixtureId,
+          assetVersion: fixture.fixtureVersion,
+          evidence: fixture.assets.map(({ assetId, evidenceId, mediaType }, index) => ({
             sourceId: assetId,
             sourceLabel: `Source image ${index + 1}`,
             evidenceId,
             mediaType
           })),
-          fieldSuggestions,
-          review: {
-            status: result.status,
-            observations: result.observations.map(({ evidenceCategory: _evidenceCategory, ...observation }) => ({
-              ...observation,
-              evidenceIds: upstream.data.observations.find(
-                (candidate) => candidate.requirementKey === observation.requirementKey
-              )?.evidenceIds ?? []
-            })),
-            issues: result.issues.map(({ code, requirementKey }) => ({
-              code,
-              requirementKey
-            }))
+          classification: {
+            caseType: inferredCaseType,
+            confidenceBand: upstream.caseClassification.confidenceBand,
+            reasonCode: upstream.caseClassification.reasonCode,
+            evidenceIds: evidenceIds(upstream.caseClassification.evidence)
           },
+          sourceClassifications: upstream.sourceClassifications.map((classification) => ({
+            sourceId: fixture.assets.find((asset) => asset.evidenceId === classification.evidenceId)!.assetId,
+            evidenceIds: [classification.evidenceId],
+            sourceType: classification.sourceType,
+            arch: classification.arch,
+            role: classification.role,
+            confidenceBand: classification.confidenceBand,
+            regions: classification.regions
+          })),
+          fieldSuggestions: normalizedFieldSuggestions.map((field) => ({
+            fieldKey: field.fieldKey,
+            label: fieldLabels[field.fieldKey],
+            value: displayFieldValue(field.valueCode),
+            evidenceIds: evidenceIds(field.evidence),
+            confidenceBand: field.confidenceBand,
+            required: fieldRequired(field.fieldKey, templateKey),
+            regions: evidenceRegions(field.evidence)
+          })),
+          qualityFindings: upstream.qualityFindings.map((finding, index) => ({
+            itemKey: `quality:${finding.qualityCode}:${index + 1}`,
+            requirementKey: qualityRequirementKey(finding.qualityCode),
+            label: qualityLabel(finding.qualityCode),
+            state: finding.state,
+            confidenceBand: finding.confidenceBand,
+            reasonCode: finding.reasonCode,
+            evidenceIds: evidenceIds(finding.evidence),
+            required: true,
+            regions: evidenceRegions(finding.evidence)
+          })),
+          crossChecks: upstream.crossChecks.map((check) => ({
+            itemKey: `cross_check:${check.checkKey}`,
+            requirementKey: crossCheckRequirementKey(check.checkKey),
+            label: crossCheckLabel(check.checkKey),
+            state: check.status,
+            confidenceBand: check.confidenceBand,
+            reasonCode: check.reasonCode,
+            evidenceIds: evidenceIds(check.evidence),
+            required: true,
+            regions: evidenceRegions(check.evidence)
+          })),
+          review: result
+            ? {
+                status: result.status,
+                requirements: publicRequirements,
+                issues: result.issues.map(({ code, requirementKey }) => ({ code, requirementKey }))
+              }
+            : {
+                status: "insufficient_evidence",
+                requirements: publicRequirements,
+                issues: [{ code: "case_type_unclear" }]
+              },
           telemetry: {
-            providerLabel: upstream.data.providerLabel,
-            modelLabel: upstream.data.modelLabel,
+            providerLabel: upstream.providerLabel,
+            modelLabel: upstream.modelLabel,
             durationMs: Date.now() - startedAt
           },
           evaluationBaseline: {
             schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
-            fixtureVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID,
-            promptVersion: upstream.data.promptVersion,
-            modelLabel: upstream.data.modelLabel,
-            modelPolicyVersion: upstream.data.modelPolicyVersion,
+            fixtureVersion: fixture.fixtureVersion,
+            promptVersion: upstream.promptVersion,
+            modelLabel: upstream.modelLabel,
+            modelPolicyVersion: upstream.modelPolicyVersion,
             evaluatorVersion: CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION,
             configurationVersion: CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION
           },

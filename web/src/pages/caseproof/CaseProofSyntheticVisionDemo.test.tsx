@@ -3,243 +3,183 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
   CaseProofSyntheticVisionDemo,
+  reviewedDisposition,
   type CaseProofSyntheticVisionDemoClient,
   type SyntheticVisionFixture,
   type SyntheticVisionReview
 } from "./CaseProofSyntheticVisionDemo";
 
-const fixture: SyntheticVisionFixture = {
-  fixtureId: "synthetic-crown-v1",
-  packetLabel: "Single crown packet",
-  caseTypeLabel: "Single-unit crown",
-  assetVersion: "synthetic-crown-packet.v1",
-  assets: [
-    { assetId: "source-1", evidenceId: "evidence:image-01", mediaType: "image/png" },
-    { assetId: "source-2", evidenceId: "evidence:image-02", mediaType: "image/png" }
-  ]
-};
+const fixtures: SyntheticVisionFixture[] = ["01", "02", "03"].map((suffix) => ({
+  fixtureId: `synthetic-evidence-case-${suffix}-v2`,
+  packetLabel: `Packet ${Number(suffix)}`,
+  assetVersion: `synthetic-evidence-assets-${suffix}-v2`,
+  assets: Array.from({ length: suffix === "03" ? 5 : 4 }, (_, index) => ({
+    assetId: `source-${String(index + 1).padStart(2, "0")}`,
+    sourceLabel: `Source image ${index + 1}`,
+    evidenceId: `evidence:source-${String(index + 1).padStart(2, "0")}`,
+    mediaType: "image/png" as const
+  }))
+}));
 
-const review: SyntheticVisionReview = {
-  schemaVersion: "caseproof.syntheticVisionReview.v1",
-  fixtureId: fixture.fixtureId,
-  assetVersion: fixture.assetVersion,
-  fieldSuggestions: [
-    { fieldKey: "tooth", label: "Tooth", value: "#30", evidenceId: "evidence:image-01", confidenceBand: "high", required: true },
-    { fieldKey: "product", label: "Restoration", value: "Single crown", evidenceId: "evidence:image-01", evidenceIds: ["evidence:image-01"], confidenceBand: "medium", required: true }
-  ],
-  observations: [
-    { observationKey: "rx", requirementKey: "rx", label: "Prescription", evidenceCategory: "rx_document", evidenceId: "evidence:image-01", presence: "present", confidenceBand: "high", reasonCode: "labeled_rx", required: true },
-    { observationKey: "return-date", requirementKey: "requested_return_date", label: "Requested return date", evidenceCategory: "rx_document", evidenceId: "evidence:image-01", presence: "missing", confidenceBand: "high", reasonCode: "not_found", required: true }
-  ],
-  status: "needs_human_review",
-  providerLabel: "OpenAI",
-  modelLabel: "vision-model.v1",
-  durationMs: 245,
-  evaluationBaseline: {
-    schemaVersion: "caseproof.syntheticVisionReview.v1",
-    fixtureVersion: "synthetic-crown-packet.v1",
-    promptVersion: "caseproof.syntheticVisionPrompt.v1",
-    modelLabel: "vision-model.v1",
-    modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v1",
-    evaluatorVersion: "caseproof.packetCompletenessEvaluator.v1",
-    configurationVersion: "caseproof.syntheticVisionDemo.v1"
-  },
-  humanReviewRequired: true,
-  autonomousApprovalAllowed: false
-};
+function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionReview> = {}): SyntheticVisionReview {
+  return {
+    schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
+    fixtureId: fixture.fixtureId,
+    assetVersion: fixture.assetVersion,
+    classification: { caseType: "partial_denture", confidenceBand: "high", evidenceIds: ["evidence:source-02"], reasonCode: "evidence_classified" },
+    sourceClassifications: fixture.assets.map((asset, index) => ({
+      sourceId: asset.assetId,
+      sourceType: index === 0 ? "rx_document" : index === 3 ? "bite_registration" : "model",
+      arch: index === 3 ? "bite" : index === 2 ? "lower" : index === 1 ? "upper" : "not_applicable",
+      role: index === 0 ? "prescription" : index === 3 ? "bite" : index === 1 ? "working" : "opposing",
+      confidenceBand: "high",
+      evidenceIds: [asset.evidenceId],
+      regions: [{ x: 120, y: 140, width: 300, height: 250 }]
+    })),
+    fieldSuggestions: [{ fieldKey: "shade", label: "Shade", value: "A3", evidenceIds: ["evidence:source-01"], confidenceBand: "high", required: true, regions: [{ x: 20, y: 20, width: 150, height: 80 }] }],
+    requirements: [{ itemKey: "requirement:rx", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], required: true, regions: [] }],
+    qualityFindings: [{ itemKey: "quality:impression", requirementKey: "impression_quality", label: "Impression defect", state: "not_observed", confidenceBand: "high", reasonCode: "not_observed", evidenceIds: ["evidence:source-02"], required: true, regions: [{ x: 300, y: 250, width: 150, height: 120 }] }],
+    crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Rx and model arch", state: "consistent", confidenceBand: "high", reasonCode: "consistent", evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }],
+    status: "requires_human_review",
+    providerLabel: "OpenAI",
+    modelLabel: "vision-model-v2",
+    durationMs: 245,
+    evaluationBaseline: { schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2", fixtureVersion: fixture.assetVersion, promptVersion: "caseproof.syntheticDentalEvidencePrompt.v2", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
+    humanReviewRequired: true,
+    autonomousApprovalAllowed: false,
+    ...overrides
+  };
+}
 
 function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {}): CaseProofSyntheticVisionDemoClient {
   return {
-    listFixtures: vi.fn().mockResolvedValue({ fixtures: [fixture] }),
-    reviewFixture: vi.fn().mockResolvedValue(review),
+    listFixtures: vi.fn().mockResolvedValue({ fixtures }),
+    reviewFixture: vi.fn((fixtureId: string) => Promise.resolve(reviewFor(fixtures.find((fixture) => fixture.fixtureId === fixtureId)))),
     loadAsset: vi.fn((_fixtureId, assetId) => Promise.resolve(`data:image/png;base64,${assetId}`)),
     ...overrides
   };
 }
 
-async function finishSourceLoading() {
-  await screen.findByRole("img", { name: "Source 1" });
-  for (const image of screen.getAllByRole("img", { name: /Source \d/ })) {
-    fireEvent.load(image);
-  }
-}
-
 async function startAndReview(client = makeClient()) {
   const user = userEvent.setup();
   render(<CaseProofSyntheticVisionDemo client={client} />);
-  const start = await screen.findByRole("button", { name: "Start synthetic packet review" });
-  await user.click(start);
-  await finishSourceLoading();
+  await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+  await screen.findByRole("img", { name: /synthetic evidence source/i });
+  document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
   await user.click(screen.getByRole("button", { name: "Run AI review" }));
-  await screen.findByRole("heading", { name: "Suggestions linked to packet evidence" });
+  await screen.findByRole("heading", { name: "Model classification needs human confirmation" });
   return { client, user };
 }
 
+async function continueToHumanReview(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Confirm case type" }));
+  await user.click(screen.getByRole("button", { name: "Continue to inspect" }));
+  await user.click(screen.getByRole("button", { name: "Continue to cross-check" }));
+  await user.click(screen.getByRole("button", { name: "Continue to human review" }));
+  await screen.findByRole("heading", { name: "Set the packet record" });
+}
+
+async function confirmEverySource(user: ReturnType<typeof userEvent.setup>) {
+  for (const source of ["01", "02", "03", "04"]) {
+    await user.click(within(screen.getByRole("article", { name: `Source ${source} classification` })).getByRole("button", { name: "Confirm source" }));
+  }
+}
+
 describe("CaseProofSyntheticVisionDemo", () => {
-  it("shows a source image, real-model telemetry, evidence-linked suggestions, and a human-review boundary", async () => {
-    const client = makeClient();
-    const user = userEvent.setup();
-    render(<CaseProofSyntheticVisionDemo client={client} />);
-    await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
-
-    expect(screen.getByRole("img", { name: "Source 1" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Source 2" })).toBeInTheDocument();
-    expect(screen.getByText("Loading sources")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Loading source images" })).toBeDisabled();
-    expect(screen.queryByText(/blue|green|lower preparation/i)).not.toBeInTheDocument();
-
-    await finishSourceLoading();
-    expect(screen.getByText("Captured")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Run AI review" }));
-    await screen.findByRole("heading", { name: "Suggestions linked to packet evidence" });
-
-    expect(client.reviewFixture).toHaveBeenCalledWith("synthetic-crown-v1");
-    expect(screen.getByRole("img", { name: "Source 1" })).toHaveAttribute("src", "data:image/png;base64,source-1");
-    expect(screen.getByLabelText("Vision review telemetry")).toHaveTextContent("OpenAI");
-    expect(screen.getByText("Evidence IDs: evidence:image-01 (High confidence)")).toBeInTheDocument();
-    expect(screen.getByText("Evidence IDs: evidence:image-01 (Medium confidence)")).toBeInTheDocument();
-    expect(screen.getByText(/Model classification: Tooth: #30; Restoration: Single crown/)).toBeInTheDocument();
-    expect(screen.queryByText(/blue|green/i)).not.toBeInTheDocument();
-    expect(screen.getByText("Human review required")).toBeInTheDocument();
-    expect(screen.queryByText(/approved automatically/i)).not.toBeInTheDocument();
+  it("shows a neutral three-packet queue and does not expose case labels before AI classification", async () => {
+    render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
+    await screen.findByRole("button", { name: "Start AI packet review" });
+    expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 1");
+    expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 3");
+    expect(screen.queryByText(/partial denture|single crown|implant crown/i)).not.toBeInTheDocument();
   });
 
-  it("shows a truthful retry after provider failure and never invents fixture suggestions", async () => {
-    const client = makeClient({ reviewFixture: vi.fn().mockRejectedValueOnce(new Error("provider timeout")).mockResolvedValueOnce(review) });
-    const user = userEvent.setup();
-    render(<CaseProofSyntheticVisionDemo client={client} />);
-    await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
-    await finishSourceLoading();
-    await user.click(screen.getByRole("button", { name: "Run AI review" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Vision review did not complete");
-    expect(screen.queryByText("#30")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Retry vision review" }));
-    expect(await screen.findByText("#30")).toBeInTheDocument();
-    expect(client.reviewFixture).toHaveBeenCalledTimes(2);
-  });
-
-  it("fails closed when a source URL cannot be decoded and recovers only after every image loads", async () => {
-    const client = makeClient();
-    const user = userEvent.setup();
-    render(<CaseProofSyntheticVisionDemo client={client} />);
-    await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
-
-    const firstSource = await screen.findByRole("img", { name: "Source 1" });
-    fireEvent.error(firstSource);
-
-    expect(screen.getByRole("alert")).toHaveTextContent("could not be displayed");
-    expect(screen.getByText("Source unavailable")).toBeInTheDocument();
-    expect(screen.queryByText("Captured")).not.toBeInTheDocument();
-    expect(client.reviewFixture).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Retry source images" }));
-    await finishSourceLoading();
-
-    expect(screen.getByText("Captured")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled();
-  });
-
-  it("derives blocked readiness from human decisions and permits a ready result only after every decision is safe", async () => {
+  it("loads variable source counts into a contain-fit evidence board and renders normalized overlays", async () => {
     const { user } = await startAndReview();
-    await user.click(screen.getByRole("button", { name: "Continue to human check" }));
+    expect(screen.getByRole("img", { name: /Source image 1, synthetic evidence source/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Model evidence region 1")).toBeInTheDocument();
+    expect(screen.getByText("Source classification")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Source 2" }));
+    expect(screen.getByRole("img", { name: /Source image 2, synthetic evidence source/i })).toBeInTheDocument();
+  });
+
+  it("requires case classification confirmation before exposing the requirement-template review", async () => {
+    const { user } = await startAndReview();
+    expect(screen.getByRole("button", { name: "Continue to inspect" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Confirm case type" }));
+    expect(screen.getByRole("button", { name: "Continue to inspect" })).toBeEnabled();
+  });
+
+  it("keeps readiness blocked until fixed human decisions clear every required item", async () => {
+    const { user } = await startAndReview();
+    await continueToHumanReview(user);
     expect(screen.getByRole("button", { name: "Continue to packet status" })).toBeDisabled();
-
-    const prescription = screen.getByRole("article", { name: /Prescription/i });
-    const returnDate = screen.getByRole("article", { name: /Requested return date/i });
-    await user.click(within(screen.getByRole("article", { name: "Tooth field suggestion" })).getByRole("button", { name: "Confirm value" }));
-    await user.click(within(screen.getByRole("article", { name: "Restoration field suggestion" })).getByRole("button", { name: "Confirm value" }));
-    await user.click(within(prescription).getByRole("button", { name: "Present" }));
-    await user.click(within(returnDate).getByRole("button", { name: "Missing" }));
+    await confirmEverySource(user);
+    await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));
+    await user.click(within(screen.getByRole("article", { name: /Laboratory Rx/i })).getByRole("button", { name: "Confirm" }));
+    await user.click(within(screen.getByRole("article", { name: /Impression defect/i })).getByRole("button", { name: "Confirm" }));
+    await user.click(within(screen.getByRole("article", { name: /Rx and model arch/i })).getByRole("button", { name: "Confirm" }));
     await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
-    expect(screen.getByRole("heading", { name: "Packet is blocked" })).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Change decisions" }));
-    await user.click(
-      within(screen.getByRole("article", { name: "Requested return date" })).getByRole("button", { name: "Not applicable" })
-    );
-    await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
-    expect(screen.getByRole("heading", { name: "Packet is blocked" })).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Change decisions" }));
-    await user.click(
-      within(screen.getByRole("article", { name: "Requested return date" })).getByRole("button", { name: "Present" })
-    );
-    await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
-    expect(screen.getByRole("heading", { name: "Packet is ready for human handoff" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Packet ready for human handoff" })).toBeInTheDocument();
   });
 
-  it("keeps human decisions visible in the readout", async () => {
-    const { user } = await startAndReview();
-    await user.click(screen.getByRole("button", { name: "Continue to human check" }));
-    await user.click(within(screen.getByRole("article", { name: "Tooth field suggestion" })).getByRole("button", { name: "Confirm value" }));
-    await user.click(within(screen.getByRole("article", { name: "Restoration field suggestion" })).getByRole("button", { name: "Confirm value" }));
-    await user.click(within(screen.getByRole("article", { name: /Prescription/i })).getByRole("button", { name: "Present" }));
-    await user.click(within(screen.getByRole("article", { name: /Requested return date/i })).getByRole("button", { name: "Missing" }));
+  it("does not allow confirmed model conflicts or defects to create a ready packet", async () => {
+    const conflictReview = reviewFor(fixtures[0], { crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Rx and model arch", state: "conflict", confidenceBand: "high", reasonCode: "conflict", evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }] });
+    const { user } = await startAndReview(makeClient({ reviewFixture: vi.fn().mockResolvedValue(conflictReview) }));
+    await continueToHumanReview(user);
+    await confirmEverySource(user);
+    await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));
+    await user.click(within(screen.getByRole("article", { name: /Laboratory Rx/i })).getByRole("button", { name: "Confirm" }));
+    await user.click(within(screen.getByRole("article", { name: /Impression defect/i })).getByRole("button", { name: "Confirm" }));
+    await user.click(within(screen.getByRole("article", { name: /Rx and model arch/i })).getByRole("button", { name: "Confirm" }));
     await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
-    await user.click(screen.getByRole("button", { name: "View readout" }));
-
-    expect(screen.getAllByText("Human decision: Confirm value", { selector: "span" })).toHaveLength(2);
-    expect(screen.getByText("Human decision: Missing", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Packet remains blocked" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Human-reviewed action plan" })).toHaveTextContent("Request Rx or model clarification");
   });
 
-  it("resets all session-only state and does not keep a review after remount", async () => {
-    const { user, client } = await startAndReview();
-    await user.click(screen.getByRole("button", { name: "Reset" }));
-    expect(screen.getByRole("button", { name: "Start synthetic packet review" })).toBeInTheDocument();
-    expect(screen.queryByText("#30")).not.toBeInTheDocument();
-
-    const { unmount } = render(<CaseProofSyntheticVisionDemo client={client} />);
-    unmount();
-    render(<CaseProofSyntheticVisionDemo client={client} />);
-    expect(screen.queryByText("#30")).not.toBeInTheDocument();
+  it("has a pure fail-closed reviewed-disposition rule", () => {
+    expect(reviewedDisposition("requirement", "confirm", "present", true)).toBe("clear");
+    expect(reviewedDisposition("quality", "confirm", "not_observed", true)).toBe("clear");
+    expect(reviewedDisposition("cross_check", "confirm", "consistent", true)).toBe("clear");
+    expect(reviewedDisposition("quality", "confirm", "observed", true)).toBe("blocked");
+    expect(reviewedDisposition("cross_check", "confirm", "conflict", true)).toBe("blocked");
+    expect(reviewedDisposition("requirement", "not_applicable", "present", true)).toBe("blocked");
   });
 
-  it("revokes authenticated image object URLs on reset", async () => {
-    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-    const client = makeClient({
-      loadAsset: vi.fn((_fixtureId, assetId) => Promise.resolve(`blob:${assetId}`))
-    });
+  it("requires a human source-classification decision and refuses an unknown or low-confidence source", async () => {
+    const review = reviewFor(fixtures[0], { sourceClassifications: reviewFor().sourceClassifications.map((source, index) => index === 1 ? { ...source, arch: "unknown", confidenceBand: "low" } : source) });
+    const { user } = await startAndReview(makeClient({ reviewFixture: vi.fn().mockResolvedValue(review) }));
+    await continueToHumanReview(user);
+    expect(within(screen.getByRole("article", { name: "Source 02 classification" })).getByRole("button", { name: "Confirm source" })).toBeDisabled();
+    await confirmEverySource(user);
+    await user.click(within(screen.getByRole("article", { name: "Source 02 classification" })).getByRole("button", { name: "Unclear" }));
+    await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));
+    await user.click(within(screen.getByRole("article", { name: /Laboratory Rx/i })).getByRole("button", { name: "Confirm" }));
+    await user.click(within(screen.getByRole("article", { name: /Impression defect/i })).getByRole("button", { name: "Confirm" }));
+    await user.click(within(screen.getByRole("article", { name: /Rx and model arch/i })).getByRole("button", { name: "Confirm" }));
+    await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
+    expect(screen.getByRole("heading", { name: "Packet remains blocked" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Human-reviewed action plan" })).toHaveTextContent("Request source classification review");
+  });
+
+  it("clears session state on reset and ignores stale review completions", async () => {
+    let resolveReview: ((review: SyntheticVisionReview) => void) | undefined;
+    const client = makeClient({ reviewFixture: vi.fn(() => new Promise<SyntheticVisionReview>((resolve) => { resolveReview = resolve; })) });
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
-    await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
-    await screen.findByRole("img", { name: "Source 1" });
-    await user.click(screen.getByRole("button", { name: "Reset" }));
-
-    expect(revoke).toHaveBeenCalledWith("blob:source-1");
-    expect(revoke).toHaveBeenCalledWith("blob:source-2");
-  });
-
-  it("does not render upload, camera, file, textarea, or free-text controls", async () => {
-    const { container } = render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
-    await screen.findByRole("button", { name: "Start synthetic packet review" });
-    expect(container.querySelectorAll('input[type="file"], input[type="text"], textarea, video, [capture]')).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: /upload|camera/i })).not.toBeInTheDocument();
-  });
-
-  it("emits only controlled versioned telemetry and keeps readiness human-derived", async () => {
-    const onImprovementEvent = vi.fn();
-    const user = userEvent.setup();
-    render(<CaseProofSyntheticVisionDemo client={makeClient()} onImprovementEvent={onImprovementEvent} />);
-    await user.click(await screen.findByRole("button", { name: "Start synthetic packet review" }));
-    await finishSourceLoading();
+    await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    await screen.findByRole("img", { name: /synthetic evidence source/i });
+    document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((image) => fireEvent.load(image));
     await user.click(screen.getByRole("button", { name: "Run AI review" }));
-    await screen.findByRole("heading", { name: "Suggestions linked to packet evidence" });
-    await user.click(screen.getByRole("button", { name: "Continue to human check" }));
-    await user.click(within(screen.getByRole("article", { name: "Tooth field suggestion" })).getByRole("button", { name: "Confirm value" }));
-    await user.click(within(screen.getByRole("article", { name: "Restoration field suggestion" })).getByRole("button", { name: "Confirm value" }));
-    await user.click(within(screen.getByRole("article", { name: /Prescription/i })).getByRole("button", { name: "Present" }));
-    await user.click(within(screen.getByRole("article", { name: /Requested return date/i })).getByRole("button", { name: "Missing" }));
-    await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
-    await user.click(screen.getByRole("button", { name: "View readout" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    resolveReview?.(reviewFor());
+    expect(await screen.findByRole("button", { name: "Start AI packet review" })).toBeInTheDocument();
+    expect(screen.queryByText("Model classification needs human confirmation")).not.toBeInTheDocument();
+  });
 
-    const events = onImprovementEvent.mock.calls.map(([event]) => event);
-    expect(events).toEqual(expect.arrayContaining([
-      expect.objectContaining({ eventType: "workflow_started", stage: "capture", appSurface: "caseproof" }),
-      expect.objectContaining({ eventType: "ai_requested", promptVersion: "caseproof.syntheticVisionPrompt.v1" }),
-      expect.objectContaining({ eventType: "ai_succeeded", modelLabel: "vision-model.v1", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v1" }),
-      expect.objectContaining({ eventType: "workflow_completed", stage: "readout", outcomeCode: "partial" })
-    ]));
-    expect(JSON.stringify(events)).not.toMatch(/fixtureId|evidenceId|image|#30|single crown/i);
+  it("contains no upload, camera, arbitrary text, or free-text controls", async () => {
+    const { container } = render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
+    await screen.findByRole("button", { name: "Start AI packet review" });
+    expect(container.querySelectorAll('input[type="file"], input[type="text"], textarea, video, [capture]')).toHaveLength(0);
   });
 });

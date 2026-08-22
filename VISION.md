@@ -1,20 +1,20 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-08-20
+Updated: 2026-08-21
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
-### Current Milestone: Capture-to-Vision (M1 Reopened)
+### Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
-The visible Trial is not complete merely because it renders a module map or predetermined readiness labels. M1 requires a visible causal chain from committed synthetic source images through a real model call, evidence-linked suggestions, fixed human review, derived packet status, and readout. See `docs/caseproof-synthetic-vision-demo.md`.
+The published one-crown Capture-to-Vision baseline is real but insufficiently powerful. M1 now requires a three-case workbench in which the model is not told the answer and must infer the likely case family from the Rx and physical evidence: `single_crown`, `partial_denture`, `implant_crown`, or `unknown`. It must classify each source and arch from visible anatomy, extract bounded Rx fields, inspect visible quality, cross-check the sources, identify missing/conflicting/unclear requirements, and ground every finding in a source image and normalized region. See `docs/caseproof-synthetic-vision-demo.md`.
 
-The first crown fixture includes an Rx, lower preparation impression, upper opposing impression, and bite registration. Requested return date is deliberately absent. Source identities presented to the proxy are neutral; neither filenames, manifest categories, browser labels, nor impression colors may reveal the expected classification. The model must infer evidence role and upper/lower anatomy from image content and cite its neutral evidence IDs. A human remains the readiness authority.
+The three synthetic packets are a crown, a removable partial with pencil design markings and a deliberate Rx/model arch conflict, and an implant crown with unclear component/platform evidence. Opaque packet/source IDs, generic prompts, neutral ordering, and incidental material colors must not reveal the expected answer. A non-unknown case-family inference requires evidence from at least one non-Rx source.
 
-This admin-only synthetic demo reuses the existing AI proxy and CaseProof evaluators. It stores no review or decision state and permits no user image input. M1 remains open until Tina and an unfamiliar tester can understand the live workflow without narration. Hosted admission waits. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, clinical decisions, VA/external sharing, and other production capabilities remain closed.
+The visible Trial sequence is `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. A person confirms or rejects the inferred case family and every bounded finding using fixed choices only. The confirmed case family selects the existing CaseProof requirement template, including the new partial-denture template; readiness and the reviewed action plan derive only from human decisions. AI never approves a packet.
 
-Local proof is green across the full backend, docs/static, web, and AI-proxy suites; both builds and Compose graphs; locked-app audits; privacy-safe logs; and the authenticated 1440px/390px/320px browser workflow through reset and clean reload. Publication, exact-SHA CI, guarded live enablement, and narration-free unfamiliar-tester review remain required.
+M1 remains open until all three cases meet repeatability gates and Tina plus an unfamiliar dental tester can complete and explain the evidence chain without narration. The bounded improvement runtime and hosted admission remain deferred. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, treatment advice, VA/external sharing, and unrelated production capabilities remain closed.
 
 ### Current Product Direction: Bounded Continuous Improvement
 

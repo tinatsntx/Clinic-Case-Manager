@@ -152,6 +152,19 @@ describe("CaseProof packet readiness evaluator", () => {
     });
   });
 
+  it("maps removable partial metadata to the shared partial-denture template", () => {
+    const result = evaluateCasePacketReadiness(
+      cdlCase({ caseType: "Removable Partial Denture", product: "Cast Metal Framework" })
+    );
+    expect(result).toMatchObject({
+      templateKey: "partial_denture",
+      templateLabel: "Removable Partial Denture",
+      status: "needs_confirmation",
+      ready: true,
+      counts: { required: 12, present: 6, missing: 0, unverified: 6 }
+    });
+  });
+
   it("returns a stable minimized unsupported state for unknown case types", () => {
     expect(evaluateCasePacketReadiness(cdlCase({ caseType: "Night Guard", product: null }))).toEqual({
       contractVersion: 1,
@@ -176,6 +189,9 @@ describe("CaseProof packet readiness evaluator", () => {
     expect(resolveCaseProofTemplateKey({ caseType: "Crown / Bridge", product: null })).toBe("bridge");
     expect(resolveCaseProofTemplateKey({ caseType: "Crown", product: "Implant-supported" })).toBe(
       "implant_crown"
+    );
+    expect(resolveCaseProofTemplateKey({ caseType: "Removable Partial", product: "Cast framework" })).toBe(
+      "partial_denture"
     );
     expect(resolveCaseProofTemplateKey({ caseType: "Veneer", product: "Porcelain" })).toBeNull();
   });

@@ -27,8 +27,7 @@
 
 .caseproof-vision-header p,
 .caseproof-vision-step-heading p,
-.caseproof-vision-start p,
-.caseproof-vision-provenance {
+.caseproof-vision-start p {
   margin: 7px 0 0;
   color: var(--ccm-secondary-text);
   line-height: 1.5;
@@ -36,8 +35,7 @@
 
 .caseproof-vision-boundary,
 .caseproof-vision-badge,
-.caseproof-vision-telemetry span,
-.caseproof-vision-readout-chain span {
+.caseproof-vision-telemetry span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -71,7 +69,7 @@
 
 .caseproof-vision-stages {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -87,7 +85,7 @@
   border: 1px solid var(--ccm-divider);
   border-radius: 6px;
   color: var(--ccm-secondary-text);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
 }
 
@@ -97,9 +95,7 @@
   color: var(--ccm-primary-blue);
 }
 
-.caseproof-vision-stages li[data-state="complete"] {
-  color: #17653d;
-}
+.caseproof-vision-stages li[data-state="complete"] { color: #17653d; }
 
 .caseproof-vision-start,
 .caseproof-vision-step {
@@ -109,84 +105,143 @@
   background: var(--ccm-card);
 }
 
-.caseproof-vision-step {
-  display: grid;
-  gap: 20px;
-}
-
-.caseproof-vision-start > div {
-  display: grid;
-  gap: 2px;
-}
-
-.caseproof-vision-start > div > svg {
-  color: var(--ccm-primary-blue);
-}
+.caseproof-vision-start,
+.caseproof-vision-step { display: grid; gap: 20px; }
+.caseproof-vision-start > div:first-child { display: grid; gap: 2px; }
+.caseproof-vision-start > div:first-child > svg { color: var(--ccm-primary-blue); }
 
 .caseproof-vision-start > button,
 .caseproof-vision-actions > button {
   display: inline-flex;
-  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  width: fit-content;
 }
 
-.caseproof-vision-assets {
+.caseproof-vision-packet-queue,
+.caseproof-evidence-queue {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 14px;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.caseproof-vision-assets figure {
+.caseproof-vision-packet-queue { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.caseproof-vision-packet-queue button,
+.caseproof-evidence-queue button {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 6px;
+  background: var(--ccm-card);
+  color: var(--ccm-text);
+  text-align: left;
+}
+
+.caseproof-vision-packet-queue li,
+.caseproof-evidence-queue li { min-width: 0; }
+
+.caseproof-vision-packet-queue button { padding: 12px; }
+.caseproof-vision-packet-queue button[aria-pressed="true"],
+.caseproof-evidence-queue button[aria-pressed="true"] {
+  border-color: var(--ccm-primary-blue);
+  background: var(--ccm-selected-field);
+  color: var(--ccm-primary-blue);
+}
+
+.caseproof-vision-packet-queue small { color: var(--ccm-secondary-text); }
+
+.caseproof-evidence-board {
+  display: grid;
+  grid-template-columns: minmax(132px, 0.22fr) minmax(0, 1.25fr) minmax(210px, 0.45fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.caseproof-evidence-queue { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.caseproof-evidence-queue button { padding: 6px; font-size: 0.75rem; }
+.caseproof-evidence-queue img { width: 100%; aspect-ratio: 1; object-fit: cover; background: #e8eef4; }
+
+.caseproof-evidence-image {
   min-width: 0;
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--ccm-divider);
   border-radius: 7px;
-  background: var(--ccm-selected-field);
+  background: #eef2f5;
 }
 
-.caseproof-vision-assets img,
-.caseproof-vision-source-loading {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  min-height: 0;
-  object-fit: cover;
-  background: #e8eef4;
-}
-
-.caseproof-vision-source-loading {
+.caseproof-evidence-image-frame {
+  position: relative;
   display: grid;
+  min-height: 340px;
+  max-height: 60vh;
   place-items: center;
-  padding: 16px;
-  color: var(--ccm-secondary-text);
-  font-size: 0.9rem;
+  background: #eef2f5;
 }
 
-.caseproof-vision-assets figcaption {
+.caseproof-evidence-image-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.caseproof-evidence-region {
+  position: absolute;
+  border: 2px solid #c88719;
+  border-radius: 2px;
+  background: color-mix(in srgb, #fff0c5 20%, transparent);
+  pointer-events: none;
+}
+
+.caseproof-evidence-image figcaption {
   display: grid;
   gap: 3px;
   padding: 10px;
+  background: var(--ccm-card);
 }
 
-.caseproof-vision-assets figcaption span,
-.caseproof-vision-observations article > div:first-child span,
-.caseproof-vision-suggestions small {
+.caseproof-evidence-image figcaption span,
+.caseproof-vision-review-list article > div:first-child span,
+.caseproof-vision-suggestions small,
+.caseproof-vision-classification small {
   color: var(--ccm-secondary-text);
   font-size: 0.8rem;
 }
 
-.caseproof-vision-assets .caseproof-vision-model-classification {
-  color: var(--ccm-text);
-  font-weight: 600;
+.caseproof-evidence-findings {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 6px;
+  background: var(--ccm-selected-field);
 }
 
-.caseproof-vision-actions,
-.caseproof-vision-telemetry,
-.caseproof-vision-observation-state,
-.caseproof-vision-decisions {
+.caseproof-evidence-findings h3,
+.caseproof-evidence-findings p { margin: 0; font-size: 0.92rem; }
+.caseproof-evidence-findings dl { display: grid; gap: 7px; margin: 0; }
+.caseproof-evidence-findings dl div { display: flex; justify-content: space-between; gap: 12px; }
+.caseproof-evidence-findings dt { color: var(--ccm-secondary-text); }
+.caseproof-evidence-findings dd { margin: 0; font-weight: 700; text-transform: capitalize; }
+.caseproof-evidence-findings ul { display: grid; gap: 7px; margin: 0; padding-left: 18px; font-size: 0.86rem; }
+
+.caseproof-vision-source-loading {
+  display: grid;
+  min-height: 320px;
+  place-items: center;
+  padding: 16px;
+  color: var(--ccm-secondary-text);
+}
+
+.caseproof-vision-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 9px;
@@ -207,136 +262,94 @@
   font-weight: 700;
 }
 
-.caseproof-vision-telemetry {
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--ccm-divider);
-}
-
-.caseproof-vision-telemetry span {
-  min-height: 27px;
-  font-size: 0.76rem;
-  font-weight: 600;
-}
-
-.caseproof-vision-suggestions {
+.caseproof-vision-classification,
+.caseproof-vision-action-plan {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 7px;
+  padding: 14px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 6px;
+}
+
+.caseproof-vision-classification > span { color: var(--ccm-secondary-text); font-size: 0.8rem; }
+.caseproof-vision-classification > strong { font-size: 1.08rem; }
+
+.caseproof-vision-suggestions,
+.caseproof-vision-review-list {
+  display: grid;
   gap: 10px;
 }
 
+.caseproof-vision-suggestions h3,
+.caseproof-vision-review-list h3,
+.caseproof-vision-action-plan h3 { margin: 0; font-size: 1rem; }
+
+.caseproof-vision-suggestions {
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+}
+
+.caseproof-vision-suggestions h3 { grid-column: 1 / -1; }
+
 .caseproof-vision-suggestions article,
-.caseproof-vision-observations article {
+.caseproof-vision-review-list article {
   display: grid;
-  gap: 5px;
+  gap: 6px;
   padding: 12px;
   border: 1px solid var(--ccm-divider);
   border-radius: 6px;
 }
 
-.caseproof-vision-suggestions article > span {
-  color: var(--ccm-secondary-text);
-  font-size: 0.78rem;
-}
-
-.caseproof-vision-observations {
-  display: grid;
-  gap: 9px;
-}
-
-.caseproof-vision-observations article {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-
-.caseproof-vision-observations article > div:first-child {
-  display: grid;
-  gap: 4px;
-}
-
-.caseproof-vision-observation-state {
-  justify-content: flex-end;
-  align-items: center;
-}
-
-.caseproof-vision-confidence {
-  color: var(--ccm-secondary-text);
-  font-size: 0.78rem;
-}
+.caseproof-vision-suggestions article > span { color: var(--ccm-secondary-text); font-size: 0.78rem; }
+.caseproof-vision-review-list article { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.caseproof-vision-review-list article > div:first-child { display: grid; gap: 4px; }
+.caseproof-vision-review-list article > div:nth-child(2) { display: flex; align-items: center; gap: 8px; }
+.caseproof-vision-confidence { color: var(--ccm-secondary-text); font-size: 0.78rem; }
 
 .caseproof-vision-decisions {
+  display: flex;
   grid-column: 1 / -1;
-  padding-top: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 9px 0 0;
+  border: 0;
   border-top: 1px solid var(--ccm-divider);
 }
 
-.caseproof-vision-decisions button {
-  min-height: 34px;
-  padding: 6px 10px;
-  border-color: var(--ccm-divider);
-  background: var(--ccm-card);
-  color: var(--ccm-secondary-text);
-  font-size: 0.82rem;
-}
+.caseproof-vision-decisions legend { width: 100%; padding: 0; color: var(--ccm-secondary-text); font-size: 0.76rem; }
+.caseproof-vision-decisions button { min-height: 34px; padding: 6px 10px; border-color: var(--ccm-divider); background: var(--ccm-card); color: var(--ccm-secondary-text); font-size: 0.82rem; }
+.caseproof-vision-decisions button.selected { border-color: var(--ccm-primary-blue); background: var(--ccm-selected-field); color: var(--ccm-primary-blue); }
+.caseproof-vision-action-plan ul { display: grid; gap: 6px; margin: 0; padding-left: 19px; }
+.caseproof-vision-action-plan p { margin: 0; color: #17653d; }
 
-.caseproof-vision-decisions button.selected {
-  border-color: var(--ccm-primary-blue);
-  background: var(--ccm-selected-field);
-  color: var(--ccm-primary-blue);
-}
-
-.caseproof-vision-decision-summary span {
-  display: inline-flex;
-  align-items: center;
-  min-height: 30px;
-  padding: 4px 9px;
-  border: 1px solid #83c59e;
-  border-radius: 6px;
-  background: #eff9f1;
-  color: #17653d;
-  font-size: 0.82rem;
-  font-weight: 700;
-}
-
-.caseproof-vision-readout-chain {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  padding: 13px;
-  border: 1px solid var(--ccm-divider);
-  border-radius: 6px;
-  background: var(--ccm-selected-field);
-}
-
-@keyframes caseproof-vision-spin {
-  to { transform: rotate(360deg); }
-}
-
+@keyframes caseproof-vision-spin { to { transform: rotate(360deg); } }
 .caseproof-vision-spin { animation: caseproof-vision-spin 0.8s linear infinite; }
+
+@media (max-width: 900px) {
+  .caseproof-evidence-board { grid-template-columns: minmax(0, 1fr) minmax(200px, 0.42fr); }
+  .caseproof-evidence-queue { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }
+  .caseproof-evidence-queue button { grid-template-columns: 38px minmax(0, 1fr); align-items: center; }
+  .caseproof-evidence-queue img { height: 38px; aspect-ratio: 1; }
+}
 
 @media (max-width: 680px) {
   .caseproof-vision-header,
-  .caseproof-vision-step-heading,
-  .caseproof-vision-start {
-    flex-direction: column;
-  }
-
-  .caseproof-vision-stages {
-    grid-template-columns: 1fr;
-  }
-
-  .caseproof-vision-stages li {
-    min-height: 42px;
-  }
-
-  .caseproof-vision-observations article {
-    grid-template-columns: 1fr;
-  }
-
-  .caseproof-vision-observation-state {
-    justify-content: flex-start;
-  }
-
+  .caseproof-vision-step-heading { flex-direction: column; }
+  .caseproof-vision-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .caseproof-vision-packet-queue { grid-template-columns: 1fr; }
+  .caseproof-evidence-board { grid-template-columns: 1fr; }
+  .caseproof-evidence-image-frame { min-height: 250px; max-height: 48vh; }
+  .caseproof-evidence-image-frame img { max-height: 48vh; }
+  .caseproof-evidence-findings { grid-row: 3; }
+  .caseproof-vision-review-list article { grid-template-columns: 1fr; }
   .caseproof-vision-start > button,
-  .caseproof-vision-actions > button {
-    width: 100%;
-  }
+  .caseproof-vision-actions > button { width: 100%; }
+}
+
+@media (max-width: 360px) {
+  .caseproof-vision-start,
+  .caseproof-vision-step { padding: 14px; }
+  .caseproof-vision-stages { grid-template-columns: 1fr; }
+  .caseproof-evidence-queue { grid-template-columns: 1fr; }
+  .caseproof-vision-decisions button { flex: 1 1 100%; }
 }

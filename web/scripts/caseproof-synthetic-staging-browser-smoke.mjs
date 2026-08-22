@@ -893,7 +893,8 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
     stage.value = `${packetLabel} checkpoint ${step} after record`;
     await waitForVisible(
       guidedReview.getByText(
-        new RegExp(`Step ${step} of ${REVIEW_CHECKPOINT_LABELS.length} \\| ${step} of 5 recorded`, "u")
+        `${step} of 5 fixed checkpoints are recorded for this packet.`,
+        { exact: true }
       )
     );
     if (packetLabel === "SYN-TRIAL-001" && step === 3) {
@@ -939,7 +940,13 @@ async function recordAllSelectedPacketCheckpoints(page, stage, packetLabel) {
     }
     if (step < REVIEW_CHECKPOINT_LABELS.length) {
       stage.value = `${packetLabel} checkpoint ${step} advance`;
-      await guidedReview.getByRole("button", { name: "Next step", exact: true }).click();
+      const currentStepProgress = guidedReview.getByRole("progressbar", {
+        name: `Guided demo progress: step ${step} of ${REVIEW_CHECKPOINT_LABELS.length}`,
+        exact: true
+      });
+      if ((await currentStepProgress.count()) === 1 && await currentStepProgress.isVisible()) {
+        await guidedReview.getByRole("button", { name: "Next step", exact: true }).click();
+      }
     }
   }
   stage.value = `${packetLabel} terminal readout`;

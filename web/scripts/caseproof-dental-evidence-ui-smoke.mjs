@@ -21,14 +21,14 @@ const fixtureDefinitions = [
     packetLabel: "Synthetic packet 1",
     assetVersion: "synthetic-evidence-assets-01-v2",
     caseType: "single_crown",
-    files: ["fixture-01-source-01-v2.png", "fixture-01-source-02-v2.png", "fixture-01-source-03-v2.png", "fixture-01-source-04-v2.png"]
+    files: ["fixture-01-source-01-v2.png", "fixture-01-source-02-v2.png", "fixture-01-source-03-v2.png", "fixture-01-source-04-v2.png", "fixture-01-source-05-v2.png"]
   },
   {
     fixtureId: "synthetic-evidence-case-02-v2",
     packetLabel: "Synthetic packet 2",
     assetVersion: "synthetic-evidence-assets-02-v2",
     caseType: "partial_denture",
-    files: ["fixture-02-source-01-v2.png", "fixture-02-source-02-v2.png", "fixture-02-source-03-v2.png", "fixture-02-source-04-v2.png"]
+    files: ["fixture-02-source-01-v2.png", "fixture-02-source-02-v2.png", "fixture-02-source-03-v2.png", "fixture-02-source-04-v2.png", "fixture-02-source-05-v2.png"]
   },
   {
     fixtureId: "synthetic-evidence-case-03-v2",
@@ -54,14 +54,14 @@ const fixtures = fixtureDefinitions.map((fixture) => ({
 function makeReview(definition) {
   const fixture = fixtures.find((candidate) => candidate.fixtureId === definition.fixtureId);
   const sourceClassifications = fixture.assets.map((asset, index) => {
-    const lastIndex = fixture.assets.length - 1;
-    const component = definition.caseType === "implant_crown" && index === lastIndex;
-    const bite = !component && index === (definition.caseType === "implant_crown" ? 3 : lastIndex);
+    const component = definition.caseType === "implant_crown" && index === 4;
+    const bite = index === 3;
+    const supporting = index === 4 && !component;
     return {
       sourceId: asset.assetId,
       sourceType: index === 0 ? "rx_document" : component ? "component_evidence" : bite ? "bite_registration" : definition.caseType === "partial_denture" ? "model" : "impression",
-      arch: index === 0 ? "not_applicable" : component ? "not_applicable" : bite ? "bite" : index === 1 ? (definition.caseType === "single_crown" ? "lower" : "upper") : (definition.caseType === "single_crown" ? "upper" : "lower"),
-      role: index === 0 ? "prescription" : component ? "component" : bite ? "bite" : index === 1 ? "working" : "opposing",
+      arch: index === 0 ? "not_applicable" : component ? "not_applicable" : bite ? "bite" : supporting ? (definition.caseType === "single_crown" ? "lower" : "upper") : index === 1 ? (definition.caseType === "single_crown" ? "lower" : "upper") : (definition.caseType === "single_crown" ? "upper" : "lower"),
+      role: index === 0 ? "prescription" : component ? "component" : bite ? "bite" : supporting || index === 1 ? "working" : "opposing",
       confidenceBand: component ? "medium" : "high",
       evidenceIds: [asset.evidenceId],
       regions: [{ x: 80, y: 90, width: 760, height: 720 }]
@@ -70,7 +70,7 @@ function makeReview(definition) {
   const deliberateState = definition.caseType === "partial_denture" ? "conflict" : "consistent";
   const requirements = [
     { itemKey: "requirement:rx_document", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], required: true, regions: [] },
-    { itemKey: "requirement:bite_registration", requirementKey: "bite_registration", label: "Bite registration", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: [`evidence:source-${String(definition.files.length === 5 ? 4 : definition.files.length).padStart(2, "0")}`], required: true, regions: [] }
+    { itemKey: "requirement:bite_registration", requirementKey: "bite_registration", label: "Bite registration", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-04"], required: true, regions: [] }
   ];
   const qualityFindings = [
     { itemKey: "quality:working_evidence", requirementKey: "working_evidence_quality", label: "Working evidence quality", state: definition.caseType === "single_crown" ? "observed" : "not_observed", confidenceBand: "high", reasonCode: definition.caseType === "single_crown" ? "visible_void" : "not_observed", evidenceIds: ["evidence:source-02"], required: true, regions: [{ x: 360, y: 310, width: 180, height: 170 }] }

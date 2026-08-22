@@ -1,18 +1,20 @@
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION =
-  "caseproof.syntheticDentalEvidenceFixtures.v2";
+  "caseproof.syntheticDentalEvidenceFixtures.v2.1";
 
 const fixtures = {
   "synthetic-evidence-case-01-v2": [
     ["source-01", "evidence:source-01", "asset-01.v2", "50cf89091f2d5226b7916bd1db91106f45573ea76fa0890e3248f3da686c01d5"],
     ["source-02", "evidence:source-02", "asset-02.v2", "0d3bb051cafc7929c0e209ad51667bad8a85f6208fc733cf61f69be2b4f4685c"],
     ["source-03", "evidence:source-03", "asset-03.v2", "bf374afa94a0cf92b0c5df7fe9bdefdee06eda9fb0524dddcd1e835d6bf3a775"],
-    ["source-04", "evidence:source-04", "asset-04.v2", "f2b09ca29bf7bcdf07a4ed966fd7ab26eabdeb40dd881d4dfe5060251d08015d"]
+    ["source-04", "evidence:source-04", "asset-04.v2", "f2b09ca29bf7bcdf07a4ed966fd7ab26eabdeb40dd881d4dfe5060251d08015d"],
+    ["source-05", "evidence:source-05", "asset-05.v2", "67d7cf50f116fed707c251f97261599d5e0b05aabddb36096650b67bf302bf9e"]
   ],
   "synthetic-evidence-case-02-v2": [
     ["source-01", "evidence:source-01", "asset-01.v2", "f0e750750a662f8752d8686067b31f8035581f3c0fd6db88ac8ffd86f2aa3f1c"],
     ["source-02", "evidence:source-02", "asset-02.v2", "d0b776aac7845eed181e78dac1596b1f949342fbb2eee706f157921925f4d6aa"],
     ["source-03", "evidence:source-03", "asset-03.v2", "792508c9926d37ec5dcc0e026549132a0ce7b169d94c0aa416ba4017a48999ee"],
-    ["source-04", "evidence:source-04", "asset-04.v2", "c25e5a48cdd62120cac423518660ecd3468e01a45ce82a900932acb0382cfc6b"]
+    ["source-04", "evidence:source-04", "asset-04.v2", "c25e5a48cdd62120cac423518660ecd3468e01a45ce82a900932acb0382cfc6b"],
+    ["source-05", "evidence:source-05", "asset-05.v2", "2af418e62cb0517225fc0f27e527b2225b0c757c0ba41c8323e9973d789ccd05"]
   ],
   "synthetic-evidence-case-03-v2": [
     ["source-01", "evidence:source-01", "asset-01.v2", "f436a5fa0812ef4651f01048c58161f5cab65274ea988ab58f30e0b65e8165f9"],
@@ -29,7 +31,7 @@ export const CASEPROOF_SYNTHETIC_VISION_FIXTURES = Object.freeze(
       fixtureId,
       Object.freeze({
         fixtureId,
-        fixtureVersion: fixtureId.replace(/-v2$/u, ".v2"),
+        fixtureVersion: fixtureId.replace(/-v2$/u, ".v2.1"),
         fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
         assets: Object.freeze(
           assets.map(([sourceId, evidenceId, assetVersion, sha256]) =>

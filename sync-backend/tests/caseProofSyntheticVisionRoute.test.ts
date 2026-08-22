@@ -75,20 +75,36 @@ function requirementKeys(caseType: ReturnType<typeof caseTypeFor>) {
 
 function proxyResponse(request: ProxyRequest) {
   const caseType = caseTypeFor(request.fixtureId);
-  const evidence = (evidenceId = request.images[0].evidenceId) => [{ evidenceId, region }];
-  const sourceType = (index: number) => {
+  const originalIndex = (image: ProxyRequest["images"][number]) =>
+    Number(image.assetVersion.match(/^asset-(\d{2})\.v2$/u)![1]) - 1;
+  const imageAt = (index: number) => request.images.find((image) => originalIndex(image) === index)!;
+  const evidence = (evidenceId = imageAt(0).evidenceId) => [{ evidenceId, region }];
+  const sourceType = (image: ProxyRequest["images"][number]) => {
+    const index = originalIndex(image);
     if (index === 0) return "rx_document";
     if (index === 3) return "bite_registration";
-    if (index === 4) return "component_evidence";
+    if (index === 4 && caseType === "implant_crown") return "component_evidence";
     return caseType === "partial_denture" ? "model" : "impression";
   };
-  const sourceRole = (index: number) => ["prescription", "working", "opposing", "bite", "component"][index];
-  const sourceArch = (index: number) => ["not_applicable", "lower", "upper", "bite", "not_applicable"][index];
+  const sourceRole = (image: ProxyRequest["images"][number]) => {
+    const index = originalIndex(image);
+    if (index === 0) return "prescription";
+    if (index === 3) return "bite";
+    if (index === 4 && caseType === "implant_crown") return "component";
+    return index === 2 ? "opposing" : "working";
+  };
+  const sourceArch = (image: ProxyRequest["images"][number]) => {
+    const index = originalIndex(image);
+    if (index === 0 || (index === 4 && caseType === "implant_crown")) return "not_applicable";
+    if (index === 3) return "bite";
+    if (caseType === "partial_denture") return index === 2 ? "lower" : "upper";
+    return index === 2 ? "upper" : "lower";
+  };
   return {
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     fixtureId: request.fixtureId,
-    fixtureVersion: request.fixtureId.replace(/-v2$/u, ".v2"),
+    fixtureVersion: request.fixtureId.replace(/-v2$/u, ".v2.1"),
     requestNonce: request.requestNonce,
     assetReceipts: request.images.map(({ evidenceId, assetVersion, sha256 }) => ({
       evidenceId,
@@ -103,15 +119,15 @@ function proxyResponse(request: ProxyRequest) {
       caseType,
       confidenceBand: "high",
       reasonCode: "visible_anatomy",
-      evidence: evidence(request.images[1].evidenceId)
+      evidence: evidence(imageAt(1).evidenceId)
     },
-    sourceClassifications: request.images.map((image, index) => ({
+    sourceClassifications: request.images.map((image) => ({
       evidenceId: image.evidenceId,
-      sourceType: sourceType(index),
-      arch: sourceArch(index),
-      role: sourceRole(index),
+      sourceType: sourceType(image),
+      arch: sourceArch(image),
+      role: sourceRole(image),
       confidenceBand: "high",
-      reasonCode: index === 0 ? "visible_text" : "visible_anatomy",
+      reasonCode: originalIndex(image) === 0 ? "visible_text" : "visible_anatomy",
       regions: [region]
     })),
     fieldSuggestions: [
@@ -152,8 +168,8 @@ function proxyResponse(request: ProxyRequest) {
         confidenceBand: "high",
         reasonCode: "sources_consistent",
         evidence: [
-          { evidenceId: request.images[0].evidenceId, region },
-          { evidenceId: request.images[1].evidenceId, region }
+          { evidenceId: imageAt(0).evidenceId, region },
+          { evidenceId: imageAt(1).evidenceId, region }
         ]
       }
     ]
@@ -180,9 +196,9 @@ describe("CaseProof synthetic dental evidence configuration", () => {
 });
 
 describe("CaseProof synthetic dental evidence registry", () => {
-  it("binds all 13 committed PNG assets to exact SHA-256 allowlists", () => {
+  it("binds all 15 committed PNG assets to exact SHA-256 allowlists", () => {
     const fixtures = listCaseProofSyntheticVisionFixtures();
-    expect(fixtures.map((fixture) => fixture.assets.length)).toEqual([4, 4, 5]);
+    expect(fixtures.map((fixture) => fixture.assets.length)).toEqual([5, 5, 5]);
     for (const fixture of fixtures) {
       for (const asset of fixture.assets) {
         const path = resolve(assetDirectory, asset.fileName);
@@ -210,7 +226,7 @@ describe("CaseProof synthetic dental evidence routes", () => {
     }
   });
 
-  it("lists three neutral variable-size fixtures without filenames or expected answers", async () => {
+  it("lists three neutral equal-size fixtures without filenames or expected answers", async () => {
     const app = buildApp({ config: enabledConfig() });
     const denied = await app.inject({
       method: "GET",
@@ -228,11 +244,11 @@ describe("CaseProof synthetic dental evidence routes", () => {
     expect(response.json().fixtures.map((fixture: { packetLabel: string; evidenceAssets: unknown[] }) => [
       fixture.packetLabel,
       fixture.evidenceAssets.length
-    ])).toEqual([["Packet 1", 4], ["Packet 2", 4], ["Packet 3", 5]]);
+    ])).toEqual([["Packet 1", 5], ["Packet 2", 5], ["Packet 3", 5]]);
     expect(response.json().fixtures.map((fixture: { assetVersion: string }) => fixture.assetVersion)).toEqual([
-      "synthetic-evidence-case-01.v2",
-      "synthetic-evidence-case-02.v2",
-      "synthetic-evidence-case-03.v2"
+      "synthetic-evidence-case-01.v2.1",
+      "synthetic-evidence-case-02.v2.1",
+      "synthetic-evidence-case-03.v2.1"
     ]);
     expect(response.body).not.toMatch(/\.png|single_crown|partial_denture|implant_crown|expected|truth/iu);
   });
@@ -248,7 +264,7 @@ describe("CaseProof synthetic dental evidence routes", () => {
     expect(success.headers["content-type"]).toContain("image/png");
     const wrongFixture = await app.inject({
       method: "GET",
-      url: `/v1/internal/caseproof/synthetic-vision/fixtures/${CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]}/assets/source-05`,
+      url: `/v1/internal/caseproof/synthetic-vision/fixtures/${CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]}/assets/source-06`,
       headers: adminHeaders
     });
     expect(wrongFixture.statusCode).toBe(404);
@@ -276,6 +292,9 @@ describe("CaseProof synthetic dental evidence routes", () => {
     let capturedHeaders: HeadersInit | undefined;
     const app = buildApp({
       config: enabledConfig(),
+      caseProofSyntheticVision: {
+        assetOrderFn: (assets) => [...assets].reverse()
+      },
       fetchFn: successfulFetch((request, init) => {
         captured = request;
         capturedHeaders = init.headers;
@@ -289,14 +308,29 @@ describe("CaseProof synthetic dental evidence routes", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(captured?.fixtureSetVersion).toBe(CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION);
-    expect(captured?.fixtureVersion).toBe(fixtureId.replace(/-v2$/u, ".v2"));
-    expect(captured?.images.length).toBe(fixtureId === CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[2] ? 5 : 4);
+    expect(captured?.fixtureVersion).toBe(fixtureId.replace(/-v2$/u, ".v2.1"));
+    expect(captured?.images.length).toBe(5);
+    expect(captured?.images.map((image) => image.sourceId)).toEqual([
+      "source-01", "source-02", "source-03", "source-04", "source-05"
+    ]);
+    expect(captured?.images.map((image) => image.evidenceId)).toEqual([
+      "evidence:source-01", "evidence:source-02", "evidence:source-03", "evidence:source-04", "evidence:source-05"
+    ]);
+    expect(captured?.images.map((image) => image.assetVersion)).toEqual([
+      "asset-05.v2", "asset-04.v2", "asset-03.v2", "asset-02.v2", "asset-01.v2"
+    ]);
     expect(capturedHeaders).toMatchObject({ Authorization: "Bearer vision-token" });
     const safeEnvelope = JSON.stringify(captured, (key, value) => key === "imageBase64" ? "[bytes]" : value);
     expect(safeEnvelope).not.toMatch(/\.png|crown|partial|implant|impression|model|bite|rx_document/iu);
     const body = response.json();
     expect(body.classification.caseType).toBe(caseTypeFor(fixtureId));
-    expect(body.assetVersion).toBe(fixtureId.replace(/-v2$/u, ".v2"));
+    expect(body.assetVersion).toBe(fixtureId.replace(/-v2$/u, ".v2.1"));
+    expect(body.evidence.every((item: { sourceId: string; evidenceId: string }) =>
+      item.evidenceId === `evidence:${item.sourceId}`
+    )).toBe(true);
+    expect(body.sourceClassifications.every((item: { sourceId: string; evidenceIds: string[] }) =>
+      item.evidenceIds.length === 1 && item.evidenceIds[0] === `evidence:${item.sourceId}`
+    )).toBe(true);
     expect(Object.keys(body).sort()).toEqual([
       "assetVersion",
       "autonomousApprovalAllowed",
@@ -354,7 +388,7 @@ describe("CaseProof synthetic dental evidence routes", () => {
     const mutations: Array<(value: ReturnType<typeof proxyResponse>) => void> = [
       (value) => { value.requestNonce = randomUUID(); },
       (value) => { value.assetReceipts[0].sha256 = "0".repeat(64); },
-      (value) => { value.caseClassification.evidence[0].evidenceId = "evidence:source-05"; },
+      (value) => { value.caseClassification.evidence[0].evidenceId = "evidence:source-99"; },
       (value) => { value.caseClassification.evidence[0].region = { x: 900, y: 0, width: 200, height: 10 }; },
       (value) => { value.sourceClassifications[1].evidenceId = value.sourceClassifications[0].evidenceId; },
       (value) => { value.requirements.pop(); }
@@ -376,7 +410,7 @@ describe("CaseProof synthetic dental evidence routes", () => {
         payload: reviewBody()
       });
       expect(response.statusCode).toBe(502);
-      expect(response.body).not.toContain("source-05");
+      expect(response.body).not.toContain("source-99");
     }
   });
 

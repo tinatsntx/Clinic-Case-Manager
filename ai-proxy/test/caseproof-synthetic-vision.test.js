@@ -27,13 +27,15 @@ const fixtureFiles = {
     "fixture-01-source-01-v2.png",
     "fixture-01-source-02-v2.png",
     "fixture-01-source-03-v2.png",
-    "fixture-01-source-04-v2.png"
+    "fixture-01-source-04-v2.png",
+    "fixture-01-source-05-v2.png"
   ],
   "synthetic-evidence-case-02-v2": [
     "fixture-02-source-01-v2.png",
     "fixture-02-source-02-v2.png",
     "fixture-02-source-03-v2.png",
-    "fixture-02-source-04-v2.png"
+    "fixture-02-source-04-v2.png",
+    "fixture-02-source-05-v2.png"
   ],
   "synthetic-evidence-case-03-v2": [
     "fixture-03-source-01-v2.png",
@@ -177,6 +179,25 @@ test("accepts all three exact opaque fixture bindings", async () => {
   }
 });
 
+test("accepts a complete randomized fixture order with request-local neutral evidence IDs", async () => {
+  const body = await input();
+  body.images.reverse();
+  body.images.forEach((image, index) => {
+    const ordinal = String(index + 1).padStart(2, "0");
+    image.sourceId = `source-${ordinal}`;
+    image.evidenceId = `evidence:source-${ordinal}`;
+  });
+  const parsed = validateSyntheticVisionReviewRequest(body);
+  assert.deepEqual(parsed.images.map((image) => image.evidenceId), [
+    "evidence:source-01",
+    "evidence:source-02",
+    "evidence:source-03",
+    "evidence:source-04",
+    "evidence:source-05"
+  ]);
+  assert.equal(parsed.assetReceipts[0].sha256, body.images[0].sha256);
+});
+
 test("rejects unknown, cross-fixture, wrong-hash, and non-PNG fixture data", async () => {
   const unknown = await input();
   unknown.fixtureId = "synthetic-evidence-case-99-v2";
@@ -206,14 +227,14 @@ test("validates bounded grounded v2 output and rejects unsafe evidence", async (
   const payload = validateSyntheticVisionReviewRequest(await input());
   const valid = validateSyntheticVisionReviewOutput(output(payload), payload);
   assert.equal(valid.caseClassification.caseType, "single_crown");
-  assert.equal(valid.sourceClassifications.length, 4);
+  assert.equal(valid.sourceClassifications.length, 5);
 
   const invalidRegion = output(payload);
   invalidRegion.qualityFindings[0].evidence[0].region = { x: 900, y: 0, width: 101, height: 100 };
   assert.throws(() => validateSyntheticVisionReviewOutput(invalidRegion, payload), /invalid/i);
 
   const crossFixture = output(payload);
-  crossFixture.requirements[0].evidence[0].evidenceId = "evidence:source-05";
+  crossFixture.requirements[0].evidence[0].evidenceId = "evidence:source-99";
   assert.throws(() => validateSyntheticVisionReviewOutput(crossFixture, payload), /unknown evidence/i);
 
   const rxOnlyClassification = output(payload);
@@ -236,7 +257,8 @@ test("strict response schema is request-scoped and uses bounded arrays", async (
   const schema = syntheticVisionResponseSchema(payload);
   const serialized = JSON.stringify(schema);
   assert.match(serialized, /evidence:source-04/);
-  assert.doesNotMatch(serialized, /evidence:source-05/);
+  assert.match(serialized, /evidence:source-05/);
+  assert.doesNotMatch(serialized, /evidence:source-06/);
   assert.doesNotMatch(serialized, /uniqueItems/);
   assert.match(serialized, /qualityFindings/);
   assert.match(serialized, /crossChecks/);
@@ -273,7 +295,7 @@ test("OpenAI request is blinded, grounded, strict, and store false", async (t) =
   assert.doesNotMatch(serialized, /synthetic-evidence-case-01/i);
   assert.doesNotMatch(serialized, /case-01-rx|impression-defect|\.png/i);
   assert.doesNotMatch(serialized, /50cf8909|0d3bb051/i);
-  assert.equal(requestBody.messages[1].content.filter((item) => item.type === "image_url").length, 4);
+  assert.equal(requestBody.messages[1].content.filter((item) => item.type === "image_url").length, 5);
 });
 
 test("endpoint is hidden while disabled and fails closed without its bearer", async (t) => {

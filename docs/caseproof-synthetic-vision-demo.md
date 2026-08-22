@@ -18,7 +18,7 @@ The versioned queue contains three opaque packets:
 2. A removable partial with Rx, upper and lower models, visible pencil design, bite registration, and a deliberate Rx/model arch conflict.
 3. An implant crown with Rx, working impression, opposing evidence, bite registration, component evidence, and a missing or unclear platform requirement.
 
-The model receives no expected case type, source type, arch, defect, blocker, or truth label. Fixture IDs, source IDs, filenames, order, prompts, and material colors are neutral. Color is never a classifier. A non-unknown case-family inference must cite at least one non-Rx source.
+Each packet contains five images so image count cannot identify the case family. Before every model call, the backend cryptographically randomizes asset order and assigns request-local neutral source and evidence IDs. The model receives no expected case type, source type, arch, defect, blocker, or truth label. Fixture IDs, filenames, registry order, prompts, and material colors are not answer hints. Color is never a classifier. A non-unknown case-family inference must cite at least one non-Rx source.
 
 Full dentures are explicitly deferred from this three-case milestone. The v2 taxonomy must allow a future fixture without weakening current strictness.
 

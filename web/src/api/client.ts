@@ -500,7 +500,8 @@ function parseCaseProofSyntheticVisionReview(value: unknown): SyntheticVisionRev
     if (!item || !hasExactKeys(item, ["sourceId", "evidenceIds", "sourceType", "arch", "role", "confidenceBand", "regions"]) || !safeSyntheticVisionIdentifier(item.sourceId) || !evidenceBySourceId.has(item.sourceId) ||
       !caseProofSyntheticVisionSourceTypes.has(item.sourceType as string) || !caseProofSyntheticVisionArches.has(item.arch as string) ||
       !caseProofSyntheticVisionRoles.has(item.role as string) || !caseProofSyntheticVisionConfidence.has(item.confidenceBand as string) ||
-      !itemEvidenceIds || !regions) throw new Error("Malformed CaseProof synthetic vision review response");
+      !itemEvidenceIds || itemEvidenceIds.length !== 1 || itemEvidenceIds[0] !== evidenceBySourceId.get(item.sourceId) ||
+      !regions) throw new Error("Malformed CaseProof synthetic vision review response");
     return { sourceId: item.sourceId, sourceType: item.sourceType, arch: item.arch, role: item.role,
       confidenceBand: item.confidenceBand, evidenceIds: itemEvidenceIds, regions };
   });

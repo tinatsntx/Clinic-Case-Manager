@@ -13,7 +13,7 @@ const fixtures: SyntheticVisionFixture[] = ["01", "02", "03"].map((suffix) => ({
   fixtureId: `synthetic-evidence-case-${suffix}-v2`,
   packetLabel: `Packet ${Number(suffix)}`,
   assetVersion: `synthetic-evidence-assets-${suffix}-v2`,
-  assets: Array.from({ length: suffix === "03" ? 5 : 4 }, (_, index) => ({
+  assets: Array.from({ length: 5 }, (_, index) => ({
     assetId: `source-${String(index + 1).padStart(2, "0")}`,
     sourceLabel: `Source image ${index + 1}`,
     evidenceId: `evidence:source-${String(index + 1).padStart(2, "0")}`,
@@ -30,8 +30,8 @@ function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionRevi
     sourceClassifications: fixture.assets.map((asset, index) => ({
       sourceId: asset.assetId,
       sourceType: index === 0 ? "rx_document" : index === 3 ? "bite_registration" : "model",
-      arch: index === 3 ? "bite" : index === 2 ? "lower" : index === 1 ? "upper" : "not_applicable",
-      role: index === 0 ? "prescription" : index === 3 ? "bite" : index === 1 ? "working" : "opposing",
+      arch: index === 3 ? "bite" : index === 2 ? "lower" : index === 1 || index === 4 ? "upper" : "not_applicable",
+      role: index === 0 ? "prescription" : index === 3 ? "bite" : index === 2 ? "opposing" : "working",
       confidenceBand: "high",
       evidenceIds: [asset.evidenceId],
       regions: [{ x: 120, y: 140, width: 300, height: 250 }]
@@ -80,7 +80,7 @@ async function continueToHumanReview(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function confirmEverySource(user: ReturnType<typeof userEvent.setup>) {
-  for (const source of ["01", "02", "03", "04"]) {
+  for (const source of ["01", "02", "03", "04", "05"]) {
     await user.click(within(screen.getByRole("article", { name: `Source ${source} classification` })).getByRole("button", { name: "Confirm source" }));
   }
 }
@@ -94,7 +94,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.queryByText(/partial denture|single crown|implant crown/i)).not.toBeInTheDocument();
   });
 
-  it("loads variable source counts into a contain-fit evidence board and renders normalized overlays", async () => {
+  it("loads equal-size blinded packets into a contain-fit evidence board and renders normalized overlays", async () => {
     const { user } = await startAndReview();
     expect(screen.getByRole("img", { name: /Source image 1, synthetic evidence source/i })).toBeInTheDocument();
     expect(screen.getByLabelText("Model evidence region 1")).toBeInTheDocument();

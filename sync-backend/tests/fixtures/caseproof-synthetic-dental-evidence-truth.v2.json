@@ -9,7 +9,8 @@
         { "evidenceId": "evidence:source-01", "sourceType": "rx_document", "arch": "not_applicable" },
         { "evidenceId": "evidence:source-02", "sourceType": "impression", "arch": "lower" },
         { "evidenceId": "evidence:source-03", "sourceType": "impression", "arch": "upper" },
-        { "evidenceId": "evidence:source-04", "sourceType": "bite_registration", "arch": "bite" }
+        { "evidenceId": "evidence:source-04", "sourceType": "bite_registration", "arch": "bite" },
+        { "evidenceId": "evidence:source-05", "sourceType": "impression", "arch": "lower" }
       ],
       "fields": {
         "tooth_or_site": "tooth_30",
@@ -30,7 +31,8 @@
         { "evidenceId": "evidence:source-01", "sourceType": "rx_document", "arch": "not_applicable" },
         { "evidenceId": "evidence:source-02", "sourceType": "model", "arch": "upper" },
         { "evidenceId": "evidence:source-03", "sourceType": "model", "arch": "lower" },
-        { "evidenceId": "evidence:source-04", "sourceType": "bite_registration", "arch": "bite" }
+        { "evidenceId": "evidence:source-04", "sourceType": "bite_registration", "arch": "bite" },
+        { "evidenceId": "evidence:source-05", "sourceType": "model", "arch": "upper" }
       ],
       "fields": {
         "shade": "shade_a3",

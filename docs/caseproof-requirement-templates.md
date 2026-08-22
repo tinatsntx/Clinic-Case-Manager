@@ -10,6 +10,7 @@ CaseProof needs deterministic requirement templates before it can safely support
 - `single_crown`
 - `bridge`
 - `implant_crown`
+- `partial_denture`
 
 These are high-value dental-lab workflows that can be described with stable scalar fields and expected evidence categories before any upload or AI behavior exists.
 
@@ -42,6 +43,10 @@ Core keys:
 - `screw_retained_or_cement_retained`
 - `custom_abutment_requested`
 - `implant_parts_confirmed`
+- `working_model_or_impression`
+- `partial_design`
+- `rx_consistency`
+- `impression_quality`
 
 ## Required, Recommended, And Conditional
 
@@ -126,9 +131,26 @@ Recommended future evidence:
 - shade photo;
 - prep/photo evidence where applicable.
 
+### Removable Partial Denture
+
+Required baseline:
+
+- patient display key;
+- provider;
+- doctor case ID;
+- case type or product;
+- requested return date;
+- working model or impression;
+- opposing model or impression;
+- bite;
+- visible partial design; and
+- Rx-to-physical-evidence consistency.
+
+This template supports bounded synthetic intake review only. It does not imply support for full dentures, production case AI, or automatic approval.
+
 ## What Is Not Implemented Yet
 
-This slice does not add:
+This pure template contract does not itself add:
 
 - file upload;
 - image storage;
@@ -136,11 +158,11 @@ This slice does not add:
 - attachment sync;
 - public or no-login links;
 - automatic lab sending;
-- AI review execution;
+- unrestricted or production-case AI review execution;
 - clinical diagnosis or treatment recommendations;
 - production PHI behavior.
 
-Photo and scan requirements are definitions only. They say what future evidence may be expected; they do not accept, store, upload, inspect, or transmit files.
+Photo and scan requirements are definitions only. They say what evidence may be expected; they do not accept, store, or upload files. A separate admin-only fixture-gated synthetic trial may inspect exact committed assets without changing this contract boundary.
 
 ## Future AI Review Boundary
 

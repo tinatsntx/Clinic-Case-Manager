@@ -3,7 +3,7 @@ import { createApiClient } from "./client";
 
 const schemaVersion = "caseproof.syntheticDentalEvidenceReview.v2";
 const fixtureId = "synthetic-evidence-case-01-v2";
-const assets = Array.from({ length: 4 }, (_, index) => ({
+const assets = Array.from({ length: 5 }, (_, index) => ({
   sourceId: `source-${String(index + 1).padStart(2, "0")}`,
   sourceLabel: `Source image ${index + 1}`,
   evidenceId: `evidence:source-${String(index + 1).padStart(2, "0")}`,
@@ -44,7 +44,7 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
   beforeEach(() => { vi.stubGlobal("fetch", fetchMock); fetchMock.mockReset(); });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  it("accepts only a neutral three-fixture v2 registry with variable asset counts", async () => {
+  it("accepts only a neutral three-fixture v2 registry with equal blinded asset counts", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, fixtureResponse()));
     const result = await client().listCaseProofSyntheticVisionFixtures?.();
     expect(result?.fixtures).toHaveLength(3);
@@ -72,6 +72,11 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
     const unknownEvidence = reviewResponse();
     unknownEvidence.classification.evidenceIds = ["evidence:unknown"];
     fetchMock.mockResolvedValue(jsonResponse(200, unknownEvidence));
+    await expect(client().reviewCaseProofSyntheticVisionFixture?.(fixtureId)).rejects.toThrow("Malformed CaseProof synthetic vision review response");
+
+    const mismatchedSourceEvidence = reviewResponse();
+    mismatchedSourceEvidence.sourceClassifications[0].evidenceIds = ["evidence:source-02"];
+    fetchMock.mockResolvedValue(jsonResponse(200, mismatchedSourceEvidence));
     await expect(client().reviewCaseProofSyntheticVisionFixture?.(fixtureId)).rejects.toThrow("Malformed CaseProof synthetic vision review response");
   });
 

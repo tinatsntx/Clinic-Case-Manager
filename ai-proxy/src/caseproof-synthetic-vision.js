@@ -198,18 +198,20 @@ export function validateSyntheticVisionReviewRequest(body) {
     throw new HttpError(400, "images do not match the approved fixture.");
   }
 
-  const expectedByEvidence = new Map(fixture.assets.map((asset) => [asset.evidenceId, asset]));
+  const expectedByHash = new Map(fixture.assets.map((asset) => [asset.sha256, asset]));
   const seen = new Set();
   let totalImageBytes = 0;
-  const images = value.images.map((image) => {
+  const images = value.images.map((image, index) => {
     const item = exactKeys(
       image,
       ["sourceId", "evidenceId", "assetVersion", "mediaType", "sha256", "imageBase64"],
       "image"
     );
-    const expected = expectedByEvidence.get(item.evidenceId);
+    const ordinal = String(index + 1).padStart(2, "0");
+    const expected = expectedByHash.get(item.sha256);
     if (
-      !expected || seen.has(item.evidenceId) || item.sourceId !== expected.sourceId ||
+      !expected || seen.has(expected.sha256) || item.sourceId !== `source-${ordinal}` ||
+      item.evidenceId !== `evidence:source-${ordinal}` ||
       item.assetVersion !== expected.assetVersion ||
       item.mediaType !== expected.mediaType || item.sha256 !== expected.sha256
     ) {
@@ -219,7 +221,7 @@ export function validateSyntheticVisionReviewRequest(body) {
     if (sha256(bytes) !== expected.sha256) {
       throw new HttpError(400, "image bytes do not match the approved fixture asset.");
     }
-    seen.add(item.evidenceId);
+    seen.add(expected.sha256);
     totalImageBytes += bytes.length;
     return {
       sourceId: expected.sourceId,
@@ -239,10 +241,10 @@ export function validateSyntheticVisionReviewRequest(body) {
     requestNonce: value.requestNonce,
     images,
     totalImageBytes,
-    assetReceipts: fixture.assets.map(({ evidenceId, assetVersion, sha256: assetSha256 }) => ({
+    assetReceipts: images.map(({ evidenceId }, index) => ({
       evidenceId,
-      assetVersion,
-      sha256: assetSha256
+      assetVersion: value.images[index].assetVersion,
+      sha256: value.images[index].sha256
     }))
   };
 }

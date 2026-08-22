@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -281,6 +281,47 @@ const requirementEvidenceCategories: Record<z.infer<typeof requirementKeySchema>
 export interface CaseProofSyntheticVisionRouteOptions {
   fetchFn?: FetchFn;
   assetDirectory?: string;
+  assetOrderFn?: (
+    assets: readonly CaseProofSyntheticVisionFixtureAsset[]
+  ) => readonly CaseProofSyntheticVisionFixtureAsset[];
+}
+
+function randomizedAssetOrder(
+  assets: readonly CaseProofSyntheticVisionFixtureAsset[]
+): CaseProofSyntheticVisionFixtureAsset[] {
+  const result = assets.map((asset) => ({ ...asset }));
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swapIndex = randomInt(index + 1);
+    [result[index], result[swapIndex]] = [result[swapIndex], result[index]];
+  }
+  if (result.length > 1 && result.every((asset, index) => asset.sha256 === assets[index].sha256)) {
+    result.push(result.shift()!);
+  }
+  return result;
+}
+
+function reviewFixture(
+  fixture: CaseProofSyntheticVisionFixture,
+  assetOrderFn: (
+    assets: readonly CaseProofSyntheticVisionFixtureAsset[]
+  ) => readonly CaseProofSyntheticVisionFixtureAsset[] = randomizedAssetOrder
+): CaseProofSyntheticVisionFixture {
+  const ordered = assetOrderFn(fixture.assets).map((asset) => ({ ...asset }));
+  const approvedHashes = new Set(fixture.assets.map((asset) => asset.sha256));
+  if (
+    ordered.length !== fixture.assets.length ||
+    new Set(ordered.map((asset) => asset.sha256)).size !== ordered.length ||
+    ordered.some((asset) => !approvedHashes.has(asset.sha256))
+  ) {
+    throw new Error("fixture_asset_order_invalid");
+  }
+  return {
+    ...fixture,
+    assets: ordered.map((asset, index) => ({
+      ...asset,
+      evidenceId: `evidence:source-${String(index + 1).padStart(2, "0")}`
+    }))
+  };
 }
 
 function disabled(_request: FastifyRequest, reply: FastifyReply) {
@@ -547,8 +588,15 @@ function requirementState(presence: UpstreamRequirement["presence"]) {
   return presence;
 }
 
-function evidenceIds(evidence: Array<{ evidenceId: string }>): string[] {
-  return [...new Set(evidence.map((item) => item.evidenceId))];
+function publicEvidenceIds(
+  evidence: Array<{ evidenceId: string }>,
+  fixture: CaseProofSyntheticVisionFixture
+): string[] {
+  return [...new Set(evidence.map((item) => {
+    const asset = fixture.assets.find((candidate) => candidate.evidenceId === item.evidenceId);
+    if (!asset) throw new Error("fixture_evidence_mapping_invalid");
+    return `evidence:${asset.assetId}`;
+  }))];
 }
 
 function evidenceRegions(evidence: Array<{ region: z.infer<typeof regionSchema> }>) {
@@ -585,6 +633,7 @@ export function registerCaseProofSyntheticVisionRoutes(
 ): void {
   const assetDirectory = options.assetDirectory ?? resolve(process.cwd(), "assets", "caseproof-synthetic-vision");
   const fetchFn = options.fetchFn ?? defaultFetch;
+  const assetOrderFn = options.assetOrderFn ?? randomizedAssetOrder;
   const startedReviewTimes = new Map<string, number[]>();
   let reviewInFlight = false;
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -642,8 +691,9 @@ export function registerCaseProofSyntheticVisionRoutes(
       startedReviewTimes.set(rateKey, [...recentReviews, now]);
       const startedAt = Date.now();
       try {
+        const orderedFixture = reviewFixture(fixture, assetOrderFn);
         const loadedAssets = await Promise.all(
-          fixture.assets.map(async (asset) => ({ asset, bytes: await loadFixtureAsset(assetDirectory, asset) }))
+          orderedFixture.assets.map(async (asset) => ({ asset, bytes: await loadFixtureAsset(assetDirectory, asset) }))
         );
         if (loadedAssets.reduce((total, item) => total + item.bytes.length, 0) > MAX_REVIEW_ASSET_BYTES) {
           return reply.code(503).send({ error: "fixture_unavailable" });
@@ -663,8 +713,8 @@ export function registerCaseProofSyntheticVisionRoutes(
               fixtureId: fixture.fixtureId,
               fixtureVersion: fixture.fixtureVersion,
               requestNonce,
-              images: loadedAssets.map(({ asset, bytes }) => ({
-                sourceId: asset.assetId,
+              images: loadedAssets.map(({ asset, bytes }, index) => ({
+                sourceId: `source-${String(index + 1).padStart(2, "0")}`,
                 evidenceId: asset.evidenceId,
                 assetVersion: asset.assetVersion,
                 mediaType: asset.mediaType,
@@ -685,7 +735,7 @@ export function registerCaseProofSyntheticVisionRoutes(
           return reply.code(502).send({ error: "vision_review_unavailable" });
         }
         const parsedUpstream = upstreamResponseSchema.safeParse(upstreamPayload);
-        if (!parsedUpstream.success || !validateUpstreamForFixture(parsedUpstream.data, fixture, requestNonce)) {
+        if (!parsedUpstream.success || !validateUpstreamForFixture(parsedUpstream.data, orderedFixture, requestNonce)) {
           return reply.code(502).send({ error: "vision_review_unavailable" });
         }
         const upstream = parsedUpstream.data;
@@ -696,7 +746,7 @@ export function registerCaseProofSyntheticVisionRoutes(
         const templateKey: CaseProofTemplateKey | null = inferredCaseType === "unknown" ? null : inferredCaseType;
         const result = templateKey
           ? evaluateAiCaseReviewObservations(
-              buildManifest(fixture, templateKey, upstream),
+              buildManifest(orderedFixture, templateKey, upstream),
               normalizedRequirements.map(evaluationObservation),
               { resultId: `caseproof:synthetic-vision:${randomUUID()}` }
             )
@@ -709,7 +759,7 @@ export function registerCaseProofSyntheticVisionRoutes(
           state: requirementState(requirement.presence),
           confidenceBand: requirement.confidenceBand,
           reasonCode: requirement.reasonCode,
-          evidenceIds: evidenceIds(requirement.evidence),
+          evidenceIds: publicEvidenceIds(requirement.evidence, orderedFixture),
           required: true,
           regions: evidenceRegions(requirement.evidence)
         }));
@@ -719,21 +769,21 @@ export function registerCaseProofSyntheticVisionRoutes(
           schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
           fixtureId: fixture.fixtureId,
           assetVersion: fixture.fixtureVersion,
-          evidence: fixture.assets.map(({ assetId, evidenceId, mediaType }, index) => ({
+          evidence: orderedFixture.assets.map(({ assetId, mediaType }, index) => ({
             sourceId: assetId,
             sourceLabel: `Source image ${index + 1}`,
-            evidenceId,
+            evidenceId: `evidence:${assetId}`,
             mediaType
           })),
           classification: {
             caseType: inferredCaseType,
             confidenceBand: upstream.caseClassification.confidenceBand,
             reasonCode: upstream.caseClassification.reasonCode,
-            evidenceIds: evidenceIds(upstream.caseClassification.evidence)
+            evidenceIds: publicEvidenceIds(upstream.caseClassification.evidence, orderedFixture)
           },
           sourceClassifications: upstream.sourceClassifications.map((classification) => ({
-            sourceId: fixture.assets.find((asset) => asset.evidenceId === classification.evidenceId)!.assetId,
-            evidenceIds: [classification.evidenceId],
+            sourceId: orderedFixture.assets.find((asset) => asset.evidenceId === classification.evidenceId)!.assetId,
+            evidenceIds: publicEvidenceIds([{ evidenceId: classification.evidenceId }], orderedFixture),
             sourceType: classification.sourceType,
             arch: classification.arch,
             role: classification.role,
@@ -744,7 +794,7 @@ export function registerCaseProofSyntheticVisionRoutes(
             fieldKey: field.fieldKey,
             label: fieldLabels[field.fieldKey],
             value: displayFieldValue(field.valueCode),
-            evidenceIds: evidenceIds(field.evidence),
+            evidenceIds: publicEvidenceIds(field.evidence, orderedFixture),
             confidenceBand: field.confidenceBand,
             required: fieldRequired(field.fieldKey, templateKey),
             regions: evidenceRegions(field.evidence)
@@ -756,7 +806,7 @@ export function registerCaseProofSyntheticVisionRoutes(
             state: finding.state,
             confidenceBand: finding.confidenceBand,
             reasonCode: finding.reasonCode,
-            evidenceIds: evidenceIds(finding.evidence),
+            evidenceIds: publicEvidenceIds(finding.evidence, orderedFixture),
             required: true,
             regions: evidenceRegions(finding.evidence)
           })),
@@ -767,7 +817,7 @@ export function registerCaseProofSyntheticVisionRoutes(
             state: check.status,
             confidenceBand: check.confidenceBand,
             reasonCode: check.reasonCode,
-            evidenceIds: evidenceIds(check.evidence),
+            evidenceIds: publicEvidenceIds(check.evidence, orderedFixture),
             required: true,
             regions: evidenceRegions(check.evidence)
           })),

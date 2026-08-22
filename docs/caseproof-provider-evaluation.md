@@ -24,3 +24,12 @@ The truth manifest is opaque to the model request and browser runtime, but it is
 A passing provider report establishes repeatable synthetic model behavior only. It does not establish generated-asset acceptance, narration-free usability, outside-lab validation, production-case safety, diagnosis, or clinical correctness. M1 remains open until Tina and an unfamiliar dental tester complete and explain all four live cases without narration.
 
 No real photos, uploads, PHI, persistence, sending, exchange, public links, automatic approval, production-case AI, deployment mutation, or other CaseProof production capability is part of this run.
+
+## Evidence History
+
+- Run `32564942416`: initial aggregate evaluation exposed broad classification and accuracy failures; only the complete-denture fixture passed.
+- Run `32566032217`: 11/12 calls completed, aggregate source accuracy was 81.67% and field accuracy was 71.93%; one implant call timed out and the crown classification remained unreliable.
+- Run `32566797170`: prompt v4 corrected crown/partial/complete-denture case-family classification, but the aggregate gate still failed. The result isolated bite-arch normalization and an implant Rx/truth mismatch as concrete defects.
+- Run `32568013625` on exact SHA `aa2168084f6c2c6403a857fd48e747d6086db77f`: PASS. All 12 calls completed; all four fixtures passed; aggregate source/arch accuracy was 100%; exact bounded-field accuracy was 100%; grounding was valid; unsupported-ready violations were zero. The provider-evaluation flag was returned to disabled and its deadline restored immediately after the run.
+
+This passing result establishes repeatable behavior only for the fixed synthetic fixtures and bounded schema. Tina's asset acceptance and narration-free completion by Tina plus an unfamiliar dental tester remain required before M1 can graduate.

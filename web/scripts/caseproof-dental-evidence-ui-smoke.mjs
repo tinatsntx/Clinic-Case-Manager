@@ -258,6 +258,25 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
   await page.getByRole("button", { name: "Continue to human review" }).click();
   const progress = page.getByRole("region", { name: "Human review progress" });
   await progress.getByText(/1 of \d+ reviewed/u).waitFor();
+  const inspectionProgress = page.getByRole("region", { name: "Evidence inspection progress" });
+  const sourceQueue = page.getByRole("list", { name: "Packet source images" });
+  const sourceButtons = sourceQueue.getByRole("button");
+  for (let index = 0; index < await sourceButtons.count(); index += 1) {
+    await sourceButtons.nth(index).click();
+    const sourceImage = page.getByRole("img", { name: `Source image ${index + 1}, synthetic evidence source` });
+    await sourceImage.evaluate((image) => image.complete && image.naturalWidth > 0
+      ? undefined
+      : new Promise((resolve, reject) => {
+        image.addEventListener("load", resolve, { once: true });
+        image.addEventListener("error", reject, { once: true });
+      }));
+  }
+  await inspectionProgress.getByText("5 of 5 sources inspected").waitFor();
+  const evidenceLinks = page.locator(".caseproof-vision-step .caseproof-vision-evidence-link");
+  for (let index = 0; index < await evidenceLinks.count(); index += 1) {
+    await evidenceLinks.nth(index).click();
+  }
+  await inspectionProgress.getByText(/Every cited blocker has been opened\./u).waitFor();
   await page.getByRole("article", { name: "Source 02 classification" }).getByRole("button", { name: "Inspect Source 2" }).click();
   const citedImage = page.getByRole("img", { name: /Source image 2, synthetic evidence source/u });
   await citedImage.waitFor();

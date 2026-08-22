@@ -34,7 +34,7 @@ Run:
 node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-dormant
 ```
 
-The preflight verifies the normalized Blueprint hash, exact two-service shape, deny-all ingress, no automatic deployment, no database binding, exact inactive runtime values, protected inputs, one fixed OIDC audience, exact claim bindings, and the isolated web-host settings. CI runs the same proof.
+The V2 preflight parses YAML with duplicate-key rejection and verifies the normalized Blueprint hash, exactly two named services, exact service and environment-key sets, deny-all ingress, no automatic deployment, no database/worker/root-resource drift, exact inactive runtime values, protected inputs, one fixed OIDC audience, exact claim bindings, an exact dormant `connect-src` limited to self and the isolated backend, and the isolated web-host settings. CI runs the same proof.
 
 A future reviewed activation must pass the separate admitted contract:
 
@@ -42,17 +42,18 @@ A future reviewed activation must pass the separate admitted contract:
 node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-admitted
 ```
 
-That mode requires hash-bound admitted evidence, a reviewed provider-configuration fingerprint, a UTC review timestamp, non-empty restricted CIDRs applied identically to backend and web, both backend activation flags and the web vision flag on, and every dormant boundary still intact. It intentionally fails against the currently committed dormant files.
+That mode requires hash-bound admitted evidence, a bounded provider configuration whose hash is recomputed locally, a bounded Render capability record whose hash is recomputed locally, the provider's canonical HTTPS origin, a UTC review timestamp, non-empty IPv4 restricted CIDRs applied identically to backend and web, both backend activation flags and the web vision flag on, and every dormant boundary still intact. The provider configuration binds issuer, JWKS, authority, client, redirect, audience, email, exact scalar tester role, and MFA inputs. The capability record requires supported restricted ingress plus applied web/backend rules on a supported Render workspace tier. A 64-character assertion without the matching bounded object fails. The admitted web CSP must add the exact provider origin once to `connect-src`; missing, HTTP, wildcard, path-bearing, duplicate, or mismatched sources fail closed. It intentionally fails against the currently committed dormant files.
 
 ## Admission Still Required
 
 Before a tester receives a URL, separately review and record:
 
 1. A dedicated provider OIDC application with exact subject, email, scalar tester-role, MFA, redirect, issuer, audience, and same-origin JWKS bindings.
-2. Supported restricted ingress for both the web and backend services.
-3. A dedicated non-reused vision token and pinned proxy origin.
-4. Exact-SHA deployment with activation flags off, followed by health-only and route-absence smoke proof.
-5. A reviewed change that enables both backend activation flags and the web vision flag together.
-6. Responsive sign-in, four-packet review, complete multi-action readout, reset, sign-out, direct-origin denial, safe logs, and rollback.
+2. The canonical HTTPS OIDC provider origin recorded in admission evidence and included exactly once in the web `connect-src`.
+3. Supported IPv4 restricted ingress for both web and backend, plus the redacted provider capability record required by Contract V2.
+4. A dedicated non-reused vision token and pinned proxy origin.
+5. Exact-SHA deployment with activation flags off, followed by health-only and route-absence smoke proof.
+6. A reviewed change that enables both backend activation flags and the web vision flag together.
+7. Responsive sign-in, four-packet review, complete multi-action readout, reset, sign-out, direct-origin denial, safe logs, and rollback.
 
 No provider setting, CIDR, deployment, DNS, secret, or paid resource is changed by this repository slice. It proves neither Tina's asset acceptance nor unfamiliar-human comprehension. No PHI, real photos, uploads, persistence, sending, exchange, public link, clinical AI, diagnosis, or automatic approval is permitted.

@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const requireFromBackend = createRequire(new URL("../sync-backend/package.json", import.meta.url));
+const { parseDocument } = requireFromBackend("yaml");
 
 function adjacentPath(relativePath) {
   try {
@@ -82,6 +86,35 @@ const REQUIRED_PAIRS = Object.freeze({
   VITE_OIDC_AUDIENCE: "ccm-caseproof-synthetic-tester-api"
 });
 
+const BACKEND_STATIC_PAIRS = Object.freeze({
+  PORT: "8788",
+  LOG_LEVEL: "warn",
+  REQUEST_BODY_LIMIT_BYTES: "1048576",
+  RATE_LIMIT_MAX: "60",
+  RATE_LIMIT_WINDOW: "1 minute"
+});
+
+const WEB_STATIC_PAIRS = Object.freeze({ NODE_VERSION: "20" });
+const EXPECTED_WEB_BUILD_COMMAND = "npm ci && VITE_BUILD_COMMIT=$(git rev-parse --short=8 HEAD 2>/dev/null || echo local) npm run build";
+const EXPECTED_WEB_HEADERS = Object.freeze({
+  "/*|Content-Security-Policy": null,
+  "/*|X-Content-Type-Options": "nosniff",
+  "/*|Referrer-Policy": "no-referrer",
+  "/*|Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()",
+  "/*|X-Frame-Options": "DENY",
+  "/*|Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "/|Cache-Control": "no-store",
+  "/index.html|Cache-Control": "no-store",
+  "/auth/*|Cache-Control": "no-store",
+  "/assets/*|Cache-Control": "public, max-age=31536000, immutable"
+});
+const BACKEND_PROTECTED_KEYS = Object.freeze([
+  "OIDC_ISSUER",
+  "OIDC_JWKS_URL",
+  "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN"
+]);
+const WEB_PROTECTED_KEYS = Object.freeze(["VITE_OIDC_AUTHORITY", "VITE_OIDC_CLIENT_ID"]);
+
 function normalized(source) {
   return typeof source === "string" ? source.replace(/\r\n/gu, "\n") : "";
 }
@@ -90,17 +123,186 @@ function sha256(source) {
   return createHash("sha256").update(normalized(source), "utf8").digest("hex");
 }
 
-function count(source, fragment) {
-  return normalized(source).split(fragment).length - 1;
+function canonicalHash(value) {
+  return sha256(JSON.stringify(value));
 }
 
-function hasExactEnvPair(source, key, value) {
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const pattern = new RegExp(
-    `^      - key: ${key}\\n        value: (?:"${escaped}"|${escaped})$`,
-    "gmu"
+function validHttpsUrl(value) {
+  if (typeof value !== "string" || value.includes("*") || value.length > 2048) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && parsed.username === "" && parsed.password === "" && parsed.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+function canonicalProviderConfiguration(configuration) {
+  if (!exactObjectKeys(configuration, [
+    "issuer", "jwksUrl", "authority", "clientId", "redirectUri", "audience",
+    "emailClaim", "roleClaim", "roleValue", "mfaClaim", "mfaValue"
+  ])) return null;
+  return {
+    issuer: configuration.issuer,
+    jwksUrl: configuration.jwksUrl,
+    authority: configuration.authority,
+    clientId: configuration.clientId,
+    redirectUri: configuration.redirectUri,
+    audience: configuration.audience,
+    emailClaim: configuration.emailClaim,
+    roleClaim: configuration.roleClaim,
+    roleValue: configuration.roleValue,
+    mfaClaim: configuration.mfaClaim,
+    mfaValue: configuration.mfaValue
+  };
+}
+
+function validProviderConfiguration(configuration, providerOrigin) {
+  const canonical = canonicalProviderConfiguration(configuration);
+  if (!canonical || !validHttpsUrl(canonical.issuer) || !validHttpsUrl(canonical.jwksUrl) ||
+    !validHttpsUrl(canonical.authority) || !validHttpsUrl(canonical.redirectUri)) return false;
+  return new URL(canonical.issuer).origin === providerOrigin &&
+    new URL(canonical.jwksUrl).origin === providerOrigin &&
+    new URL(canonical.authority).origin === providerOrigin &&
+    canonical.redirectUri === `${EXPECTED.webOrigin}/auth/callback` &&
+    typeof canonical.clientId === "string" && /^[A-Za-z0-9._:-]{3,200}$/u.test(canonical.clientId) &&
+    canonical.audience === "ccm-caseproof-synthetic-tester-api" &&
+    canonical.emailClaim === "email" && canonical.roleClaim === "ccm_role" &&
+    canonical.roleValue === "caseproof_tester" && canonical.mfaClaim === "amr" && canonical.mfaValue === "mfa";
+}
+
+function canonicalProviderCapability(capability) {
+  if (!exactObjectKeys(capability, [
+    "provider", "workspaceTier", "inboundIpRulesSupported", "backendRulesApplied",
+    "webRulesApplied", "verifiedAt"
+  ])) return null;
+  return {
+    provider: capability.provider,
+    workspaceTier: capability.workspaceTier,
+    inboundIpRulesSupported: capability.inboundIpRulesSupported,
+    backendRulesApplied: capability.backendRulesApplied,
+    webRulesApplied: capability.webRulesApplied,
+    verifiedAt: capability.verifiedAt
+  };
+}
+
+function validProviderCapability(capability) {
+  const canonical = canonicalProviderCapability(capability);
+  return Boolean(canonical && canonical.provider === "render" &&
+    canonical.workspaceTier === "scale_or_enterprise" &&
+    canonical.inboundIpRulesSupported === true && canonical.backendRulesApplied === true &&
+    canonical.webRulesApplied === true && typeof canonical.verifiedAt === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(canonical.verifiedAt) &&
+    !Number.isNaN(Date.parse(canonical.verifiedAt)));
+}
+
+function parsedBlueprint(blueprintSource) {
+  try {
+    const document = parseDocument(normalized(blueprintSource), {
+      prettyErrors: false,
+      strict: true,
+      uniqueKeys: true
+    });
+    if (document.errors.length > 0 || document.warnings.length > 0) return null;
+    const blueprint = document.toJS({ maxAliasCount: 0 });
+    return blueprint && typeof blueprint === "object" && !Array.isArray(blueprint)
+      ? blueprint
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function exactObjectKeys(value, expected) {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    JSON.stringify(Object.keys(value).sort()) === JSON.stringify([...expected].sort())
   );
-  return [...normalized(source).matchAll(pattern)].length === 1;
+}
+
+function serviceByName(blueprint, name) {
+  if (!blueprint || !Array.isArray(blueprint.services)) return null;
+  const matches = blueprint.services.filter((service) => service?.name === name);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function envMap(service, expectedPairs, protectedKeys) {
+  if (!Array.isArray(service?.envVars)) return null;
+  const expectedKeys = [...Object.keys(expectedPairs), ...protectedKeys].sort();
+  const actualKeys = service.envVars.map((entry) => entry?.key);
+  if (
+    actualKeys.some((key) => typeof key !== "string") ||
+    new Set(actualKeys).size !== actualKeys.length ||
+    JSON.stringify([...actualKeys].sort()) !== JSON.stringify(expectedKeys)
+  ) return null;
+
+  const values = {};
+  for (const entry of service.envVars) {
+    if (protectedKeys.includes(entry.key)) {
+      if (!exactObjectKeys(entry, ["key", "sync"]) || entry.sync !== false) return null;
+      values[entry.key] = null;
+      continue;
+    }
+    if (!exactObjectKeys(entry, ["key", "value"]) || typeof entry.value !== "string" || entry.value !== expectedPairs[entry.key]) {
+      return null;
+    }
+    values[entry.key] = entry.value;
+  }
+  return values;
+}
+
+function exactWebHeaders(headers) {
+  if (!Array.isArray(headers) || headers.length !== Object.keys(EXPECTED_WEB_HEADERS).length) return false;
+  const seen = new Set();
+  for (const header of headers) {
+    if (!exactObjectKeys(header, ["path", "name", "value"]) || typeof header.value !== "string") return false;
+    const key = `${header.path}|${header.name}`;
+    if (seen.has(key) || !Object.hasOwn(EXPECTED_WEB_HEADERS, key)) return false;
+    seen.add(key);
+    const expected = EXPECTED_WEB_HEADERS[key];
+    if (expected !== null && header.value !== expected) return false;
+  }
+  return seen.size === Object.keys(EXPECTED_WEB_HEADERS).length;
+}
+
+function exactBlueprintShape(blueprintSource, mode) {
+  const blueprint = parsedBlueprint(blueprintSource);
+  if (!exactObjectKeys(blueprint, ["services"]) || !Array.isArray(blueprint.services) || blueprint.services.length !== 2) {
+    return null;
+  }
+  const backend = serviceByName(blueprint, "caseproof-synthetic-tester-backend");
+  const web = serviceByName(blueprint, "caseproof-synthetic-tester-web");
+  if (
+    !exactObjectKeys(backend, ["type", "name", "runtime", "rootDir", "plan", "region", "autoDeploy", "healthCheckPath", "ipAllowList", "envVars"]) ||
+    !exactObjectKeys(web, ["type", "name", "runtime", "rootDir", "plan", "region", "autoDeploy", "ipAllowList", "buildCommand", "staticPublishPath", "headers", "routes", "envVars"]) ||
+    backend.type !== "web" || backend.runtime !== "docker" || backend.rootDir !== "sync-backend" ||
+    backend.plan !== "starter" || backend.region !== "oregon" || backend.autoDeploy !== false || backend.healthCheckPath !== "/health" ||
+    web.type !== "web" || web.runtime !== "static" || web.rootDir !== "web" || web.plan !== "starter" ||
+    web.region !== "oregon" || web.autoDeploy !== false || web.staticPublishPath !== "dist" ||
+    web.buildCommand !== EXPECTED_WEB_BUILD_COMMAND || !exactWebHeaders(web.headers) ||
+    !Array.isArray(web.routes) || web.routes.length !== 1 ||
+    !exactObjectKeys(web.routes[0], ["type", "source", "destination"]) ||
+    web.routes[0].type !== "rewrite" || web.routes[0].source !== "/*" || web.routes[0].destination !== "/index.html"
+  ) return null;
+
+  const modePairs = mode === "admitted" ? {
+    ...REQUIRED_PAIRS,
+    CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
+    CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+    VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"
+  } : REQUIRED_PAIRS;
+  const backendPairs = {
+    ...Object.fromEntries(Object.entries(modePairs).filter(([key]) => !key.startsWith("VITE_"))),
+    ...BACKEND_STATIC_PAIRS
+  };
+  const webPairs = {
+    ...Object.fromEntries(Object.entries(modePairs).filter(([key]) => key.startsWith("VITE_"))),
+    ...WEB_STATIC_PAIRS
+  };
+  if (!envMap(backend, backendPairs, BACKEND_PROTECTED_KEYS) || !envMap(web, webPairs, WEB_PROTECTED_KEYS)) return null;
+  return { blueprint, backend, web };
 }
 
 function exactEvidence(evidence, blueprintSource) {
@@ -121,7 +323,7 @@ function exactEvidence(evidence, blueprintSource) {
           "status",
           "webOrigin"
         ].sort().join(",") &&
-      evidence.contractVersion === 1 &&
+      evidence.contractVersion === 2 &&
       evidence.status === "dormant" &&
       evidence.dataBoundary === "synthetic_fixture_only" &&
       evidence.environmentLabel === EXPECTED.environmentLabel &&
@@ -137,7 +339,9 @@ function exactEvidence(evidence, blueprintSource) {
           defaultDeny: true,
           scope: "backend_web",
           rulesReviewed: false,
-          operatorCidrs: []
+          operatorCidrs: [],
+          providerCapability: null,
+          providerCapabilitySha256: null
         }) &&
       JSON.stringify(evidence.auth) ===
         JSON.stringify({
@@ -149,6 +353,8 @@ function exactEvidence(evidence, blueprintSource) {
           allowedRoles: ["caseproof_tester"],
           mfaClaim: "amr",
           mfaRequiredValue: "mfa",
+          providerOrigin: null,
+          providerConfiguration: null,
           providerConfigurationSha256: null
         })
   );
@@ -159,13 +365,55 @@ function validRestrictedCidr(value) {
   const [address, prefixText, extra] = value.split("/");
   const family = isIP(address);
   const prefix = Number(prefixText);
-  return !extra && (family === 4 || family === 6) && Number.isInteger(prefix) &&
-    prefix >= 0 && prefix <= (family === 4 ? 32 : 128);
+  return !extra && family === 4 && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32;
+}
+
+function validHttpsOrigin(value) {
+  if (typeof value !== "string" || value.includes("*")) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" &&
+      parsed.origin === value &&
+      parsed.username === "" &&
+      parsed.password === "" &&
+      parsed.search === "" &&
+      parsed.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+function contentSecurityPolicyValue(blueprintSource) {
+  const blueprint = parsedBlueprint(blueprintSource);
+  const web = serviceByName(blueprint, "caseproof-synthetic-tester-web");
+  if (!Array.isArray(web?.headers)) return null;
+  const matches = web.headers.filter((header) => header?.name === "Content-Security-Policy");
+  return matches.length === 1 && exactObjectKeys(matches[0], ["path", "name", "value"]) &&
+    matches[0].path === "/*" && typeof matches[0].value === "string"
+    ? matches[0].value
+    : null;
+}
+
+function connectSources(blueprintSource) {
+  const policy = contentSecurityPolicyValue(blueprintSource);
+  if (policy === null) return null;
+  const directives = policy.split(";").map((directive) => directive.trim()).filter(Boolean);
+  const connect = directives.filter((directive) => directive.startsWith("connect-src "));
+  return connect.length === 1 ? connect[0].split(/\s+/u).slice(1) : null;
+}
+
+function exactConnectSources(blueprintSource, expected) {
+  const actual = connectSources(blueprintSource);
+  return actual !== null && JSON.stringify(actual) === JSON.stringify(expected);
 }
 
 function exactAdmittedEvidence(evidence, blueprintSource) {
   const providerHash = evidence?.auth?.providerConfigurationSha256;
+  const providerOrigin = evidence?.auth?.providerOrigin;
+  const providerConfiguration = evidence?.auth?.providerConfiguration;
   const cidrs = evidence?.ingress?.operatorCidrs;
+  const providerCapability = evidence?.ingress?.providerCapability;
+  const providerCapabilityHash = evidence?.ingress?.providerCapabilitySha256;
   return Boolean(
     evidence &&
       Object.keys(evidence).sort().join(",") ===
@@ -183,7 +431,7 @@ function exactAdmittedEvidence(evidence, blueprintSource) {
           "status",
           "webOrigin"
         ].sort().join(",") &&
-      evidence.contractVersion === 1 &&
+      evidence.contractVersion === 2 &&
       evidence.status === "admitted" &&
       evidence.dataBoundary === "synthetic_fixture_only" &&
       evidence.environmentLabel === EXPECTED.environmentLabel &&
@@ -199,16 +447,23 @@ function exactAdmittedEvidence(evidence, blueprintSource) {
       cidrs.length > 0 &&
       new Set(cidrs).size === cidrs.length &&
       cidrs.every(validRestrictedCidr) &&
+      validProviderCapability(providerCapability) &&
+      typeof providerCapabilityHash === "string" &&
+      providerCapabilityHash === canonicalHash(canonicalProviderCapability(providerCapability)) &&
       JSON.stringify(evidence.ingress) ===
         JSON.stringify({
           control: "cidr_allowlist",
           defaultDeny: true,
           scope: "backend_web",
           rulesReviewed: true,
-          operatorCidrs: cidrs
+          operatorCidrs: cidrs,
+          providerCapability,
+          providerCapabilitySha256: providerCapabilityHash
         }) &&
+      validHttpsOrigin(providerOrigin) &&
+      validProviderConfiguration(providerConfiguration, providerOrigin) &&
       typeof providerHash === "string" &&
-      /^[a-f0-9]{64}$/u.test(providerHash) &&
+      providerHash === canonicalHash(canonicalProviderConfiguration(providerConfiguration)) &&
       JSON.stringify(evidence.auth) ===
         JSON.stringify({
           mode: "oidc",
@@ -219,65 +474,41 @@ function exactAdmittedEvidence(evidence, blueprintSource) {
           allowedRoles: ["caseproof_tester"],
           mfaClaim: "amr",
           mfaRequiredValue: "mfa",
+          providerOrigin,
+          providerConfiguration,
           providerConfigurationSha256: providerHash
         })
   );
 }
 
-function protectedInputsAreExact(blueprintSource) {
-  return [
-    "OIDC_ISSUER",
-    "OIDC_JWKS_URL",
-    "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
-    "VITE_OIDC_AUTHORITY",
-    "VITE_OIDC_CLIENT_ID"
-  ].every((key) => count(blueprintSource, `      - key: ${key}\n        sync: false\n`) === 1);
-}
-
 function serviceAllowlistSources(blueprintSource, serviceName) {
-  const source = normalized(blueprintSource);
-  const marker = `    name: ${serviceName}\n`;
-  const start = source.indexOf(marker);
-  if (start < 0) return [];
-  const next = source.indexOf("\n  - type: ", start + marker.length);
-  const section = source.slice(start, next < 0 ? source.length : next);
-  return [...section.matchAll(/^      - source: (.+)$/gmu)].map((match) => match[1]);
+  const blueprint = parsedBlueprint(blueprintSource);
+  const service = serviceByName(blueprint, serviceName);
+  if (!Array.isArray(service?.ipAllowList)) return null;
+  const sources = [];
+  for (const rule of service.ipAllowList) {
+    if (
+      !exactObjectKeys(rule, ["source", "description"]) ||
+      typeof rule.source !== "string" ||
+      typeof rule.description !== "string" ||
+      rule.description.trim() === ""
+    ) return null;
+    sources.push(rule.source);
+  }
+  return sources;
 }
 
 export function validateDormantSyntheticTesterAdmission({ blueprintSource, evidence }) {
   const failures = [];
   if (!exactEvidence(evidence, blueprintSource)) failures.push("ADMISSION_EVIDENCE");
-  if (
-    count(blueprintSource, "    name: caseproof-synthetic-tester-backend\n") !== 1 ||
-    count(blueprintSource, "    name: caseproof-synthetic-tester-web\n") !== 1 ||
-    count(blueprintSource, "  - name: caseproof-synthetic-tester-db\n") !== 0 ||
-    count(blueprintSource, "    ipAllowList: []\n") !== 2 ||
-    count(blueprintSource, "    autoDeploy: false\n") !== 2
-  ) {
-    failures.push("BLUEPRINT_RESOURCES");
-  }
-  if (Object.entries(REQUIRED_PAIRS).some(([key, value]) => !hasExactEnvPair(blueprintSource, key, value))) {
-    failures.push("BLUEPRINT_RUNTIME");
-  }
-  for (const key of [
-    "OIDC_ISSUER",
-    "OIDC_JWKS_URL",
-    "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
-    "VITE_OIDC_AUTHORITY",
-    "VITE_OIDC_CLIENT_ID"
-  ]) {
-    if (count(blueprintSource, `      - key: ${key}\n        sync: false\n`) !== 1) {
-      failures.push("BLUEPRINT_SECRETS");
-      break;
-    }
-  }
-  if (
-    normalized(blueprintSource).includes("      - key: DATABASE_URL\n") ||
-    normalized(blueprintSource).includes("fromDatabase:") ||
-    normalized(blueprintSource).includes("autoDeploy: true") ||
-    normalized(blueprintSource).includes("0.0.0.0/0")
-  ) {
+  const shape = exactBlueprintShape(blueprintSource, "dormant");
+  if (!shape || !Array.isArray(shape.backend.ipAllowList) || shape.backend.ipAllowList.length !== 0 ||
+    !Array.isArray(shape.web.ipAllowList) || shape.web.ipAllowList.length !== 0) failures.push("BLUEPRINT_RESOURCES");
+  if (normalized(blueprintSource).includes("      - key: DATABASE_URL\n") || normalized(blueprintSource).includes("fromDatabase:")) {
     failures.push("BLUEPRINT_BOUNDARY");
+  }
+  if (!exactConnectSources(blueprintSource, ["'self'", EXPECTED.backendOrigin])) {
+    failures.push("BLUEPRINT_CSP");
   }
   const unique = [...new Set(failures)].sort();
   return { ok: unique.length === 0, mode: "dormant", failures: unique };
@@ -286,6 +517,7 @@ export function validateDormantSyntheticTesterAdmission({ blueprintSource, evide
 export function validateAdmittedSyntheticTesterAdmission({ blueprintSource, evidence }) {
   const failures = [];
   if (!exactAdmittedEvidence(evidence, blueprintSource)) failures.push("ADMISSION_EVIDENCE");
+  const shape = exactBlueprintShape(blueprintSource, "admitted");
   const cidrs = Array.isArray(evidence?.ingress?.operatorCidrs) ? evidence.ingress.operatorCidrs : [];
   const backendAllowlist = serviceAllowlistSources(
     blueprintSource,
@@ -296,35 +528,25 @@ export function validateAdmittedSyntheticTesterAdmission({ blueprintSource, evid
     "caseproof-synthetic-tester-web"
   );
   if (
-    count(blueprintSource, "    name: caseproof-synthetic-tester-backend\n") !== 1 ||
-    count(blueprintSource, "    name: caseproof-synthetic-tester-web\n") !== 1 ||
-    count(blueprintSource, "  - name: caseproof-synthetic-tester-db\n") !== 0 ||
-    count(blueprintSource, "    ipAllowList:\n") !== 2 ||
-    count(blueprintSource, "    ipAllowList: []\n") !== 0 ||
-    count(blueprintSource, "    autoDeploy: false\n") !== 2 ||
+    !shape ||
+    backendAllowlist === null ||
+    webAllowlist === null ||
+    backendAllowlist.length === 0 ||
+    webAllowlist.length === 0 ||
     JSON.stringify(backendAllowlist) !== JSON.stringify(cidrs) ||
     JSON.stringify(webAllowlist) !== JSON.stringify(cidrs)
   ) {
     failures.push("BLUEPRINT_RESOURCES");
   }
-  const admittedPairs = {
-    ...REQUIRED_PAIRS,
-    CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
-    CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
-    VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"
-  };
-  if (Object.entries(admittedPairs).some(([key, value]) => !hasExactEnvPair(blueprintSource, key, value))) {
-    failures.push("BLUEPRINT_RUNTIME");
-  }
-  if (!protectedInputsAreExact(blueprintSource)) failures.push("BLUEPRINT_SECRETS");
-  if (
-    normalized(blueprintSource).includes("      - key: DATABASE_URL\n") ||
-    normalized(blueprintSource).includes("fromDatabase:") ||
-    normalized(blueprintSource).includes("autoDeploy: true") ||
-    normalized(blueprintSource).includes("0.0.0.0/0") ||
-    normalized(blueprintSource).includes("::/0")
-  ) {
+  if (normalized(blueprintSource).includes("      - key: DATABASE_URL\n") || normalized(blueprintSource).includes("fromDatabase:")) {
     failures.push("BLUEPRINT_BOUNDARY");
+  }
+  const providerOrigin = evidence?.auth?.providerOrigin;
+  if (
+    !validHttpsOrigin(providerOrigin) ||
+    !exactConnectSources(blueprintSource, ["'self'", EXPECTED.backendOrigin, providerOrigin])
+  ) {
+    failures.push("BLUEPRINT_CSP");
   }
   const unique = [...new Set(failures)].sort();
   return { ok: unique.length === 0, mode: "admitted", failures: unique };

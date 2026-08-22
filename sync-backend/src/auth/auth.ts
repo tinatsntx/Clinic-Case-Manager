@@ -115,12 +115,15 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
     if (!id || !role) {
       return { actor: null, reason: !id ? "oidc_missing_subject" : roleFailureReason(roleClaim) };
     }
-    const email = stringClaim(claims[config.oidcEmailClaim]) ?? undefined;
+    const email = stringClaim(claims[config.oidcEmailClaim]);
+    if (config.caseProofSyntheticTesterHostEnabled && !email) {
+      return { actor: null, reason: "oidc_missing_email" };
+    }
     return {
       actor: {
         id: id.slice(0, 120),
         role,
-        email,
+        email: email ?? undefined,
         authMode: "oidc"
       }
     };

@@ -186,6 +186,13 @@ describe("OIDC auth", () => {
     expect(tester.statusCode).toBe(200);
     expect(tester.json().role).toBe("caseproof_tester");
 
+    const missingEmail = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: "caseproof_tester", email: undefined })
+    });
+    expect(missingEmail.statusCode).toBe(401);
+
     for (const roleClaim of [
       "viewer",
       "operator",

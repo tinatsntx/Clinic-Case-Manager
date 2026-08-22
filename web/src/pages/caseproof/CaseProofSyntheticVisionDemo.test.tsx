@@ -87,12 +87,16 @@ async function confirmEverySource(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function completeCurrentHumanReview(user: ReturnType<typeof userEvent.setup>) {
+  await selectEveryHumanDecision(user);
+  await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
+}
+
+async function selectEveryHumanDecision(user: ReturnType<typeof userEvent.setup>) {
   await confirmEverySource(user);
   await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));
   await user.click(within(screen.getByRole("article", { name: /Laboratory Rx/i })).getByRole("button", { name: "Confirm" }));
   await user.click(within(screen.getByRole("article", { name: /Impression defect/i })).getByRole("button", { name: "Confirm" }));
   await user.click(within(screen.getByRole("article", { name: /Rx and model arch/i })).getByRole("button", { name: "Confirm" }));
-  await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
 }
 
 describe("CaseProofSyntheticVisionDemo", () => {
@@ -118,6 +122,56 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.getByRole("list", { name: "Synthetic packet queue" }).querySelectorAll("button")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Begin facilitated four-packet test" })).not.toBeInTheDocument();
   });
+
+  it("requires a tester to inspect every source and cited blocker before packet status", async () => {
+    const blockingReview = reviewFor(fixtures[0], {
+      qualityFindings: [{ ...reviewFor(fixtures[0]).qualityFindings[0], state: "observed" }]
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo
+      client={makeClient({ reviewFixture: vi.fn().mockResolvedValue(blockingReview) })}
+      sessionMode="tester_controlled"
+    />);
+
+    await user.click(await screen.findByRole("button", { name: "Start Packet 1" }));
+    await screen.findByRole("img", { name: /Source image 1, synthetic evidence source/u });
+    document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+    await user.click(screen.getByRole("button", { name: "Run AI review" }));
+    await screen.findByRole("heading", { name: "Model classification needs human confirmation" });
+    await continueToHumanReview(user);
+    await selectEveryHumanDecision(user);
+
+    const inspection = screen.getByRole("region", { name: "Evidence inspection progress" });
+    expect(inspection).toHaveTextContent("1 of 5 sources inspected");
+    expect(inspection).toHaveTextContent("0 of 1 cited blockers inspected");
+    const continueButton = screen.getByRole("button", { name: "Continue to packet status" });
+    expect(continueButton).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Fixed decision guide" })).toHaveTextContent("The evidence cannot support a reliable decision.");
+
+    const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
+    for (let index = 2; index <= 5; index += 1) {
+      await user.click(within(sourceQueue).getByRole("button", { name: `Source ${index}` }));
+      fireEvent.load(screen.getByRole("img", { name: `Source image ${index}, synthetic evidence source` }));
+    }
+    expect(inspection).toHaveTextContent("5 of 5 sources inspected");
+    expect(continueButton).toBeDisabled();
+
+    await user.click(within(screen.getByRole("article", { name: /Impression defect/i })).getByRole("button", { name: "Inspect Source 2" }));
+    expect(inspection).toHaveTextContent("1 of 1 cited blockers inspected");
+    expect(continueButton).toBeEnabled();
+    await user.click(continueButton);
+    expect(screen.getByRole("heading", { name: "Packet remains blocked" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Review packet again" }));
+    await screen.findByRole("img", { name: /Source image 1, synthetic evidence source/u });
+    document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+    await user.click(screen.getByRole("button", { name: "Run AI review" }));
+    await screen.findByRole("heading", { name: "Model classification needs human confirmation" });
+    await continueToHumanReview(user);
+    const restartedInspection = screen.getByRole("region", { name: "Evidence inspection progress" });
+    expect(restartedInspection).toHaveTextContent("1 of 5 sources inspected");
+    expect(restartedInspection).toHaveTextContent("0 of 1 cited blockers inspected");
+  }, 15_000);
 
   it("runs a fixed owner-facilitated four-packet session and clears every assessment", async () => {
     const client = makeClient();

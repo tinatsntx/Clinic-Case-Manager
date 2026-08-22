@@ -1,5 +1,5 @@
 {
-  "contractVersion": 1,
+  "contractVersion": 2,
   "status": "dormant",
   "dataBoundary": "synthetic_fixture_only",
   "environmentLabel": "caseproof-synthetic-tester",
@@ -13,7 +13,9 @@
     "defaultDeny": true,
     "scope": "backend_web",
     "rulesReviewed": false,
-    "operatorCidrs": []
+    "operatorCidrs": [],
+    "providerCapability": null,
+    "providerCapabilitySha256": null
   },
   "auth": {
     "mode": "oidc",
@@ -26,6 +28,8 @@
     ],
     "mfaClaim": "amr",
     "mfaRequiredValue": "mfa",
+    "providerOrigin": null,
+    "providerConfiguration": null,
     "providerConfigurationSha256": null
   },
   "reviewedAt": null

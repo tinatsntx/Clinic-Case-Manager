@@ -18,6 +18,7 @@ const evidencePath = resolve(
   repoRoot,
   "deploy/caseproof-synthetic-tester-admission-evidence.json"
 );
+const admittedProviderOrigin = "https://login.identity.example";
 
 function source() {
   return readFileSync(blueprintPath, "utf8");
@@ -54,10 +55,35 @@ function admittedBlueprint() {
     .replaceAll(
       "    ipAllowList: []\n",
       "    ipAllowList:\n      - source: 192.0.2.44/32\n        description: Reviewed evaluator\n"
+    )
+    .replace(
+      "connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com;",
+      `connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com ${admittedProviderOrigin};`
     );
 }
 
 function admittedEvidence(blueprintSource: string) {
+  const providerConfiguration = {
+    issuer: `${admittedProviderOrigin}/tenant/v2.0`,
+    jwksUrl: `${admittedProviderOrigin}/tenant/discovery/v2.0/keys`,
+    authority: `${admittedProviderOrigin}/tenant`,
+    clientId: "caseproof-synthetic-tester-client",
+    redirectUri: "https://caseproof-synthetic-tester-web.onrender.com/auth/callback",
+    audience: "ccm-caseproof-synthetic-tester-api",
+    emailClaim: "email",
+    roleClaim: "ccm_role",
+    roleValue: "caseproof_tester",
+    mfaClaim: "amr",
+    mfaValue: "mfa"
+  };
+  const providerCapability = {
+    provider: "render",
+    workspaceTier: "scale_or_enterprise",
+    inboundIpRulesSupported: true,
+    backendRulesApplied: true,
+    webRulesApplied: true,
+    verifiedAt: "2026-08-22T12:00:00.000Z"
+  };
   return {
     ...evidence(),
     status: "admitted",
@@ -67,11 +93,15 @@ function admittedEvidence(blueprintSource: string) {
     ingress: {
       ...evidence().ingress,
       rulesReviewed: true,
-      operatorCidrs: ["192.0.2.44/32"]
+      operatorCidrs: ["192.0.2.44/32"],
+      providerCapability,
+      providerCapabilitySha256: sha256(JSON.stringify(providerCapability))
     },
     auth: {
       ...evidence().auth,
-      providerConfigurationSha256: "a".repeat(64)
+      providerOrigin: admittedProviderOrigin,
+      providerConfiguration,
+      providerConfigurationSha256: sha256(JSON.stringify(providerConfiguration))
     }
   };
 }
@@ -94,7 +124,9 @@ describe("isolated CaseProof synthetic tester admission", () => {
     ["tester activation", "      - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED\n        value: \"false\"", "      - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED\n        value: \"true\""],
     ["web activation", "      - key: VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"false\"", "      - key: VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"true\""],
     ["browser demo", "      - key: VITE_CASEPROOF_BROWSER_DEMO_ENABLED\n        value: \"false\"", "      - key: VITE_CASEPROOF_BROWSER_DEMO_ENABLED\n        value: \"true\""],
-    ["automatic deploy", "    autoDeploy: false", "    autoDeploy: true"]
+    ["automatic deploy", "    autoDeploy: false", "    autoDeploy: true"],
+    ["web build command", "    buildCommand: npm ci &&", "    buildCommand: npm install &&"],
+    ["security header", "        value: no-referrer", "        value: unsafe-url"]
   ])("rejects %s drift", (_label, before, after) => {
     const mutated = source().replace(before, after);
     const result = validateDormantSyntheticTesterAdmission({
@@ -118,6 +150,34 @@ describe("isolated CaseProof synthetic tester admission", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.failures).toContain("BLUEPRINT_BOUNDARY");
+  });
+
+  it.each([
+    ["a duplicate runtime flag", (value: string) => value.replace(
+      "      - key: PATIENT_SYNC_ENABLED\n        value: \"false\"",
+      "      - key: PATIENT_SYNC_ENABLED\n        value: \"false\"\n      - key: PATIENT_SYNC_ENABLED\n        value: \"true\""
+    )],
+    ["an extra worker service", (value: string) => `${value}\n  - type: worker\n    name: unsafe-worker\n    runtime: node\n`],
+    ["a top-level database", (value: string) => `${value}\ndatabases:\n  - name: unsafe-db\n    plan: starter\n`]
+  ])("rejects %s even when evidence is rebound", (_label, mutate) => {
+    const mutated = mutate(source());
+    const result = validateDormantSyntheticTesterAdmission({
+      blueprintSource: mutated,
+      evidence: reboundEvidence(mutated)
+    });
+    expect(result.ok).toBe(false);
+    expect(result.failures).toContain("BLUEPRINT_RESOURCES");
+  });
+
+  it("keeps dormant browser connections limited to self and the isolated backend", () => {
+    const mutated = source().replace(
+      "connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com;",
+      "connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com https://login.identity.example;"
+    );
+    expect(validateDormantSyntheticTesterAdmission({
+      blueprintSource: mutated,
+      evidence: reboundEvidence(mutated)
+    }).failures).toContain("BLUEPRINT_CSP");
   });
 
   it("rejects reviewed, provider-ready, or role-broadened evidence", () => {
@@ -175,8 +235,51 @@ describe("isolated CaseProof synthetic tester admission", () => {
     }).failures).toContain("BLUEPRINT_RESOURCES");
   });
 
+  it("rejects IPv6 ingress because the Render adapter supports IPv4 CIDRs only", () => {
+    const blueprintSource = admittedBlueprint().replaceAll("192.0.2.44/32", "2001:db8::44/128");
+    const record = admittedEvidence(blueprintSource);
+    expect(validateAdmittedSyntheticTesterAdmission({
+      blueprintSource,
+      evidence: {
+        ...record,
+        ingress: { ...record.ingress, operatorCidrs: ["2001:db8::44/128"] }
+      }
+    }).failures).toContain("ADMISSION_EVIDENCE");
+  });
+
+  it.each([
+    ["missing provider source", (value: string) => value.replace(` ${admittedProviderOrigin};`, ";")],
+    ["mismatched provider source", (value: string) => value.replace(admittedProviderOrigin, "https://other.identity.example")],
+    ["wildcard provider source", (value: string) => value.replace(admittedProviderOrigin, "https://*.identity.example")],
+    ["duplicate connect directive", (value: string) => value.replace("; frame-src", "; connect-src 'self'; frame-src")]
+  ])("rejects admitted CSP with %s", (_label, mutate) => {
+    const blueprintSource = mutate(admittedBlueprint());
+    expect(validateAdmittedSyntheticTesterAdmission({
+      blueprintSource,
+      evidence: admittedEvidence(blueprintSource)
+    }).failures).toContain("BLUEPRINT_CSP");
+  });
+
+  it.each([
+    "http://login.identity.example",
+    "https://login.identity.example/tenant",
+    "https://login.identity.example?tenant=caseproof",
+    "https://*.identity.example"
+  ])("rejects noncanonical provider origin %s", (providerOrigin) => {
+    const blueprintSource = admittedBlueprint();
+    const record = admittedEvidence(blueprintSource);
+    expect(validateAdmittedSyntheticTesterAdmission({
+      blueprintSource,
+      evidence: { ...record, auth: { ...record.auth, providerOrigin } }
+    }).failures).toEqual(expect.arrayContaining(["ADMISSION_EVIDENCE", "BLUEPRINT_CSP"]));
+  });
+
   it.each([
     ["provider hash", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, auth: { ...record.auth, providerConfigurationSha256: null } })],
+    ["fabricated provider hash", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, auth: { ...record.auth, providerConfigurationSha256: "a".repeat(64) } })],
+    ["provider audience drift", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, auth: { ...record.auth, providerConfiguration: { ...record.auth.providerConfiguration, audience: "wrong-audience" } } })],
+    ["provider capability hash", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, ingress: { ...record.ingress, providerCapabilitySha256: "b".repeat(64) } })],
+    ["unsupported provider tier", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, ingress: { ...record.ingress, providerCapability: { ...record.ingress.providerCapability, workspaceTier: "starter" } } })],
     ["review timestamp", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, reviewedAt: "not-reviewed" })],
     ["broad ingress", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, ingress: { ...record.ingress, operatorCidrs: ["0.0.0.0/0"] } })]
   ])("rejects admitted evidence with invalid %s", (_label, mutate) => {

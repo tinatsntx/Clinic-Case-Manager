@@ -240,6 +240,15 @@ describe("sync backend API", () => {
       role: "caseproof_tester",
       authMode: "dev"
     });
+    expect(app.printRoutes({ commonPrefix: false })).toBe([
+      "\u251c\u2500\u2500 /health (GET, HEAD)",
+      "\u251c\u2500\u2500 /v1/me (GET, HEAD)",
+      "\u251c\u2500\u2500 /v1/internal/caseproof/synthetic-vision/fixtures (GET, HEAD)",
+      "\u2502   \u2514\u2500\u2500 /:fixtureId/assets/:assetId (GET, HEAD)",
+      "\u251c\u2500\u2500 /v1/internal/caseproof/synthetic-vision/reviews (POST)",
+      "\u2514\u2500\u2500 * (OPTIONS)",
+      ""
+    ].join("\n"));
 
     for (const request of [
       { method: "GET", url: "/v1/cdl-cases" },

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: production execution remains closed. The shared migration runner and migration 037 are implemented for local and isolated synthetic verification, and the shared production Blueprint now restores steady-state `RUN_MIGRATIONS_ON_START=false`. This plan does not run a production migration, set migration approval variables, register routes, add UI, enable feature flags, seed production data, or create PHI behavior.
+Status: production execution remains closed. The shared migration runner and migrations 037-038 are implemented for local and isolated synthetic verification, and the shared production Blueprint now restores steady-state `RUN_MIGRATIONS_ON_START=false`. This plan does not run a production migration, set migration approval variables, enable production feature flags, seed production data, or create PHI behavior.
 
 ## Purpose
 
@@ -26,9 +26,9 @@ The repository migration runner now:
 
 On the first controlled run against a database that predates the ledger, the runner replays the current rerunnable migration sequence under the advisory lock and records each successful receipt. It does not blindly baseline or mark files applied without executing them. Production still requires the separate bounded window, backup/restore evidence, exact migration list, and post-window verification below.
 
-Local real-Postgres proof on 2026-08-22 first built the exact 36-file legacy schema without a ledger, inserted one synthetic case row, adopted the ledger by replaying the rerunnable sequence, preserved that row, and made the next run a verified no-op. Separate checks rejected ledger update, delete, and truncate operations and made a competing runner wait on the session advisory lock. The next migration, `037_caseproof_account_membership_active_scope.sql`, fails closed if any account/user pair already has multiple active memberships and adds database-enforced one-active-membership scope without deleting or choosing a role. Its synthetic rehearsal proves historical inactive/revoked rows, cross-account membership, reactivation conflict, and concurrent competing inserts. This is local synthetic engineering evidence only, not a production migration run.
+Local real-Postgres proof on 2026-08-22 first built the exact 36-file legacy schema without a ledger, inserted one synthetic case row, adopted the ledger by replaying the rerunnable sequence, preserved that row, and made the next run a verified no-op. Separate checks rejected ledger update, delete, and truncate operations and made a competing runner wait on the session advisory lock. Migration `037_caseproof_account_membership_active_scope.sql` fails closed if any account/user pair already has multiple active memberships and adds database-enforced one-active-membership scope without deleting or choosing a role. Its synthetic rehearsal proves historical inactive/revoked rows, cross-account membership, reactivation conflict, and concurrent competing inserts. Migration `038_caseproof_synthetic_vision_asset_acceptance.sql` then applies to the isolated synthetic database, produces the exact 38-receipt ledger, preserves a clean empty acceptance table, replays as a no-op, and passes schema-catalog, failed-transaction rollback, backup/restore, and restored-smoke proof. This is local synthetic engineering evidence only, not a production migration run.
 
-Web Sync CI repeats the real-Postgres no-op migration run, verifies all 37 receipts, proves update/delete/truncate guards, and rehearses the active-membership invariant inside the isolated synthetic-staging job. It does not target or authorize production.
+Web Sync CI repeats the real-Postgres no-op migration run, verifies all 38 receipts, proves update/delete/truncate guards, and rehearses the active-membership and asset-acceptance schema invariants inside the isolated synthetic-staging job. It does not target or authorize production.
 
 The append-only trigger protects ordinary SQL mutation. The migration database role still owns these control objects and can alter them, so operational immutability also depends on the bounded migration window, least-privilege credential handling, and post-run ledger verification; the trigger is not a substitute for those controls.
 
@@ -44,6 +44,7 @@ The CaseProof SQL migrations currently present are:
 - `031_caseproof_synthetic_trial_follow_up_retests.sql`
 - `032_caseproof_synthetic_trial_observation_context.sql`
 - `037_caseproof_account_membership_active_scope.sql`
+- `038_caseproof_synthetic_vision_asset_acceptance.sql`
 
 The CaseProof tables currently present in the bounded repository catalog include:
 
@@ -55,12 +56,15 @@ The CaseProof tables currently present in the bounded repository catalog include
 - `caseproof_synthetic_trial_case_summaries`
 - `caseproof_synthetic_trial_observations`
 - `caseproof_synthetic_trial_follow_up_retests`
+- `caseproof_synthetic_vision_asset_acceptances`
 
 `022_caseproof_synthetic_trial_onboarding_progress.sql`, `023_caseproof_synthetic_trial_case_summaries.sql`, `031_caseproof_synthetic_trial_follow_up_retests.sql`, and `032_caseproof_synthetic_trial_observation_context.sql` are authorized only as local/test/dev/synthetic-staging capabilities under production-forbidden runtime gates. This plan does not assert that any has run in production and does not approve running any of them or any later CaseProof migration in production.
 
 Migration 031 supports exactly one server-authoritative in-place retest after a non-empty initial fixed observation. The accepted participant repeats `Setup -> Review -> Report-Back -> Readout`, the owner compares `resolved`, `repeated`, or `new` fixed categories, and a server-only `completed_at` marker enforces the two-attempt limit. It is facilitated internal synthetic usability capability, not independent outside-lab validation.
 
 Migration 032 adds only the constrained Facilitated Session Context to existing synthetic observation/retest metadata. Its repository presence is not production approval and does not prove participant identity, independent completion, or outside-lab validation.
+
+Migration 038 adds one immutable synthetic-only asset-set acceptance receipt per account and fixture-set version. It stores a server-derived manifest digest, aggregate fixed assessment counts, a fixed outcome, and explicit non-production/non-validation boundaries. It stores no images, per-image choices, identity, notes, free text, packet decisions, or AI output. Its repository presence is not production approval and cannot establish unfamiliar-user or outside-lab validation.
 
 For the avoidance of doubt, this plan does not approve running it or any later CaseProof migration in production.
 

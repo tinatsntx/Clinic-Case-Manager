@@ -54,6 +54,8 @@ import type {
 } from "../types";
 import type {
   SyntheticVisionFixture,
+  SyntheticVisionAssetAcceptanceInput,
+  SyntheticVisionAssetAcceptanceReceipt,
   SyntheticVisionObservationAccess,
   SyntheticVisionObservationInput,
   SyntheticVisionObservationReceipt,
@@ -233,6 +235,10 @@ export interface ApiClient {
   loadCaseProofSyntheticVisionAsset?(fixtureId: string, assetId: string): Promise<string>;
   getCaseProofSyntheticVisionFacilitatedObservation?(): Promise<SyntheticVisionObservationAccess>;
   prepareCaseProofSyntheticVisionFacilitatedObservationScope?(): Promise<SyntheticVisionObservationScopePreparation>;
+  getCaseProofSyntheticVisionAssetAcceptance?(): Promise<SyntheticVisionAssetAcceptanceReceipt | null>;
+  recordCaseProofSyntheticVisionAssetAcceptance?(
+    input: SyntheticVisionAssetAcceptanceInput
+  ): Promise<SyntheticVisionAssetAcceptanceReceipt>;
   recordCaseProofSyntheticVisionFacilitatedObservation?(
     input: SyntheticVisionObservationInput
   ): Promise<SyntheticVisionObservationReceipt>;
@@ -454,6 +460,45 @@ function parseCaseProofSyntheticVisionObservationReceipt(value: unknown): Synthe
     (source.status === "closed_synthetic_only" && (source.revision !== 2 || source.closedAt === null))
   ) throw new Error("Malformed CaseProof facilitated observation receipt");
   return source as unknown as SyntheticVisionObservationReceipt;
+}
+
+function parseCaseProofSyntheticVisionAssetAcceptanceReceipt(
+  value: unknown
+): SyntheticVisionAssetAcceptanceReceipt {
+  const envelope = objectRecord(value);
+  const source = objectRecord(envelope?.receipt);
+  const counts = objectRecord(source?.assetAssessmentCounts);
+  const keys = [
+    "receiptId", "schemaVersion", "fixtureSetVersion", "assetManifestSha256", "fixtureCount",
+    "assetCount", "assetAssessmentCounts", "outcome", "ownerAttestedAssetAssessment",
+    "recordedAt", "acceptanceScope", "evidenceBasis", "unfamiliarUserValidation",
+    "outsideLabValidation", "production", "phi"
+  ];
+  if (
+    !envelope || !hasExactKeys(envelope, ["receipt"]) || !source || !hasExactKeys(source, keys) ||
+    !isUuid(source.receiptId) || source.schemaVersion !== 1 ||
+    source.fixtureSetVersion !== "caseproof.syntheticDentalEvidenceFixtures.v2.4" ||
+    typeof source.assetManifestSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.assetManifestSha256) ||
+    source.fixtureCount !== 4 || source.assetCount !== 20 ||
+    !counts || !hasExactKeys(counts, ["acceptable", "needsRevision", "notAssessed"]) ||
+    !["accepted", "needs_revision", "incomplete"].includes(String(source.outcome)) ||
+    source.ownerAttestedAssetAssessment !== true || !isIsoDateTime(source.recordedAt) ||
+    source.acceptanceScope !== "synthetic_assets_only" ||
+    source.evidenceBasis !== "owner_attested_aggregate_manifest_bound" ||
+    source.unfamiliarUserValidation !== "not_claimed" ||
+    source.outsideLabValidation !== "not_claimed" ||
+    source.production !== "closed" || source.phi !== "excluded"
+  ) throw new Error("Malformed CaseProof synthetic asset acceptance receipt");
+  const values = [counts.acceptable, counts.needsRevision, counts.notAssessed].map(Number);
+  const [acceptable, needsRevision, notAssessed] = values;
+  if (
+    values.some((count) => !Number.isInteger(count) || count < 0) ||
+    values.reduce((total, count) => total + count, 0) !== 20 ||
+    (source.outcome === "accepted" && (acceptable !== 20 || needsRevision !== 0 || notAssessed !== 0)) ||
+    (source.outcome === "needs_revision" && (needsRevision === 0 || notAssessed !== 0)) ||
+    (source.outcome === "incomplete" && notAssessed === 0)
+  ) throw new Error("Malformed CaseProof synthetic asset acceptance receipt");
+  return source as unknown as SyntheticVisionAssetAcceptanceReceipt;
 }
 
 function parseCaseProofSyntheticVisionObservationScopePreparation(
@@ -2361,6 +2406,26 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         `/v1/internal/caseproof/synthetic-vision/fixtures/${encodeURIComponent(fixtureId)}/assets/${encodeURIComponent(assetId)}`
       );
     },
+    getCaseProofSyntheticVisionAssetAcceptance: async () => {
+      try {
+        const response = await request<unknown>(
+          "/v1/internal/caseproof/synthetic-vision/asset-acceptance"
+        );
+        const envelope = objectRecord(response);
+        if (envelope && hasExactKeys(envelope, ["receipt"]) && envelope.receipt === null) return null;
+        return parseCaseProofSyntheticVisionAssetAcceptanceReceipt(response);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    recordCaseProofSyntheticVisionAssetAcceptance: async (input) =>
+      parseCaseProofSyntheticVisionAssetAcceptanceReceipt(
+        await request<unknown>("/v1/internal/caseproof/synthetic-vision/asset-acceptance", {
+          method: "PUT",
+          body: JSON.stringify(input)
+        })
+      ),
     getCaseProofSyntheticVisionFacilitatedObservation: async () => {
       try {
         const response = await request<unknown>(

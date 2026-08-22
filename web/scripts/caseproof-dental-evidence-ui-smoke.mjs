@@ -15,6 +15,7 @@ const screenshotDir = process.env.CASEPROOF_UI_SMOKE_SCREENSHOT_DIR
   ? path.resolve(process.env.CASEPROOF_UI_SMOKE_SCREENSHOT_DIR)
   : null;
 const observationReceiptId = "00000000-0000-4000-8000-000000000036";
+const assetAcceptanceReceiptId = "00000000-0000-4000-8000-000000000038";
 
 const fixtureDefinitions = [
   {
@@ -139,12 +140,56 @@ async function waitForServer() {
   throw new Error("Vite did not start for the CaseProof browser proof");
 }
 
-async function installApiRoutes(page, apiRequests, observationWrites = [], apiEvents = [], observationState = { receipt: null }) {
+async function installApiRoutes(
+  page,
+  apiRequests,
+  observationWrites = [],
+  apiEvents = [],
+  observationState = { receipt: null },
+  assetAcceptanceWrites = [],
+  assetAcceptanceState = { receipt: null }
+) {
   await page.route("http://localhost:8788/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     apiRequests.push(url.pathname);
     apiEvents.push({ method: request.method(), path: url.pathname, hasBody: Boolean(request.postData()) });
+    if (
+      url.pathname === "/v1/internal/caseproof/synthetic-vision/asset-acceptance" &&
+      request.method() === "GET"
+    ) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ receipt: assetAcceptanceState.receipt }) });
+      return;
+    }
+    if (
+      url.pathname === "/v1/internal/caseproof/synthetic-vision/asset-acceptance" &&
+      request.method() === "PUT"
+    ) {
+      const input = request.postDataJSON();
+      assetAcceptanceWrites.push(input);
+      const outcome = input.assetAssessmentCounts.notAssessed > 0
+        ? "incomplete"
+        : input.assetAssessmentCounts.needsRevision > 0
+          ? "needs_revision"
+          : "accepted";
+      assetAcceptanceState.receipt = {
+        receiptId: assetAcceptanceReceiptId,
+        ...input,
+        assetManifestSha256: "a".repeat(64),
+        fixtureCount: 4,
+        assetCount: 20,
+        outcome,
+        recordedAt: "2026-08-22T11:55:00.000Z",
+        acceptanceScope: "synthetic_assets_only",
+        evidenceBasis: "owner_attested_aggregate_manifest_bound",
+        unfamiliarUserValidation: "not_claimed",
+        outsideLabValidation: "not_claimed",
+        production: "closed",
+        phi: "excluded"
+      };
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ receipt: assetAcceptanceState.receipt }) });
+      return;
+    }
     if (
       url.pathname.startsWith("/v1/internal/caseproof/synthetic-vision/facilitated-observation") &&
       request.method() !== "GET"
@@ -377,13 +422,13 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
   };
 }
 
-async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites, apiEvents) {
+async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites, apiEvents, assetAcceptanceWrites) {
   await page.getByRole("button", { name: "Begin facilitated four-packet test" }).waitFor();
   await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
   const preflight = page.getByRole("group", { name: "Visual asset preflight" });
   await preflight.waitFor();
   const startButton = page.getByRole("button", { name: "Start facilitated session" });
-  await page.getByText("20 images remain. Assess every image before starting.").waitFor();
+  await page.getByText("20 images remain. Review and record the synthetic asset set before starting.").waitFor();
   if (await startButton.isEnabled()) throw new Error("Facilitated session started before visual preflight completion");
   if ((await startButton.getAttribute("aria-describedby")) !== "caseproof-facilitated-start-status") {
     throw new Error("Facilitated start action is not linked to its gate explanation");
@@ -421,15 +466,14 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
     if (metrics.naturalWidth < 1 || metrics.naturalHeight < 1) {
       throw new Error(`${sourceName} did not decode during facilitated preflight at ${viewport.width}px`);
     }
-    const choice = index === 0 ? "Needs revision" : index === 1 ? "Not assessed" : "Acceptable";
     const assessment = preflight.getByRole("group", { name: `${sourceName} image assessment` });
-    await assessment.getByRole("button", { name: choice }).click();
-    if (index === 18) await page.getByText("1 image remains. Assess every image before starting.").waitFor();
+    await assessment.getByRole("button", { name: "Acceptable" }).click();
+    if (index === 18) await page.getByText("1 image remains. Review and record the synthetic asset set before starting.").waitFor();
     if (index < 19) await preflight.getByText(`Image ${index + 2} of 20`).waitFor();
   }
   await preflight.getByText("20 of 20 assessed").waitFor();
-  await page.getByText("All 20 images are assessed. Check the owner attestation to continue.").waitFor();
-  if (await startButton.isEnabled()) throw new Error("Facilitated session started without owner attestation");
+  await page.getByText("0 images remain. Review and record the synthetic asset set before starting.").waitFor();
+  if (await startButton.isEnabled()) throw new Error("Facilitated session started without recorded asset acceptance");
   await preflight.getByRole("button", { name: "Previous image" }).click();
   await preflight.getByText("Image 19 of 20").waitFor();
   const revisitedDecision = preflight.getByRole("group", { name: "Packet 4, source 4 image assessment" }).getByRole("button", { name: "Acceptable" });
@@ -472,7 +516,21 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
   if (screenshotDir) {
     await page.screenshot({ path: path.join(screenshotDir, `caseproof-facilitated-preflight-${viewport.width}.png`), fullPage: true });
   }
-  return { viewport: viewport.width, firstImage: firstMetrics, assessed: 20, persistedWrites: observationWrites.length };
+  const acceptance = page.getByRole("region", { name: "Synthetic asset-set acceptance" });
+  await acceptance.getByRole("checkbox", { name: /I attest that these fixed choices/u }).check();
+  await acceptance.getByRole("button", { name: "Record synthetic asset assessment" }).click();
+  await acceptance.getByText("Accepted for synthetic usability testing").waitFor();
+  if (await startButton.isEnabled()) throw new Error("Asset acceptance bypassed the separate facilitated-session attestation");
+  if (assetAcceptanceWrites.length !== 1) throw new Error("Synthetic asset acceptance was not written exactly once");
+  const acceptanceWrite = assetAcceptanceWrites[0];
+  const expectedAcceptanceKeys = ["assetAssessmentCounts", "fixtureSetVersion", "ownerAttestedAssetAssessment", "schemaVersion"];
+  if (JSON.stringify(Object.keys(acceptanceWrite).sort()) !== JSON.stringify(expectedAcceptanceKeys)) {
+    throw new Error(`Synthetic asset acceptance exposed unexpected fields: ${JSON.stringify(Object.keys(acceptanceWrite).sort())}`);
+  }
+  if (JSON.stringify(acceptanceWrite.assetAssessmentCounts) !== JSON.stringify({ acceptable: 20, needsRevision: 0, notAssessed: 0 })) {
+    throw new Error("Synthetic asset acceptance did not bind the all-acceptable assessment counts");
+  }
+  return { viewport: viewport.width, firstImage: firstMetrics, assessed: 20, assetAcceptanceWrites: assetAcceptanceWrites.length };
 }
 
 async function completeFacilitatedSession(page, viewport, observationWrites) {
@@ -492,10 +550,9 @@ async function completeFacilitatedSession(page, viewport, observationWrites) {
   const readout = page.getByRole("region", { name: "Four-packet trial readout" });
   await readout.getByRole("heading", { name: "Facilitated session review" }).waitFor();
   const checklist = readout.getByRole("region", { name: "Facilitated session checklist" });
-  await checklist.getByText("20 of 20 assessed").waitFor();
-  const firstAssessment = checklist.getByRole("group", { name: "Packet 1, source 1 image assessment" });
-  if ((await firstAssessment.getByRole("button", { name: "Needs revision" }).getAttribute("aria-pressed")) !== "true") {
-    throw new Error("Facilitated preflight image judgments did not survive the four-packet review");
+  await checklist.getByRole("region", { name: "Accepted synthetic asset set" }).getByText("Accepted asset set remains fixed").waitFor();
+  if (await checklist.getByRole("group", { name: /image assessment$/u }).count()) {
+    throw new Error("Immutable synthetic asset acceptance became editable during facilitated observation");
   }
   const comprehensionAssessments = checklist.getByRole("combobox");
   if (await comprehensionAssessments.count() !== 6) throw new Error("Facilitated readout did not expose six fixed comprehension checks");
@@ -516,7 +573,7 @@ async function completeFacilitatedSession(page, viewport, observationWrites) {
   if (JSON.stringify(Object.keys(recordWrite.body).sort()) !== JSON.stringify(expectedRecordKeys)) {
     throw new Error(`Facilitated aggregate write exposed unexpected fields: ${JSON.stringify(Object.keys(recordWrite.body).sort())}`);
   }
-  if (JSON.stringify(recordWrite.body.assetAssessmentCounts) !== JSON.stringify({ acceptable: 18, needsRevision: 1, notAssessed: 1 })) {
+  if (JSON.stringify(recordWrite.body.assetAssessmentCounts) !== JSON.stringify({ acceptable: 20, needsRevision: 0, notAssessed: 0 })) {
     throw new Error("Facilitated aggregate receipt did not preserve the preflight counts");
   }
   if (await page.locator('input[type="file"], input[type="text"], input[type="email"], textarea, [contenteditable="true"]').count()) {
@@ -547,13 +604,12 @@ async function completeFacilitatedSession(page, viewport, observationWrites) {
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("region", { name: "Latest facilitated observation receipt" }).getByText("Closed synthetic-only").waitFor();
   await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
-  const freshPreflight = page.getByRole("group", { name: "Visual asset preflight" });
-  await freshPreflight.getByText("Image 1 of 20").waitFor();
-  await freshPreflight.getByText("0 of 20 assessed").waitFor();
-  if ((await freshPreflight.getByRole("group", { name: "Packet 1, source 1 image assessment" }).getByRole("button", { name: "Needs revision" }).getAttribute("aria-pressed")) !== "false") {
-    throw new Error("Facilitated image choices survived session clear and browser refresh");
+  const acceptance = page.getByRole("region", { name: "Synthetic asset-set acceptance" });
+  await acceptance.getByText("Accepted for synthetic usability testing").waitFor();
+  if (await page.getByRole("group", { name: "Visual asset preflight" }).count()) {
+    throw new Error("Per-image choices survived after the immutable acceptance receipt was recorded");
   }
-  return { viewport: viewport.width, packets: packetResults.length, aggregateWrites: recordWrites.length, closeoutWrites: closeWrites.length, refreshCleared: true };
+  return { viewport: viewport.width, packets: packetResults.length, aggregateWrites: recordWrites.length, closeoutWrites: closeWrites.length, receiptPersisted: true, perImageChoicesCleared: true };
 }
 
 const vite = spawn(process.execPath, [path.join(webRoot, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
@@ -584,9 +640,11 @@ try {
     const observationWrites = [];
     const adminApiEvents = [];
     const observationState = { receipt: null };
-    await installApiRoutes(adminPage, adminApiRequests, observationWrites, adminApiEvents, observationState);
+    const assetAcceptanceWrites = [];
+    const assetAcceptanceState = { receipt: null };
+    await installApiRoutes(adminPage, adminApiRequests, observationWrites, adminApiEvents, observationState, assetAcceptanceWrites, assetAcceptanceState);
     await adminPage.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
-    results.push({ facilitatedPreflight: await verifyFacilitatedAssetPreflight(adminPage, viewport, observationWrites, adminApiEvents) });
+    results.push({ facilitatedPreflight: await verifyFacilitatedAssetPreflight(adminPage, viewport, observationWrites, adminApiEvents, assetAcceptanceWrites) });
     results.push({ facilitatedSession: await completeFacilitatedSession(adminPage, viewport, observationWrites) });
     await adminContext.close();
 

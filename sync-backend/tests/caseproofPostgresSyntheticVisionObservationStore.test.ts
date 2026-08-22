@@ -3,7 +3,10 @@ import {
   PostgresCaseProofSyntheticVisionObservationStore,
   type CaseProofSyntheticVisionObservationClient
 } from "../src/platform/caseProofPostgresSyntheticVisionObservationStore";
-import type { CaseProofSyntheticVisionObservationInput } from "../src/platform/caseProofSyntheticVisionObservationStore";
+import type {
+  CaseProofSyntheticVisionAssetAcceptanceInput,
+  CaseProofSyntheticVisionObservationInput
+} from "../src/platform/caseProofSyntheticVisionObservationStore";
 
 const accountId = "11111111-1111-4111-8111-111111111111";
 const receiptId = "22222222-2222-4222-8222-222222222222";
@@ -65,7 +68,90 @@ function row(status: "recorded" | "closed_synthetic_only" = "recorded") {
   };
 }
 
+function assetAcceptanceInput(): CaseProofSyntheticVisionAssetAcceptanceInput {
+  return {
+    schemaVersion: 1,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetManifestSha256: "a".repeat(64),
+    assetAssessmentCounts: { acceptable: 20, needsRevision: 0, notAssessed: 0 },
+    ownerAttestedAssetAssessment: true
+  };
+}
+
+function assetAcceptanceRow(outcome: "accepted" | "needs_revision" | "incomplete" = "accepted") {
+  const counts = outcome === "accepted"
+    ? [20, 0, 0]
+    : outcome === "needs_revision"
+      ? [19, 1, 0]
+      : [19, 0, 1];
+  return {
+    id: "33333333-3333-4333-8333-333333333333",
+    schema_version: 1,
+    fixture_set_version: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    asset_manifest_sha256: "a".repeat(64),
+    fixture_count: 4,
+    asset_count: 20,
+    asset_acceptable_count: counts[0],
+    asset_needs_revision_count: counts[1],
+    asset_not_assessed_count: counts[2],
+    outcome,
+    owner_attested_asset_assessment: true,
+    acceptance_scope: "synthetic_assets_only",
+    evidence_basis: "owner_attested_aggregate_manifest_bound",
+    unfamiliar_user_validation: "not_claimed",
+    outside_lab_validation: "not_claimed",
+    production: "closed",
+    phi: "excluded",
+    recorded_at: "2026-08-22T11:00:00.000Z"
+  };
+}
+
 describe("Postgres CaseProof facilitated vision observation store", () => {
+  it("records one exact manifest-bound asset acceptance and replays it idempotently", async () => {
+    const savedClient = new QueueingClient([
+      [{ account_id: accountId, role: "owner" }],
+      [],
+      [assetAcceptanceRow()]
+    ]);
+    const saved = await new PostgresCaseProofSyntheticVisionObservationStore(savedClient)
+      .recordAssetAcceptanceForActor("owner@example.invalid", assetAcceptanceInput());
+    expect(saved).toMatchObject({
+      kind: "saved",
+      receipt: { outcome: "accepted", acceptanceScope: "synthetic_assets_only" }
+    });
+    expect(savedClient.queries.some(({ text }) => text.includes("caseproof_synthetic_vision_asset_acceptances"))).toBe(true);
+
+    const replayClient = new QueueingClient([
+      [{ account_id: accountId, role: "owner" }],
+      [assetAcceptanceRow()]
+    ]);
+    const replay = await new PostgresCaseProofSyntheticVisionObservationStore(replayClient)
+      .recordAssetAcceptanceForActor("owner@example.invalid", assetAcceptanceInput());
+    expect(replay.kind).toBe("existing");
+  });
+
+  it("rejects conflicting asset acceptance and fails closed on ambiguous scope", async () => {
+    const conflictClient = new QueueingClient([
+      [{ account_id: accountId, role: "owner" }],
+      [assetAcceptanceRow()]
+    ]);
+    const conflict = await new PostgresCaseProofSyntheticVisionObservationStore(conflictClient)
+      .recordAssetAcceptanceForActor("owner@example.invalid", {
+        ...assetAcceptanceInput(),
+        assetAssessmentCounts: { acceptable: 19, needsRevision: 1, notAssessed: 0 }
+      });
+    expect(conflict).toEqual({ kind: "stale" });
+    expect(conflictClient.queries.at(-1)?.text).toBe("ROLLBACK");
+
+    const ambiguousClient = new QueueingClient([[
+      { account_id: accountId, role: "owner" },
+      { account_id: "44444444-4444-4444-8444-444444444444", role: "admin" }
+    ]]);
+    const ambiguous = await new PostgresCaseProofSyntheticVisionObservationStore(ambiguousClient)
+      .getAssetAcceptanceForActor("owner@example.invalid");
+    expect(ambiguous).toEqual({ kind: "ambiguous" });
+  });
+
   it("prepares one synthetic owner scope explicitly and idempotently", async () => {
     const createClient = new QueueingClient([[], [], []]);
     const originalQuery = createClient.query.bind(createClient);

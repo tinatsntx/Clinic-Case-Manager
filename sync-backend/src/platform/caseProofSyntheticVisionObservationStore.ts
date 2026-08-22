@@ -59,6 +59,41 @@ export type CaseProofSyntheticVisionObservationScopePreparationResult =
   | { kind: "created" | "ready" }
   | { kind: "ambiguous" | "unavailable" };
 
+export interface CaseProofSyntheticVisionAssetAcceptanceInput {
+  schemaVersion: 1;
+  fixtureSetVersion: typeof CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION;
+  assetManifestSha256: string;
+  assetAssessmentCounts: {
+    acceptable: number;
+    needsRevision: number;
+    notAssessed: number;
+  };
+  ownerAttestedAssetAssessment: true;
+}
+
+export interface CaseProofSyntheticVisionAssetAcceptanceReceipt
+  extends CaseProofSyntheticVisionAssetAcceptanceInput {
+  receiptId: string;
+  fixtureCount: 4;
+  assetCount: 20;
+  outcome: "accepted" | "needs_revision" | "incomplete";
+  recordedAt: string;
+  acceptanceScope: "synthetic_assets_only";
+  evidenceBasis: "owner_attested_aggregate_manifest_bound";
+  unfamiliarUserValidation: "not_claimed";
+  outsideLabValidation: "not_claimed";
+  production: "closed";
+  phi: "excluded";
+}
+
+export type CaseProofSyntheticVisionAssetAcceptanceLookupResult =
+  | { kind: "ready"; receipt: CaseProofSyntheticVisionAssetAcceptanceReceipt | null }
+  | { kind: "not_found" | "ambiguous" | "unavailable" };
+
+export type CaseProofSyntheticVisionAssetAcceptanceWriteResult =
+  | { kind: "saved" | "existing"; receipt: CaseProofSyntheticVisionAssetAcceptanceReceipt }
+  | { kind: "not_found" | "ambiguous" | "stale" | "unavailable" };
+
 export interface CaseProofSyntheticVisionObservationStore {
   prepareForActor(actorId: string): Promise<CaseProofSyntheticVisionObservationScopePreparationResult>;
   getLatestForActor(actorId: string): Promise<CaseProofSyntheticVisionObservationLookupResult>;
@@ -71,4 +106,11 @@ export interface CaseProofSyntheticVisionObservationStore {
     receiptId: string,
     expectedRevision: number
   ): Promise<CaseProofSyntheticVisionObservationWriteResult>;
+  getAssetAcceptanceForActor?(
+    actorId: string
+  ): Promise<CaseProofSyntheticVisionAssetAcceptanceLookupResult>;
+  recordAssetAcceptanceForActor?(
+    actorId: string,
+    input: CaseProofSyntheticVisionAssetAcceptanceInput
+  ): Promise<CaseProofSyntheticVisionAssetAcceptanceWriteResult>;
 }

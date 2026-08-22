@@ -23,6 +23,7 @@ import {
 } from "../platform/caseProofSyntheticDentalEvidenceRegistry";
 import {
   CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION,
+  type CaseProofSyntheticVisionAssetAcceptanceWriteResult,
   type CaseProofSyntheticVisionObservationStore,
   type CaseProofSyntheticVisionObservationWriteResult
 } from "../platform/caseProofSyntheticVisionObservationStore";
@@ -337,6 +338,19 @@ const observationBodySchema = z.object({
   { message: "Assessment counts must match the fixed four-packet fixture set." }
 );
 const observationReceiptParamsSchema = z.object({ receiptId: z.string().uuid() }).strict();
+const assetAcceptanceBodySchema = z.object({
+  schemaVersion: z.literal(1),
+  fixtureSetVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION),
+  assetAssessmentCounts: z.object({
+    acceptable: observationCountSchema,
+    needsRevision: observationCountSchema,
+    notAssessed: observationCountSchema
+  }).strict(),
+  ownerAttestedAssetAssessment: z.literal(true)
+}).strict().refine(
+  (value) => Object.values(value.assetAssessmentCounts).reduce((total, count) => total + count, 0) === 20,
+  { message: "Asset assessment counts must match the fixed fixture set." }
+);
 const observationCloseBodySchema = z.object({
   schemaVersion: z.literal(1),
   closeoutChoice: z.literal("closed_synthetic_only")
@@ -361,6 +375,28 @@ function sendObservationWriteResult(reply: FastifyReply, result: CaseProofSynthe
   if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
   if (result.kind === "unavailable") return reply.code(503).send({ error: "observation_unavailable" });
   return reply.code(409).send({ error: result.kind === "stale" ? "stale_observation" : "ambiguous_scope" });
+}
+
+function sendAssetAcceptanceWriteResult(
+  reply: FastifyReply,
+  result: CaseProofSyntheticVisionAssetAcceptanceWriteResult
+) {
+  if ("receipt" in result) {
+    reply.header("Cache-Control", "no-store, private");
+    return reply.code(result.kind === "saved" ? 201 : 200).send({ receipt: result.receipt });
+  }
+  if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
+  if (result.kind === "unavailable") return reply.code(503).send({ error: "asset_acceptance_unavailable" });
+  return reply.code(409).send({ error: result.kind === "stale" ? "asset_acceptance_already_recorded" : "ambiguous_scope" });
+}
+
+function syntheticAssetManifestSha256(): string {
+  const manifest = listCaseProofSyntheticVisionFixtures()
+    .flatMap((fixture) => fixture.assets.map((asset) =>
+      [fixture.fixtureId, fixture.fixtureVersion, asset.assetId, asset.assetVersion, asset.sha256].join(":")))
+    .sort()
+    .join("\n");
+  return createHash("sha256").update(manifest, "utf8").digest("hex");
 }
 
 function randomizedAssetOrder(
@@ -761,6 +797,42 @@ export function registerCaseProofSyntheticVisionRoutes(
   );
 
   if (options.observationStore) {
+    if (
+      options.observationStore.getAssetAcceptanceForActor &&
+      options.observationStore.recordAssetAcceptanceForActor
+    ) {
+      app.get(
+        "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+        { onRequest: gate, preHandler: requireObservationOwner },
+        async (request, reply) => {
+          const result = await options.observationStore!.getAssetAcceptanceForActor!(request.actor!.id);
+          if (result.kind === "ready") {
+            reply.header("Cache-Control", "no-store, private");
+            return reply.send({ receipt: result.receipt });
+          }
+          if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
+          if (result.kind === "unavailable") return reply.code(503).send({ error: "asset_acceptance_unavailable" });
+          return reply.code(409).send({ error: "ambiguous_scope" });
+        }
+      );
+
+      app.put(
+        "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+        { onRequest: gate, preHandler: requireObservationOwner },
+        async (request, reply) => {
+          const parsed = assetAcceptanceBodySchema.safeParse(request.body);
+          if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
+          return sendAssetAcceptanceWriteResult(
+            reply,
+            await options.observationStore!.recordAssetAcceptanceForActor!(request.actor!.id, {
+              ...parsed.data,
+              assetManifestSha256: syntheticAssetManifestSha256()
+            })
+          );
+        }
+      );
+    }
+
     app.put(
       "/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope",
       { onRequest: gate, preHandler: requireObservationOwner },

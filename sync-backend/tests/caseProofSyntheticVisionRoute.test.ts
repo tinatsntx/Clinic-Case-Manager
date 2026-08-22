@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import {
@@ -13,6 +13,8 @@ import {
 import type {
   CaseProofSyntheticVisionObservationInput,
   CaseProofSyntheticVisionObservationReceipt,
+  CaseProofSyntheticVisionAssetAcceptanceInput,
+  CaseProofSyntheticVisionAssetAcceptanceReceipt,
   CaseProofSyntheticVisionObservationStore
 } from "../src/platform/caseProofSyntheticVisionObservationStore";
 import type { FetchFn } from "../src/routes/aiExtract";
@@ -87,12 +89,45 @@ function observationReceipt(
   };
 }
 
+function assetAcceptanceInput(): Omit<CaseProofSyntheticVisionAssetAcceptanceInput, "assetManifestSha256"> {
+  return {
+    schemaVersion: 1,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetAssessmentCounts: { acceptable: 20, needsRevision: 0, notAssessed: 0 },
+    ownerAttestedAssetAssessment: true
+  };
+}
+
+function assetAcceptanceReceipt(
+  input: CaseProofSyntheticVisionAssetAcceptanceInput = {
+    ...assetAcceptanceInput(),
+    assetManifestSha256: "a".repeat(64)
+  }
+): CaseProofSyntheticVisionAssetAcceptanceReceipt {
+  return {
+    receiptId: "33333333-3333-4333-8333-333333333333",
+    ...input,
+    fixtureCount: 4,
+    assetCount: 20,
+    outcome: "accepted",
+    recordedAt: "2026-08-22T11:00:00.000Z",
+    acceptanceScope: "synthetic_assets_only",
+    evidenceBasis: "owner_attested_aggregate_manifest_bound",
+    unfamiliarUserValidation: "not_claimed",
+    outsideLabValidation: "not_claimed",
+    production: "closed",
+    phi: "excluded"
+  };
+}
+
 function observationStore(): CaseProofSyntheticVisionObservationStore {
   return {
     prepareForActor: async () => ({ kind: "created" }),
     getLatestForActor: async () => ({ kind: "ready", receipt: observationReceipt() }),
     recordForActor: async (_actorId, input) => ({ kind: "saved", receipt: { ...observationReceipt(), ...input } }),
-    closeForActor: async () => ({ kind: "closed", receipt: observationReceipt("closed_synthetic_only") })
+    closeForActor: async () => ({ kind: "closed", receipt: observationReceipt("closed_synthetic_only") }),
+    getAssetAcceptanceForActor: async () => ({ kind: "ready", receipt: assetAcceptanceReceipt() }),
+    recordAssetAcceptanceForActor: async (_actorId, input) => ({ kind: "saved", receipt: assetAcceptanceReceipt(input) })
   };
 }
 
@@ -107,6 +142,63 @@ function observationConfig() {
 }
 
 describe("facilitated synthetic vision observation receipt", () => {
+  it("records a strict admin-only manifest-bound synthetic asset assessment", async () => {
+    const store = observationStore();
+    const record = vi.spyOn(store, "recordAssetAcceptanceForActor");
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: store } });
+    const response = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+      headers: adminHeaders,
+      payload: assetAcceptanceInput()
+    });
+    const viewer = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+      headers: viewerHeaders,
+      payload: assetAcceptanceInput()
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(response.json().receipt).toMatchObject({
+      outcome: "accepted",
+      acceptanceScope: "synthetic_assets_only",
+      unfamiliarUserValidation: "not_claimed",
+      production: "closed",
+      phi: "excluded"
+    });
+    expect(record).toHaveBeenCalledWith(
+      "synthetic-admin@example.invalid",
+      expect.objectContaining({
+        ...assetAcceptanceInput(),
+        assetManifestSha256: expect.stringMatching(/^[a-f0-9]{64}$/u)
+      })
+    );
+    expect(viewer.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("rejects malformed or client-expanded synthetic asset assessment bodies", async () => {
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: observationStore() } });
+    const unknown = await app.inject({
+      method: "PUT", url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+      headers: adminHeaders, payload: { ...assetAcceptanceInput(), notes: "not allowed" }
+    });
+    const incomplete = await app.inject({
+      method: "PUT", url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+      headers: adminHeaders,
+      payload: { ...assetAcceptanceInput(), assetAssessmentCounts: { acceptable: 19, needsRevision: 0, notAssessed: 0 } }
+    });
+    const suppliedManifest = await app.inject({
+      method: "PUT", url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+      headers: adminHeaders, payload: { ...assetAcceptanceInput(), assetManifestSha256: "a".repeat(64) }
+    });
+    expect(unknown.statusCode).toBe(400);
+    expect(incomplete.statusCode).toBe(400);
+    expect(suppliedManifest.statusCode).toBe(400);
+    await app.close();
+  });
+
   it("prepares only a minimized synthetic owner scope", async () => {
     const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: observationStore() } });
     const created = await app.inject({
@@ -213,6 +305,12 @@ describe("facilitated synthetic vision observation receipt", () => {
       headers: testerHeaders
     });
     expect(scope.statusCode).toBe(404);
+    const assetAcceptance = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance",
+      headers: testerHeaders
+    });
+    expect(assetAcceptance.statusCode).toBe(404);
     await app.close();
   });
 });

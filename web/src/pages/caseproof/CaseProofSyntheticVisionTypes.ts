@@ -151,12 +151,39 @@ export interface SyntheticVisionObservationScopePreparation {
   phi: "excluded";
 }
 
+export interface SyntheticVisionAssetAcceptanceInput {
+  schemaVersion: 1;
+  fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4";
+  assetAssessmentCounts: { acceptable: number; needsRevision: number; notAssessed: number };
+  ownerAttestedAssetAssessment: true;
+}
+
+export interface SyntheticVisionAssetAcceptanceReceipt
+  extends SyntheticVisionAssetAcceptanceInput {
+  receiptId: string;
+  assetManifestSha256: string;
+  fixtureCount: 4;
+  assetCount: 20;
+  outcome: "accepted" | "needs_revision" | "incomplete";
+  recordedAt: string;
+  acceptanceScope: "synthetic_assets_only";
+  evidenceBasis: "owner_attested_aggregate_manifest_bound";
+  unfamiliarUserValidation: "not_claimed";
+  outsideLabValidation: "not_claimed";
+  production: "closed";
+  phi: "excluded";
+}
+
 export interface CaseProofSyntheticVisionDemoClient {
   listFixtures: () => Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewFixture: (fixtureId: string) => Promise<SyntheticVisionReview>;
   loadAsset: (fixtureId: string, assetId: string) => Promise<string>;
   getFacilitatedObservation?: () => Promise<SyntheticVisionObservationAccess>;
   prepareFacilitatedObservationScope?: () => Promise<SyntheticVisionObservationScopePreparation>;
+  getAssetAcceptance?: () => Promise<SyntheticVisionAssetAcceptanceReceipt | null>;
+  recordAssetAcceptance?: (
+    input: SyntheticVisionAssetAcceptanceInput
+  ) => Promise<SyntheticVisionAssetAcceptanceReceipt>;
   recordFacilitatedObservation?: (
     input: SyntheticVisionObservationInput
   ) => Promise<SyntheticVisionObservationReceipt>;

@@ -64,6 +64,27 @@ function observationResponse(status: "recorded" | "closed_synthetic_only" = "rec
   } };
 }
 
+function assetAcceptanceResponse() {
+  return { receipt: {
+    receiptId: "33333333-3333-4333-8333-333333333333",
+    schemaVersion: 1,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetManifestSha256: "a".repeat(64),
+    fixtureCount: 4,
+    assetCount: 20,
+    assetAssessmentCounts: { acceptable: 20, needsRevision: 0, notAssessed: 0 },
+    outcome: "accepted",
+    ownerAttestedAssetAssessment: true,
+    recordedAt: "2026-08-22T11:00:00.000Z",
+    acceptanceScope: "synthetic_assets_only",
+    evidenceBasis: "owner_attested_aggregate_manifest_bound",
+    unfamiliarUserValidation: "not_claimed",
+    outsideLabValidation: "not_claimed",
+    production: "closed",
+    phi: "excluded"
+  } };
+}
+
 function client() {
   return createApiClient({ baseUrl: "http://test.local", getSession: () => ({ userId: "synthetic-admin", role: "admin", authMode: "dev" }), devAuthEnabled: true, authMode: "token" });
 }
@@ -188,6 +209,27 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(String(request.body))).toEqual(input);
     expect(String(request.body)).not.toMatch(/testerId|patient|caseId|notes|freeText|raw|image|ocr/iu);
+  });
+
+  it("records only aggregate asset choices while validating a server-bound manifest receipt", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(201, assetAcceptanceResponse()));
+    const input = {
+      schemaVersion: 1 as const,
+      fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4" as const,
+      assetAssessmentCounts: { acceptable: 20, needsRevision: 0, notAssessed: 0 },
+      ownerAttestedAssetAssessment: true as const
+    };
+    await expect(client().recordCaseProofSyntheticVisionAssetAcceptance?.(input))
+      .resolves.toMatchObject({ outcome: "accepted", unfamiliarUserValidation: "not_claimed" });
+    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(request.body))).toEqual(input);
+    expect(String(request.body)).not.toMatch(/manifest|account|actor|tester|patient|caseId|notes|image|ocr|prompt|model/iu);
+
+    fetchMock.mockResolvedValue(jsonResponse(200, {
+      receipt: { ...assetAcceptanceResponse().receipt, outsideLabValidation: "validated" }
+    }));
+    await expect(client().getCaseProofSyntheticVisionAssetAcceptance?.())
+      .rejects.toThrow("Malformed CaseProof synthetic asset acceptance receipt");
   });
 
   it("sends the exact receipt revision for one-way closeout and rejects malformed boundaries", async () => {

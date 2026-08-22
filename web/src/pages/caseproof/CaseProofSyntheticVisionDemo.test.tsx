@@ -5,6 +5,7 @@ import {
   CaseProofSyntheticVisionDemo,
   reviewedDisposition,
   type CaseProofSyntheticVisionDemoClient,
+  type SyntheticVisionAssetAcceptanceReceipt,
   type SyntheticVisionFixture,
   type SyntheticVisionObservationReceipt,
   type SyntheticVisionReview
@@ -79,11 +80,41 @@ function observationReceipt(status: "recorded" | "closed_synthetic_only" = "reco
   };
 }
 
+function assetAcceptanceReceipt(
+  outcome: "accepted" | "needs_revision" | "incomplete" = "accepted"
+): SyntheticVisionAssetAcceptanceReceipt {
+  const counts = outcome === "accepted"
+    ? { acceptable: 20, needsRevision: 0, notAssessed: 0 }
+    : outcome === "needs_revision"
+      ? { acceptable: 19, needsRevision: 1, notAssessed: 0 }
+      : { acceptable: 19, needsRevision: 0, notAssessed: 1 };
+  return {
+    receiptId: "33333333-3333-4333-8333-333333333333",
+    schemaVersion: 1,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetManifestSha256: "a".repeat(64),
+    fixtureCount: 4,
+    assetCount: 20,
+    assetAssessmentCounts: counts,
+    outcome,
+    ownerAttestedAssetAssessment: true,
+    recordedAt: "2026-08-22T11:00:00.000Z",
+    acceptanceScope: "synthetic_assets_only",
+    evidenceBasis: "owner_attested_aggregate_manifest_bound",
+    unfamiliarUserValidation: "not_claimed",
+    outsideLabValidation: "not_claimed",
+    production: "closed",
+    phi: "excluded"
+  };
+}
+
 function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {}): CaseProofSyntheticVisionDemoClient {
   return {
     listFixtures: vi.fn().mockResolvedValue({ fixtures }),
     reviewFixture: vi.fn((fixtureId: string) => Promise.resolve(reviewFor(fixtures.find((fixture) => fixture.fixtureId === fixtureId)))),
     loadAsset: vi.fn((_fixtureId, assetId) => Promise.resolve(`data:image/png;base64,${assetId}`)),
+    getAssetAcceptance: vi.fn().mockResolvedValue(assetAcceptanceReceipt()),
+    recordAssetAcceptance: vi.fn().mockResolvedValue(assetAcceptanceReceipt()),
     getFacilitatedObservation: vi.fn().mockResolvedValue({ scopeStatus: "ready", receipt: null }),
     prepareFacilitatedObservationScope: vi.fn().mockResolvedValue({
       scopeStatus: "ready",
@@ -316,7 +347,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
   }, 15_000);
 
   it("runs a fixed owner-facilitated four-packet session and clears every assessment", async () => {
-    const client = makeClient();
+    const client = makeClient({ getAssetAcceptance: vi.fn().mockResolvedValue(null) });
     const user = userEvent.setup();
     const storageWrite = vi.spyOn(Storage.prototype, "setItem");
     const improvementEvent = vi.fn();
@@ -337,7 +368,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(startFacilitated).toBeDisabled();
     expect(within(preflight).getByText("Image 1 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("0 of 20 assessed")).toBeInTheDocument();
-    expect(within(handoff).getByText("20 images remain. Assess every image before starting.")).toBeInTheDocument();
+    expect(within(handoff).getByText("20 images remain. Review and record the synthetic asset set before starting.")).toBeInTheDocument();
     expect(startFacilitated).toHaveAttribute("aria-describedby", "caseproof-facilitated-start-status");
     const firstAssessment = within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" });
     expect(within(firstAssessment).getByRole("button", { name: "Acceptable" })).toBeDisabled();
@@ -346,10 +377,10 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
     await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
     expect(startFacilitated).toBeDisabled();
-    await user.click(within(firstAssessment).getByRole("button", { name: "Needs revision" }));
+    await user.click(within(firstAssessment).getByRole("button", { name: "Acceptable" }));
     expect(within(preflight).getByText("Image 2 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();
-    expect(within(handoff).getByText("19 images remain. Assess every image before starting.")).toBeInTheDocument();
+    expect(within(handoff).getByText("19 images remain. Review and record the synthetic asset set before starting.")).toBeInTheDocument();
     expect(startFacilitated).toBeDisabled();
 
     for (let index = 1; index < 20; index += 1) {
@@ -359,16 +390,25 @@ describe("CaseProofSyntheticVisionDemo", () => {
       const image = await within(preflight).findByRole("img", { name: `${sourceName}, synthetic image under acceptance review` });
       fireEvent.load(image);
       const assessment = within(preflight).getByRole("group", { name: `${sourceName} image assessment` });
-      const choice = index === 1 ? "Not assessed" : "Acceptable";
-      await user.click(within(assessment).getByRole("button", { name: choice }));
+      await user.click(within(assessment).getByRole("button", { name: "Acceptable" }));
     }
     expect(within(preflight).getByText("Image 20 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("20 of 20 assessed")).toBeInTheDocument();
-    expect(within(handoff).getByText("All 20 images are assessed and the owner attestation is confirmed. Ready to start.")).toBeInTheDocument();
+    expect(within(handoff).getByText("0 images remain. Review and record the synthetic asset set before starting.")).toBeInTheDocument();
+    const assetAcceptance = within(handoff).getByRole("region", { name: "Synthetic asset-set acceptance" });
+    await user.click(within(assetAcceptance).getByRole("checkbox", { name: /I attest that these fixed choices/u }));
+    await user.click(within(assetAcceptance).getByRole("button", { name: "Record synthetic asset assessment" }));
+    expect(await within(assetAcceptance).findByText("Accepted for synthetic usability testing")).toBeInTheDocument();
     expect(startFacilitated).toBeEnabled();
     expect(client.loadAsset).toHaveBeenCalledTimes(20);
     expect(storageWrite).not.toHaveBeenCalled();
     expect(improvementEvent).not.toHaveBeenCalled();
+    expect(client.recordAssetAcceptance).toHaveBeenCalledWith({
+      schemaVersion: 1,
+      fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+      assetAssessmentCounts: { acceptable: 20, needsRevision: 0, notAssessed: 0 },
+      ownerAttestedAssetAssessment: true
+    });
     await user.click(startFacilitated);
     expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Packet 1 of 4");
     expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Tester details are not collected");
@@ -389,19 +429,8 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const readout = screen.getByRole("region", { name: "Four-packet trial readout" });
     expect(readout).toHaveTextContent("Facilitated session review");
     const checklist = within(readout).getByRole("region", { name: "Facilitated session checklist" });
-    expect(within(checklist).getByText("Image 1 of 20")).toBeInTheDocument();
-    for (let index = 0; index < 20; index += 1) {
-      const packetNumber = Math.floor(index / 5) + 1;
-      const sourceNumber = (index % 5) + 1;
-      const sourceName = `Packet ${packetNumber}, source ${sourceNumber}`;
-      const image = await within(checklist).findByRole("img", { name: `${sourceName}, synthetic image under acceptance review` });
-      fireEvent.load(image);
-      const assessment = within(checklist).getByRole("group", { name: `${sourceName} image assessment` });
-      const choice = index === 0 ? "Needs revision" : index === 1 ? "Not assessed" : "Acceptable";
-      await user.click(within(assessment).getByRole("button", { name: choice }));
-    }
-    expect(within(checklist).getByText("20 of 20 assessed")).toBeInTheDocument();
-    expect(within(checklist).getByText("Image 20 of 20")).toBeInTheDocument();
+    expect(within(checklist).getByRole("region", { name: "Accepted synthetic asset set" })).toHaveTextContent("Accepted asset set remains fixed");
+    expect(within(checklist).queryByRole("group", { name: /image assessment$/u })).not.toBeInTheDocument();
     const comprehensionAssessments = within(checklist).getAllByRole("combobox");
     expect(comprehensionAssessments).toHaveLength(6);
     for (const [index, select] of comprehensionAssessments.entries()) await user.selectOptions(select, index === 0 ? "needs_review" : index === 1 ? "not_assessed" : "demonstrated");
@@ -418,7 +447,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
       schemaVersion: 1,
       fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
       sessionContext: "unfamiliar_dental_tester_observed",
-      assetAssessmentCounts: { acceptable: 18, needsRevision: 1, notAssessed: 1 },
+      assetAssessmentCounts: { acceptable: 20, needsRevision: 0, notAssessed: 0 },
       comprehensionAssessmentCounts: { demonstrated: 4, needsReview: 1, notAssessed: 1 },
       sessionConditions: { participantControlledBrowser: true, visibleGuidanceOnly: true, syntheticDataOnly: true, ownerAttestedObservedSession: true }
     });
@@ -437,6 +466,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
   it("prepares a missing private synthetic scope before a facilitated session can start", async () => {
     const client = makeClient({
+      getAssetAcceptance: vi.fn().mockResolvedValue(null),
       getFacilitatedObservation: vi.fn()
         .mockResolvedValueOnce({ scopeStatus: "missing", receipt: null })
         .mockResolvedValueOnce({ scopeStatus: "ready", receipt: null })
@@ -464,12 +494,34 @@ describe("CaseProofSyntheticVisionDemo", () => {
       const assessment = within(preflight).getByRole("group", { name: `${sourceName} image assessment` });
       await user.click(within(assessment).getByRole("button", { name: "Acceptable" }));
     }
+    const acceptance = within(handoff).getByRole("region", { name: "Synthetic asset-set acceptance" });
+    await user.click(within(acceptance).getByRole("checkbox", { name: /I attest that these fixed choices/u }));
+    await user.click(within(acceptance).getByRole("button", { name: "Record synthetic asset assessment" }));
     await waitFor(() => expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeEnabled());
     expect(client.getFacilitatedObservation).toHaveBeenCalledTimes(2);
   });
 
+  it("holds unfamiliar-user testing closed when the synthetic asset set needs revision", async () => {
+    const client = makeClient({
+      getAssetAcceptance: vi.fn().mockResolvedValue(assetAcceptanceReceipt("needs_revision"))
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    await user.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
+    const acceptance = within(handoff).getByRole("region", { name: "Synthetic asset-set acceptance" });
+    expect(within(acceptance).getByText("Held for revision")).toBeInTheDocument();
+    expect(acceptance).toHaveTextContent("unfamiliar-user and outside-lab validation not claimed");
+    expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeDisabled();
+    expect(within(handoff).getByText("The current synthetic asset set is held for revision and cannot begin unfamiliar-user testing.")).toBeInTheDocument();
+  });
+
   it("keeps preflight truthful and usable when an authenticated synthetic image fails", async () => {
-    const client = makeClient({ loadAsset: vi.fn().mockRejectedValue(new Error("fixture unavailable")) });
+    const client = makeClient({
+      getAssetAcceptance: vi.fn().mockResolvedValue(null),
+      loadAsset: vi.fn().mockRejectedValue(new Error("fixture unavailable"))
+    });
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={client} />);
 
@@ -478,6 +530,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(await within(preflight).findByRole("alert")).toHaveTextContent("Image unavailable");
     const assessment = within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" });
     expect(within(assessment).getByRole("button", { name: "Acceptable" })).toBeDisabled();
+    expect(within(assessment).getByRole("button", { name: "Needs revision" })).toBeDisabled();
     await user.click(within(assessment).getByRole("button", { name: "Not assessed" }));
     expect(within(preflight).getByText("Image 2 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();

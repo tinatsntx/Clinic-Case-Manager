@@ -497,6 +497,21 @@
 .caseproof-vision-facilitated-checklist legend { padding: 0 6px; font-weight: 700; }
 .caseproof-vision-facilitated-checklist > button { justify-self: start; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; }
 
+.caseproof-vision-asset-acceptance { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--ccm-divider); border-radius: 6px; }
+.caseproof-vision-asset-acceptance > div:first-child { display: grid; gap: 3px; }
+.caseproof-vision-asset-acceptance > div:first-child span,
+.caseproof-vision-asset-acceptance-result small { color: var(--ccm-secondary-text); font-size: 0.8rem; line-height: 1.45; }
+.caseproof-vision-asset-acceptance > button { justify-self: start; }
+.caseproof-vision-asset-acceptance-result { display: flex; align-items: flex-start; gap: 9px; padding: 12px; border: 1px solid var(--ccm-divider); border-radius: 6px; }
+.caseproof-vision-asset-acceptance-result > span { display: grid; gap: 3px; }
+.caseproof-vision-asset-acceptance-result--accepted { color: #17653d; background: #f0faf4; border-color: #9acaaa; }
+.caseproof-vision-asset-acceptance-result--needs_revision,
+.caseproof-vision-asset-acceptance-result--incomplete { color: #7a4a00; background: #fff8e8; border-color: #e2c778; }
+.caseproof-vision-asset-attestation { display: flex; align-items: flex-start; gap: 10px; }
+.caseproof-vision-asset-attestation input { flex: 0 0 auto; margin-top: 3px; }
+.caseproof-vision-asset-attestation span { display: grid; gap: 4px; min-width: 0; }
+.caseproof-vision-asset-attestation small { color: var(--ccm-secondary-text); line-height: 1.45; }
+
 .caseproof-vision-assessment-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));

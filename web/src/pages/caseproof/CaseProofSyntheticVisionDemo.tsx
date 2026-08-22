@@ -26,6 +26,7 @@ import type {
   SyntheticVisionEvidenceRegion,
   SyntheticVisionFixture,
   SyntheticVisionHumanDecision,
+  SyntheticVisionAssetAcceptanceReceipt,
   SyntheticVisionObservationReceipt,
   SyntheticVisionObservationSessionContext,
   SyntheticVisionRegion,
@@ -37,6 +38,7 @@ import "./CaseProofSyntheticVisionDemo.css";
 
 export type {
   CaseProofSyntheticVisionDemoClient,
+  SyntheticVisionAssetAcceptanceReceipt,
   SyntheticVisionFixture,
   SyntheticVisionObservationReceipt,
   SyntheticVisionReview
@@ -746,7 +748,7 @@ function FacilitatedAssetReviewer({
       <div className="caseproof-vision-asset-reviewer-controls">
         <div role="group" aria-label={`${sourceName} image assessment`}>
           <button type="button" aria-pressed={currentAssessment === "acceptable"} onClick={() => chooseAssessment("acceptable")} disabled={saving || !imageReady}><CheckCircle2 size={17} aria-hidden="true" /> Acceptable</button>
-          <button type="button" aria-pressed={currentAssessment === "needs_revision"} onClick={() => chooseAssessment("needs_revision")} disabled={saving}><CircleAlert size={17} aria-hidden="true" /> Needs revision</button>
+          <button type="button" aria-pressed={currentAssessment === "needs_revision"} onClick={() => chooseAssessment("needs_revision")} disabled={saving || !imageReady}><CircleAlert size={17} aria-hidden="true" /> Needs revision</button>
           <button type="button" aria-pressed={currentAssessment === "not_assessed"} onClick={() => chooseAssessment("not_assessed")} disabled={saving}>Not assessed</button>
         </div>
         <div className="caseproof-vision-asset-reviewer-navigation">
@@ -759,30 +761,24 @@ function FacilitatedAssetReviewer({
 }
 
 function FacilitatedSessionChecklist({
-  client,
-  fixtures,
-  assetAssessments,
+  assetAcceptanceReceipt,
   comprehensionAssessments,
   complete,
   ready,
   receipt,
   saving,
   error,
-  onAssetAssessment,
   onComprehensionAssessment,
   onComplete,
   onRefresh
 }: {
-  client: CaseProofSyntheticVisionDemoClient;
-  fixtures: SyntheticVisionFixture[];
-  assetAssessments: Record<string, AssetAssessment>;
+  assetAcceptanceReceipt: SyntheticVisionAssetAcceptanceReceipt;
   comprehensionAssessments: Record<string, ComprehensionAssessment>;
   complete: boolean;
   ready: boolean;
   receipt: SyntheticVisionObservationReceipt | null;
   saving: boolean;
   error: string | null;
-  onAssetAssessment: (key: string, value: AssetAssessment | "") => void;
   onComprehensionAssessment: (key: string, value: ComprehensionAssessment | "") => void;
   onComplete: () => void;
   onRefresh: () => void;
@@ -804,7 +800,7 @@ function FacilitatedSessionChecklist({
 
   return <section className="caseproof-vision-facilitated-checklist" aria-label="Facilitated session checklist">
     <div><h4>Record fixed session checks</h4><p>Tina keeps control of this admin browser while the tester directs the review. These choices stay in memory and do not change packet decisions or readiness.</p></div>
-    <fieldset><legend>Synthetic image quality</legend><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={saving} onAssessment={onAssetAssessment} /></fieldset>
+    <section className="caseproof-vision-asset-acceptance-result caseproof-vision-asset-acceptance-result--accepted" aria-label="Accepted synthetic asset set"><ShieldCheck size={18} aria-hidden="true" /><span><strong>Accepted asset set remains fixed</strong><small>{assetAcceptanceReceipt.assetAssessmentCounts.acceptable} acceptable · {assetAcceptanceReceipt.assetAssessmentCounts.needsRevision} needing revision · {assetAcceptanceReceipt.assetAssessmentCounts.notAssessed} not assessed</small><small>Manifest {assetAcceptanceReceipt.assetManifestSha256.slice(0, 12)} · change requires a separately versioned asset set</small></span></section>
     <fieldset><legend>Tester comprehension</legend><div className="caseproof-vision-comprehension-list">
       {comprehensionChecks.map(({ key, label }) => <label key={key}><span>{label}</span><select disabled={saving} aria-label={`${label} assessment`} value={comprehensionAssessments[key] ?? ""} onChange={(event) => onComprehensionAssessment(key, event.target.value as ComprehensionAssessment | "")}><option value="">Choose</option><option value="demonstrated">Demonstrated</option><option value="needs_review">Needs review</option><option value="not_assessed">Not assessed</option></select></label>)}
     </div></fieldset>
@@ -841,6 +837,11 @@ export function CaseProofSyntheticVisionDemo({
   const [comprehensionAssessments, setComprehensionAssessments] = useState<Record<string, ComprehensionAssessment>>({});
   const [facilitatedSessionContext, setFacilitatedSessionContext] = useState<SyntheticVisionObservationSessionContext>("unfamiliar_dental_tester_observed");
   const [ownerAttestedObservedSession, setOwnerAttestedObservedSession] = useState(false);
+  const [ownerAttestedAssetAssessment, setOwnerAttestedAssetAssessment] = useState(false);
+  const [assetAcceptanceReceipt, setAssetAcceptanceReceipt] = useState<SyntheticVisionAssetAcceptanceReceipt | null>(null);
+  const [assetAcceptanceStatus, setAssetAcceptanceStatus] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [assetAcceptanceSaving, setAssetAcceptanceSaving] = useState(false);
+  const [assetAcceptanceError, setAssetAcceptanceError] = useState<string | null>(null);
   const [observationReceipt, setObservationReceipt] = useState<SyntheticVisionObservationReceipt | null>(null);
   const [observationAccess, setObservationAccess] = useState<"loading" | "ready" | "missing" | "unavailable">("loading");
   const [observationSaving, setObservationSaving] = useState(false);
@@ -868,6 +869,7 @@ export function CaseProofSyntheticVisionDemo({
     setFacilitatedFixtureKey(null);
     setAssetAssessments({});
     setComprehensionAssessments({});
+    setOwnerAttestedAssetAssessment(false);
     setInspectedAssets({});
     setInspectedEvidence({});
   };
@@ -895,12 +897,15 @@ export function CaseProofSyntheticVisionDemo({
   useEffect(() => {
     let active = true;
     if (sessionMode !== "admin_facilitated") return;
-    if (!client.getFacilitatedObservation || !client.prepareFacilitatedObservationScope || !client.recordFacilitatedObservation || !client.closeFacilitatedObservation) {
+    if (!client.getFacilitatedObservation || !client.prepareFacilitatedObservationScope || !client.recordFacilitatedObservation || !client.closeFacilitatedObservation || !client.getAssetAcceptance || !client.recordAssetAcceptance) {
       setObservationAccess("unavailable");
+      setAssetAcceptanceStatus("unavailable");
       return;
     }
     setObservationAccess("loading");
     setObservationError(null);
+    setAssetAcceptanceStatus("loading");
+    setAssetAcceptanceError(null);
     void client.getFacilitatedObservation().then(
       (access) => {
         if (active) {
@@ -909,6 +914,10 @@ export function CaseProofSyntheticVisionDemo({
         }
       },
       () => { if (active) { setObservationAccess("unavailable"); setObservationError("The facilitated observation receipt could not be loaded."); } }
+    );
+    void client.getAssetAcceptance().then(
+      (receipt) => { if (active) { setAssetAcceptanceReceipt(receipt); setAssetAcceptanceStatus("ready"); } },
+      () => { if (active) { setAssetAcceptanceStatus("unavailable"); setAssetAcceptanceError("Synthetic asset acceptance could not be loaded."); } }
     );
     return () => { active = false; };
   }, [client, sessionMode]);
@@ -926,6 +935,18 @@ export function CaseProofSyntheticVisionDemo({
     } finally { setObservationSaving(false); }
   };
 
+  const refreshAssetAcceptance = async () => {
+    if (!client.getAssetAcceptance) return;
+    setAssetAcceptanceSaving(true); setAssetAcceptanceError(null);
+    try {
+      setAssetAcceptanceReceipt(await client.getAssetAcceptance());
+      setAssetAcceptanceStatus("ready");
+    } catch {
+      setAssetAcceptanceStatus("unavailable");
+      setAssetAcceptanceError("Synthetic asset acceptance could not be loaded.");
+    } finally { setAssetAcceptanceSaving(false); }
+  };
+
   const prepareFacilitatedObservationScope = async () => {
     if (!client.prepareFacilitatedObservationScope || !client.getFacilitatedObservation) return;
     setObservationSaving(true); setObservationError(null);
@@ -935,6 +956,10 @@ export function CaseProofSyntheticVisionDemo({
       if (access.scopeStatus !== "ready") throw new Error("scope_not_ready");
       setObservationReceipt(access.receipt);
       setObservationAccess("ready");
+      if (client.getAssetAcceptance) {
+        setAssetAcceptanceReceipt(await client.getAssetAcceptance());
+        setAssetAcceptanceStatus("ready");
+      }
     } catch {
       setObservationAccess("unavailable");
       setObservationError("The synthetic trial workspace could not be prepared. Refresh access before retrying.");
@@ -1022,16 +1047,23 @@ export function CaseProofSyntheticVisionDemo({
       : "Follow the highlighted next action";
   const facilitatedSessionActive = facilitatedSessionState === "in_progress" || facilitatedSessionState === "checklist_complete";
   const facilitatedObservationAvailable = observationAccess === "ready";
+  const assetSetAccepted = assetAcceptanceReceipt?.outcome === "accepted";
   const facilitatedAssetKeys = fixtures.flatMap((fixture) => fixture.assets.map((asset) => assetAssessmentKey(fixture.fixtureId, asset.assetId)));
   const facilitatedAssessedAssetCount = facilitatedAssetKeys.filter((key) => Boolean(assetAssessments[key])).length;
   const facilitatedPreflightReady = facilitatedAssetKeys.length === 20 && facilitatedAssessedAssetCount === facilitatedAssetKeys.length;
   const facilitatedChecklistReady =
-    facilitatedPreflightReady &&
+    assetSetAccepted &&
     comprehensionChecks.every(({ key }) => Boolean(comprehensionAssessments[key]));
   const facilitatedStartStatus = loadingFixtures || fixtures.length !== 4
     ? "Loading the fixed four-packet synthetic test materials."
-    : !facilitatedPreflightReady
-      ? `${20 - facilitatedAssessedAssetCount} ${20 - facilitatedAssessedAssetCount === 1 ? "image remains" : "images remain"}. Assess every image before starting.`
+    : assetAcceptanceStatus === "loading"
+      ? "Checking the synthetic asset-set acceptance receipt."
+      : assetAcceptanceStatus === "unavailable"
+        ? "Synthetic asset acceptance is unavailable. The facilitated test remains closed."
+        : !assetAcceptanceReceipt
+          ? `${20 - facilitatedAssessedAssetCount} ${20 - facilitatedAssessedAssetCount === 1 ? "image remains" : "images remain"}. Review and record the synthetic asset set before starting.`
+          : !assetSetAccepted
+            ? "The current synthetic asset set is held for revision and cannot begin unfamiliar-user testing."
       : !ownerAttestedObservedSession
         ? "All 20 images are assessed. Check the owner attestation to continue."
         : observationAccess === "loading"
@@ -1078,6 +1110,7 @@ export function CaseProofSyntheticVisionDemo({
     setAssetAssessments({});
     setComprehensionAssessments({});
     setOwnerAttestedObservedSession(false);
+    setOwnerAttestedAssetAssessment(false);
     setFacilitatedFixtureKey(fixtureSetKey(fixtures));
     setFacilitatedSessionState("handoff");
   };
@@ -1090,7 +1123,7 @@ export function CaseProofSyntheticVisionDemo({
       return;
     }
     if (
-      !facilitatedPreflightReady ||
+      !assetSetAccepted ||
       !ownerAttestedObservedSession ||
       !facilitatedObservationAvailable ||
       observationReceipt?.status === "recorded"
@@ -1101,10 +1134,39 @@ export function CaseProofSyntheticVisionDemo({
   };
 
   const recordAssetAssessment = (key: string, value: AssetAssessment | "") => {
+    setOwnerAttestedAssetAssessment(false);
     setAssetAssessments((current) => {
       if (!value) { const next = { ...current }; delete next[key]; return next; }
       return { ...current, [key]: value };
     });
+  };
+
+  const recordAssetAcceptance = async () => {
+    if (
+      !client.recordAssetAcceptance ||
+      !facilitatedPreflightReady ||
+      !ownerAttestedAssetAssessment ||
+      observationAccess !== "ready" ||
+      assetAcceptanceReceipt
+    ) return;
+    const values = Object.values(assetAssessments);
+    setAssetAcceptanceSaving(true); setAssetAcceptanceError(null);
+    try {
+      const receipt = await client.recordAssetAcceptance({
+        schemaVersion: 1,
+        fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+        assetAssessmentCounts: {
+          acceptable: values.filter((value) => value === "acceptable").length,
+          needsRevision: values.filter((value) => value === "needs_revision").length,
+          notAssessed: values.filter((value) => value === "not_assessed").length
+        },
+        ownerAttestedAssetAssessment: true
+      });
+      setAssetAcceptanceReceipt(receipt);
+      setAssetAcceptanceStatus("ready");
+    } catch {
+      setAssetAcceptanceError("The synthetic asset assessment was not recorded. Refresh the receipt before retrying.");
+    } finally { setAssetAcceptanceSaving(false); }
   };
 
   const recordComprehensionAssessment = (key: string, value: ComprehensionAssessment | "") => {
@@ -1115,8 +1177,7 @@ export function CaseProofSyntheticVisionDemo({
   };
 
   const completeFacilitatedChecklist = async () => {
-    if (facilitatedSessionState !== "in_progress" || !facilitatedChecklistReady || !ownerAttestedObservedSession || !client.recordFacilitatedObservation) return;
-    const assetValues = Object.values(assetAssessments);
+    if (facilitatedSessionState !== "in_progress" || !facilitatedChecklistReady || !ownerAttestedObservedSession || !client.recordFacilitatedObservation || !assetAcceptanceReceipt) return;
     const comprehensionValues = Object.values(comprehensionAssessments);
     setObservationSaving(true); setObservationError(null);
     try {
@@ -1124,11 +1185,7 @@ export function CaseProofSyntheticVisionDemo({
         schemaVersion: 1,
         fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
         sessionContext: facilitatedSessionContext,
-        assetAssessmentCounts: {
-          acceptable: assetValues.filter((value) => value === "acceptable").length,
-          needsRevision: assetValues.filter((value) => value === "needs_revision").length,
-          notAssessed: assetValues.filter((value) => value === "not_assessed").length
-        },
+        assetAssessmentCounts: assetAcceptanceReceipt.assetAssessmentCounts,
         comprehensionAssessmentCounts: {
           demonstrated: comprehensionValues.filter((value) => value === "demonstrated").length,
           needsReview: comprehensionValues.filter((value) => value === "needs_review").length,
@@ -1261,12 +1318,21 @@ export function CaseProofSyntheticVisionDemo({
       {sessionMode === "admin_facilitated" && facilitatedSessionState === "handoff" ? <section className="caseproof-vision-handoff" aria-label="Facilitated usability session preparation">
         <div><ClipboardCheck size={28} aria-hidden="true" /><span className="eyebrow-label">Owner-facilitated session</span><h2>Synthetic usability test</h2><p>Tina keeps control of this admin browser while the tester directs each action without coaching.</p></div>
         <ul><li>Four fixed synthetic dental packets and 20 images</li><li>Existing in-app guidance only</li><li>Fixed image and comprehension checks stay in browser memory</li><li>Only aggregate counts and safety boundaries are saved; no tester identity, notes, free text, per-item answers, images, or AI output</li></ul>
-        <fieldset><legend>Visual asset preflight</legend><p>Inspect and assess all 20 actual synthetic images before starting. These fixed choices remain in this browser and can be revised at the final readout.</p><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={observationSaving} onAssessment={recordAssetAssessment} /></fieldset>
+        <section className="caseproof-vision-asset-acceptance" aria-label="Synthetic asset-set acceptance">
+          <div><strong>Synthetic asset acceptance</strong><span>Tina reviews the exact 20-image synthetic set. This is separate from unfamiliar-user comprehension.</span></div>
+          {assetAcceptanceReceipt ? <div role="status" className={`caseproof-vision-asset-acceptance-result caseproof-vision-asset-acceptance-result--${assetAcceptanceReceipt.outcome}`}><ShieldCheck size={18} aria-hidden="true" /><span><strong>{assetAcceptanceReceipt.outcome === "accepted" ? "Accepted for synthetic usability testing" : assetAcceptanceReceipt.outcome === "needs_revision" ? "Held for revision" : "Acceptance incomplete"}</strong><small>{assetAcceptanceReceipt.assetAssessmentCounts.acceptable} acceptable · {assetAcceptanceReceipt.assetAssessmentCounts.needsRevision} needing revision · {assetAcceptanceReceipt.assetAssessmentCounts.notAssessed} not assessed</small><small>Manifest {assetAcceptanceReceipt.assetManifestSha256.slice(0, 12)} · unfamiliar-user and outside-lab validation not claimed</small></span></div> : <>
+            <fieldset><legend>Visual asset preflight</legend><p>Review all 20 generated images. Mark Acceptable only when the displayed image is visually usable for this synthetic trial.</p><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={assetAcceptanceSaving} onAssessment={recordAssetAssessment} /></fieldset>
+            <label className="caseproof-vision-asset-attestation"><input type="checkbox" checked={ownerAttestedAssetAssessment} disabled={!facilitatedPreflightReady || assetAcceptanceSaving} onChange={(event) => setOwnerAttestedAssetAssessment(event.target.checked)} /><span><strong>I attest that these fixed choices describe my review of this exact synthetic asset set.</strong><small>This records asset quality only. It does not validate tester comprehension, outside-lab use, production, or real cases.</small></span></label>
+            {assetAcceptanceError ? <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />{assetAcceptanceError}</p> : null}
+            <button type="button" className="caseproof-vision-quiet-button" onClick={() => void recordAssetAcceptance()} disabled={!facilitatedPreflightReady || !ownerAttestedAssetAssessment || observationAccess !== "ready" || assetAcceptanceSaving}><ClipboardCheck size={16} aria-hidden="true" />{assetAcceptanceSaving ? "Recording asset assessment" : "Record synthetic asset assessment"}</button>
+          </>}
+          {assetAcceptanceStatus === "unavailable" ? <button type="button" className="caseproof-vision-quiet-button" onClick={() => void refreshAssetAcceptance()} disabled={assetAcceptanceSaving}><RefreshCw size={16} aria-hidden="true" /> Refresh asset acceptance</button> : null}
+        </section>
         <fieldset><legend>Owner-selected session context</legend><label><input type="radio" name="facilitated-session-context" value="unfamiliar_dental_tester_observed" checked={facilitatedSessionContext === "unfamiliar_dental_tester_observed"} onChange={() => setFacilitatedSessionContext("unfamiliar_dental_tester_observed")} /> Unfamiliar dental tester observed</label><label><input type="radio" name="facilitated-session-context" value="assisted_rehearsal" checked={facilitatedSessionContext === "assisted_rehearsal"} onChange={() => setFacilitatedSessionContext("assisted_rehearsal")} /> Assisted rehearsal</label></fieldset>
         <label><input type="checkbox" checked={ownerAttestedObservedSession} onChange={(event) => setOwnerAttestedObservedSession(event.target.checked)} /> I attest that this fixed context describes the synthetic session I will observe. This is not server verification or external validation.</label>
         {observationAccess === "missing" ? <div className="caseproof-vision-scope-preparation"><div><ShieldCheck size={18} aria-hidden="true" /><span><strong>Prepare this synthetic test</strong><small>Uses exactly one private demo workspace for your authenticated account, creating it only when none exists. No patient data, uploads, or production case access.</small></span></div><button type="button" className="caseproof-vision-quiet-button" onClick={() => void prepareFacilitatedObservationScope()} disabled={observationSaving}><Plus size={16} aria-hidden="true" />{observationSaving ? "Preparing" : "Prepare synthetic trial workspace"}</button></div> : observationAccess === "unavailable" ? <div className="caseproof-vision-scope-preparation"><p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Durable observation access is unavailable or ambiguous. This test stays closed.</p><button type="button" className="caseproof-vision-quiet-button" onClick={() => void refreshFacilitatedObservation()} disabled={observationSaving}><RefreshCw size={16} aria-hidden="true" />{observationSaving ? "Checking access" : "Refresh observation access"}</button></div> : !facilitatedObservationAvailable ? <p role="status" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Checking durable observation access.</p> : observationReceipt?.status === "recorded" ? <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Close the existing synthetic observation before starting another.</p> : null}
         <p id="caseproof-facilitated-start-status" role="status" aria-live="polite">{facilitatedStartStatus}</p>
-        <div className="caseproof-vision-actions"><button type="button" aria-describedby="caseproof-facilitated-start-status" onClick={beginFacilitatedSession} disabled={loadingFixtures || fixtures.length !== 4 || !facilitatedPreflightReady || !facilitatedObservationAvailable || observationReceipt?.status === "recorded" || !ownerAttestedObservedSession}><ChevronRight size={17} aria-hidden="true" /> Start facilitated session</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setFacilitatedSessionState("idle")}>Cancel</button></div>
+        <div className="caseproof-vision-actions"><button type="button" aria-describedby="caseproof-facilitated-start-status" onClick={beginFacilitatedSession} disabled={loadingFixtures || fixtures.length !== 4 || !assetSetAccepted || !facilitatedObservationAvailable || observationReceipt?.status === "recorded" || !ownerAttestedObservedSession}><ChevronRight size={17} aria-hidden="true" /> Start facilitated session</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setFacilitatedSessionState("idle")}>Cancel</button></div>
       </section> : <>
         <div><Sparkles size={28} aria-hidden="true" /><h2>{reviewedPacketCount === fixtures.length && fixtures.length ? "Four-packet trial complete" : sessionMode === "tester_controlled" ? "Review four synthetic dental packets" : "Choose a synthetic packet"}</h2><p>{reviewedPacketCount} of {fixtures.length} packets reviewed in this session. Case type stays hidden until the model reviews the evidence.</p></div>
         {sessionMode === "tester_controlled" && reviewedPacketCount === 0 ? <section className="caseproof-vision-test-briefing" aria-label="How this test works">
@@ -1293,7 +1359,7 @@ export function CaseProofSyntheticVisionDemo({
       {reviewedPacketCount === fixtures.length ? <section className="caseproof-vision-trial-readout" aria-label="Four-packet trial readout">
         <div><h3>{facilitatedSessionActive ? facilitatedSessionState === "checklist_complete" ? "Facilitated session checklist complete" : "Facilitated session review" : "Four-packet trial complete"}</h3><p>{facilitatedSessionActive ? "All four packets have human-reviewed status and next actions. Complete the fixed session checks below before clearing this browser memory." : "Each packet has a human-reviewed status and next action for this browser session."}</p></div>
         <ul>{fixtures.map((fixture, index) => { const result = reviewedPackets[fixture.fixtureId]; const followUps = result ? reviewedFollowUps(result) : []; return result ? <li key={fixture.fixtureId}><div><strong>Packet {index + 1}: {caseTypeLabels[result.caseType]}</strong><span>{result.readiness === "ready" ? "Ready for human handoff" : "Blocked for follow-up"}</span></div><div className="caseproof-vision-readout-actions">{followUps.length ? followUps.map((followUp) => <div key={followUp.action}><strong>{followUp.action}</strong><span>{followUp.blockerLabels.join("; ") || "Human review required"}</span><small>{followUp.evidenceIds.length ? `Cited ${followUp.evidenceIds.map(evidenceDisplayLabel).join(", ")}` : "No cited source"}</small></div>) : <span>No follow-up action</span>}</div><button type="button" className="caseproof-vision-quiet-button" onClick={() => openReviewedPacket(fixture, result)} disabled={facilitatedSessionState === "checklist_complete"}><Eye size={16} aria-hidden="true" /> Open reviewed packet</button></li> : null; })}</ul>
-        {facilitatedSessionActive ? <FacilitatedSessionChecklist client={client} fixtures={fixtures} assetAssessments={assetAssessments} comprehensionAssessments={comprehensionAssessments} complete={facilitatedSessionState === "checklist_complete"} ready={facilitatedChecklistReady && ownerAttestedObservedSession} receipt={observationReceipt} saving={observationSaving} error={observationError} onAssetAssessment={recordAssetAssessment} onComprehensionAssessment={recordComprehensionAssessment} onComplete={() => void completeFacilitatedChecklist()} onRefresh={() => void refreshFacilitatedObservation()} /> : null}
+        {facilitatedSessionActive && assetAcceptanceReceipt ? <FacilitatedSessionChecklist assetAcceptanceReceipt={assetAcceptanceReceipt} comprehensionAssessments={comprehensionAssessments} complete={facilitatedSessionState === "checklist_complete"} ready={facilitatedChecklistReady && ownerAttestedObservedSession} receipt={observationReceipt} saving={observationSaving} error={observationError} onComprehensionAssessment={recordComprehensionAssessment} onComplete={() => void completeFacilitatedChecklist()} onRefresh={() => void refreshFacilitatedObservation()} /> : null}
       </section> : null}
       <div className="caseproof-vision-actions">{nextUnreviewedFixture ? <button type="button" onClick={reviewNextPacket}><ChevronRight size={17} aria-hidden="true" /> Review next packet</button> : null}{facilitatedSessionActive && reviewedPacketCount === fixtures.length ? <button type="button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> End and clear facilitated session</button> : null}{!facilitatedSessionActive ? <button type="button" className="caseproof-vision-quiet-button" onClick={clearActivePacket}>Return to packet queue</button> : null}{facilitatedSessionState !== "checklist_complete" ? <><button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("human_review")}><Eye size={16} aria-hidden="true" /> Change decisions</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => beginFixture(selectedFixture)}><RefreshCw size={16} aria-hidden="true" /> Review packet again</button></> : null}</div>
     </section> : null}

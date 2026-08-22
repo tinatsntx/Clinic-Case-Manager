@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION,
+  type CaseProofSyntheticVisionAssetAcceptanceInput,
+  type CaseProofSyntheticVisionAssetAcceptanceLookupResult,
+  type CaseProofSyntheticVisionAssetAcceptanceReceipt,
+  type CaseProofSyntheticVisionAssetAcceptanceWriteResult,
   type CaseProofSyntheticVisionObservationInput,
   type CaseProofSyntheticVisionObservationLookupResult,
   type CaseProofSyntheticVisionObservationReceipt,
@@ -53,6 +57,27 @@ const RECEIPT_COLUMNS = [
   "phi",
   "evidence_basis",
   "workflow_completion_proof"
+].join(", ");
+
+const ASSET_ACCEPTANCE_COLUMNS = [
+  "id",
+  "schema_version",
+  "fixture_set_version",
+  "asset_manifest_sha256",
+  "fixture_count",
+  "asset_count",
+  "asset_acceptable_count",
+  "asset_needs_revision_count",
+  "asset_not_assessed_count",
+  "outcome",
+  "owner_attested_asset_assessment",
+  "acceptance_scope",
+  "evidence_basis",
+  "unfamiliar_user_validation",
+  "outside_lab_validation",
+  "production",
+  "phi",
+  "recorded_at"
 ].join(", ");
 
 export class PostgresCaseProofSyntheticVisionObservationStore
@@ -176,6 +201,79 @@ export class PostgresCaseProofSyntheticVisionObservationStore
         ]
       );
       const receipt = inserted.rows.length === 1 ? mapReceipt(inserted.rows[0]) : undefined;
+      return receipt
+        ? { result: { kind: "saved" as const, receipt }, commit: true }
+        : { result: { kind: "ambiguous" as const }, commit: false };
+    }, { kind: "unavailable" });
+  }
+
+  async getAssetAcceptanceForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticVisionAssetAcceptanceLookupResult> {
+    return this.withTransaction<CaseProofSyntheticVisionAssetAcceptanceLookupResult>(async (client) => {
+      const account = await resolveActorAccount(client, actorId, false);
+      if (account.kind !== "ready") return { result: { kind: account.kind }, commit: false };
+      const selected = await client.query(
+        `SELECT ${ASSET_ACCEPTANCE_COLUMNS}
+         FROM caseproof_synthetic_vision_asset_acceptances
+         WHERE account_id = $1 AND fixture_set_version = $2
+         LIMIT 2`,
+        [account.accountId, CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION]
+      );
+      if (selected.rows.length > 1) return { result: { kind: "ambiguous" as const }, commit: false };
+      const receipt = selected.rows.length === 0 ? null : mapAssetAcceptanceReceipt(selected.rows[0]);
+      return receipt === undefined
+        ? { result: { kind: "ambiguous" as const }, commit: false }
+        : { result: { kind: "ready" as const, receipt }, commit: true };
+    }, { kind: "unavailable" });
+  }
+
+  async recordAssetAcceptanceForActor(
+    actorId: string,
+    input: CaseProofSyntheticVisionAssetAcceptanceInput
+  ): Promise<CaseProofSyntheticVisionAssetAcceptanceWriteResult> {
+    return this.withTransaction<CaseProofSyntheticVisionAssetAcceptanceWriteResult>(async (client) => {
+      const account = await resolveActorAccount(client, actorId, true);
+      if (account.kind !== "ready") return { result: { kind: account.kind }, commit: false };
+      const selected = await client.query(
+        `SELECT ${ASSET_ACCEPTANCE_COLUMNS}
+         FROM caseproof_synthetic_vision_asset_acceptances
+         WHERE account_id = $1 AND fixture_set_version = $2
+         FOR UPDATE`,
+        [account.accountId, input.fixtureSetVersion]
+      );
+      if (selected.rows.length > 1) return { result: { kind: "ambiguous" as const }, commit: false };
+      if (selected.rows.length === 1) {
+        const receipt = mapAssetAcceptanceReceipt(selected.rows[0]);
+        if (!receipt) return { result: { kind: "ambiguous" as const }, commit: false };
+        return sameAssetAcceptanceInput(receipt, input)
+          ? { result: { kind: "existing" as const, receipt }, commit: true }
+          : { result: { kind: "stale" as const }, commit: false };
+      }
+      const outcome = assetAcceptanceOutcome(input.assetAssessmentCounts);
+      const inserted = await client.query(
+        `INSERT INTO caseproof_synthetic_vision_asset_acceptances (
+           id, account_id, schema_version, fixture_set_version, asset_manifest_sha256,
+           asset_acceptable_count, asset_needs_revision_count, asset_not_assessed_count,
+           outcome, owner_attested_asset_assessment
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING ${ASSET_ACCEPTANCE_COLUMNS}`,
+        [
+          randomUUID(),
+          account.accountId,
+          input.schemaVersion,
+          input.fixtureSetVersion,
+          input.assetManifestSha256,
+          input.assetAssessmentCounts.acceptable,
+          input.assetAssessmentCounts.needsRevision,
+          input.assetAssessmentCounts.notAssessed,
+          outcome,
+          input.ownerAttestedAssetAssessment
+        ]
+      );
+      const receipt = inserted.rows.length === 1
+        ? mapAssetAcceptanceReceipt(inserted.rows[0])
+        : undefined;
       return receipt
         ? { result: { kind: "saved" as const, receipt }, commit: true }
         : { result: { kind: "ambiguous" as const }, commit: false };
@@ -381,4 +479,78 @@ function sameInput(
     JSON.stringify(receipt.assetAssessmentCounts) === JSON.stringify(input.assetAssessmentCounts) &&
     JSON.stringify(receipt.comprehensionAssessmentCounts) === JSON.stringify(input.comprehensionAssessmentCounts) &&
     JSON.stringify(receipt.sessionConditions) === JSON.stringify(input.sessionConditions);
+}
+
+function assetAcceptanceOutcome(
+  counts: CaseProofSyntheticVisionAssetAcceptanceInput["assetAssessmentCounts"]
+): CaseProofSyntheticVisionAssetAcceptanceReceipt["outcome"] {
+  if (counts.notAssessed > 0) return "incomplete";
+  if (counts.needsRevision > 0) return "needs_revision";
+  return "accepted";
+}
+
+function mapAssetAcceptanceReceipt(
+  row: QueryRow
+): CaseProofSyntheticVisionAssetAcceptanceReceipt | undefined {
+  const recordedAt = dateString(row.recorded_at);
+  const counts = [
+    row.asset_acceptable_count,
+    row.asset_needs_revision_count,
+    row.asset_not_assessed_count
+  ].map(Number);
+  if (
+    typeof row.id !== "string" ||
+    Number(row.schema_version) !== 1 ||
+    row.fixture_set_version !== CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION ||
+    typeof row.asset_manifest_sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(row.asset_manifest_sha256) ||
+    Number(row.fixture_count) !== 4 ||
+    Number(row.asset_count) !== 20 ||
+    counts.some((count) => !Number.isInteger(count) || count < 0) ||
+    counts.reduce((total, count) => total + count, 0) !== 20 ||
+    !["accepted", "needs_revision", "incomplete"].includes(String(row.outcome)) ||
+    row.owner_attested_asset_assessment !== true ||
+    row.acceptance_scope !== "synthetic_assets_only" ||
+    row.evidence_basis !== "owner_attested_aggregate_manifest_bound" ||
+    row.unfamiliar_user_validation !== "not_claimed" ||
+    row.outside_lab_validation !== "not_claimed" ||
+    row.production !== "closed" ||
+    row.phi !== "excluded" ||
+    !recordedAt
+  ) return undefined;
+  const [acceptable, needsRevision, notAssessed] = counts;
+  const outcome = row.outcome as CaseProofSyntheticVisionAssetAcceptanceReceipt["outcome"];
+  if (
+    (outcome === "accepted" && (acceptable !== 20 || needsRevision !== 0 || notAssessed !== 0)) ||
+    (outcome === "needs_revision" && (needsRevision === 0 || notAssessed !== 0)) ||
+    (outcome === "incomplete" && notAssessed === 0)
+  ) return undefined;
+  return {
+    receiptId: row.id,
+    schemaVersion: 1,
+    fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION,
+    assetManifestSha256: row.asset_manifest_sha256 as string,
+    fixtureCount: 4,
+    assetCount: 20,
+    assetAssessmentCounts: { acceptable, needsRevision, notAssessed },
+    outcome,
+    ownerAttestedAssetAssessment: true,
+    acceptanceScope: "synthetic_assets_only",
+    evidenceBasis: "owner_attested_aggregate_manifest_bound",
+    unfamiliarUserValidation: "not_claimed",
+    outsideLabValidation: "not_claimed",
+    production: "closed",
+    phi: "excluded",
+    recordedAt
+  };
+}
+
+function sameAssetAcceptanceInput(
+  receipt: CaseProofSyntheticVisionAssetAcceptanceReceipt,
+  input: CaseProofSyntheticVisionAssetAcceptanceInput
+): boolean {
+  return receipt.schemaVersion === input.schemaVersion &&
+    receipt.fixtureSetVersion === input.fixtureSetVersion &&
+    receipt.assetManifestSha256 === input.assetManifestSha256 &&
+    receipt.ownerAttestedAssetAssessment === input.ownerAttestedAssetAssessment &&
+    JSON.stringify(receipt.assetAssessmentCounts) === JSON.stringify(input.assetAssessmentCounts);
 }

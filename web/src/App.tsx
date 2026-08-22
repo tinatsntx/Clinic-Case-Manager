@@ -438,6 +438,14 @@ function ClinicAppContent({
       listFixtures: () => apiClient.listCaseProofSyntheticVisionFixtures!(),
       reviewFixture: (fixtureId) => apiClient.reviewCaseProofSyntheticVisionFixture!(fixtureId),
       loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId),
+      ...(apiClient.getCaseProofSyntheticVisionAssetAcceptance &&
+      apiClient.recordCaseProofSyntheticVisionAssetAcceptance
+        ? {
+            getAssetAcceptance: () => apiClient.getCaseProofSyntheticVisionAssetAcceptance!(),
+            recordAssetAcceptance: (input) =>
+              apiClient.recordCaseProofSyntheticVisionAssetAcceptance!(input)
+          }
+        : {}),
       ...(apiClient.getCaseProofSyntheticVisionFacilitatedObservation &&
       apiClient.prepareCaseProofSyntheticVisionFacilitatedObservationScope &&
       apiClient.recordCaseProofSyntheticVisionFacilitatedObservation &&

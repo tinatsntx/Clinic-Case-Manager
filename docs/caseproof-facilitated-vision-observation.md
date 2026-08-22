@@ -2,6 +2,8 @@
 
 The four-case Dental Evidence Intelligence Trial can produce one minimized owner observation after all four synthetic packets, 20 fixed image checks, and six fixed comprehension checks are complete.
 
+This observation is deliberately separate from the prior synthetic asset-set acceptance in `docs/caseproof-synthetic-asset-acceptance.md`. The asset receipt records Tina's visual decision for the exact fixture manifest. This document records only a later facilitated tester observation; neither receipt substitutes for the other.
+
 ## Stored Contract
 
 The authenticated owner explicitly attests that the selected fixed context describes the synthetic session they observed. The server stores only the fixture-set version, fixed aggregate counts, one owner-selected session context, four true synthetic-session conditions, timestamps, revision, and explicit boundary labels. It never stores tester identity, actor identity in the receipt, packet decisions, per-item checklist answers, notes, free text, images, OCR, Rx contents, prompts, raw model output, account IDs in API responses, or PHI.

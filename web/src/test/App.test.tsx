@@ -1631,6 +1631,8 @@ describe("Clinic Case Manager web app", () => {
       listCaseProofSyntheticVisionFixtures: listFixtures,
       reviewCaseProofSyntheticVisionFixture: vi.fn(),
       loadCaseProofSyntheticVisionAsset: vi.fn(),
+      getCaseProofSyntheticVisionAssetAcceptance: vi.fn().mockResolvedValue(null),
+      recordCaseProofSyntheticVisionAssetAcceptance: vi.fn(),
       getCaseProofSyntheticVisionFacilitatedObservation: getFacilitatedObservation,
       prepareCaseProofSyntheticVisionFacilitatedObservationScope: prepareFacilitatedObservationScope,
       recordCaseProofSyntheticVisionFacilitatedObservation: vi.fn(),

@@ -41,6 +41,7 @@ const caseProofTables = [
   "caseproof_synthetic_trial_production_hold_choices",
   "caseproof_synthetic_trial_report_back",
   "caseproof_synthetic_trial_review_progress",
+  "caseproof_synthetic_vision_asset_acceptances",
   "caseproof_synthetic_vision_facilitated_observations"
 ];
 
@@ -374,15 +375,15 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     }).ok).toBe(false);
     expect(plan.ok).toBe(true);
     expect(EXPECTED_SCHEMA_FINGERPRINTS).toEqual({
-      columns: "d676cb729a43f5a0fb5cbb4ee4051ff3f7a2282e195db7a7146583e9b88f0ffe",
-      constraints: "248f0a60d82c5760f49609ffdfe9b658b9a285ecf43c335fe386fd9d176b64f4",
-      indexes: "2cf0c826ab7d36560b24631ea9f239bd99364bb088a269dc706ead707695c8bb",
+      columns: "16c98747b57a45161fe91068051aa53613db9e9db4dfd95b19ea70e0e920f2ea",
+      constraints: "c9bdcdf7c473e7855c06cbff0db695c489af36988545e7a0032c712ebc8cd425",
+      indexes: "47a501b8cc54903204d2504e44368c6f18de8e48205a3b2e020b252481697524",
       altered: "2e62a063910cb8b09d1ef834e84ce90c9c17063dc427021940f275ca1c12d994",
-      owners: "c6c5c890ed99d1ef3b744decd61ff25ec1e8964ce4c505cbb67c927968ccc4df"
+      owners: "132898209b980823165b1af29206936d69990ead547164cea72ae6af4b6e2c58"
     });
     expect(buildSyntheticMigrationUpgradePlan([...trackedMigrationFiles(), "untracked.sql"]).ok).toBe(false);
     expect(plan.migrations.baseline.at(-1)).toBe("017_patient_task_item_web_write_audit_actions.sql");
-    expect(plan.migrations.upgrade.slice(0, 20)).toEqual([
+    expect(plan.migrations.upgrade.slice(0, 21)).toEqual([
       "018_caseproof_accounts.sql",
       "019_caseproof_lab_directory.sql",
       "020_caseproof_external_exchange_drafts.sql",
@@ -402,7 +403,8 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       "034_caseproof_synthetic_trial_production_hold_choices.sql",
       "035_bounded_improvement_system.sql",
       "036_caseproof_synthetic_vision_facilitated_observations.sql",
-      "037_caseproof_account_membership_active_scope.sql"
+      "037_caseproof_account_membership_active_scope.sql",
+      "038_caseproof_synthetic_vision_asset_acceptance.sql"
     ]);
     expect(plan.checks).toEqual([
       "pre_caseproof_baseline",

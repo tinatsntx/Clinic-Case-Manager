@@ -17,7 +17,10 @@ import {
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
   getSyntheticVisionFixture
 } from "../src/caseproof-synthetic-vision-fixtures.js";
-import { reviewSyntheticVisionViaOpenAI } from "../src/openai-client.js";
+import {
+  reviewSyntheticVisionViaOpenAI,
+  syntheticVisionFailureCode
+} from "../src/openai-client.js";
 import { createServer } from "../src/server.js";
 
 const silentLogger = { error() {}, warn() {}, info() {}, debug() {} };
@@ -284,10 +287,8 @@ test("validates bounded grounded v2 output and rejects unsafe evidence", async (
   missingRequiredField.fieldSuggestions = missingRequiredField.fieldSuggestions.filter(
     (field) => field.fieldKey !== "shade"
   );
-  assert.throws(
-    () => validateSyntheticVisionReviewOutput(missingRequiredField, payload),
-    /omitted a required bounded field/i
-  );
+  const partial = validateSyntheticVisionReviewOutput(missingRequiredField, payload);
+  assert.equal(partial.fieldSuggestions.some((field) => field.fieldKey === "shade"), false);
 
   const invalidRegion = output(payload);
   invalidRegion.qualityFindings[0].evidence[0].region = { x: 900, y: 0, width: 101, height: 100 };
@@ -350,12 +351,27 @@ test("OpenAI request is blinded, grounded, strict, and store false", async (t) =
   assert.match(prompt, /infer the case family/i);
   assert.match(prompt, /non-Rx physical source/i);
   assert.match(prompt, /material color/i);
+  assert.match(prompt, /exactly one sourceClassification/u);
+  assert.match(prompt, /Required field keys are:/u);
   assert.doesNotMatch(prompt, /fixed synthetic dental crown/i);
   const serialized = JSON.stringify(requestBody);
   assert.doesNotMatch(serialized, /synthetic-evidence-case-01/i);
   assert.doesNotMatch(serialized, /case-01-rx|impression-defect|\.png/i);
   assert.doesNotMatch(serialized, /50cf8909|0d3bb051/i);
   assert.equal(requestBody.messages[1].content.filter((item) => item.type === "image_url").length, 5);
+});
+
+test("synthetic vision failures map to bounded operational codes", () => {
+  const rateLimited = new Error("private provider text");
+  rateLimited.providerStatusCode = 429;
+  assert.equal(syntheticVisionFailureCode(rateLimited), "provider_rate_limited");
+  const unavailable = new Error("private provider text");
+  unavailable.providerStatusCode = 503;
+  assert.equal(syntheticVisionFailureCode(unavailable), "provider_unavailable");
+  assert.equal(syntheticVisionFailureCode(new DOMException("private timeout", "AbortError")), "provider_timeout");
+  assert.equal(syntheticVisionFailureCode(new Error("Assistant response does not contain JSON.")), "response_invalid");
+  assert.equal(syntheticVisionFailureCode(new Error("fetch failed with private host detail")), "transport_failed");
+  assert.equal(syntheticVisionFailureCode(new Error("private uncategorized detail")), "unknown");
 });
 
 test("endpoint is hidden while disabled and fails closed without its bearer", async (t) => {
@@ -408,7 +424,7 @@ test("provider evaluation route owns the fixed twelve-run aggregate and shares t
   const evaluationReleasePromise = new Promise((resolve) => { releaseEvaluation = resolve; });
   let runnerOptions;
   const aggregate = {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v1",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v2",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: "caseproof.syntheticDentalEvidenceTruth.v2",

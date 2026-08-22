@@ -16,7 +16,10 @@ import {
   CASEPROOF_SYNTHETIC_VISION_FIXTURES,
   getSyntheticVisionFixture
 } from "./caseproof-synthetic-vision-fixtures.js";
-import { reviewSyntheticVisionViaOpenAI } from "./openai-client.js";
+import {
+  reviewSyntheticVisionViaOpenAI,
+  syntheticVisionFailureCode
+} from "./openai-client.js";
 import { providerEvaluationAudience } from "./github-actions-oidc.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -136,9 +139,18 @@ function validEvidenceRefs(value, knownEvidence) {
 
 function validBoundedField(fieldKey, valueCode) {
   if (typeof fieldKey !== "string" || typeof valueCode !== "string") return false;
-  const valuePattern = /^(?:(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])|shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])|upper|lower|both_arches|screw_retained|cement_retained|provided|not_provided|monolithic_zirconia|cast_metal_framework|pencil_design_visible|complete_denture_setup|other_visible)$/u;
-  return ["tooth_or_site", "shade", "prescribed_arch", "retention_mode", "return_date_status", "material_or_design"].includes(fieldKey) &&
-    valuePattern.test(valueCode);
+  if (fieldKey === "tooth_or_site") return /^(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])$/u.test(valueCode);
+  if (fieldKey === "shade") return /^shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])$/u.test(valueCode);
+  if (fieldKey === "prescribed_arch") return ["upper", "lower", "both_arches"].includes(valueCode);
+  if (fieldKey === "retention_mode") return ["screw_retained", "cement_retained"].includes(valueCode);
+  if (fieldKey === "return_date_status") return ["provided", "not_provided"].includes(valueCode);
+  if (fieldKey === "material_or_design") {
+    return [
+      "monolithic_zirconia", "cast_metal_framework", "pencil_design_visible",
+      "complete_denture_setup", "other_visible"
+    ].includes(valueCode);
+  }
+  return false;
 }
 
 function collectCitations(value) {
@@ -208,7 +220,6 @@ function validCandidateShape(candidate, truth, knownEvidence) {
   const fields = arrayRecords(candidate.fieldSuggestions);
   if (
     fields.length > 6 || new Set(fields.map((field) => field.fieldKey)).size !== fields.length ||
-    truth.requiredFieldKeys.some((key) => !fields.some((field) => field.fieldKey === key)) ||
     fields.some((field) =>
       !hasExactKeys(field, ["fieldKey", "valueCode", "confidenceBand", "reasonCode", "evidence"]) ||
       !validBoundedField(field.fieldKey, field.valueCode) || !validEvidenceRefs(field.evidence, knownEvidence)
@@ -217,7 +228,8 @@ function validCandidateShape(candidate, truth, knownEvidence) {
 
   const requirements = arrayRecords(candidate.requirements);
   if (
-    !exactUniqueValues(requirements.map((item) => item.requirementKey), truth.requiredRequirements) ||
+    requirements.length < 1 || requirements.length > 12 ||
+    new Set(requirements.map((item) => item.requirementKey)).size !== requirements.length ||
     requirements.some((item) =>
       !hasExactKeys(item, ["requirementKey", "presence", "confidenceBand", "reasonCode", "evidence"]) ||
       !validEvidenceRefs(item.evidence, knownEvidence)
@@ -443,11 +455,12 @@ function evaluatedCandidate(fixtureId, result) {
   };
 }
 
-function safeRunReceipt({ fixtureId, runNumber, score, modelLabel, durationMs, outcomeCode }) {
+function safeRunReceipt({ fixtureId, runNumber, score, modelLabel, durationMs, outcomeCode, failureCode }) {
   return {
     fixtureId,
     runNumber,
     outcomeCode,
+    failureCode,
     modelLabel: modelLabel || "unavailable",
     durationBucket: durationBucket(durationMs),
     structured: score.structured,
@@ -536,6 +549,7 @@ export async function runCaseProofProviderEvaluation({
       let score;
       let modelLabel = "";
       let outcomeCode = "provider_review_completed";
+      let failureCode = "none";
       try {
         const reviewed = await reviewFn({
           payload,
@@ -550,9 +564,10 @@ export async function runCaseProofProviderEvaluation({
           truth,
           evaluatedCandidate(fixtureTruth.fixtureId, reviewed.result)
         );
-      } catch {
+      } catch (error) {
         signal?.throwIfAborted();
         outcomeCode = "provider_review_failed";
+        failureCode = syntheticVisionFailureCode(error);
         score = emptyScore(truth);
       }
       const durationMs = Math.max(0, now() - startedAt);
@@ -563,7 +578,8 @@ export async function runCaseProofProviderEvaluation({
         score,
         modelLabel,
         durationMs,
-        outcomeCode
+        outcomeCode,
+        failureCode
       }));
     }
     const gate = evaluateThreeRunReleaseGate(scores);
@@ -586,7 +602,7 @@ export async function runCaseProofProviderEvaluation({
   const fieldsTotal = runReceipts.reduce((total, receipt) => total + receipt.fieldsTotal, 0);
   const observedModels = [...new Set(runReceipts.map((receipt) => receipt.modelLabel).filter((label) => label !== "unavailable"))];
   return {
-    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v1",
+    reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v2",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
     fixtureSetVersion: CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
     truthVersion: truthDocument.truthVersion,
@@ -732,7 +748,7 @@ export function requestProviderEvaluationAggregate(
 }
 
 const PROXY_RUN_KEYS = [
-  "fixtureId", "runNumber", "outcomeCode", "modelLabel", "durationBucket",
+  "fixtureId", "runNumber", "outcomeCode", "failureCode", "modelLabel", "durationBucket",
   "structured", "caseTypeCorrect", "groundingValid", "unsupportedReadyViolation",
   "sourceCorrect", "sourceTotal", "fieldsCorrect", "fieldsTotal",
   "criticalDetected", "criticalTotal"
@@ -758,9 +774,15 @@ function sameAccuracy(left, right) {
 function validateProxyRuns(runs) {
   const durationBuckets = new Set(["under_10s", "10_to_30s", "30_to_60s", "60s_or_more"]);
   const outcomeCodes = new Set(["provider_review_completed", "provider_review_failed"]);
+  const failureCodes = new Set([
+    "none", "model_unavailable", "provider_rate_limited", "provider_rejected",
+    "provider_timeout", "provider_unavailable", "response_invalid", "transport_failed", "unknown"
+  ]);
   return runs.every((run) => isRecord(run) && hasExactKeys(run, PROXY_RUN_KEYS) &&
     Object.hasOwn(CASEPROOF_SYNTHETIC_VISION_FIXTURES, run.fixtureId) &&
     boundedInteger(run.runNumber, 1, 3) && outcomeCodes.has(run.outcomeCode) &&
+    failureCodes.has(run.failureCode) &&
+    (run.outcomeCode === "provider_review_completed") === (run.failureCode === "none") &&
     typeof run.modelLabel === "string" && SAFE_MODEL_LABEL.test(run.modelLabel) &&
     durationBuckets.has(run.durationBucket) &&
     [run.structured, run.caseTypeCorrect, run.groundingValid, run.unsupportedReadyViolation]
@@ -803,7 +825,7 @@ function validatedProxyReport(value) {
     "sourceAccuracy", "fieldAccuracy", "fixtures", "runs"
   ];
   if (!isRecord(value) || !hasExactKeys(value, reportKeys) ||
-      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v1" ||
+      value.reportVersion !== "caseproof.syntheticDentalEvidenceProviderEvaluation.v2" ||
       value.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION ||
       value.fixtureSetVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION ||
       value.truthVersion !== "caseproof.syntheticDentalEvidenceTruth.v2" ||

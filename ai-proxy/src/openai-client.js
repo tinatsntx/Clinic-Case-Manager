@@ -65,6 +65,41 @@ function isRetryableError(error) {
   return false;
 }
 
+const SYNTHETIC_VISION_FAILURE_CODES = new Set([
+  "model_unavailable",
+  "provider_rate_limited",
+  "provider_rejected",
+  "provider_timeout",
+  "provider_unavailable",
+  "response_invalid",
+  "transport_failed",
+  "unknown"
+]);
+
+export function syntheticVisionFailureCode(error) {
+  if (SYNTHETIC_VISION_FAILURE_CODES.has(error?.syntheticVisionFailureCode)) {
+    return error.syntheticVisionFailureCode;
+  }
+  const statusCode = error?.providerStatusCode;
+  const message = String(error?.message ?? "").toLowerCase();
+  if (statusCode === 429) return "provider_rate_limited";
+  if (statusCode === 408) return "provider_timeout";
+  if ([500, 502, 503, 504].includes(statusCode)) return "provider_unavailable";
+  if ([400, 404].includes(statusCode) && message.includes("model")) return "model_unavailable";
+  if (Number.isInteger(statusCode)) return "provider_rejected";
+  if (error?.name === "AbortError" || error?.name === "TimeoutError" || message.includes("timed out")) {
+    return "provider_timeout";
+  }
+  if (message.startsWith("assistant ") || message.includes("ai provider returned") ||
+      message.includes("case classification requires") || message.includes("response validation")) {
+    return "response_invalid";
+  }
+  if (message.includes("fetch failed") || message.includes("socket") || message.includes("network")) {
+    return "transport_failed";
+  }
+  return "unknown";
+}
+
 function unwrapCodeFence(value) {
   const trimmed = String(value ?? "").trim();
   const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
@@ -515,8 +550,11 @@ function buildSyntheticVisionPrompt() {
     "Infer the case family from visible evidence: single_crown, partial_denture, implant_crown, complete_denture, or unknown.",
     "Do not assume a case family from this instruction, image count, image order, neutral source ID, or material color.",
     "Classify every source by visible contents, dental anatomy, tooth orientation, palatal-versus-lingual form, geometry, markings, and components.",
+    "Return exactly one sourceClassification for every neutral evidence ID. Do not repeat an evidence ID, and do not duplicate any region, field key, requirement key, quality finding, or cross-check key that you choose to report.",
     "For any non-unknown case classification, cite at least one non-Rx physical source in the caseClassification evidence.",
-    "Extract only schema-bounded fields. Identify required evidence, visible quality findings, and cross-source consistency or conflict.",
+    "Extract only schema-bounded fields. Report only requirements, quality findings, and cross-checks that are relevant to visible evidence; do not invent findings merely to fill an array.",
+    "Use only matching field/value pairs: tooth_or_site with tooth_## or site_##; shade with shade_*; prescribed_arch with upper, lower, or both_arches; retention_mode with screw_retained or cement_retained; return_date_status with provided or not_provided; material_or_design with an allowed material/design code.",
+    "Required field keys are: single_crown tooth_or_site, shade, return_date_status, material_or_design; partial_denture prescribed_arch, return_date_status, material_or_design; implant_crown tooth_or_site, shade, retention_mode, return_date_status, material_or_design; complete_denture prescribed_arch, return_date_status, material_or_design.",
     "Ground every classification and finding in one or more normalized evidence regions. Coordinates are integers from 0 through 1000, with positive width and height fully inside the image.",
     "Use low confidence and unclear when evidence is insufficient. Never infer diagnosis, treatment, clinical correctness, patient identity, readiness, approval, or an unbounded next action.",
     "All images are synthetic demonstrations. Return only JSON matching the schema, with no prose, dates, raw text, patient information, or additional fields."
@@ -649,7 +687,9 @@ async function runSyntheticVisionReview({
   if (lastError instanceof HttpError) {
     throw lastError;
   }
-  throw new HttpError(502, "AI provider request failed.");
+  const wrapped = new HttpError(502, "AI provider request failed.");
+  wrapped.syntheticVisionFailureCode = syntheticVisionFailureCode(lastError);
+  throw wrapped;
 }
 
 export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, requestId, deadline, signal }) {
@@ -689,14 +729,16 @@ export async function reviewSyntheticVisionViaOpenAI({ payload, config, logger, 
       } catch (fallbackError) {
         logger.error("openai.synthetic_vision_failure", {
           requestId,
-          providerStatusCode: fallbackError?.providerStatusCode
+          providerStatusCode: fallbackError?.providerStatusCode,
+          failureCode: syntheticVisionFailureCode(fallbackError)
         });
         throw fallbackError;
       }
     }
     logger.error("openai.synthetic_vision_failure", {
       requestId,
-      providerStatusCode: error?.providerStatusCode
+      providerStatusCode: error?.providerStatusCode,
+      failureCode: syntheticVisionFailureCode(error)
     });
     throw error;
   }

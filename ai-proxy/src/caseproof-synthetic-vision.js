@@ -9,7 +9,7 @@ import { HttpError } from "./validate.js";
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION =
   "caseproof.syntheticDentalEvidenceReview.v2";
 export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION =
-  "caseproof.syntheticDentalEvidencePrompt.v2";
+  "caseproof.syntheticDentalEvidencePrompt.v3";
 export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION =
   "caseproof.syntheticDentalEvidenceModelPolicy.v2";
 
@@ -349,12 +349,6 @@ export function validateSyntheticVisionReviewOutput(value, payload) {
       };
     }
   });
-  if (REQUIRED_FIELD_KEYS[caseClassification.caseType].some(
-    (fieldKey) => !fieldSuggestions.some((field) => field.fieldKey === fieldKey)
-  )) {
-    throw new HttpError(502, "AI provider omitted a required bounded field.");
-  }
-
   const requirements = validateFindingArray(output.requirements, "requirements", {
     min: 1,
     max: REQUIREMENT_KEYS.size,

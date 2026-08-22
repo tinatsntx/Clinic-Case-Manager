@@ -10,6 +10,7 @@ import {
   requestProviderEvaluationAggregate,
   runCaseProofProviderEvaluation,
   runCaseProofProviderEvaluationViaProxy,
+  scoreDentalEvidenceRun,
   validateProviderEvaluationEnvironment
 } from "../src/caseproof-synthetic-vision-provider-evaluation.js";
 import { getSyntheticVisionFixture } from "../src/caseproof-synthetic-vision-fixtures.js";
@@ -194,6 +195,29 @@ function passingReview({ payload }) {
   return Promise.resolve({ model: "synthetic-provider-test-model", result: providerResult(payload) });
 }
 
+test("evaluation structure rejects a field value from the wrong bounded field", async () => {
+  let observedPayload;
+  await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    fixtureIds: ["synthetic-evidence-case-01-v2"],
+    reviewFn: async ({ payload }) => {
+      observedPayload ??= payload;
+      return { model: "synthetic-provider-test-model", result: providerResult(payload) };
+    }
+  });
+  const result = providerResult(observedPayload);
+  result.fieldSuggestions.find((field) => field.fieldKey === "shade").valueCode = "upper";
+  const score = scoreDentalEvidenceRun(remappedTruth(observedPayload), {
+    ...result,
+    fixtureId: observedPayload.fixtureId,
+    review: { status: "requires_human_review" },
+    humanReviewRequired: true,
+    autonomousApprovalAllowed: false
+  });
+  assert.equal(score.structured, false);
+});
+
 test("provider evaluation preflight requires acknowledgement and direct or fixed proxy credentials", () => {
   assert.deepEqual(validateProviderEvaluationEnvironment({}), {
     ok: false,
@@ -267,11 +291,13 @@ test("runs three blinded orders for all four fixtures and emits aggregate-only r
   });
   assert.equal(report.passed, true, JSON.stringify(report, null, 2));
   assert.equal(report.runCount, 12);
+  assert.equal(report.reportVersion, "caseproof.syntheticDentalEvidenceProviderEvaluation.v2");
   assert.equal(report.fixtures.length, 4);
   assert.equal(report.sourceAccuracy, 1);
   assert.equal(report.fieldAccuracy, 1);
   assert.equal(report.rawProviderOutputRetained, false);
   assert.equal(report.imageBytesRetained, false);
+  assert.equal(report.runs.every((run) => run.failureCode === "none"), true);
   const serialized = JSON.stringify(report);
   assert.doesNotMatch(serialized, /imageBase64|provider response|synthetic-provider-test-key/i);
 });
@@ -372,11 +398,14 @@ test("records provider failures without retaining error details", async () => {
     config: config(),
     orderFn: (items) => items,
     reviewFn: async () => {
-      throw new Error("secret provider body must never be retained");
+      const error = new Error("secret provider body must never be retained");
+      error.syntheticVisionFailureCode = "provider_timeout";
+      throw error;
     }
   });
   assert.equal(report.passed, false);
   assert.equal(report.runs.every((run) => run.outcomeCode === "provider_review_failed"), true);
+  assert.equal(report.runs.every((run) => run.failureCode === "provider_timeout"), true);
   assert.doesNotMatch(JSON.stringify(report), /secret provider body/i);
 });
 

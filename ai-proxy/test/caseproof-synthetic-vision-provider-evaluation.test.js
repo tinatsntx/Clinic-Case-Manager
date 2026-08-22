@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   providerEvaluationPaths,
+  requestProviderEvaluationAggregate,
   runCaseProofProviderEvaluation,
   runCaseProofProviderEvaluationViaProxy,
   validateProviderEvaluationEnvironment
@@ -15,6 +17,84 @@ import { getSyntheticVisionFixture } from "../src/caseproof-synthetic-vision-fix
 const truthDocument = JSON.parse(await readFile(providerEvaluationPaths.truthPath, "utf8"));
 const truthByFixture = new Map(truthDocument.fixtures.map((fixture) => [fixture.fixtureId, fixture]));
 const region = Object.freeze({ x: 100, y: 100, width: 250, height: 250 });
+
+test("provider aggregate transport permits the bounded twelve-call response window", async () => {
+  const expected = { passed: false, runCount: 12 };
+  let observed;
+  const requestFn = (url, options, onResponse) => {
+    const request = new EventEmitter();
+    request.setTimeout = (timeoutMs) => {
+      observed = { ...observed, timeoutMs };
+    };
+    request.destroy = (error) => request.emit("error", error);
+    request.end = (body) => {
+      observed = { ...observed, body };
+      queueMicrotask(() => {
+        const response = new EventEmitter();
+        const bytes = Buffer.from(JSON.stringify(expected));
+        response.statusCode = 200;
+        response.headers = { "content-length": String(bytes.length) };
+        response.destroy = (error) => response.emit("error", error);
+        response.resume = () => {};
+        onResponse(response);
+        response.emit("data", bytes);
+        response.emit("end");
+      });
+    };
+    observed = { url: String(url), options };
+    return request;
+  };
+
+  const actual = await requestProviderEvaluationAggregate(
+    "https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation",
+    "synthetic-oidc-token",
+    requestFn
+  );
+
+  assert.deepEqual(actual, expected);
+  assert.equal(observed.timeoutMs, 15 * 60 * 1000);
+  assert.equal(observed.body, "{}");
+  assert.equal(observed.options.method, "POST");
+  assert.equal(observed.options.headers.Authorization, "Bearer synthetic-oidc-token");
+});
+
+test("provider aggregate transport pins its endpoint and rejects truncated responses", async () => {
+  await assert.rejects(
+    requestProviderEvaluationAggregate(
+      "https://example.com/v1/caseproof/provider-evaluation",
+      "synthetic-oidc-token",
+      () => assert.fail("request must not start")
+    ),
+    /endpoint is invalid/i
+  );
+
+  const requestFn = (_url, _options, onResponse) => {
+    const request = new EventEmitter();
+    request.setTimeout = () => {};
+    request.destroy = (error) => request.emit("error", error);
+    request.end = () => queueMicrotask(() => {
+      const response = new EventEmitter();
+      response.statusCode = 200;
+      response.headers = {};
+      response.destroy = (error) => response.emit("error", error);
+      response.resume = () => {};
+      onResponse(response);
+      response.emit("data", Buffer.from("{"));
+      response.emit("aborted");
+      response.emit("close");
+    });
+    return request;
+  };
+
+  await assert.rejects(
+    requestProviderEvaluationAggregate(
+      "https://clinic-case-manager-ai-proxy.onrender.com/v1/caseproof/provider-evaluation",
+      "synthetic-oidc-token",
+      requestFn
+    ),
+    /response was aborted/i
+  );
+});
 
 function config() {
   return {
@@ -228,13 +308,13 @@ test("retrieves one fixed aggregate-only provider report using a short-lived Git
           headers: { "Content-Type": "application/json" }
         });
       }
+      throw new Error(`unexpected fetch: ${url}`);
+    },
+    providerRequestFn: async (url, token) => {
+      calls += 1;
       assert.equal(url, env.CASEPROOF_PROVIDER_EVALUATION_PROXY_URL);
-      assert.equal(options.headers.Authorization, "Bearer signed-oidc-token");
-      assert.deepEqual(JSON.parse(String(options.body)), {});
-      return new Response(JSON.stringify(providerReport), {
-        status: 200,
-        headers: { "Content-Type": "application/json" }
-      });
+      assert.equal(token, "signed-oidc-token");
+      return providerReport;
     }
   });
   assert.equal(calls, 2);
@@ -249,12 +329,13 @@ test("retrieves one fixed aggregate-only provider report using a short-lived Git
         if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
           return new Response(JSON.stringify({ value: "signed-oidc-token" }), { status: 200 });
         }
-        return new Response(JSON.stringify({
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      providerRequestFn: async () => ({
           ...providerReport,
           fixtures: providerReport.fixtures.map((fixture, index) =>
             index === 0 ? { ...fixture, sourceAccuracy: 0, passed: true } : fixture)
-        }), { status: 200 });
-      }
+        })
     }),
     /invalid aggregate report/i
   );

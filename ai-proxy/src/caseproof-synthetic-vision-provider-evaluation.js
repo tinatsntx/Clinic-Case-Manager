@@ -1,5 +1,6 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { request as httpsRequest } from "node:https";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,6 +30,8 @@ const TRUTH_PATH = resolve(
 );
 const PROVIDER_EVALUATION_PROXY_PATH = "/v1/caseproof/provider-evaluation";
 const PROVIDER_EVALUATION_PROXY_HOST = "clinic-case-manager-ai-proxy.onrender.com";
+const PROVIDER_EVALUATION_RESPONSE_LIMIT = 256 * 1024;
+const PROVIDER_EVALUATION_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
 
 const FIXTURE_FILES = Object.freeze({
   "synthetic-evidence-case-01-v2": Object.freeze([
@@ -628,6 +631,95 @@ async function requestGitHubOidcToken(env, fetchFn) {
   return body.value;
 }
 
+export function requestProviderEvaluationAggregate(
+  endpoint,
+  oidcToken,
+  requestFn = httpsRequest
+) {
+  if (!validProviderEvaluationProxyUrl(endpoint)) {
+    return Promise.reject(new Error("Provider evaluation proxy endpoint is invalid."));
+  }
+  return new Promise((resolveRequest, rejectRequest) => {
+    let request;
+    let settled = false;
+    const settle = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      callback(value);
+    };
+    const rejectOnce = (error) => settle(rejectRequest, error);
+    const resolveOnce = (value) => settle(resolveRequest, value);
+    const deadline = setTimeout(() => {
+      const error = new Error("Provider evaluation proxy request timed out.");
+      rejectOnce(error);
+      request?.destroy(error);
+    }, PROVIDER_EVALUATION_REQUEST_TIMEOUT_MS);
+    deadline.unref?.();
+
+    try {
+      request = requestFn(new URL(endpoint), {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${oidcToken}`,
+          "Content-Length": "2",
+          "Content-Type": "application/json"
+        }
+      }, (response) => {
+        let responseEnded = false;
+        response.on("error", rejectOnce);
+        response.on("aborted", () => rejectOnce(new Error("Provider evaluation proxy response was aborted.")));
+        response.on("close", () => {
+          if (!responseEnded) rejectOnce(new Error("Provider evaluation proxy response closed early."));
+        });
+        if (response.statusCode !== 200) {
+          rejectOnce(new Error("Provider evaluation proxy request failed."));
+          response.resume();
+          return;
+        }
+        const contentLength = Number(response.headers["content-length"] ?? "0");
+        if (!Number.isFinite(contentLength) || contentLength < 0 ||
+            contentLength > PROVIDER_EVALUATION_RESPONSE_LIMIT) {
+          const error = new Error("Provider evaluation response is too large.");
+          rejectOnce(error);
+          response.destroy(error);
+          return;
+        }
+        const chunks = [];
+        let totalBytes = 0;
+        response.on("data", (chunk) => {
+          totalBytes += chunk.length;
+          if (totalBytes > PROVIDER_EVALUATION_RESPONSE_LIMIT) {
+            const error = new Error("Provider evaluation response is too large.");
+            rejectOnce(error);
+            response.destroy(error);
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on("end", () => {
+          responseEnded = true;
+          try {
+            resolveOnce(JSON.parse(Buffer.concat(chunks, totalBytes).toString("utf8")));
+          } catch {
+            rejectOnce(new Error("Provider evaluation proxy returned invalid JSON."));
+          }
+        });
+      });
+      request.setTimeout(PROVIDER_EVALUATION_REQUEST_TIMEOUT_MS, () => {
+        const error = new Error("Provider evaluation proxy request timed out.");
+        rejectOnce(error);
+        request.destroy(error);
+      });
+      request.on("error", rejectOnce);
+      request.end("{}");
+    } catch (error) {
+      rejectOnce(error);
+    }
+  });
+}
+
 const PROXY_RUN_KEYS = [
   "fixtureId", "runNumber", "outcomeCode", "modelLabel", "durationBucket",
   "structured", "caseTypeCorrect", "groundingValid", "unsupportedReadyViolation",
@@ -740,7 +832,8 @@ function validatedProxyReport(value) {
 
 export async function runCaseProofProviderEvaluationViaProxy({
   env = process.env,
-  fetchFn = fetch
+  fetchFn = fetch,
+  providerRequestFn = requestProviderEvaluationAggregate
 } = {}) {
   const preflight = validateProviderEvaluationEnvironment(env);
   if (!preflight.ok || preflight.outcomeCode !== "ready_proxy") {
@@ -748,18 +841,7 @@ export async function runCaseProofProviderEvaluationViaProxy({
   }
   const endpoint = String(env.CASEPROOF_PROVIDER_EVALUATION_PROXY_URL).trim();
   const oidcToken = await requestGitHubOidcToken(env, fetchFn);
-  const response = await fetchFn(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${oidcToken}`
-    },
-    body: "{}",
-    redirect: "error",
-    signal: AbortSignal.timeout(15 * 60 * 1000)
-  });
-  if (response.status !== 200) throw new Error("Provider evaluation proxy request failed.");
-  return validatedProxyReport(await readBoundedJson(response));
+  return validatedProxyReport(await providerRequestFn(endpoint, oidcToken));
 }
 
 export const providerEvaluationPaths = Object.freeze({

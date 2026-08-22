@@ -54,8 +54,10 @@ import type {
 } from "../types";
 import type {
   SyntheticVisionFixture,
+  SyntheticVisionObservationAccess,
   SyntheticVisionObservationInput,
   SyntheticVisionObservationReceipt,
+  SyntheticVisionObservationScopePreparation,
   SyntheticVisionReview
 } from "../pages/caseproof/CaseProofSyntheticVisionTypes";
 import type {
@@ -229,7 +231,8 @@ export interface ApiClient {
   listCaseProofSyntheticVisionFixtures?(): Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewCaseProofSyntheticVisionFixture?(fixtureId: string): Promise<SyntheticVisionReview>;
   loadCaseProofSyntheticVisionAsset?(fixtureId: string, assetId: string): Promise<string>;
-  getCaseProofSyntheticVisionFacilitatedObservation?(): Promise<SyntheticVisionObservationReceipt | null>;
+  getCaseProofSyntheticVisionFacilitatedObservation?(): Promise<SyntheticVisionObservationAccess>;
+  prepareCaseProofSyntheticVisionFacilitatedObservationScope?(): Promise<SyntheticVisionObservationScopePreparation>;
   recordCaseProofSyntheticVisionFacilitatedObservation?(
     input: SyntheticVisionObservationInput
   ): Promise<SyntheticVisionObservationReceipt>;
@@ -451,6 +454,22 @@ function parseCaseProofSyntheticVisionObservationReceipt(value: unknown): Synthe
     (source.status === "closed_synthetic_only" && (source.revision !== 2 || source.closedAt === null))
   ) throw new Error("Malformed CaseProof facilitated observation receipt");
   return source as unknown as SyntheticVisionObservationReceipt;
+}
+
+function parseCaseProofSyntheticVisionObservationScopePreparation(
+  value: unknown
+): SyntheticVisionObservationScopePreparation {
+  const source = objectRecord(value);
+  if (
+    !source ||
+    !hasExactKeys(source, ["scopeStatus", "created", "syntheticOnly", "production", "phi"]) ||
+    source.scopeStatus !== "ready" ||
+    typeof source.created !== "boolean" ||
+    source.syntheticOnly !== true ||
+    source.production !== "closed" ||
+    source.phi !== "excluded"
+  ) throw new Error("Malformed CaseProof facilitated observation scope response");
+  return source as unknown as SyntheticVisionObservationScopePreparation;
 }
 
 function parseSyntheticVisionRegions(value: unknown): Array<{ x: number; y: number; width: number; height: number }> | null {
@@ -2343,13 +2362,29 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       );
     },
     getCaseProofSyntheticVisionFacilitatedObservation: async () => {
-      const response = await request<unknown>(
-        "/v1/internal/caseproof/synthetic-vision/facilitated-observation"
-      );
-      const envelope = objectRecord(response);
-      if (envelope && hasExactKeys(envelope, ["receipt"]) && envelope.receipt === null) return null;
-      return parseCaseProofSyntheticVisionObservationReceipt(response);
+      try {
+        const response = await request<unknown>(
+          "/v1/internal/caseproof/synthetic-vision/facilitated-observation"
+        );
+        const envelope = objectRecord(response);
+        if (envelope && hasExactKeys(envelope, ["receipt"]) && envelope.receipt === null) {
+          return { scopeStatus: "ready", receipt: null } as const;
+        }
+        return { scopeStatus: "ready", receipt: parseCaseProofSyntheticVisionObservationReceipt(response) } as const;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { scopeStatus: "missing", receipt: null } as const;
+        }
+        throw error;
+      }
     },
+    prepareCaseProofSyntheticVisionFacilitatedObservationScope: async () =>
+      parseCaseProofSyntheticVisionObservationScopePreparation(
+        await request<unknown>(
+          "/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope",
+          { method: "PUT" }
+        )
+      ),
     recordCaseProofSyntheticVisionFacilitatedObservation: async (input) =>
       parseCaseProofSyntheticVisionObservationReceipt(
         await request<unknown>("/v1/internal/caseproof/synthetic-vision/facilitated-observation", {

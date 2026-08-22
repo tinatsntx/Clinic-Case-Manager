@@ -84,7 +84,14 @@ function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {})
     listFixtures: vi.fn().mockResolvedValue({ fixtures }),
     reviewFixture: vi.fn((fixtureId: string) => Promise.resolve(reviewFor(fixtures.find((fixture) => fixture.fixtureId === fixtureId)))),
     loadAsset: vi.fn((_fixtureId, assetId) => Promise.resolve(`data:image/png;base64,${assetId}`)),
-    getFacilitatedObservation: vi.fn().mockResolvedValue(null),
+    getFacilitatedObservation: vi.fn().mockResolvedValue({ scopeStatus: "ready", receipt: null }),
+    prepareFacilitatedObservationScope: vi.fn().mockResolvedValue({
+      scopeStatus: "ready",
+      created: true,
+      syntheticOnly: true,
+      production: "closed",
+      phi: "excluded"
+    }),
     recordFacilitatedObservation: vi.fn().mockResolvedValue(observationReceipt()),
     closeFacilitatedObservation: vi.fn().mockResolvedValue(observationReceipt("closed_synthetic_only")),
     ...overrides
@@ -151,6 +158,69 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(status).toHaveTextContent("0 reviewed");
     expect(screen.getByRole("list", { name: "Synthetic packet queue" }).querySelectorAll("button")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Begin facilitated four-packet test" })).not.toBeInTheDocument();
+  });
+
+  it("keeps successful source images visible and names a failed source before retry", async () => {
+    let failSecondSource = true;
+    const client = makeClient({
+      loadAsset: vi.fn((_fixtureId, assetId) =>
+        assetId === "source-02" && failSecondSource
+          ? Promise.reject(new Error("fixture unavailable"))
+          : Promise.resolve(`data:image/png;base64,${assetId}`)
+      )
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    expect(await screen.findByRole("img", { name: /Source image 1, synthetic evidence source/u })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Source 2 could not be loaded");
+    const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
+    expect(within(sourceQueue).getByRole("button", { name: "Source 1" }).querySelector("img")).not.toBeNull();
+    expect(within(sourceQueue).getByRole("button", { name: "Source 2" })).toHaveTextContent("Unavailable");
+
+    await user.click(within(sourceQueue).getByRole("button", { name: "Source 2" }));
+    expect(screen.getByText("Source image 2 could not be displayed.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Source image 2 full size" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run AI review" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry source images" })).toBeEnabled();
+
+    failSecondSource = false;
+    await user.click(screen.getByRole("button", { name: "Retry source images" }));
+    await screen.findByRole("img", { name: /Source image 2, synthetic evidence source/u });
+    document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled());
+  });
+
+  it("ignores stale image events from an earlier source-loading attempt", async () => {
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
+
+    await user.click(await screen.findByRole("button", { name: "Start AI packet review" }));
+    const staleSelectedImage = await screen.findByRole("img", {
+      name: "Source image 1, synthetic evidence source"
+    });
+    fireEvent.error(staleSelectedImage);
+    await user.click(screen.getByRole("button", { name: "Retry source images" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("img", {
+        name: "Source image 1, synthetic evidence source"
+      })).not.toBe(staleSelectedImage);
+    });
+    fireEvent.load(staleSelectedImage);
+    const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
+    for (let index = 2; index <= 5; index += 1) {
+      const image = within(sourceQueue).getByRole("button", { name: `Source ${index}` }).querySelector("img");
+      expect(image).not.toBeNull();
+      fireEvent.load(image!);
+    }
+    expect(screen.getByRole("button", { name: "Loading source images" })).toBeDisabled();
+
+    fireEvent.load(screen.getByRole("img", {
+      name: "Source image 1, synthetic evidence source"
+    }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled());
   });
 
   it("requires a tester to inspect every source and cited blocker before packet status", async () => {
@@ -276,6 +346,59 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.queryByRole("region", { name: "Facilitated usability session status" })).not.toBeInTheDocument();
     expect(screen.queryByText("Owner-attested synthetic observation recorded")).not.toBeInTheDocument();
   }, 30_000);
+
+  it("prepares a missing private synthetic scope before a facilitated session can start", async () => {
+    const client = makeClient({
+      getFacilitatedObservation: vi.fn()
+        .mockResolvedValueOnce({ scopeStatus: "missing", receipt: null })
+        .mockResolvedValueOnce({ scopeStatus: "ready", receipt: null })
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    const beginFacilitated = await screen.findByRole("button", { name: "Begin facilitated four-packet test" });
+    await user.click(beginFacilitated);
+    const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
+    const prepare = within(handoff).getByRole("button", { name: "Prepare synthetic trial workspace" });
+    expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeDisabled();
+
+    await user.click(prepare);
+    await waitFor(() => expect(client.prepareFacilitatedObservationScope).toHaveBeenCalledOnce());
+    await waitFor(() => expect(within(handoff).queryByRole("button", { name: "Prepare synthetic trial workspace" })).not.toBeInTheDocument());
+    await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
+    await waitFor(() => expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeEnabled());
+    expect(client.getFacilitatedObservation).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers in place after a transient scope preparation failure", async () => {
+    const client = makeClient({
+      getFacilitatedObservation: vi.fn()
+        .mockResolvedValueOnce({ scopeStatus: "missing", receipt: null })
+        .mockResolvedValueOnce({ scopeStatus: "missing", receipt: null })
+        .mockResolvedValueOnce({ scopeStatus: "ready", receipt: null }),
+      prepareFacilitatedObservationScope: vi.fn()
+        .mockRejectedValueOnce(new Error("temporary unavailable"))
+        .mockResolvedValueOnce({
+          scopeStatus: "ready",
+          created: true,
+          syntheticOnly: true,
+          production: "closed",
+          phi: "excluded"
+        })
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    await user.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
+    await user.click(within(handoff).getByRole("button", { name: "Prepare synthetic trial workspace" }));
+    expect(await within(handoff).findByRole("button", { name: "Refresh observation access" })).toBeEnabled();
+
+    await user.click(within(handoff).getByRole("button", { name: "Refresh observation access" }));
+    await user.click(await within(handoff).findByRole("button", { name: "Prepare synthetic trial workspace" }));
+    await waitFor(() => expect(client.prepareFacilitatedObservationScope).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(handoff).queryByRole("button", { name: "Prepare synthetic trial workspace" })).not.toBeInTheDocument());
+  });
 
   it.each([
     ["incomplete", fixtures.slice(0, 3)],

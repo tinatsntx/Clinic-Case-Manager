@@ -89,6 +89,7 @@ function observationReceipt(
 
 function observationStore(): CaseProofSyntheticVisionObservationStore {
   return {
+    prepareForActor: async () => ({ kind: "created" }),
     getLatestForActor: async () => ({ kind: "ready", receipt: observationReceipt() }),
     recordForActor: async (_actorId, input) => ({ kind: "saved", receipt: { ...observationReceipt(), ...input } }),
     closeForActor: async () => ({ kind: "closed", receipt: observationReceipt("closed_synthetic_only") })
@@ -106,6 +107,43 @@ function observationConfig() {
 }
 
 describe("facilitated synthetic vision observation receipt", () => {
+  it("prepares only a minimized synthetic owner scope", async () => {
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: observationStore() } });
+    const created = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope",
+      headers: adminHeaders
+    });
+    const viewer = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope",
+      headers: viewerHeaders
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({
+      scopeStatus: "ready",
+      created: true,
+      syntheticOnly: true,
+      production: "closed",
+      phi: "excluded"
+    });
+    expect(viewer.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("fails scope preparation closed on ambiguity", async () => {
+    const store = { ...observationStore(), prepareForActor: async () => ({ kind: "ambiguous" as const }) };
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: store } });
+    const response = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope",
+      headers: adminHeaders
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: "ambiguous_scope" });
+    await app.close();
+  });
+
   it("records only the strict fixed aggregate body and returns a minimized receipt", async () => {
     const store = observationStore();
     const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: store } });
@@ -169,6 +207,12 @@ describe("facilitated synthetic vision observation receipt", () => {
       headers: testerHeaders
     });
     expect(response.statusCode).toBe(404);
+    const scope = await app.inject({
+      method: "PUT",
+      url: "/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope",
+      headers: testerHeaders
+    });
+    expect(scope.statusCode).toBe(404);
     await app.close();
   });
 });

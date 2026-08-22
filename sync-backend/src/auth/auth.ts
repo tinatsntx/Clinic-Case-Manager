@@ -56,6 +56,14 @@ function stringClaim(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+const MAX_ACTOR_ID_LENGTH = 160;
+
+function opaqueActorId(value: unknown): string | null {
+  if (typeof value !== "string" || !value || value.length > MAX_ACTOR_ID_LENGTH) return null;
+  if (value.trim() !== value || /[\u0000-\u001f\u007f]/u.test(value)) return null;
+  return value;
+}
+
 function mfaMatches(value: unknown, requiredValue: string): boolean {
   if (Array.isArray(value)) {
     return value.some((item) => String(item) === requiredValue);
@@ -102,7 +110,8 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
     if (config.oidcMfaClaim && (!config.oidcRequiredMfaValue || !mfaMatches(claims[config.oidcMfaClaim], config.oidcRequiredMfaValue))) {
       return { actor: null, reason: "oidc_mfa_required" };
     }
-    const id = stringClaim(claims[config.oidcUserIdClaim]);
+    const rawId = claims[config.oidcUserIdClaim];
+    const id = opaqueActorId(rawId);
     const roleClaim = claims[config.oidcRoleClaim];
     const role =
       config.caseProofSyntheticTesterHostEnabled ||
@@ -113,7 +122,8 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
       return { actor: null, reason: roleFailureReason(roleClaim) };
     }
     if (!id || !role) {
-      return { actor: null, reason: !id ? "oidc_missing_subject" : roleFailureReason(roleClaim) };
+      const missingId = rawId === undefined || rawId === null || rawId === "";
+      return { actor: null, reason: !id ? (missingId ? "oidc_missing_subject" : "oidc_invalid_subject") : roleFailureReason(roleClaim) };
     }
     const email = stringClaim(claims[config.oidcEmailClaim]);
     if (config.caseProofSyntheticTesterHostEnabled && !email) {
@@ -121,7 +131,7 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
     }
     return {
       actor: {
-        id: id.slice(0, 120),
+        id,
         role,
         email: email ?? undefined,
         authMode: "oidc"
@@ -135,7 +145,8 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
 async function authenticateDetailed(request: FastifyRequest, config: AppConfig): Promise<AuthResult> {
   if (config.devAuthEnabled) {
     const role = normalizeRole(request.headers["x-dev-role"]) ?? "viewer";
-    const id = String(request.headers["x-dev-user"] ?? "local-dev-user").slice(0, 120);
+    const id = opaqueActorId(request.headers["x-dev-user"] ?? "local-dev-user");
+    if (!id) return { actor: null, reason: "invalid_actor_id" };
     return { actor: { id, role, authMode: "dev" } };
   }
 
@@ -152,9 +163,12 @@ async function authenticateDetailed(request: FastifyRequest, config: AppConfig):
     return { actor: null, reason: "token_auth_failed" };
   }
 
+  const id = opaqueActorId(config.syncApiActorId);
+  if (!id) return { actor: null, reason: "invalid_actor_id" };
+
   return {
     actor: {
-      id: config.syncApiActorId.slice(0, 120),
+      id,
       role: config.syncApiRole,
       authMode: "token"
     }

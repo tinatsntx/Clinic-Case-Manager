@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { PostgresCaseProofSyntheticVisionObservationStore } from "../platform/caseProofPostgresSyntheticVisionObservationStore";
 import { PostgresCaseProofSyntheticTrialWorkspaceStore } from "../platform/caseProofPostgresSyntheticTrialWorkspaceStore";
 
 const EXPECTED_DATABASE_URL =
@@ -136,6 +137,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
     evaluationReceiptEnabled: true,
     observationEnabled: true
   });
+  const visionObservationStore = new PostgresCaseProofSyntheticVisionObservationStore(pool);
   const runId = randomUUID().replaceAll("-", "").slice(0, 12);
   const actor = (scenario: string, role: string) => `concurrency:${runId}:${scenario}:${role}`;
   const cleanup: Array<{ owner: string; workspaceId: string }> = [];
@@ -260,6 +262,46 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
   };
 
   try {
+    const sharedScopeOwner = actor("shared-scope", "owner");
+    const [trialPreparation, visionPreparation] = await Promise.all([
+      store.createForActor(sharedScopeOwner),
+      visionObservationStore.prepareForActor(sharedScopeOwner)
+    ]);
+    requireStatus(trialPreparation.status, ["created", "existing"], "shared_scope_trial_prepare");
+    requireStatus(visionPreparation.kind, ["created", "ready"], "shared_scope_vision_prepare");
+    if (trialPreparation.status !== "created" && trialPreparation.status !== "existing") {
+      throw new Error("shared_scope_workspace_missing_failed");
+    }
+    cleanup.push({ owner: sharedScopeOwner, workspaceId: trialPreparation.workspace.workspaceId });
+    const sharedScopeRows = await pool.query(
+      `SELECT COUNT(DISTINCT membership.account_id)::integer AS account_count,
+              COUNT(*)::integer AS membership_count
+         FROM caseproof_account_memberships membership
+         INNER JOIN caseproof_accounts account ON account.id = membership.account_id
+        WHERE membership.user_id = $1
+          AND membership.status = 'active'
+          AND membership.deleted_at IS NULL
+          AND account.kind = 'demo'
+          AND account.synthetic = TRUE
+          AND account.environment IN ('demo', 'test')
+          AND account.status = 'active'
+          AND account.deleted_at IS NULL`,
+      [sharedScopeOwner]
+    );
+    if (
+      sharedScopeRows.rows.length !== 1 ||
+      Number(sharedScopeRows.rows[0]?.account_count) !== 1 ||
+      Number(sharedScopeRows.rows[0]?.membership_count) !== 1
+    ) {
+      throw new Error("shared_scope_cardinality_failed");
+    }
+    requireStatus(
+      (await store.resetForActor(sharedScopeOwner, trialPreparation.workspace.workspaceId)).status,
+      ["reset"],
+      "shared_scope_cleanup"
+    );
+    await requireResetTerminal(pool, trialPreparation.workspace.workspaceId);
+
     const concurrent = await createWorkspaceAndInvitation("claims");
     const claimResults = await Promise.all([
       store.acceptInvitationForActor(actor("claims", "participant-a"), concurrent.invitation.claimCode),
@@ -592,6 +634,7 @@ export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly 
     await requireResetTerminal(pool, retestResetRace.workspaceId);
 
     return Object.freeze([
+      "trial and vision preparation serialize to one shared synthetic account",
       "concurrent claims serialize to one participant",
       "claim versus reset ends reset with no reusable code",
       "replacement versus claim ends in one valid joined state",

@@ -437,7 +437,22 @@ function ClinicAppContent({
     return {
       listFixtures: () => apiClient.listCaseProofSyntheticVisionFixtures!(),
       reviewFixture: (fixtureId) => apiClient.reviewCaseProofSyntheticVisionFixture!(fixtureId),
-      loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId)
+      loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId),
+      ...(apiClient.getCaseProofSyntheticVisionFacilitatedObservation &&
+      apiClient.prepareCaseProofSyntheticVisionFacilitatedObservationScope &&
+      apiClient.recordCaseProofSyntheticVisionFacilitatedObservation &&
+      apiClient.closeCaseProofSyntheticVisionFacilitatedObservation
+        ? {
+            getFacilitatedObservation: () =>
+              apiClient.getCaseProofSyntheticVisionFacilitatedObservation!(),
+            prepareFacilitatedObservationScope: () =>
+              apiClient.prepareCaseProofSyntheticVisionFacilitatedObservationScope!(),
+            recordFacilitatedObservation: (input) =>
+              apiClient.recordCaseProofSyntheticVisionFacilitatedObservation!(input),
+            closeFacilitatedObservation: (receipt) =>
+              apiClient.closeCaseProofSyntheticVisionFacilitatedObservation!(receipt)
+          }
+        : {})
     };
   }, [apiClient]);
   const caseProofPacketReadinessEnabled =
@@ -1641,19 +1656,7 @@ function CaseProofTesterContent({
     return {
       listFixtures: () => apiClient.listCaseProofSyntheticVisionFixtures!(),
       reviewFixture: (fixtureId) => apiClient.reviewCaseProofSyntheticVisionFixture!(fixtureId),
-      loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId),
-      ...(apiClient.getCaseProofSyntheticVisionFacilitatedObservation &&
-      apiClient.recordCaseProofSyntheticVisionFacilitatedObservation &&
-      apiClient.closeCaseProofSyntheticVisionFacilitatedObservation
-        ? {
-            getFacilitatedObservation: () =>
-              apiClient.getCaseProofSyntheticVisionFacilitatedObservation!(),
-            recordFacilitatedObservation: (input) =>
-              apiClient.recordCaseProofSyntheticVisionFacilitatedObservation!(input),
-            closeFacilitatedObservation: (receipt) =>
-              apiClient.closeCaseProofSyntheticVisionFacilitatedObservation!(receipt)
-          }
-        : {})
+      loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId)
     };
   }, [apiClient]);
 

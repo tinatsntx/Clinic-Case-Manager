@@ -157,6 +157,21 @@
 .caseproof-vision-observed-status > span { white-space: nowrap; }
 .caseproof-vision-observed-boundary { margin: 0; color: var(--ccm-secondary-text); font-size: 0.82rem; line-height: 1.5; }
 
+.caseproof-vision-scope-preparation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid #9db6d2;
+  border-radius: 6px;
+  background: #f2f7fc;
+}
+.caseproof-vision-scope-preparation > div { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+.caseproof-vision-scope-preparation > div > svg { flex: 0 0 auto; color: var(--ccm-primary-blue); }
+.caseproof-vision-scope-preparation span { display: grid; gap: 3px; }
+.caseproof-vision-scope-preparation small { color: var(--ccm-secondary-text); line-height: 1.4; }
+
 .caseproof-vision-start > button,
 .caseproof-vision-actions > button {
   display: inline-flex;
@@ -216,6 +231,7 @@
 .caseproof-evidence-queue { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .caseproof-evidence-queue button { padding: 6px; font-size: 0.75rem; }
 .caseproof-evidence-queue img { width: 100%; aspect-ratio: 1; object-fit: cover; background: #e8eef4; }
+.caseproof-evidence-queue small { color: var(--ccm-secondary-text); }
 
 .caseproof-evidence-image {
   min-width: 0;
@@ -359,6 +375,8 @@
   padding: 16px;
   color: var(--ccm-secondary-text);
 }
+
+.caseproof-vision-source-loading--failed { color: #9a2a2a; font-weight: 700; }
 
 .caseproof-vision-actions {
   display: flex;
@@ -610,6 +628,8 @@
   .caseproof-vision-decision-guide dl { grid-template-columns: 1fr; }
   .caseproof-vision-observed-status { grid-template-columns: 1fr; gap: 6px; }
   .caseproof-vision-observed-status > span { white-space: normal; }
+  .caseproof-vision-scope-preparation { align-items: stretch; flex-direction: column; }
+  .caseproof-vision-scope-preparation > button { width: 100%; }
   .caseproof-vision-trial-readout > ul > li { grid-template-columns: 1fr; }
   .caseproof-vision-comprehension-list label { grid-template-columns: 1fr; }
   .caseproof-vision-facilitated-summary dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }

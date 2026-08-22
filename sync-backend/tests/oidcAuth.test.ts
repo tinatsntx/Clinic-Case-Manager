@@ -172,6 +172,31 @@ describe("OIDC auth", () => {
     await app.close();
   });
 
+  it("preserves an exact 160-character principal and rejects longer prefix-collision subjects", async () => {
+    const app = oidcApp({ oidcAuthDiagnosticsEnabled: true });
+    const acceptedSubject = `principal-${"a".repeat(150)}`;
+    expect(acceptedSubject).toHaveLength(160);
+    const accepted = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ sub: acceptedSubject, ccm_role: "viewer" })
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json().id).toBe(acceptedSubject);
+
+    const sharedPrefix = "p".repeat(160);
+    for (const subject of [`${sharedPrefix}a`, `${sharedPrefix}b`]) {
+      const rejected = await app.inject({
+        method: "GET",
+        url: "/v1/me",
+        headers: await authHeaders({ sub: subject, ccm_role: "viewer" })
+      });
+      expect(rejected.statusCode).toBe(401);
+      expect(rejected.json()).toEqual({ error: "authentication_required", reason: "oidc_invalid_subject" });
+    }
+    await app.close();
+  });
+
   it("admits only an exact scalar tester role on the isolated tester surface", async () => {
     const app = oidcApp({
       caseProofSyntheticTesterHostEnabled: true,

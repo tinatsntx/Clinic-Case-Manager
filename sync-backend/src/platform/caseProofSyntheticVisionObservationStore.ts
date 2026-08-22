@@ -55,7 +55,12 @@ export type CaseProofSyntheticVisionObservationWriteResult =
   | { kind: "saved" | "existing" | "closed"; receipt: CaseProofSyntheticVisionObservationReceipt }
   | { kind: "not_found" | "ambiguous" | "stale" | "unavailable" };
 
+export type CaseProofSyntheticVisionObservationScopePreparationResult =
+  | { kind: "created" | "ready" }
+  | { kind: "ambiguous" | "unavailable" };
+
 export interface CaseProofSyntheticVisionObservationStore {
+  prepareForActor(actorId: string): Promise<CaseProofSyntheticVisionObservationScopePreparationResult>;
   getLatestForActor(actorId: string): Promise<CaseProofSyntheticVisionObservationLookupResult>;
   recordForActor(
     actorId: string,

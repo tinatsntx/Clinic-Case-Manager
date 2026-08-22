@@ -133,6 +133,46 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
     expect(createObjectUrl).toHaveBeenCalledOnce();
   });
 
+  it("distinguishes an absent synthetic scope and prepares it without client-supplied identity", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(404, { error: "observation_not_found" }));
+    await expect(client().getCaseProofSyntheticVisionFacilitatedObservation?.())
+      .resolves.toEqual({ scopeStatus: "missing", receipt: null });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, {
+      scopeStatus: "ready",
+      created: true,
+      syntheticOnly: true,
+      production: "closed",
+      phi: "excluded"
+    }));
+    await expect(client().prepareCaseProofSyntheticVisionFacilitatedObservationScope?.())
+      .resolves.toEqual({
+        scopeStatus: "ready",
+        created: true,
+        syntheticOnly: true,
+        production: "closed",
+        phi: "excluded"
+      });
+    const request = fetchMock.mock.calls[1]?.[1] as RequestInit;
+    expect(request.method).toBe("PUT");
+    expect(request.body).toBeUndefined();
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "http://test.local/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope"
+    );
+  });
+
+  it("rejects malformed synthetic scope preparation boundaries", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(201, {
+      scopeStatus: "ready",
+      created: true,
+      syntheticOnly: true,
+      production: "enabled",
+      phi: "excluded"
+    }));
+    await expect(client().prepareCaseProofSyntheticVisionFacilitatedObservationScope?.())
+      .rejects.toThrow("Malformed CaseProof facilitated observation scope response");
+  });
+
   it("records only the fixed facilitated aggregate contract and validates the receipt", async () => {
     fetchMock.mockResolvedValue(jsonResponse(201, observationResponse()));
     const input = {

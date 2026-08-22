@@ -1602,6 +1602,58 @@ describe("Clinic Case Manager web app", () => {
     expect(listCaseProofAccountScopes).not.toHaveBeenCalled();
   });
 
+  it("wires facilitated scope preparation into the authenticated admin CaseProof trial", async () => {
+    window.history.replaceState({}, "", "/caseproof/trial");
+    const listFixtures = vi.fn().mockResolvedValue({
+      fixtures: ["01", "02", "03", "04"].map((suffix, packetIndex) => ({
+        fixtureId: `synthetic-evidence-case-${suffix}-v2`,
+        packetLabel: `Packet ${packetIndex + 1}`,
+        assetVersion: `synthetic-evidence-assets-${suffix}-v2`,
+        assets: Array.from({ length: 5 }, (_, assetIndex) => ({
+          assetId: `source-${String(assetIndex + 1).padStart(2, "0")}`,
+          sourceLabel: `Source image ${assetIndex + 1}`,
+          evidenceId: `evidence:source-${String(assetIndex + 1).padStart(2, "0")}`,
+          mediaType: "image/png" as const
+        }))
+      }))
+    });
+    const getFacilitatedObservation = vi.fn()
+      .mockResolvedValueOnce({ scopeStatus: "missing", receipt: null })
+      .mockResolvedValueOnce({ scopeStatus: "ready", receipt: null });
+    const prepareFacilitatedObservationScope = vi.fn().mockResolvedValue({
+      scopeStatus: "ready",
+      created: true,
+      syntheticOnly: true,
+      production: "closed",
+      phi: "excluded"
+    });
+    const api = makeApi({
+      listCaseProofSyntheticVisionFixtures: listFixtures,
+      reviewCaseProofSyntheticVisionFixture: vi.fn(),
+      loadCaseProofSyntheticVisionAsset: vi.fn(),
+      getCaseProofSyntheticVisionFacilitatedObservation: getFacilitatedObservation,
+      prepareCaseProofSyntheticVisionFacilitatedObservationScope: prepareFacilitatedObservationScope,
+      recordCaseProofSyntheticVisionFacilitatedObservation: vi.fn(),
+      closeCaseProofSyntheticVisionFacilitatedObservation: vi.fn()
+    });
+
+    render(
+      <App
+        apiClient={api}
+        initialSession={adminSession}
+        caseProofSyntheticVisionDemoEnabled
+      />
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Begin facilitated four-packet test" }));
+    const handoff = screen.getByRole("region", { name: "Facilitated usability session preparation" });
+    await userEvent.click(within(handoff).getByRole("button", { name: "Prepare synthetic trial workspace" }));
+
+    await waitFor(() => expect(prepareFacilitatedObservationScope).toHaveBeenCalledOnce());
+    await waitFor(() => expect(getFacilitatedObservation).toHaveBeenCalledTimes(2));
+    expect(within(handoff).queryByRole("button", { name: "Prepare synthetic trial workspace" })).not.toBeInTheDocument();
+  });
+
   it("fails closed for a tester when the synthetic vision runtime is disabled", async () => {
     const api = makeApi();
     render(

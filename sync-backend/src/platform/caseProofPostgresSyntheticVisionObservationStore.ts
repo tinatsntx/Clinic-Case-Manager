@@ -4,6 +4,7 @@ import {
   type CaseProofSyntheticVisionObservationInput,
   type CaseProofSyntheticVisionObservationLookupResult,
   type CaseProofSyntheticVisionObservationReceipt,
+  type CaseProofSyntheticVisionObservationScopePreparationResult,
   type CaseProofSyntheticVisionObservationStore,
   type CaseProofSyntheticVisionObservationWriteResult
 } from "./caseProofSyntheticVisionObservationStore";
@@ -57,6 +58,49 @@ const RECEIPT_COLUMNS = [
 export class PostgresCaseProofSyntheticVisionObservationStore
   implements CaseProofSyntheticVisionObservationStore {
   constructor(private readonly client: CaseProofSyntheticVisionObservationClient) {}
+
+  async prepareForActor(
+    actorId: string
+  ): Promise<CaseProofSyntheticVisionObservationScopePreparationResult> {
+    return this.withTransaction<CaseProofSyntheticVisionObservationScopePreparationResult>(async (client) => {
+      if (!validActorId(actorId)) return { result: { kind: "ambiguous" as const }, commit: false };
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtext($1::text))",
+        [actorId]
+      );
+      const memberships = await resolveActorDemoMemberships(client, actorId, true);
+      if (memberships.kind === "ambiguous") {
+        return { result: { kind: "ambiguous" as const }, commit: false };
+      }
+      if (memberships.memberships.length === 1) {
+        return memberships.memberships[0].eligible
+          ? { result: { kind: "ready" as const }, commit: true }
+          : { result: { kind: "ambiguous" as const }, commit: false };
+      }
+      if (memberships.memberships.length > 1) {
+        return { result: { kind: "ambiguous" as const }, commit: false };
+      }
+
+      const accountId = randomUUID();
+      const membershipId = randomUUID();
+      await client.query(
+        `INSERT INTO caseproof_accounts (
+           id, kind, display_name, environment, synthetic, status, created_at, updated_at
+         ) VALUES ($1, 'demo', 'CaseProof Synthetic Vision Trial', 'demo', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        [accountId]
+      );
+      const inserted = await client.query(
+        `INSERT INTO caseproof_account_memberships (
+           id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at
+         ) VALUES ($1, $2, 'demo', TRUE, $3, 'owner', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         RETURNING account_id`,
+        [membershipId, accountId, actorId]
+      );
+      return inserted.rows.length === 1 && inserted.rows[0].account_id === accountId
+        ? { result: { kind: "created" as const }, commit: true }
+        : { result: { kind: "ambiguous" as const }, commit: false };
+    }, { kind: "unavailable" }, "READ COMMITTED");
+  }
 
   async getLatestForActor(actorId: string): Promise<CaseProofSyntheticVisionObservationLookupResult> {
     return this.withTransaction<CaseProofSyntheticVisionObservationLookupResult>(async (client) => {
@@ -180,13 +224,14 @@ export class PostgresCaseProofSyntheticVisionObservationStore
 
   private async withTransaction<T>(
     work: (client: CaseProofSyntheticVisionObservationQueryClient) => Promise<{ result: T; commit: boolean }>,
-    failClosed: T
+    failClosed: T,
+    isolation: "READ COMMITTED" | "SERIALIZABLE" = "SERIALIZABLE"
   ): Promise<T> {
     let connection: TransactionClient | null = null;
     let started = false;
     try {
       connection = await this.client.connect();
-      await connection.query("BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+      await connection.query(`BEGIN TRANSACTION ISOLATION LEVEL ${isolation}`);
       started = true;
       const decision = await work(connection);
       await connection.query(decision.commit ? "COMMIT" : "ROLLBACK");
@@ -208,9 +253,33 @@ async function resolveActorAccount(
   actorId: string,
   forUpdate: boolean
 ): Promise<{ kind: "ready"; accountId: string } | { kind: "not_found" | "ambiguous" }> {
-  if (!actorId || actorId.length > 256 || /[\u0000-\u001f\u007f]/u.test(actorId)) return { kind: "ambiguous" };
+  if (!validActorId(actorId)) return { kind: "ambiguous" };
+  const result = await resolveActorDemoMemberships(client, actorId, forUpdate);
+  if (result.kind === "ambiguous") return result;
+  if (result.memberships.length === 0) return { kind: "not_found" };
+  if (result.memberships.length !== 1 || !result.memberships[0].eligible) return { kind: "ambiguous" };
+  return { kind: "ready", accountId: result.memberships[0].accountId };
+}
+
+function validActorId(actorId: string): boolean {
+  return Boolean(
+    actorId &&
+    actorId.length <= 160 &&
+    actorId.trim() === actorId &&
+    !/[\u0000-\u001f\u007f]/u.test(actorId)
+  );
+}
+
+async function resolveActorDemoMemberships(
+  client: CaseProofSyntheticVisionObservationQueryClient,
+  actorId: string,
+  forUpdate: boolean
+): Promise<
+  | { kind: "ready"; memberships: Array<{ accountId: string; eligible: boolean }> }
+  | { kind: "ambiguous" }
+> {
   const result = await client.query(
-    `SELECT account.id AS account_id
+    `SELECT account.id AS account_id, membership.role
      FROM caseproof_account_memberships membership
      INNER JOIN caseproof_accounts account
        ON account.id = membership.account_id
@@ -219,7 +288,6 @@ async function resolveActorAccount(
      WHERE membership.user_id = $1
        AND membership.status = 'active'
        AND membership.deleted_at IS NULL
-       AND membership.role IN ('owner', 'admin')
        AND account.kind = 'demo'
        AND account.synthetic = TRUE
        AND account.environment IN ('demo', 'test')
@@ -228,9 +296,20 @@ async function resolveActorAccount(
      ORDER BY account.id ASC, membership.id ASC${forUpdate ? " FOR UPDATE OF membership, account" : ""}`,
     [actorId]
   );
-  if (result.rows.length === 0) return { kind: "not_found" };
-  if (result.rows.length !== 1 || typeof result.rows[0].account_id !== "string") return { kind: "ambiguous" };
-  return { kind: "ready", accountId: result.rows[0].account_id };
+  if (
+    result.rows.some((row) =>
+      typeof row.account_id !== "string" ||
+      typeof row.role !== "string" ||
+      !["owner", "admin", "operator", "viewer"].includes(row.role)
+    )
+  ) return { kind: "ambiguous" };
+  return {
+    kind: "ready",
+    memberships: result.rows.map((row) => ({
+      accountId: row.account_id as string,
+      eligible: row.role === "owner" || row.role === "admin"
+    }))
+  };
 }
 
 function mapReceipt(row: QueryRow): CaseProofSyntheticVisionObservationReceipt | undefined {

@@ -761,6 +761,28 @@ export function registerCaseProofSyntheticVisionRoutes(
   );
 
   if (options.observationStore) {
+    app.put(
+      "/v1/internal/caseproof/synthetic-vision/facilitated-observation/scope",
+      { onRequest: gate, preHandler: requireObservationOwner },
+      async (request, reply) => {
+        const result = await options.observationStore!.prepareForActor(request.actor!.id);
+        if (result.kind === "created" || result.kind === "ready") {
+          reply.header("Cache-Control", "no-store, private");
+          return reply.code(result.kind === "created" ? 201 : 200).send({
+            scopeStatus: "ready",
+            created: result.kind === "created",
+            syntheticOnly: true,
+            production: "closed",
+            phi: "excluded"
+          });
+        }
+        if (result.kind === "unavailable") {
+          return reply.code(503).send({ error: "observation_unavailable" });
+        }
+        return reply.code(409).send({ error: "ambiguous_scope" });
+      }
+    );
+
     app.get(
       "/v1/internal/caseproof/synthetic-vision/facilitated-observation",
       { onRequest: gate, preHandler: requireObservationOwner },

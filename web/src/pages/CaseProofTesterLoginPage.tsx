@@ -20,7 +20,7 @@ export function CaseProofTesterLoginPage({
           : "The isolated test host is online, but evaluator access has not been opened. No clinic, patient, or real case data is available here."}</p>
         <div className="caseproof-tester-login-boundary">
           <ShieldCheck size={20} aria-hidden="true" />
-          <span>Fixture images only. Human review required. Nothing is sent or saved.</span>
+          <span>Committed synthetic fixture images are sent for AI review. No clinic data is uploaded or saved.</span>
         </div>
         {authError ? <div className="error-banner">{authError}</div> : null}
         {available ? <button className="primary-button" type="button" onClick={() => void onSignIn()}>

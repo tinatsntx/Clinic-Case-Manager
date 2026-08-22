@@ -139,11 +139,24 @@ export interface SyntheticVisionObservationReceipt extends SyntheticVisionObserv
   workflowCompletionProof: "not_server_verified";
 }
 
+export type SyntheticVisionObservationAccess =
+  | { scopeStatus: "ready"; receipt: SyntheticVisionObservationReceipt | null }
+  | { scopeStatus: "missing"; receipt: null };
+
+export interface SyntheticVisionObservationScopePreparation {
+  scopeStatus: "ready";
+  created: boolean;
+  syntheticOnly: true;
+  production: "closed";
+  phi: "excluded";
+}
+
 export interface CaseProofSyntheticVisionDemoClient {
   listFixtures: () => Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewFixture: (fixtureId: string) => Promise<SyntheticVisionReview>;
   loadAsset: (fixtureId: string, assetId: string) => Promise<string>;
-  getFacilitatedObservation?: () => Promise<SyntheticVisionObservationReceipt | null>;
+  getFacilitatedObservation?: () => Promise<SyntheticVisionObservationAccess>;
+  prepareFacilitatedObservationScope?: () => Promise<SyntheticVisionObservationScopePreparation>;
   recordFacilitatedObservation?: (
     input: SyntheticVisionObservationInput
   ) => Promise<SyntheticVisionObservationReceipt>;

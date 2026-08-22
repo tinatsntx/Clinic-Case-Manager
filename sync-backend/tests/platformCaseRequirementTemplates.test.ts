@@ -37,7 +37,8 @@ describe("CaseProof requirement templates", () => {
       "single_crown",
       "bridge",
       "implant_crown",
-      "partial_denture"
+      "partial_denture",
+      "complete_denture"
     ]);
   });
 
@@ -141,6 +142,39 @@ describe("CaseProof requirement templates", () => {
         { requirementKey: "opposing", status: "received", waiverReason: null },
         { requirementKey: "bite", status: "received", waiverReason: null },
         { requirementKey: "partial_design", status: "received", waiverReason: null },
+        { requirementKey: "rx_consistency", status: "received", waiverReason: null }
+      ]
+    }));
+    expect(complete.ready).toBe(true);
+  });
+
+  it("requires complete-denture setup and jaw-relation evidence", () => {
+    const incomplete = evaluateTemplateRequirements("complete_denture", packet({
+      caseType: "Complete Denture",
+      product: "Upper and lower complete dentures",
+      tooth: null,
+      requirementSummary: [
+        { requirementKey: "opposing", status: "received", waiverReason: null }
+      ]
+    }));
+    expect(incomplete.ready).toBe(false);
+    expect(incomplete.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ requirementKey: "prescribed_arch" }),
+      expect.objectContaining({ requirementKey: "working_model_or_impression" }),
+      expect.objectContaining({ requirementKey: "bite" }),
+      expect.objectContaining({ requirementKey: "complete_design" })
+    ]));
+
+    const complete = evaluateTemplateRequirements("complete_denture", packet({
+      caseType: "Complete Denture",
+      product: "Upper and lower complete dentures",
+      tooth: null,
+      requirementSummary: [
+        { requirementKey: "prescribed_arch", status: "received", waiverReason: null },
+        { requirementKey: "working_model_or_impression", status: "received", waiverReason: null },
+        { requirementKey: "opposing", status: "received", waiverReason: null },
+        { requirementKey: "bite", status: "received", waiverReason: null },
+        { requirementKey: "complete_design", status: "received", waiverReason: null },
         { requirementKey: "rx_consistency", status: "received", waiverReason: null }
       ]
     }));

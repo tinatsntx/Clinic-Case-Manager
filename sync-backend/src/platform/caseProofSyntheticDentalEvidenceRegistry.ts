@@ -1,12 +1,13 @@
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION =
   "caseproof.syntheticDentalEvidenceReview.v2" as const;
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION =
-  "caseproof.syntheticDentalEvidenceFixtures.v2.1" as const;
+  "caseproof.syntheticDentalEvidenceFixtures.v2.2" as const;
 
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS = [
   "synthetic-evidence-case-01-v2",
   "synthetic-evidence-case-02-v2",
-  "synthetic-evidence-case-03-v2"
+  "synthetic-evidence-case-03-v2",
+  "synthetic-evidence-case-04-v2"
 ] as const;
 
 export type CaseProofSyntheticVisionFixtureId =
@@ -47,7 +48,7 @@ function assets(
 const fixtures: readonly CaseProofSyntheticVisionFixture[] = [
   {
     fixtureId: "synthetic-evidence-case-01-v2",
-    fixtureVersion: "synthetic-evidence-case-01.v2.1",
+    fixtureVersion: "synthetic-evidence-case-01.v2.2",
     packetLabel: "Packet 1",
     assets: assets([
       { fileName: "fixture-01-source-01-v2.png", sha256: "50cf89091f2d5226b7916bd1db91106f45573ea76fa0890e3248f3da686c01d5" },
@@ -59,7 +60,7 @@ const fixtures: readonly CaseProofSyntheticVisionFixture[] = [
   },
   {
     fixtureId: "synthetic-evidence-case-02-v2",
-    fixtureVersion: "synthetic-evidence-case-02.v2.1",
+    fixtureVersion: "synthetic-evidence-case-02.v2.2",
     packetLabel: "Packet 2",
     assets: assets([
       { fileName: "fixture-02-source-01-v2.png", sha256: "f0e750750a662f8752d8686067b31f8035581f3c0fd6db88ac8ffd86f2aa3f1c" },
@@ -71,7 +72,7 @@ const fixtures: readonly CaseProofSyntheticVisionFixture[] = [
   },
   {
     fixtureId: "synthetic-evidence-case-03-v2",
-    fixtureVersion: "synthetic-evidence-case-03.v2.1",
+    fixtureVersion: "synthetic-evidence-case-03.v2.2",
     packetLabel: "Packet 3",
     assets: assets([
       { fileName: "fixture-03-source-01-v2.png", sha256: "f436a5fa0812ef4651f01048c58161f5cab65274ea988ab58f30e0b65e8165f9" },
@@ -79,6 +80,18 @@ const fixtures: readonly CaseProofSyntheticVisionFixture[] = [
       { fileName: "fixture-03-source-03-v2.png", sha256: "171114d1cf2308c5371d96fef3439a08c9c51b114bd774d4f7033fb73d1b5b96" },
       { fileName: "fixture-03-source-04-v2.png", sha256: "f2ef26dc46d8ea420bfa3412de99e128b68eccad0e28afa14d3e7d7b214a9d5e" },
       { fileName: "fixture-03-source-05-v2.png", sha256: "bf4e3ee03ef69673fc07ec853a05a2ee6e4b3ec325dcb049a6177b791723da72" }
+    ])
+  },
+  {
+    fixtureId: "synthetic-evidence-case-04-v2",
+    fixtureVersion: "synthetic-evidence-case-04.v2.2",
+    packetLabel: "Packet 4",
+    assets: assets([
+      { fileName: "fixture-04-source-01-v2.png", sha256: "3d07260fcc4394b41fd1d3569ee74f6ac62f63e52b5c3a9df25f8647dab0a178" },
+      { fileName: "fixture-04-source-02-v2.png", sha256: "0630c5b2d6a3d433d9c7d7c203a5da24f508f096fda6b47958e269bf159d7d31" },
+      { fileName: "fixture-04-source-03-v2.png", sha256: "0abcf49cb7c3e408dd9acbec0a49a6a559441cef9386bf4eab0d0fbbfe1a75c9" },
+      { fileName: "fixture-04-source-04-v2.png", sha256: "6c65be75d0b234f080018a0198601d33bb030896194674d45186bb21419f2a95" },
+      { fileName: "fixture-04-source-05-v2.png", sha256: "c32babaac352b345508118341c91e56114782ccade9ec872f75703a6fb0ebcbd" }
     ])
   }
 ] as const;

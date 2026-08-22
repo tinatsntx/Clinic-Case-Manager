@@ -1,18 +1,18 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-08-21. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-08-22. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
 ## Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
-The published single-crown proof is not a complete Trial. Replace it with the three-case blinded workflow defined in `docs/caseproof-synthetic-vision-demo.md`: `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. The model must infer case family, source type, arch, bounded Rx fields, visible quality findings, cross-source conflicts, missing requirements, and grounded evidence regions without being given the expected case type.
+The published single-crown proof is not a complete Trial. Replace it with the four-case blinded workflow defined in `docs/caseproof-synthetic-vision-demo.md`: `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. The model must infer case family, source type, arch, bounded Rx fields, visible quality findings, cross-source conflicts, missing requirements, and grounded evidence regions without being given the expected case type.
 
-Use the existing authenticated AI proxy, OpenAI `store:false` transport, CaseProof requirement templates, completeness evaluator, auth, and human-review boundaries. Add `partial_denture` to the authoritative template system rather than creating parallel readiness logic. Opaque fixture/source IDs, generic prompts, neutral order, and material colors must not leak fixture truth. A non-unknown case-family inference must cite at least one non-Rx source.
+Use the existing authenticated AI proxy, OpenAI `store:false` transport, CaseProof requirement templates, completeness evaluator, auth, and human-review boundaries. Keep `partial_denture` and `complete_denture` in the authoritative template system rather than creating parallel readiness logic. Opaque fixture/source IDs, generic prompts, neutral order, and material colors must not leak fixture truth. A non-unknown case-family inference must cite at least one non-Rx source.
 
 The browser may submit only `{schemaVersion, fixtureId}` and may offer only fixed human decisions. Human confirmation of the inferred case family selects the requirement template. Readiness and deterministic next-action codes derive only from human-reviewed evidence. AI and human state are session-only. Real provider failure is a visible retryable failure; deterministic fixture answers are forbidden.
 
-Release requires three runs per fixture with 100% valid structured responses/evidence references, each deliberate critical blocker found in at least two of three runs, no unsupported ready/approval result, at least 90% source/arch accuracy, and at least 85% exact bounded-field accuracy. M1 remains open until Tina and an unfamiliar dental tester complete all three cases without narration. Improvement runtime and hosted admission wait. Success is a milestone, never master-goal completion.
+Release requires three runs per fixture with 100% valid structured responses/evidence references, each deliberate critical blocker found in at least two of three runs, no unsupported ready/approval result, at least 90% source/arch accuracy, and at least 85% exact bounded-field accuracy. M1 remains open until Tina and an unfamiliar dental tester complete all four cases without narration. Improvement runtime and hosted admission wait. Success is a milestone, never master-goal completion.
 
 No real photos, uploads, PHI, diagnosis, treatment recommendations, persistence, sending, exchange, public links, automatic approval, production-case AI, model fine-tuning, VA/external sharing, or vendor action.
 

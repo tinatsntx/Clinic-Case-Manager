@@ -19,7 +19,7 @@ function candidateFor(truth: DentalEvidenceTruth) {
   return {
     schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
     fixtureId: truth.fixtureId,
-    caseClassification: { caseType: truth.caseType, confidenceBand: "high", evidence: evidence(truth.sources[1].evidenceId) },
+    caseClassification: { caseType: truth.caseType, confidenceBand: "high", reasonCode: "visible_anatomy", evidence: evidence(truth.sources[1].evidenceId) },
     sourceClassifications: truth.sources.map((source) => ({
       ...source,
       role: "working",
@@ -34,31 +34,39 @@ function candidateFor(truth: DentalEvidenceTruth) {
       reasonCode: "visible_text",
       evidence: evidence()
     })),
-    requirements: truth.criticalFindings
-      .filter((finding) => finding.kind === "requirement")
-      .map((finding) => ({
-        requirementKey: finding.key,
-        presence: finding.acceptedStates[0],
+    requirements: truth.requiredRequirements.map((requirementKey) => {
+      const critical = truth.criticalFindings.find((finding) => finding.kind === "requirement" && finding.key === requirementKey);
+      return {
+        requirementKey,
+        presence: critical?.acceptedStates[0] ?? "appears_present",
         confidenceBand: "high",
+        reasonCode: critical ? "required_evidence_absent" : "visible_geometry",
         evidence: evidence()
-      })),
+      };
+    }),
     qualityFindings: truth.criticalFindings
       .filter((finding) => finding.kind === "quality")
       .map((finding) => ({
         qualityCode: finding.key,
         state: finding.acceptedStates[0],
         confidenceBand: "high",
+        reasonCode: "quality_defect_visible",
         evidence: evidence()
       })),
-    crossChecks: truth.criticalFindings
-      .filter((finding) => finding.kind === "consistency")
-      .map((finding) => ({
+    crossChecks: [
+      { key: "case_type_match", state: "consistent", critical: false },
+      ...truth.criticalFindings
+        .filter((finding) => finding.kind === "consistency" && finding.key !== "case_type_match")
+        .map((finding) => ({ key: finding.key, state: finding.acceptedStates[0], critical: true }))
+    ].map((finding) => ({
         checkKey: finding.key,
-        status: finding.acceptedStates[0],
+        status: finding.state,
         confidenceBand: "high",
+        reasonCode: finding.critical ? "sources_conflict" : "sources_consistent",
         evidence: evidence()
       })),
     review: { status: "requires_human_review" },
+    humanReviewRequired: true,
     autonomousApprovalAllowed: false
   };
 }
@@ -69,7 +77,8 @@ describe("CaseProof synthetic dental evidence hidden evaluation gates", () => {
     expect(truthDocument.fixtures.map((fixture) => fixture.fixtureId)).toEqual([
       "synthetic-evidence-case-01-v2",
       "synthetic-evidence-case-02-v2",
-      "synthetic-evidence-case-03-v2"
+      "synthetic-evidence-case-03-v2",
+      "synthetic-evidence-case-04-v2"
     ]);
   });
 
@@ -111,5 +120,15 @@ describe("CaseProof synthetic dental evidence hidden evaluation gates", () => {
       scoreDentalEvidenceRun(truth, candidateFor(truth))
     ]);
     expect(result.passed).toBe(false);
+  });
+
+  it("fails strict shape, required-field, and human-review contract drift", () => {
+    const truth = truthDocument.fixtures[3];
+    const malformed = candidateFor(truth);
+    delete (malformed as Partial<typeof malformed>).humanReviewRequired;
+    const omittedField = candidateFor(truth);
+    omittedField.fieldSuggestions = omittedField.fieldSuggestions.filter((field) => field.fieldKey !== "prescribed_arch");
+    expect(scoreDentalEvidenceRun(truth, malformed).structured).toBe(false);
+    expect(scoreDentalEvidenceRun(truth, omittedField).structured).toBe(false);
   });
 });

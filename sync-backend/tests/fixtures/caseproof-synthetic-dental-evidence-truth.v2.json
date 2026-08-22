@@ -19,6 +19,8 @@
         "return_date_status": "not_provided",
         "material_or_design": "monolithic_zirconia"
       },
+      "requiredFieldKeys": ["tooth_or_site", "shade", "return_date_status", "material_or_design"],
+      "requiredRequirements": ["rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite", "impression_quality"],
       "criticalFindings": [
         { "kind": "requirement", "key": "requested_return_date", "acceptedStates": ["appears_missing", "unclear"] },
         { "kind": "quality", "key": "void_or_pull", "acceptedStates": ["observed"] }
@@ -40,6 +42,8 @@
         "return_date_status": "provided",
         "material_or_design": "cast_metal_framework"
       },
+      "requiredFieldKeys": ["prescribed_arch", "return_date_status", "material_or_design"],
+      "requiredRequirements": ["rx_document", "requested_return_date", "working_model_or_impression", "opposing", "bite", "partial_design", "rx_consistency"],
       "criticalFindings": [
         { "kind": "consistency", "key": "arch_match", "acceptedStates": ["conflict"] },
         { "kind": "requirement", "key": "rx_consistency", "acceptedStates": ["appears_missing", "unclear"] }
@@ -60,11 +64,36 @@
         "shade": "shade_a3",
         "prescribed_arch": "lower",
         "retention_mode": "screw_retained",
-        "return_date_status": "provided"
+        "return_date_status": "provided",
+        "material_or_design": "monolithic_zirconia"
       },
+      "requiredFieldKeys": ["tooth_or_site", "shade", "retention_mode", "return_date_status", "material_or_design"],
+      "requiredRequirements": ["rx_document", "requested_return_date", "scan_or_impression", "opposing", "bite", "implant_parts_confirmed", "impression_quality"],
       "criticalFindings": [
         { "kind": "requirement", "key": "implant_parts_confirmed", "acceptedStates": ["appears_missing", "unclear"] },
         { "kind": "quality", "key": "component_label_legibility", "acceptedStates": ["unclear", "observed"] }
+      ]
+    },
+    {
+      "fixtureId": "synthetic-evidence-case-04-v2",
+      "caseType": "complete_denture",
+      "sources": [
+        { "evidenceId": "evidence:source-01", "sourceType": "rx_document", "arch": "not_applicable" },
+        { "evidenceId": "evidence:source-02", "sourceType": "impression", "arch": "upper" },
+        { "evidenceId": "evidence:source-03", "sourceType": "impression", "arch": "lower" },
+        { "evidenceId": "evidence:source-04", "sourceType": "model", "arch": "upper" },
+        { "evidenceId": "evidence:source-05", "sourceType": "model", "arch": "lower" }
+      ],
+      "fields": {
+        "shade": "shade_a2",
+        "prescribed_arch": "both_arches",
+        "return_date_status": "provided",
+        "material_or_design": "complete_denture_setup"
+      },
+      "requiredFieldKeys": ["prescribed_arch", "return_date_status", "material_or_design"],
+      "requiredRequirements": ["rx_document", "requested_return_date", "working_model_or_impression", "opposing", "bite", "complete_design", "rx_consistency"],
+      "criticalFindings": [
+        { "kind": "requirement", "key": "bite", "acceptedStates": ["appears_missing", "unclear"] }
       ]
     }
   ]

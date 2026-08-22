@@ -458,7 +458,9 @@ interface IPhoneDashboardSnapshotBase {
 export type CaseProofPacketReadinessTemplateKey =
   | "single_crown"
   | "bridge"
-  | "implant_crown";
+  | "implant_crown"
+  | "partial_denture"
+  | "complete_denture";
 
 export interface CaseProofPacketReadinessItem {
   key: string;

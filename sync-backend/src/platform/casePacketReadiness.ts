@@ -82,9 +82,9 @@ export function evaluateCasePacketReadiness(
   const requiredItems = items.filter((item) => item.importance === "required");
   const missing = requiredItems.filter((item) => item.status === "missing").length;
   const unverified = requiredItems.filter((item) => item.status === "unverified").length;
-  // Only a tracked-but-empty field blocks: an unverifiable requirement is a gap
-  // in what this app stores, not evidence that the clinic failed to capture it.
-  const ready = missing === 0;
+  // Unverified does not accuse the clinic of missing evidence, but it must still
+  // block a positive readiness claim until a person or supported record confirms it.
+  const ready = missing === 0 && unverified === 0;
 
   return {
     contractVersion: 1,
@@ -120,7 +120,15 @@ export function resolveCaseProofTemplateKey(
   if (tokens.has("implant") && tokens.has("crown")) {
     return "implant_crown";
   }
-  if (tokens.has("partial") || (tokens.has("removable") && tokens.has("denture"))) {
+  const completeDenture = (tokens.has("complete") || tokens.has("full")) && tokens.has("denture");
+  const partialDenture = tokens.has("partial") || (tokens.has("removable") && tokens.has("denture"));
+  if (completeDenture && partialDenture) {
+    return null;
+  }
+  if (completeDenture) {
+    return "complete_denture";
+  }
+  if (partialDenture) {
     return "partial_denture";
   }
   if (tokens.has("bridge")) {
@@ -151,6 +159,6 @@ function evaluateRequirement(
     importance: definition.importance,
     evidenceKind: definition.evidenceKind,
     status,
-    blocking: definition.importance === "required" && status === "missing"
+    blocking: definition.importance === "required" && (status === "missing" || status === "unverified")
   };
 }

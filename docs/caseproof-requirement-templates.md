@@ -11,6 +11,7 @@ CaseProof needs deterministic requirement templates before it can safely support
 - `bridge`
 - `implant_crown`
 - `partial_denture`
+- `complete_denture`
 
 These are high-value dental-lab workflows that can be described with stable scalar fields and expected evidence categories before any upload or AI behavior exists.
 
@@ -45,6 +46,7 @@ Core keys:
 - `implant_parts_confirmed`
 - `working_model_or_impression`
 - `partial_design`
+- `complete_design`
 - `rx_consistency`
 - `impression_quality`
 
@@ -146,7 +148,25 @@ Required baseline:
 - visible partial design; and
 - Rx-to-physical-evidence consistency.
 
-This template supports bounded synthetic intake review only. It does not imply support for full dentures, production case AI, or automatic approval.
+This template supports bounded synthetic intake review only. It does not imply production case AI or automatic approval.
+
+### Complete Denture
+
+Required baseline:
+
+- patient display key;
+- provider;
+- doctor case ID;
+- case type or product;
+- prescribed arch or arches;
+- requested return date;
+- working model or impression;
+- opposing model or impression;
+- jaw relation or bite;
+- complete-denture setup prescription; and
+- Rx-to-physical-evidence consistency.
+
+This template supports bounded synthetic intake review only. It does not imply production case AI, clinical approval, or automatic approval.
 
 ## What Is Not Implemented Yet
 

@@ -9,7 +9,7 @@ import {
   type SyntheticVisionReview
 } from "./CaseProofSyntheticVisionDemo";
 
-const fixtures: SyntheticVisionFixture[] = ["01", "02", "03"].map((suffix) => ({
+const fixtures: SyntheticVisionFixture[] = ["01", "02", "03", "04"].map((suffix) => ({
   fixtureId: `synthetic-evidence-case-${suffix}-v2`,
   packetLabel: `Packet ${Number(suffix)}`,
   assetVersion: `synthetic-evidence-assets-${suffix}-v2`,
@@ -86,12 +86,36 @@ async function confirmEverySource(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("CaseProofSyntheticVisionDemo", () => {
-  it("shows a neutral three-packet queue and does not expose case labels before AI classification", async () => {
+  it("shows a neutral four-packet queue and does not expose case labels before AI classification", async () => {
     render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
     await screen.findByRole("button", { name: "Start AI packet review" });
     expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 1");
+    expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 2");
     expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 3");
-    expect(screen.queryByText(/partial denture|single crown|implant crown/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Synthetic packet queue" })).toHaveTextContent("Packet 4");
+    expect(screen.queryByText(/partial denture|complete denture|single crown|implant crown/i)).not.toBeInTheDocument();
+  });
+
+  it("renders complete denture only after the model classification is returned", async () => {
+    const client = makeClient({
+      reviewFixture: vi.fn().mockResolvedValue(reviewFor(fixtures[3], {
+        classification: {
+          caseType: "complete_denture",
+          confidenceBand: "high",
+          evidenceIds: ["evidence:source-02", "evidence:source-03"],
+          reasonCode: "evidence_classified"
+        }
+      }))
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+    await user.click(await screen.findByRole("button", { name: /Packet 4/i }));
+    await user.click(screen.getByRole("button", { name: "Start AI packet review" }));
+    await screen.findByRole("img", { name: /synthetic evidence source/i });
+    document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+    await user.click(screen.getByRole("button", { name: "Run AI review" }));
+    await screen.findByRole("heading", { name: "Model classification needs human confirmation" });
+    expect(screen.getByText("Complete denture")).toBeInTheDocument();
   });
 
   it("loads equal-size blinded packets into a contain-fit evidence board and renders normalized overlays", async () => {

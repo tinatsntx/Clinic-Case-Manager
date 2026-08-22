@@ -17,7 +17,7 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES = 16 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-const CASE_TYPES = new Set(["single_crown", "partial_denture", "implant_crown", "unknown"]);
+const CASE_TYPES = new Set(["single_crown", "partial_denture", "implant_crown", "complete_denture", "unknown"]);
 const SOURCE_TYPES = new Set([
   "rx_document", "impression", "model", "bite_registration", "component_evidence", "unknown"
 ]);
@@ -30,7 +30,7 @@ const CONFIDENCE_BANDS = new Set(["high", "medium", "low"]);
 const PRESENCE = new Set(["appears_present", "appears_missing", "unclear", "not_applicable"]);
 const REQUIREMENT_KEYS = new Set([
   "rx_document", "requested_return_date", "scan_or_impression", "working_model_or_impression",
-  "opposing", "bite", "partial_design", "rx_consistency", "implant_parts_confirmed",
+  "opposing", "bite", "partial_design", "complete_design", "rx_consistency", "implant_parts_confirmed",
   "impression_quality"
 ]);
 const QUALITY_CODES = new Set([
@@ -55,14 +55,21 @@ const FIELD_VALUES = Object.freeze({
     "shade_b3", "shade_b4", "shade_c1", "shade_c2", "shade_c3", "shade_c4", "shade_d2",
     "shade_d3", "shade_d4", "shade_bl1", "shade_bl2", "shade_bl3", "shade_bl4"
   ]),
-  prescribed_arch: new Set(["upper", "lower"]),
+  prescribed_arch: new Set(["upper", "lower", "both_arches"]),
   retention_mode: new Set(["screw_retained", "cement_retained"]),
   return_date_status: new Set(["provided", "not_provided"]),
   material_or_design: new Set([
-    "monolithic_zirconia", "cast_metal_framework", "pencil_design_visible", "other_visible"
+    "monolithic_zirconia", "cast_metal_framework", "pencil_design_visible", "complete_denture_setup", "other_visible"
   ])
 });
 const ALL_FIELD_VALUES = [...new Set(Object.values(FIELD_VALUES).flatMap((values) => [...values]))];
+const REQUIRED_FIELD_KEYS = Object.freeze({
+  single_crown: ["tooth_or_site", "shade", "return_date_status", "material_or_design"],
+  partial_denture: ["prescribed_arch", "return_date_status", "material_or_design"],
+  implant_crown: ["tooth_or_site", "shade", "retention_mode", "return_date_status", "material_or_design"],
+  complete_denture: ["prescribed_arch", "return_date_status", "material_or_design"],
+  unknown: []
+});
 
 function object(value, label, statusCode = 400) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -342,6 +349,11 @@ export function validateSyntheticVisionReviewOutput(value, payload) {
       };
     }
   });
+  if (REQUIRED_FIELD_KEYS[caseClassification.caseType].some(
+    (fieldKey) => !fieldSuggestions.some((field) => field.fieldKey === fieldKey)
+  )) {
+    throw new HttpError(502, "AI provider omitted a required bounded field.");
+  }
 
   const requirements = validateFindingArray(output.requirements, "requirements", {
     min: 1,

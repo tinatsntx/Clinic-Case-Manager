@@ -10,7 +10,8 @@ export const caseProofTemplateKeys = [
   "single_crown",
   "bridge",
   "implant_crown",
-  "partial_denture"
+  "partial_denture",
+  "complete_denture"
 ] as const;
 
 export type CaseProofTemplateKey = (typeof caseProofTemplateKeys)[number];
@@ -120,6 +121,21 @@ const templates: Record<CaseProofTemplateKey, CaseRequirementTemplate> = {
       expected("opposing", "Opposing model or impression", "human_confirmation", "required"),
       expected("bite", "Bite record", "human_confirmation", "required"),
       expected("partial_design", "Partial design markings or instructions", "human_confirmation", "required"),
+      expected("rx_consistency", "Prescription and physical evidence agree", "human_confirmation", "required")
+    ]
+  },
+  complete_denture: {
+    templateKey: "complete_denture",
+    label: "Complete Denture",
+    requirements: [
+      ...commonRequiredRequirements,
+      scalar("case_type_or_product", "Case type or product", "required"),
+      scalar("prescribed_arch", "Prescribed arch", "required"),
+      scalar("shade", "Shade", "recommended", "Recommended when denture teeth require a shade."),
+      expected("working_model_or_impression", "Working model or impression", "scan_or_impression_expected", "required"),
+      expected("opposing", "Opposing model or impression", "human_confirmation", "required"),
+      expected("bite", "Jaw relation or bite record", "human_confirmation", "required"),
+      expected("complete_design", "Complete denture setup instructions", "human_confirmation", "required"),
       expected("rx_consistency", "Prescription and physical evidence agree", "human_confirmation", "required")
     ]
   }

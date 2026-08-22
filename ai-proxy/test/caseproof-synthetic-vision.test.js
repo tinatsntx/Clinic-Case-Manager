@@ -43,6 +43,13 @@ const fixtureFiles = {
     "fixture-03-source-03-v2.png",
     "fixture-03-source-04-v2.png",
     "fixture-03-source-05-v2.png"
+  ],
+  "synthetic-evidence-case-04-v2": [
+    "fixture-04-source-01-v2.png",
+    "fixture-04-source-02-v2.png",
+    "fixture-04-source-03-v2.png",
+    "fixture-04-source-04-v2.png",
+    "fixture-04-source-05-v2.png"
   ]
 };
 
@@ -96,13 +103,18 @@ function output(payload, caseType = "single_crown") {
       reasonCode: index === 0 ? "visible_text" : "visible_anatomy",
       regions: [region()]
     })),
-    fieldSuggestions: [{
-      fieldKey: "tooth_or_site",
-      valueCode: "tooth_30",
+    fieldSuggestions: [
+      ["tooth_or_site", "tooth_30"],
+      ["shade", "shade_a2"],
+      ["return_date_status", "not_provided"],
+      ["material_or_design", "monolithic_zirconia"]
+    ].map(([fieldKey, valueCode]) => ({
+      fieldKey,
+      valueCode,
       confidenceBand: "high",
       reasonCode: "visible_text",
       evidence: [cite(ids[0])]
-    }],
+    })),
     requirements: [{
       requirementKey: "rx_document",
       presence: "appears_present",
@@ -170,7 +182,7 @@ function post(endpoint, body, token = "vision-token") {
   });
 }
 
-test("accepts all three exact opaque fixture bindings", async () => {
+test("accepts all four exact opaque fixture bindings", async () => {
   for (const fixtureId of Object.keys(fixtureFiles)) {
     const parsed = validateSyntheticVisionReviewRequest(await input(fixtureId));
     assert.equal(parsed.fixtureId, fixtureId);
@@ -228,6 +240,15 @@ test("validates bounded grounded v2 output and rejects unsafe evidence", async (
   const valid = validateSyntheticVisionReviewOutput(output(payload), payload);
   assert.equal(valid.caseClassification.caseType, "single_crown");
   assert.equal(valid.sourceClassifications.length, 5);
+
+  const missingRequiredField = output(payload);
+  missingRequiredField.fieldSuggestions = missingRequiredField.fieldSuggestions.filter(
+    (field) => field.fieldKey !== "shade"
+  );
+  assert.throws(
+    () => validateSyntheticVisionReviewOutput(missingRequiredField, payload),
+    /omitted a required bounded field/i
+  );
 
   const invalidRegion = output(payload);
   invalidRegion.qualityFindings[0].evidence[0].region = { x: 900, y: 0, width: 101, height: 100 };

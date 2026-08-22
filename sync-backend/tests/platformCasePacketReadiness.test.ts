@@ -48,7 +48,7 @@ describe("CaseProof packet readiness evaluator", () => {
       templateKey: "single_crown",
       templateLabel: "Single Crown",
       status: "needs_confirmation",
-      ready: true,
+      ready: false,
       counts: {
         required: 11,
         present: 8,
@@ -66,7 +66,7 @@ describe("CaseProof packet readiness evaluator", () => {
     expect(result.items.find((item) => item.key === "scan_or_impression")).toMatchObject({
       evidenceKind: "scan_or_impression_expected",
       status: "unverified",
-      blocking: false
+      blocking: true
     });
     expect(result.items.find((item) => item.key === "prep_photo")).toMatchObject({
       importance: "recommended",
@@ -103,7 +103,7 @@ describe("CaseProof packet readiness evaluator", () => {
       templateKey: "bridge",
       templateLabel: "Bridge",
       status: "needs_confirmation",
-      ready: true,
+      ready: false,
       counts: {
         required: 13,
         present: 7,
@@ -115,7 +115,7 @@ describe("CaseProof packet readiness evaluator", () => {
     for (const key of ["bridge_units", "abutment_teeth", "pontic_teeth"]) {
       expect(result.items.find((item) => item.key === key)).toMatchObject({
         status: "unverified",
-        blocking: false
+        blocking: true
       });
     }
   });
@@ -129,7 +129,7 @@ describe("CaseProof packet readiness evaluator", () => {
       templateKey: "implant_crown",
       templateLabel: "Implant Crown",
       status: "needs_confirmation",
-      ready: true,
+      ready: false,
       counts: {
         required: 16,
         present: 8,
@@ -144,7 +144,7 @@ describe("CaseProof packet readiness evaluator", () => {
     });
     expect(result.items.find((item) => item.key === "implant_system")).toMatchObject({
       status: "unverified",
-      blocking: false
+      blocking: true
     });
     expect(result.items.find((item) => item.key === "implant_tissue_photo")).toMatchObject({
       status: "unverified",
@@ -160,7 +160,7 @@ describe("CaseProof packet readiness evaluator", () => {
       templateKey: "partial_denture",
       templateLabel: "Removable Partial Denture",
       status: "needs_confirmation",
-      ready: true,
+      ready: false,
       counts: { required: 12, present: 6, missing: 0, unverified: 6 }
     });
   });
@@ -193,6 +193,10 @@ describe("CaseProof packet readiness evaluator", () => {
     expect(resolveCaseProofTemplateKey({ caseType: "Removable Partial", product: "Cast framework" })).toBe(
       "partial_denture"
     );
+    expect(resolveCaseProofTemplateKey({ caseType: "Full Denture", product: "Upper and lower" })).toBe(
+      "complete_denture"
+    );
+    expect(resolveCaseProofTemplateKey({ caseType: "Complete Partial Denture", product: null })).toBeNull();
     expect(resolveCaseProofTemplateKey({ caseType: "Veneer", product: "Porcelain" })).toBeNull();
   });
 });

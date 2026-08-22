@@ -15,16 +15,16 @@ function jsonResponse(status: number, body: unknown) {
 }
 
 function fixtureResponse() {
-  return { schemaVersion, fixtures: ["01", "02", "03"].map((suffix) => ({
+  return { schemaVersion, fixtures: ["01", "02", "03", "04"].map((suffix) => ({
     fixtureId: `synthetic-evidence-case-${suffix}-v2`, packetLabel: `Packet ${Number(suffix)}`,
     assetVersion: `synthetic-evidence-assets-${suffix}-v2`, evidenceAssets: assets
   })) };
 }
 
-function reviewResponse() {
+function reviewResponse(caseType = "single_crown") {
   return {
     schemaVersion, fixtureId, assetVersion: "synthetic-evidence-assets-01-v2", evidence: assets,
-    classification: { caseType: "single_crown", confidenceBand: "high", evidenceIds: ["evidence:source-02"], reasonCode: "evidence_classified" },
+    classification: { caseType, confidenceBand: "high", evidenceIds: ["evidence:source-02"], reasonCode: "evidence_classified" },
     sourceClassifications: assets.map((asset, index) => ({ sourceId: asset.sourceId, sourceType: index === 0 ? "rx_document" : "impression", arch: index === 0 ? "not_applicable" : index === 3 ? "bite" : "lower", role: index === 0 ? "prescription" : index === 3 ? "bite" : "working", confidenceBand: "high", evidenceIds: [asset.evidenceId], regions: [{ x: 10, y: 20, width: 200, height: 300 }] })),
     fieldSuggestions: [], qualityFindings: [],
     crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Arch match", state: "consistent", confidenceBand: "high", reasonCode: "consistent", evidenceIds: ["evidence:source-01", "evidence:source-02"], required: true, regions: [] }],
@@ -44,10 +44,10 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
   beforeEach(() => { vi.stubGlobal("fetch", fetchMock); fetchMock.mockReset(); });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  it("accepts only a neutral three-fixture v2 registry with equal blinded asset counts", async () => {
+  it("accepts only a neutral four-fixture v2 registry with equal blinded asset counts", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, fixtureResponse()));
     const result = await client().listCaseProofSyntheticVisionFixtures?.();
-    expect(result?.fixtures).toHaveLength(3);
+    expect(result?.fixtures).toHaveLength(4);
     expect(result?.fixtures[0]).toMatchObject({ fixtureId, packetLabel: "Packet 1" });
     expect(result?.fixtures[0].assets[0]).toEqual({ assetId: "source-01", sourceLabel: "Source image 1", evidenceId: "evidence:source-01", mediaType: "image/png" });
     expect(JSON.stringify(result)).not.toMatch(/crown|partial|implant/i);
@@ -61,6 +61,12 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
     expect(review?.qualityFindings).toEqual([]);
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(String(request.body))).toEqual({ schemaVersion, fixtureId });
+  });
+
+  it("accepts the bounded complete-denture case classification", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, reviewResponse("complete_denture")));
+    const review = await client().reviewCaseProofSyntheticVisionFixture?.(fixtureId);
+    expect(review?.classification.caseType).toBe("complete_denture");
   });
 
   it("rejects an invalid region and unknown evidence reference", async () => {

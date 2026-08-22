@@ -60,6 +60,7 @@ const caseTypeLabels: Record<SyntheticVisionReview["classification"]["caseType"]
   single_crown: "Single crown",
   partial_denture: "Removable partial",
   implant_crown: "Implant crown",
+  complete_denture: "Complete denture",
   unknown: "Unable to classify"
 };
 
@@ -68,6 +69,7 @@ const actionByRequirement: Record<string, string> = {
   impression_quality: "Request a new impression",
   rx_consistency: "Request a corrected Rx",
   partial_design: "Request design clarification",
+  complete_design: "Request setup or jaw-relation instructions",
   implant_parts_confirmed: "Request component verification",
   component_match: "Request component verification",
   arch_match: "Request Rx or model clarification"

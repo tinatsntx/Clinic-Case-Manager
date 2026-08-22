@@ -324,7 +324,7 @@ function hasExactKeys(value: Record<string, unknown>, expectedKeys: readonly str
 }
 
 const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION = "caseproof.syntheticDentalEvidenceReview.v2" as const;
-const caseProofSyntheticVisionCaseTypes = new Set(["single_crown", "partial_denture", "implant_crown", "unknown"]);
+const caseProofSyntheticVisionCaseTypes = new Set(["single_crown", "partial_denture", "implant_crown", "complete_denture", "unknown"]);
 const caseProofSyntheticVisionSourceTypes = new Set(["rx_document", "impression", "model", "bite_registration", "component_evidence", "unknown"]);
 const caseProofSyntheticVisionArches = new Set(["upper", "lower", "bite", "not_applicable", "unknown"]);
 const caseProofSyntheticVisionRoles = new Set(["prescription", "working", "opposing", "bite", "component", "unknown"]);
@@ -357,7 +357,7 @@ function parseSyntheticVisionEvidenceIds(value: unknown, allowedEvidenceIds: Set
 function parseCaseProofSyntheticVisionFixtures(value: unknown): { fixtures: SyntheticVisionFixture[] } {
   const source = objectRecord(value);
   const fixtures = source?.fixtures;
-  if (!source || !hasExactKeys(source, ["schemaVersion", "fixtures"]) || source.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION || !Array.isArray(fixtures) || fixtures.length !== 3) {
+  if (!source || !hasExactKeys(source, ["schemaVersion", "fixtures"]) || source.schemaVersion !== CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION || !Array.isArray(fixtures) || fixtures.length !== 4) {
     throw new Error("Malformed CaseProof synthetic vision fixture response");
   }
   const seenFixtures = new Set<string>();
@@ -704,7 +704,7 @@ function parseCaseProofPacketReadiness(value: unknown): CaseProofPacketReadiness
   const items = source.items;
   const validTemplateKey =
     source.templateKey === null ||
-    ["single_crown", "bridge", "implant_crown"].includes(String(source.templateKey));
+    ["single_crown", "bridge", "implant_crown", "partial_denture", "complete_denture"].includes(String(source.templateKey));
   if (
     source.contractVersion !== 1 ||
     typeof source.caseId !== "string" ||

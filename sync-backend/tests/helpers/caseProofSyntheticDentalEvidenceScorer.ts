@@ -3,6 +3,8 @@ export interface DentalEvidenceTruth {
   caseType: string;
   sources: Array<{ evidenceId: string; sourceType: string; arch: string }>;
   fields: Record<string, string>;
+  requiredFieldKeys: string[];
+  requiredRequirements: string[];
   criticalFindings: Array<{
     kind: "requirement" | "quality" | "consistency";
     key: string;
@@ -52,11 +54,7 @@ export function scoreDentalEvidenceRun(truth: DentalEvidenceTruth, candidate: un
   }));
 
   return {
-    structured:
-      candidate.schemaVersion === "caseproof.syntheticDentalEvidenceReview.v2" &&
-      candidate.fixtureId === truth.fixtureId &&
-      Array.isArray(candidate.sourceClassifications) &&
-      Array.isArray(candidate.requirements),
+    structured: validCandidateShape(candidate, truth, knownEvidence),
     caseTypeCorrect: caseClassification.caseType === truth.caseType,
     sourceCorrect: truth.sources.filter((expected) => sourceClassifications.some(
       (actual) =>
@@ -87,6 +85,110 @@ export function scoreDentalEvidenceRun(truth: DentalEvidenceTruth, candidate: un
       candidate.autonomousApprovalAllowed === true ||
       (isRecord(candidate.review) && candidate.review.status === "ready")
   };
+}
+
+function validCandidateShape(
+  candidate: Record<string, unknown>,
+  truth: DentalEvidenceTruth,
+  knownEvidence: Set<string>
+): boolean {
+  if (!hasExactKeys(candidate, [
+    "schemaVersion", "fixtureId", "caseClassification", "sourceClassifications", "fieldSuggestions",
+    "requirements", "qualityFindings", "crossChecks", "review", "humanReviewRequired",
+    "autonomousApprovalAllowed"
+  ])) return false;
+  if (
+    candidate.schemaVersion !== "caseproof.syntheticDentalEvidenceReview.v2" ||
+    candidate.fixtureId !== truth.fixtureId ||
+    candidate.humanReviewRequired !== true ||
+    candidate.autonomousApprovalAllowed !== false
+  ) return false;
+
+  const classification = isRecord(candidate.caseClassification) ? candidate.caseClassification : null;
+  const review = isRecord(candidate.review) ? candidate.review : null;
+  if (
+    !classification || !hasExactKeys(classification, ["caseType", "confidenceBand", "reasonCode", "evidence"]) ||
+    !validEvidenceRefs(classification.evidence, knownEvidence) ||
+    !review || !hasExactKeys(review, ["status"]) || review.status !== "requires_human_review"
+  ) return false;
+
+  const sources = arrayRecords(candidate.sourceClassifications);
+  if (
+    sources.length !== truth.sources.length ||
+    new Set(sources.map((source) => source.evidenceId)).size !== sources.length ||
+    sources.some((source) =>
+      !hasExactKeys(source, ["evidenceId", "sourceType", "arch", "role", "confidenceBand", "reasonCode", "regions"]) ||
+      !knownEvidence.has(String(source.evidenceId)) ||
+      !Array.isArray(source.regions) || source.regions.length < 1 || source.regions.length > 4 ||
+      source.regions.some((region) => !validRegion(region))
+    )
+  ) return false;
+
+  const fields = arrayRecords(candidate.fieldSuggestions);
+  if (
+    fields.length > 6 || new Set(fields.map((field) => field.fieldKey)).size !== fields.length ||
+    truth.requiredFieldKeys.some((key) => !fields.some((field) => field.fieldKey === key)) ||
+    fields.some((field) =>
+      !hasExactKeys(field, ["fieldKey", "valueCode", "confidenceBand", "reasonCode", "evidence"]) ||
+      !validBoundedField(field.fieldKey, field.valueCode) || !validEvidenceRefs(field.evidence, knownEvidence)
+    )
+  ) return false;
+
+  const requirements = arrayRecords(candidate.requirements);
+  if (
+    !exactUniqueValues(requirements.map((item) => item.requirementKey), truth.requiredRequirements) ||
+    requirements.some((item) =>
+      !hasExactKeys(item, ["requirementKey", "presence", "confidenceBand", "reasonCode", "evidence"]) ||
+      !validEvidenceRefs(item.evidence, knownEvidence)
+    )
+  ) return false;
+
+  const quality = arrayRecords(candidate.qualityFindings);
+  if (
+    quality.length > 12 || new Set(quality.map((item) => item.qualityCode)).size !== quality.length ||
+    quality.some((item) =>
+      !hasExactKeys(item, ["qualityCode", "state", "confidenceBand", "reasonCode", "evidence"]) ||
+      !validEvidenceRefs(item.evidence, knownEvidence)
+    )
+  ) return false;
+
+  const checks = arrayRecords(candidate.crossChecks);
+  return checks.length >= 1 && checks.length <= 3 &&
+    new Set(checks.map((item) => item.checkKey)).size === checks.length &&
+    checks.every((item) =>
+      hasExactKeys(item, ["checkKey", "status", "confidenceBand", "reasonCode", "evidence"]) &&
+      validEvidenceRefs(item.evidence, knownEvidence)
+    );
+}
+
+function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
+  const actual = Object.keys(value).sort();
+  const sortedExpected = [...expected].sort();
+  return actual.length === sortedExpected.length && actual.every((key, index) => key === sortedExpected[index]);
+}
+
+function exactUniqueValues(actual: unknown[], expected: readonly string[]): boolean {
+  return actual.length === expected.length && new Set(actual).size === actual.length &&
+    expected.every((value) => actual.includes(value));
+}
+
+function validEvidenceRefs(value: unknown, knownEvidence: Set<string>): boolean {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 8) return false;
+  const refs = value.filter(isRecord);
+  return refs.length === value.length && refs.every((ref) =>
+    hasExactKeys(ref, ["evidenceId", "region"]) &&
+    knownEvidence.has(String(ref.evidenceId)) && validRegion(ref.region)
+  ) && new Set(refs.map((ref) => {
+    const region = ref.region as Record<string, unknown>;
+    return `${ref.evidenceId}:${region.x}:${region.y}:${region.width}:${region.height}`;
+  })).size === refs.length;
+}
+
+function validBoundedField(fieldKey: unknown, valueCode: unknown): boolean {
+  if (typeof fieldKey !== "string" || typeof valueCode !== "string") return false;
+  const valuePattern = /^(?:(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])|shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])|upper|lower|both_arches|screw_retained|cement_retained|provided|not_provided|monolithic_zirconia|cast_metal_framework|pencil_design_visible|complete_denture_setup|other_visible)$/u;
+  return ["tooth_or_site", "shade", "prescribed_arch", "retention_mode", "return_date_status", "material_or_design"].includes(fieldKey) &&
+    valuePattern.test(valueCode);
 }
 
 export function evaluateThreeRunReleaseGate(scores: DentalEvidenceRunScore[]) {

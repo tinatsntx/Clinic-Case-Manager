@@ -128,7 +128,7 @@
   list-style: none;
 }
 
-.caseproof-vision-packet-queue { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.caseproof-vision-packet-queue { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 .caseproof-vision-packet-queue button,
 .caseproof-evidence-queue button {

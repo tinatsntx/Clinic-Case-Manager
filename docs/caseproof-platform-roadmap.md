@@ -2,11 +2,11 @@
 
 ## Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
-The published one-crown proof is not enough. The active Phase 2 ladder is now: neutral three-case queue -> blinded case/source/arch classification -> visible evidence inspection -> cross-source checks -> fixed human review -> human-derived packet status and action plan. See `docs/caseproof-synthetic-vision-demo.md`.
+The published one-crown proof is not enough. The active Phase 2 ladder is now: neutral four-case queue -> blinded case/source/arch classification -> visible evidence inspection -> cross-source checks -> fixed human review -> human-derived packet status and action plan. See `docs/caseproof-synthetic-vision-demo.md`.
 
-The fixtures are a crown with a quality concern and missing return date, a removable partial with pencil design and a deliberate Rx/model arch conflict, and an implant crown with unclear platform/component evidence. Every finding cites a neutral source and normalized region. Impression/model color, source order, and filenames must not reveal the answer. A non-unknown case-family inference needs non-Rx evidence.
+The fixtures are a crown with a quality concern and missing return date, a removable partial with pencil design and a deliberate Rx/model arch conflict, an implant crown with unclear platform/component evidence, and complete upper/lower dentures with impressions and models but missing jaw-relation evidence. Every finding cites a neutral source and normalized region. Impression/model color, source order, and filenames must not reveal the answer. A non-unknown case-family inference needs non-Rx evidence.
 
-The authoritative CaseProof evaluator gains a `partial_denture` template. Human confirmation selects the template; AI never approves or directly sets readiness. Release requires the three-run accuracy, blocker, grounding, and no-unsupported-ready gates plus responsive live usability by Tina and an unfamiliar dental tester. Hosted admission and the bounded improvement runtime remain deferred. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, and clinical behavior remain closed.
+The authoritative CaseProof evaluator includes `partial_denture` and `complete_denture` templates. Human confirmation selects the template; AI never approves or directly sets readiness. Release requires the three-run accuracy, blocker, grounding, and no-unsupported-ready gates plus responsive live usability by Tina and an unfamiliar dental tester. Hosted admission and the bounded improvement runtime remain deferred. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, and clinical behavior remain closed.
 
 ## Current Product Ladder: Bounded Continuous Improvement
 

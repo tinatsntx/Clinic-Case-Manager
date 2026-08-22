@@ -12,21 +12,22 @@ The primary action is **Start AI packet review**. The six stages are Capture, Cl
 
 ## Blinded Fixture Set
 
-The versioned queue contains three opaque packets:
+The versioned queue contains four opaque packets:
 
 1. A single crown with Rx, preparation impression, opposing impression, bite registration, one visible impression-quality concern, and no requested return date.
 2. A removable partial with Rx, upper and lower models, visible pencil design, bite registration, and a deliberate Rx/model arch conflict.
 3. An implant crown with Rx, working impression, opposing evidence, bite registration, component evidence, and a missing or unclear platform requirement.
+4. Complete upper and lower dentures with Rx, maxillary and mandibular impressions and models, and deliberately missing jaw-relation evidence.
 
 Each packet contains five images so image count cannot identify the case family. Before every model call, the backend cryptographically randomizes asset order and assigns request-local neutral source and evidence IDs. The model receives no expected case type, source type, arch, defect, blocker, or truth label. Fixture IDs, filenames, registry order, prompts, and material colors are not answer hints. Color is never a classifier. A non-unknown case-family inference must cite at least one non-Rx source.
 
-Full dentures are explicitly deferred from this three-case milestone. The v2 taxonomy must allow a future fixture without weakening current strictness.
+Complete dentures are part of this four-case milestone and must satisfy the same blinded classification, evidence-grounding, evaluator, and human-review gates.
 
 ## AI Contract
 
 One strict schema covers all cases. It permits only:
 
-- case family: `single_crown | partial_denture | implant_crown | unknown`;
+- case family: `single_crown | partial_denture | implant_crown | complete_denture | unknown`;
 - source type, arch, and role classifications;
 - bounded Rx field suggestions;
 - requirement presence states and reason codes;
@@ -39,7 +40,7 @@ The model does not determine severity, readiness, approval, or free-text actions
 
 ## Human Authority
 
-A person uses only `confirm`, `missing`, `unclear`, or `not_applicable`. Human confirmation of the inferred case family selects the requirement template, including `partial_denture`. Wrong, unknown, or unclear classification stays blocked. Readiness and the final action plan derive only from human-reviewed evidence. AI never approves a packet.
+A person uses only `confirm`, `missing`, `unclear`, or `not_applicable`. Human confirmation of the inferred case family selects the requirement template, including `partial_denture` and `complete_denture`. Wrong, unknown, or unclear classification stays blocked. Readiness and the final action plan derive only from human-reviewed evidence. AI never approves a packet.
 
 Review state is browser-session-only. Refresh, reset, actor change, fixture change, or a superseded request clears the applicable state.
 
@@ -63,7 +64,7 @@ Each fixture runs three times against hidden versioned truth manifests. Release 
 - at least 90% source and arch classification accuracy; and
 - at least 85% exact bounded-field accuracy.
 
-M1 closes only after Tina and an unfamiliar dental tester complete all three live cases without narration and can explain the AI evidence, conflicts, human overrides, packet status, and next actions. Generated synthetic assets also require Tina's visual-quality acceptance.
+M1 closes only after Tina and an unfamiliar dental tester complete all four live cases without narration and can explain the AI evidence, conflicts, human overrides, packet status, and next actions. Generated synthetic assets also require Tina's visual-quality acceptance.
 
 ## Boundaries
 

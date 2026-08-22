@@ -39,6 +39,18 @@ const cards = [
       ["IMPLANT SYSTEM", "Synthetic Alpha"],
       ["PLATFORM", "Not provided", true]
     ]
+  },
+  {
+    fileName: "fixture-04-source-01-v2.png",
+    subtitle: "Removable prosthetics laboratory prescription",
+    fields: [
+      ["CASE TYPE", "Complete dentures"],
+      ["PRESCRIBED ARCHES", "Maxillary and mandibular"],
+      ["PRODUCT", "Upper and lower complete dentures"],
+      ["TOOTH SHADE", "A2"],
+      ["TOOTH FORM", "Medium ovoid"],
+      ["REQUESTED RETURN DATE", "September 30, 2026"]
+    ]
   }
 ];
 

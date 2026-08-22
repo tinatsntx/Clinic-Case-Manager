@@ -42,7 +42,7 @@ const MAX_ASSET_BYTES = 8 * 1024 * 1024;
 const MAX_REVIEW_ASSET_BYTES = 16 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const confidenceBandSchema = z.enum(["high", "medium", "low"]);
-const caseTypeSchema = z.enum(["single_crown", "partial_denture", "implant_crown", "unknown"]);
+const caseTypeSchema = z.enum(["single_crown", "partial_denture", "implant_crown", "complete_denture", "unknown"]);
 const sourceTypeSchema = z.enum([
   "rx_document",
   "impression",
@@ -76,6 +76,7 @@ const requirementKeySchema = z.enum([
   "opposing",
   "bite",
   "partial_design",
+  "complete_design",
   "rx_consistency",
   "implant_parts_confirmed",
   "impression_quality"
@@ -131,7 +132,7 @@ const fieldKeySchema = z.enum([
   "material_or_design"
 ]);
 const fieldValueCodeSchema = z.string().regex(
-  /^(?:(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])|shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])|upper|lower|screw_retained|cement_retained|provided|not_provided|monolithic_zirconia|cast_metal_framework|pencil_design_visible|other_visible)$/u
+  /^(?:(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])|shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])|upper|lower|both_arches|screw_retained|cement_retained|provided|not_provided|monolithic_zirconia|cast_metal_framework|pencil_design_visible|complete_denture_setup|other_visible)$/u
 );
 
 const upstreamResponseSchema = z
@@ -262,7 +263,23 @@ const requirementSets: Record<Exclude<z.infer<typeof caseTypeSchema>, "unknown">
     "bite",
     "implant_parts_confirmed",
     "impression_quality"
+  ],
+  complete_denture: [
+    "rx_document",
+    "requested_return_date",
+    "working_model_or_impression",
+    "opposing",
+    "bite",
+    "complete_design",
+    "rx_consistency"
   ]
+};
+
+const requiredFieldSets: Record<Exclude<z.infer<typeof caseTypeSchema>, "unknown">, readonly z.infer<typeof fieldKeySchema>[]> = {
+  single_crown: ["tooth_or_site", "shade", "return_date_status", "material_or_design"],
+  partial_denture: ["prescribed_arch", "return_date_status", "material_or_design"],
+  implant_crown: ["tooth_or_site", "shade", "retention_mode", "return_date_status", "material_or_design"],
+  complete_denture: ["prescribed_arch", "return_date_status", "material_or_design"]
 };
 
 const requirementEvidenceCategories: Record<z.infer<typeof requirementKeySchema>, AiEvidenceCategory> = {
@@ -273,6 +290,7 @@ const requirementEvidenceCategories: Record<z.infer<typeof requirementKeySchema>
   opposing: "opposing_record",
   bite: "bite_record",
   partial_design: "scan_or_impression",
+  complete_design: "rx_document",
   rx_consistency: "rx_document",
   implant_parts_confirmed: "implant_parts",
   impression_quality: "scan_or_impression"
@@ -428,6 +446,10 @@ function validateUpstreamForFixture(
   if (new Set(upstream.requirements.map((item) => item.requirementKey)).size !== upstream.requirements.length) return false;
   if (new Set(upstream.fieldSuggestions.map((item) => item.fieldKey)).size !== upstream.fieldSuggestions.length) return false;
   if (upstream.fieldSuggestions.some((item) => !fieldValueAllowed(item.fieldKey, item.valueCode))) return false;
+  if (
+    caseType !== "unknown" &&
+    requiredFieldSets[caseType].some((fieldKey) => !upstream.fieldSuggestions.some((item) => item.fieldKey === fieldKey))
+  ) return false;
   if (new Set(upstream.crossChecks.map((item) => item.checkKey)).size !== upstream.crossChecks.length) return false;
   return true;
 }
@@ -435,10 +457,10 @@ function validateUpstreamForFixture(
 function fieldValueAllowed(fieldKey: z.infer<typeof fieldKeySchema>, valueCode: string): boolean {
   if (fieldKey === "tooth_or_site") return /^(?:tooth|site)_(?:0[1-9]|[12][0-9]|3[0-2])$/u.test(valueCode);
   if (fieldKey === "shade") return /^shade_(?:a1|a2|a3|a3_5|a4|b[1-4]|c[1-4]|d[2-4]|bl[1-4])$/u.test(valueCode);
-  if (fieldKey === "prescribed_arch") return valueCode === "upper" || valueCode === "lower";
+  if (fieldKey === "prescribed_arch") return valueCode === "upper" || valueCode === "lower" || valueCode === "both_arches";
   if (fieldKey === "retention_mode") return valueCode === "screw_retained" || valueCode === "cement_retained";
   if (fieldKey === "return_date_status") return valueCode === "provided" || valueCode === "not_provided";
-  return ["monolithic_zirconia", "cast_metal_framework", "pencil_design_visible", "other_visible"].includes(valueCode);
+  return ["monolithic_zirconia", "cast_metal_framework", "pencil_design_visible", "complete_denture_setup", "other_visible"].includes(valueCode);
 }
 
 function exactUniqueKeys(actual: readonly string[], expected: readonly string[]): boolean {
@@ -547,6 +569,7 @@ const requirementLabels: Record<z.infer<typeof requirementKeySchema>, string> = 
   opposing: "Opposing evidence",
   bite: "Bite registration",
   partial_design: "Partial design",
+  complete_design: "Complete denture setup instructions",
   rx_consistency: "Prescription and physical evidence agree",
   implant_parts_confirmed: "Implant components confirmed",
   impression_quality: "Impression quality"
@@ -562,6 +585,7 @@ function displayFieldValue(valueCode: string | null): string | null {
   const labels: Record<string, string> = {
     upper: "Upper",
     lower: "Lower",
+    both_arches: "Upper and lower",
     screw_retained: "Screw retained",
     cement_retained: "Cement retained",
     provided: "Provided",
@@ -569,6 +593,7 @@ function displayFieldValue(valueCode: string | null): string | null {
     monolithic_zirconia: "Monolithic zirconia",
     cast_metal_framework: "Cast metal framework",
     pencil_design_visible: "Pencil design visible",
+    complete_denture_setup: "Complete denture setup",
     other_visible: "Other visible material or design"
   };
   return labels[valueCode] ?? null;
@@ -578,7 +603,7 @@ function fieldRequired(fieldKey: z.infer<typeof fieldKeySchema>, templateKey: Ca
   if (fieldKey === "return_date_status" || fieldKey === "material_or_design") return true;
   if (fieldKey === "tooth_or_site") return templateKey === "single_crown" || templateKey === "implant_crown";
   if (fieldKey === "shade") return templateKey === "single_crown" || templateKey === "implant_crown";
-  if (fieldKey === "prescribed_arch") return templateKey === "partial_denture";
+  if (fieldKey === "prescribed_arch") return templateKey === "partial_denture" || templateKey === "complete_denture";
   return templateKey === "implant_crown";
 }
 

@@ -1,20 +1,20 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-08-21
+Updated: 2026-08-22
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
 ### Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
-The published one-crown Capture-to-Vision baseline is real but insufficiently powerful. M1 now requires a three-case workbench in which the model is not told the answer and must infer the likely case family from the Rx and physical evidence: `single_crown`, `partial_denture`, `implant_crown`, or `unknown`. It must classify each source and arch from visible anatomy, extract bounded Rx fields, inspect visible quality, cross-check the sources, identify missing/conflicting/unclear requirements, and ground every finding in a source image and normalized region. See `docs/caseproof-synthetic-vision-demo.md`.
+The published one-crown Capture-to-Vision baseline is real but insufficiently powerful. M1 now requires a four-case workbench in which the model is not told the answer and must infer the likely case family from the Rx and physical evidence: `single_crown`, `partial_denture`, `implant_crown`, `complete_denture`, or `unknown`. It must classify each source and arch from visible anatomy, extract bounded Rx fields, inspect visible quality, cross-check the sources, identify missing/conflicting/unclear requirements, and ground every finding in a source image and normalized region. See `docs/caseproof-synthetic-vision-demo.md`.
 
-The three synthetic packets are a crown, a removable partial with pencil design markings and a deliberate Rx/model arch conflict, and an implant crown with unclear component/platform evidence. Opaque packet/source IDs, generic prompts, neutral ordering, and incidental material colors must not reveal the expected answer. A non-unknown case-family inference requires evidence from at least one non-Rx source.
+The four synthetic packets are a crown, a removable partial with pencil design markings and a deliberate Rx/model arch conflict, an implant crown with unclear component/platform evidence, and complete upper/lower dentures with impressions and models but missing jaw-relation evidence. Opaque packet/source IDs, generic prompts, neutral ordering, and incidental material colors must not reveal the expected answer. A non-unknown case-family inference requires evidence from at least one non-Rx source.
 
-The visible Trial sequence is `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. A person confirms or rejects the inferred case family and every bounded finding using fixed choices only. The confirmed case family selects the existing CaseProof requirement template, including the new partial-denture template; readiness and the reviewed action plan derive only from human decisions. AI never approves a packet.
+The visible Trial sequence is `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. A person confirms or rejects the inferred case family and every bounded finding using fixed choices only. The confirmed case family selects the existing CaseProof requirement template, including the partial- and complete-denture templates; readiness and the reviewed action plan derive only from human decisions. AI never approves a packet.
 
-M1 remains open until all three cases meet repeatability gates and Tina plus an unfamiliar dental tester can complete and explain the evidence chain without narration. The bounded improvement runtime and hosted admission remain deferred. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, treatment advice, VA/external sharing, and unrelated production capabilities remain closed.
+M1 remains open until all four cases meet repeatability gates and Tina plus an unfamiliar dental tester can complete and explain the evidence chain without narration. The bounded improvement runtime and hosted admission remain deferred. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, treatment advice, VA/external sharing, and unrelated production capabilities remain closed.
 
 ### Current Product Direction: Bounded Continuous Improvement
 

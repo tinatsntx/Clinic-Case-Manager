@@ -509,7 +509,7 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
 function buildSyntheticVisionPrompt() {
   return [
     "Review only the supplied synthetic dental-laboratory evidence.",
-    "Infer the case family from visible evidence: single_crown, partial_denture, implant_crown, or unknown.",
+    "Infer the case family from visible evidence: single_crown, partial_denture, implant_crown, complete_denture, or unknown.",
     "Do not assume a case family from this instruction, image count, image order, neutral source ID, or material color.",
     "Classify every source by visible contents, dental anatomy, tooth orientation, palatal-versus-lingual form, geometry, markings, and components.",
     "For any non-unknown case classification, cite at least one non-Rx physical source in the caseClassification evidence.",

@@ -302,8 +302,38 @@
 .caseproof-vision-suggestions article > span { color: var(--ccm-secondary-text); font-size: 0.78rem; }
 .caseproof-vision-review-list article { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .caseproof-vision-review-list article > div:first-child { display: grid; gap: 4px; }
-.caseproof-vision-review-list article > div:nth-child(2) { display: flex; align-items: center; gap: 8px; }
+.caseproof-vision-review-list article > div:nth-child(2) { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
 .caseproof-vision-confidence { color: var(--ccm-secondary-text); font-size: 0.78rem; }
+
+.caseproof-vision-review-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 0.45fr);
+  align-items: center;
+  gap: 14px;
+  padding: 13px 14px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 6px;
+  background: var(--ccm-selected-field);
+}
+
+.caseproof-vision-review-progress > div { display: grid; gap: 3px; }
+.caseproof-vision-review-progress span { color: var(--ccm-secondary-text); font-size: 0.82rem; }
+.caseproof-vision-review-progress progress { width: 100%; height: 10px; accent-color: var(--ccm-primary-blue); }
+
+.caseproof-vision-evidence-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-color: var(--ccm-divider);
+  background: transparent;
+  color: var(--ccm-primary-blue);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.caseproof-vision-evidence-links { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 
 .caseproof-vision-decisions {
   display: flex;
@@ -342,6 +372,8 @@
   .caseproof-evidence-image-frame img { max-height: 48vh; }
   .caseproof-evidence-findings { grid-row: 3; }
   .caseproof-vision-review-list article { grid-template-columns: 1fr; }
+  .caseproof-vision-review-progress { grid-template-columns: 1fr; }
+  .caseproof-vision-evidence-link { max-width: 100%; white-space: normal; }
   .caseproof-vision-start > button,
   .caseproof-vision-actions > button { width: 100%; }
 }

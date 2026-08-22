@@ -183,7 +183,7 @@ async function installApiRoutes(page) {
   });
 }
 
-async function completeReview(page, packetIndex) {
+async function completeReview(page, packetIndex, humanReviewScreenshotPath = null) {
   await page.getByRole("button", { name: `Packet ${packetIndex + 1}` }).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
     throw new Error(`Packet queue did not render at ${page.url()}: ${await page.locator("body").innerText()}`);
   });
@@ -202,6 +202,20 @@ async function completeReview(page, packetIndex) {
   await page.getByRole("button", { name: "Continue to inspect" }).click();
   await page.getByRole("button", { name: "Continue to cross-check" }).click();
   await page.getByRole("button", { name: "Continue to human review" }).click();
+  const progress = page.getByRole("region", { name: "Human review progress" });
+  await progress.getByText(/1 of \d+ reviewed/u).waitFor();
+  await page.getByRole("article", { name: "Source 02 classification" }).getByRole("button", { name: "Inspect Source 2" }).click();
+  const citedImage = page.getByRole("img", { name: /Source image 2, synthetic evidence source/u });
+  await citedImage.waitFor();
+  await citedImage.evaluate((image) => image.complete && image.naturalWidth > 0
+    ? undefined
+    : new Promise((resolve, reject) => {
+      image.addEventListener("load", resolve, { once: true });
+      image.addEventListener("error", reject, { once: true });
+    }));
+  if (humanReviewScreenshotPath) {
+    await page.screenshot({ path: humanReviewScreenshotPath, fullPage: true });
+  }
   const fieldsets = page.locator(".caseproof-vision-step fieldset");
   for (let index = 0; index < await fieldsets.count(); index += 1) {
     const controls = fieldsets.nth(index).getByRole("button");
@@ -209,6 +223,7 @@ async function completeReview(page, packetIndex) {
     if (await confirm.isEnabled()) await confirm.click();
     else await controls.getByRole("button", { name: "Missing" }).click();
   }
+  await progress.getByText("All decisions are selected for this session.").waitFor();
   await page.getByRole("button", { name: "Continue to packet status" }).click();
   await page.getByRole("heading", { name: /Packet (ready|remains blocked)/u }).waitFor();
 
@@ -248,14 +263,28 @@ try {
     await page.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
     const packetIndexes = viewport.width === 1440 ? [0, 1, 2, 3] : viewport.width === 390 ? [3] : [0];
     for (const packetIndex of packetIndexes) {
-      results.push({ viewport: viewport.width, ...(await completeReview(page, packetIndex)) });
-      if (screenshotDir && packetIndex === 0) {
+      const firstPacketAtViewport = packetIndex === packetIndexes[0];
+      const humanReviewScreenshotPath = screenshotDir && firstPacketAtViewport
+        ? path.join(screenshotDir, `caseproof-dental-evidence-human-review-${viewport.width}.png`)
+        : null;
+      results.push({ viewport: viewport.width, ...(await completeReview(page, packetIndex, humanReviewScreenshotPath)) });
+      if (screenshotDir && firstPacketAtViewport) {
         await page.screenshot({ path: path.join(screenshotDir, `caseproof-dental-evidence-${viewport.width}.png`), fullPage: true });
       }
       await page.getByRole("button", { name: "Start a new synthetic review" }).click();
     }
-    const layout = await page.locator(".caseproof-vision-demo").evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
-    if (layout.scrollWidth > layout.clientWidth + 1) throw new Error(`CaseProof overflows at ${viewport.width}px`);
+    const layout = await page.evaluate(() => ({
+      viewportWidth: window.innerWidth,
+      documentScrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth,
+      demoScrollWidth: document.querySelector(".caseproof-vision-demo")?.scrollWidth ?? 0,
+      demoClientWidth: document.querySelector(".caseproof-vision-demo")?.clientWidth ?? 0
+    }));
+    if (
+      layout.documentScrollWidth > layout.viewportWidth + 1 ||
+      layout.bodyScrollWidth > layout.viewportWidth + 1 ||
+      layout.demoScrollWidth > layout.demoClientWidth + 1
+    ) throw new Error(`CaseProof overflows at ${viewport.width}px: ${JSON.stringify(layout)}`);
     await context.close();
   }
   process.stdout.write(`${JSON.stringify({ status: "passed", results }, null, 2)}\n`);

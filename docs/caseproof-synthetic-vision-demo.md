@@ -56,6 +56,8 @@ OpenAI calls use `store:false`. One review may run at a time. Logs contain only 
 
 The web Trial shows a neutral case queue, a large contain-fit source viewer, grounded region overlays, source classifications, bounded fields, quality observations, conflicts, confidence, fixed human controls, reviewed action plan, and evidence chain. It must work without overlap or cropped evidence at 1440px, 390px, and 320px.
 
+Human Review shows exact completed and remaining decision counts. Every source classification, extracted field, requirement, quality finding, and cross-check provides a direct action to inspect its cited source; user-facing review labels do not require interpreting raw evidence IDs.
+
 ## Evaluation Gates
 
 Each fixture runs three times against the operator-side versioned truth manifest through `docs/caseproof-provider-evaluation.md`. Truth is omitted from model and browser inputs, although the tracked manifest remains inspectable to repository readers. Release requires:

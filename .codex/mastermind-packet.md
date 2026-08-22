@@ -10,7 +10,9 @@ Human confirmation selects the existing requirement template, including the part
 
 The four-case workflow is published and live at `939dae74`; exact-SHA Web Sync CI `32556085422` and AI Proxy CI `32556085449` are green. Guarded fail-closed rollout is verified and only the admin synthetic-vision capability is enabled. The next executable proof is the aggregate-only 12-run real-provider harness in `docs/caseproof-provider-evaluation.md`, followed by Tina's asset acceptance and narration-free unfamiliar-user completion. No authorized provider key is currently configured locally or in GitHub, so do not fabricate that evidence. Mocked browser inference is not provider-accuracy or human evidence. Do not close M1.
 
-## Current Improvement Contract
+Current usability work adds exact Human Review completion progress and direct cited-source inspection for each AI suggestion, replacing raw evidence IDs with source labels without changing readiness, persistence, or runtime scope.
+
+## Deferred Improvement Contract
 
 M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use the workflow without narration. This packet must not turn local, mocked, scripted, or CI evidence into a claim of published/live/human validation. Hosted admission remains deferred.
 

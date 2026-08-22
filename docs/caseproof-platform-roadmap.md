@@ -8,9 +8,11 @@ The fixtures are a crown with a quality concern and missing return date, a remov
 
 Engineering publication and guarded live rollout are complete at `939dae74`. M1 is still open. The immediate ladder is: execute the 12-call provider gate in `docs/caseproof-provider-evaluation.md` -> Tina accepts the generated assets -> Tina and an unfamiliar dental tester complete all four cases without narration -> record findings and remediate failures. Hosted admission and improvement runtime remain deferred until those gates pass.
 
+The current usability candidate adds exact Human Review completion progress and direct cited-source inspection for every AI suggestion, replacing raw evidence IDs with human-readable source labels without changing readiness or persistence.
+
 The authoritative CaseProof evaluator includes `partial_denture` and `complete_denture` templates. Human confirmation selects the template; AI never approves or directly sets readiness. Release requires the three-run accuracy, blocker, grounding, and no-unsupported-ready gates plus responsive live usability by Tina and an unfamiliar dental tester. Hosted admission and the bounded improvement runtime remain deferred. Production cases, PHI, user uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, and clinical behavior remain closed.
 
-## Current Product Ladder: Bounded Continuous Improvement
+## Deferred Product Ladder: Bounded Continuous Improvement
 
 M1 Capture-to-Vision engineering is versioned and locally green, but it remains open until live provider/browser proof and narration-free use by Tina plus an unfamiliar tester. Hosted admission remains deferred. The next ladder is an implementation path, not a claim that any live or human milestone has passed:
 

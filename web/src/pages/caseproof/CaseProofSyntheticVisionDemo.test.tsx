@@ -129,6 +129,9 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
   it("requires case classification confirmation before exposing the requirement-template review", async () => {
     const { user } = await startAndReview();
+    expect(screen.getByText(/Evidence: Source 2/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inspect Source 2" })).toBeInTheDocument();
+    expect(screen.queryByText(/evidence:source-02/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue to inspect" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Confirm case type" }));
     expect(screen.getByRole("button", { name: "Continue to inspect" })).toBeEnabled();
@@ -145,6 +148,34 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await user.click(within(screen.getByRole("article", { name: /Rx and model arch/i })).getByRole("button", { name: "Confirm" }));
     await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
     expect(screen.getByRole("heading", { name: "Packet ready for human handoff" })).toBeInTheDocument();
+  });
+
+  it("shows review progress and opens the cited source without exposing raw evidence ids", async () => {
+    const { user } = await startAndReview();
+    await continueToHumanReview(user);
+
+    const progress = screen.getByRole("region", { name: "Human review progress" });
+    expect(progress).toHaveTextContent("1 of 10 reviewed");
+    expect(progress).toHaveTextContent("9 decisions remain");
+
+    const sourceTwo = screen.getByRole("article", { name: "Source 02 classification" });
+    await user.click(within(sourceTwo).getByRole("button", { name: "Inspect Source 2" }));
+    expect(screen.getByRole("img", { name: /Source image 2, synthetic evidence source/i })).toHaveAttribute(
+      "src",
+      expect.stringContaining("source-02")
+    );
+
+    const rxRequirement = screen.getByRole("article", { name: "Laboratory Rx" });
+    expect(rxRequirement).toHaveTextContent("Evidence: Source 1");
+    expect(rxRequirement).not.toHaveTextContent("evidence:source-01");
+    expect(screen.queryByText(/Evidence ID:/i)).not.toBeInTheDocument();
+
+    const crossCheck = screen.getByRole("article", { name: "Rx and model arch" });
+    expect(within(crossCheck).getByRole("button", { name: "Inspect Source 1" })).toBeInTheDocument();
+    expect(within(crossCheck).getByRole("button", { name: "Inspect Source 2" })).toBeInTheDocument();
+
+    await user.click(within(sourceTwo).getByRole("button", { name: "Confirm source" }));
+    expect(progress).toHaveTextContent("2 of 10 reviewed");
   });
 
   it("does not allow confirmed model conflicts or defects to create a ready packet", async () => {

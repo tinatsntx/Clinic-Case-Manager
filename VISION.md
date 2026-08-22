@@ -18,9 +18,11 @@ M1 remains open until all four cases meet repeatability gates and Tina plus an u
 
 The four-case engineering workflow is published and live at `939dae74`; this proves deployment, not model accuracy or usability. The next evidence is the aggregate-only 12-run real-provider contract in `docs/caseproof-provider-evaluation.md`, followed by human acceptance. The tracked truth manifest is excluded from model/browser inputs but is not secret from repository readers.
 
-### Current Product Direction: Bounded Continuous Improvement
+Human Review must remain understandable without narration: exact completed/remaining progress and direct movement from each suggestion to its cited source are part of the graduation experience, while fixed human decisions remain the only readiness authority.
 
-CaseProof and Clinic Case Manager are not complete when they merely render a safe demo. The next product direction is a bounded improvement loop that learns only from synthetic cases and PHI-free operational metadata, beginning with the iPhone app, then expanding to the web app and CaseProof. M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use it without narration. Hosted admission remains deferred.
+### Deferred Product Direction: Bounded Continuous Improvement
+
+CaseProof and Clinic Case Manager are not complete when they merely render a safe demo. After M1, the next product direction is a bounded improvement loop that learns only from synthetic cases and PHI-free operational metadata, beginning with the iPhone app, then expanding to the web app and CaseProof. M1 Capture-to-Vision engineering is versioned and locally green, but remains open until live provider/browser proof and Tina plus an unfamiliar tester can use it without narration. Hosted admission remains deferred.
 
 The shared `ImprovementEventEnvelopeV1` is a strict PHI-free contract. A client may emit only a UUID event ID, a random workflow-run token, UTC time, allowlisted app surface/workflow/stage/event type, app/build/configuration versions, and bounded allowlisted field key, disposition, confidence band, outcome/error code, count, duration bucket, and applicable prompt/parser/model/evaluator versions. Account scope and coarse role class are derived only from verified server authentication; clients may not provide account IDs, actor names, identities, case or patient identifiers, images, OCR, Rx contents, notes, free text, raw field values, raw model responses, or arbitrary JSON.
 

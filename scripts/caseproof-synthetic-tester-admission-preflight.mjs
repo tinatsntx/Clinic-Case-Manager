@@ -26,7 +26,8 @@ export const TESTER_EVIDENCE_PATH = adjacentPath(
 const EXPECTED = Object.freeze({
   environmentLabel: "caseproof-synthetic-tester",
   webOrigin: "https://caseproof-synthetic-tester-web.onrender.com",
-  backendOrigin: "https://caseproof-synthetic-tester-backend.onrender.com"
+  backendOrigin: "https://caseproof-synthetic-tester-backend.onrender.com",
+  privateProxyServiceName: "caseproof-synthetic-tester-vision-proxy"
 });
 
 const REQUIRED_PAIRS = Object.freeze({
@@ -47,7 +48,6 @@ const REQUIRED_PAIRS = Object.freeze({
   CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true",
   CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false",
   CASEPROOF_SYNTHETIC_TESTER_ENABLED: "false",
-  AI_PROXY_URL: "https://clinic-case-manager-ai-proxy.onrender.com",
   IPHONE_BACKUP_IMPORT_ENABLED: "false",
   IPHONE_IMPORT_SESSION_ENABLED: "false",
   IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false",
@@ -95,7 +95,33 @@ const BACKEND_STATIC_PAIRS = Object.freeze({
 });
 
 const WEB_STATIC_PAIRS = Object.freeze({ NODE_VERSION: "20" });
+const PROXY_STATIC_PAIRS = Object.freeze({
+  NODE_ENV: "production",
+  NODE_VERSION: "20",
+  PORT: "8787",
+  AI_IMPORT_FALLBACK_ENABLED: "false",
+  OPENAI_MODEL: "gpt-5.6-sol",
+  OPENAI_MODEL_FALLBACKS: "gpt-5.6-terra,gpt-5.5",
+  OPENAI_REASONING_EFFORT: "low",
+  REQUEST_TIMEOUT_MS: "90000",
+  MAX_RETRIES: "2",
+  MAX_IMAGE_BYTES: "8388608",
+  MAX_BODY_BYTES: "16777216",
+  CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false",
+  CASEPROOF_PROVIDER_EVALUATION_ENABLED: "false",
+  CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS: "90000",
+  LOG_LEVEL: "warn"
+});
+const BACKEND_FROM_SERVICE = Object.freeze({
+  AI_PROXY_URL: Object.freeze({
+    type: "pserv",
+    name: EXPECTED.privateProxyServiceName,
+    property: "hostport"
+  })
+});
 const EXPECTED_WEB_BUILD_COMMAND = "npm ci && VITE_BUILD_COMMIT=$(git rev-parse --short=8 HEAD 2>/dev/null || echo local) npm run build";
+const EXPECTED_PROXY_BUILD_COMMAND = "npm ci --omit=dev";
+const EXPECTED_PROXY_START_COMMAND = "npm start";
 const EXPECTED_WEB_HEADERS = Object.freeze({
   "/*|Content-Security-Policy": null,
   "/*|X-Content-Type-Options": "nosniff",
@@ -114,6 +140,10 @@ const BACKEND_PROTECTED_KEYS = Object.freeze([
   "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN"
 ]);
 const WEB_PROTECTED_KEYS = Object.freeze(["VITE_OIDC_AUTHORITY", "VITE_OIDC_CLIENT_ID"]);
+const PROXY_PROTECTED_KEYS = Object.freeze([
+  "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
+  "OPENAI_API_KEY"
+]);
 
 function normalized(source) {
   return typeof source === "string" ? source.replace(/\r\n/gu, "\n") : "";
@@ -228,9 +258,13 @@ function serviceByName(blueprint, name) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-function envMap(service, expectedPairs, protectedKeys) {
+function envMap(service, expectedPairs, protectedKeys, expectedFromServices = {}) {
   if (!Array.isArray(service?.envVars)) return null;
-  const expectedKeys = [...Object.keys(expectedPairs), ...protectedKeys].sort();
+  const expectedKeys = [
+    ...Object.keys(expectedPairs),
+    ...protectedKeys,
+    ...Object.keys(expectedFromServices)
+  ].sort();
   const actualKeys = service.envVars.map((entry) => entry?.key);
   if (
     actualKeys.some((key) => typeof key !== "string") ||
@@ -240,6 +274,16 @@ function envMap(service, expectedPairs, protectedKeys) {
 
   const values = {};
   for (const entry of service.envVars) {
+    if (Object.hasOwn(expectedFromServices, entry.key)) {
+      const expected = expectedFromServices[entry.key];
+      if (
+        !exactObjectKeys(entry, ["key", "fromService"]) ||
+        !exactObjectKeys(entry.fromService, ["type", "name", "property"]) ||
+        JSON.stringify(entry.fromService) !== JSON.stringify(expected)
+      ) return null;
+      values[entry.key] = { ...entry.fromService };
+      continue;
+    }
     if (protectedKeys.includes(entry.key)) {
       if (!exactObjectKeys(entry, ["key", "sync"]) || entry.sync !== false) return null;
       values[entry.key] = null;
@@ -269,16 +313,21 @@ function exactWebHeaders(headers) {
 
 function exactBlueprintShape(blueprintSource, mode) {
   const blueprint = parsedBlueprint(blueprintSource);
-  if (!exactObjectKeys(blueprint, ["services"]) || !Array.isArray(blueprint.services) || blueprint.services.length !== 2) {
+  if (!exactObjectKeys(blueprint, ["services"]) || !Array.isArray(blueprint.services) || blueprint.services.length !== 3) {
     return null;
   }
   const backend = serviceByName(blueprint, "caseproof-synthetic-tester-backend");
+  const proxy = serviceByName(blueprint, EXPECTED.privateProxyServiceName);
   const web = serviceByName(blueprint, "caseproof-synthetic-tester-web");
   if (
     !exactObjectKeys(backend, ["type", "name", "runtime", "rootDir", "plan", "region", "autoDeploy", "healthCheckPath", "ipAllowList", "envVars"]) ||
+    !exactObjectKeys(proxy, ["type", "name", "runtime", "rootDir", "plan", "region", "autoDeploy", "buildCommand", "startCommand", "envVars"]) ||
     !exactObjectKeys(web, ["type", "name", "runtime", "rootDir", "plan", "region", "autoDeploy", "ipAllowList", "buildCommand", "staticPublishPath", "headers", "routes", "envVars"]) ||
     backend.type !== "web" || backend.runtime !== "docker" || backend.rootDir !== "sync-backend" ||
     backend.plan !== "starter" || backend.region !== "oregon" || backend.autoDeploy !== false || backend.healthCheckPath !== "/health" ||
+    proxy.type !== "pserv" || proxy.runtime !== "node" || proxy.rootDir !== "ai-proxy" ||
+    proxy.plan !== "starter" || proxy.region !== "oregon" || proxy.autoDeploy !== false ||
+    proxy.buildCommand !== EXPECTED_PROXY_BUILD_COMMAND || proxy.startCommand !== EXPECTED_PROXY_START_COMMAND ||
     web.type !== "web" || web.runtime !== "static" || web.rootDir !== "web" || web.plan !== "starter" ||
     web.region !== "oregon" || web.autoDeploy !== false || web.staticPublishPath !== "dist" ||
     web.buildCommand !== EXPECTED_WEB_BUILD_COMMAND || !exactWebHeaders(web.headers) ||
@@ -301,8 +350,16 @@ function exactBlueprintShape(blueprintSource, mode) {
     ...Object.fromEntries(Object.entries(modePairs).filter(([key]) => key.startsWith("VITE_"))),
     ...WEB_STATIC_PAIRS
   };
-  if (!envMap(backend, backendPairs, BACKEND_PROTECTED_KEYS) || !envMap(web, webPairs, WEB_PROTECTED_KEYS)) return null;
-  return { blueprint, backend, web };
+  const proxyPairs = {
+    ...PROXY_STATIC_PAIRS,
+    CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: mode === "admitted" ? "true" : "false"
+  };
+  if (
+    !envMap(backend, backendPairs, BACKEND_PROTECTED_KEYS, BACKEND_FROM_SERVICE) ||
+    !envMap(proxy, proxyPairs, PROXY_PROTECTED_KEYS) ||
+    !envMap(web, webPairs, WEB_PROTECTED_KEYS)
+  ) return null;
+  return { blueprint, backend, proxy, web };
 }
 
 function exactEvidence(evidence, blueprintSource) {

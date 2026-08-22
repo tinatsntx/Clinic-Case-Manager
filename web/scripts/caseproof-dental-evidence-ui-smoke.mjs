@@ -423,8 +423,8 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
 }
 
 async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites, apiEvents, assetAcceptanceWrites) {
-  await page.getByRole("button", { name: "Begin facilitated four-packet test" }).waitFor();
-  await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
+  await page.getByRole("button", { name: "Run facilitated tester session" }).waitFor();
+  await page.getByRole("button", { name: "Run facilitated tester session" }).click();
   const preflight = page.getByRole("group", { name: "Visual asset preflight" });
   await preflight.waitFor();
   const startButton = page.getByRole("button", { name: "Start facilitated session" });
@@ -603,7 +603,7 @@ async function completeFacilitatedSession(page, viewport, observationWrites) {
   await page.getByRole("button", { name: "End and clear facilitated session" }).click();
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("region", { name: "Latest facilitated observation receipt" }).getByText("Closed synthetic-only").waitFor();
-  await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
+  await page.getByRole("button", { name: "Run facilitated tester session" }).click();
   const acceptance = page.getByRole("region", { name: "Synthetic asset-set acceptance" });
   await acceptance.getByText("Accepted for synthetic usability testing").waitFor();
   if (await page.getByRole("group", { name: "Visual asset preflight" }).count()) {

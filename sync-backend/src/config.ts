@@ -126,7 +126,8 @@ function requireProductionHttpsUrl(name: string, value: string | undefined): voi
 function requireCaseProofSyntheticVisionProxyUrl(
   nodeEnv: string,
   value: string | undefined,
-  allowExactLocalSyntheticService: boolean
+  allowExactLocalSyntheticService: boolean,
+  requirePrivateSyntheticTesterService: boolean
 ): void {
   try {
     const url = new URL(value ?? "");
@@ -140,8 +141,17 @@ function requireCaseProofSyntheticVisionProxyUrl(
       url.protocol === "http:" &&
       url.hostname === "caseproof-synthetic-staging-ai-proxy" &&
       url.port === "8787";
+    const isPrivateSyntheticTesterService =
+      nodeEnv === "production" &&
+      requirePrivateSyntheticTesterService &&
+      url.protocol === "http:" &&
+      url.hostname === "caseproof-synthetic-tester-vision-proxy" &&
+      url.port === "8787";
+    const allowedProtocol = requirePrivateSyntheticTesterService
+      ? isPrivateSyntheticTesterService
+      : url.protocol === "https:" || isExactDevelopmentLoopback || isExactLocalSyntheticService;
     const valid =
-      (url.protocol === "https:" || isExactDevelopmentLoopback || isExactLocalSyntheticService) &&
+      allowedProtocol &&
       url.username === "" &&
       url.password === "" &&
       url.pathname === "/" &&
@@ -150,9 +160,24 @@ function requireCaseProofSyntheticVisionProxyUrl(
     if (!valid) throw new Error();
   } catch {
     throw new Error(
-      "AI_PROXY_URL must be an HTTPS origin without credentials, query, or fragment; development and test may use exact loopback HTTP, and exact-local synthetic staging may use only its fixed internal proxy service."
+      "AI_PROXY_URL must be an HTTPS origin without credentials, query, or fragment; development and test may use exact loopback HTTP, exact-local synthetic staging may use only its fixed internal proxy service, and the synthetic tester host must use its dedicated Render private proxy."
     );
   }
+}
+
+function caseProofSyntheticVisionProxyUrl(
+  value: string | undefined,
+  caseProofSyntheticTesterHostEnabled: boolean
+): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  if (
+    caseProofSyntheticTesterHostEnabled &&
+    trimmed === "caseproof-synthetic-tester-vision-proxy:8787"
+  ) {
+    return `http://${trimmed}`;
+  }
+  return trimmed;
 }
 
 function intEnv(value: string | undefined, defaultValue: number): number {
@@ -503,7 +528,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     false
   );
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
-  const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
+  const aiProxyUrl = caseProofSyntheticVisionProxyUrl(
+    env.AI_PROXY_URL,
+    caseProofSyntheticTesterHostEnabled
+  );
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
   const caseProofSyntheticVisionProxyBearerToken =
     env.CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN?.trim() || undefined;
@@ -517,7 +545,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     requireCaseProofSyntheticVisionProxyUrl(
       nodeEnv,
       aiProxyUrl,
-      caseProofSyntheticStagingEnabled && caseProofSyntheticStagingProfile === "exact_local"
+      caseProofSyntheticStagingEnabled && caseProofSyntheticStagingProfile === "exact_local",
+      caseProofSyntheticTesterHostEnabled
     );
     if (nodeEnv === "production" && (devAuthEnabled || authMode !== "oidc")) {
       throw new Error(

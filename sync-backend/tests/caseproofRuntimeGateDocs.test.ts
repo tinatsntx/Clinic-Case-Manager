@@ -74,6 +74,11 @@ const syntheticTesterControls = [
   "CASEPROOF_SYNTHETIC_TESTER_ENABLED"
 ];
 
+const syntheticVisionProxyControls = [
+  "CASEPROOF_PROVIDER_EVALUATION_ENABLED",
+  "CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS"
+];
+
 const webCaseProofRuntimeControls = [
   "CASEPROOF_BROWSER_DEMO_ENABLED",
   "CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED",
@@ -738,7 +743,10 @@ describe("CaseProof runtime gate planning docs", () => {
       const testerExpected = source.includes(syntheticTesterControls[0])
         ? [...expected, ...syntheticTesterControls]
         : expected;
-      expect(flags.sort(), relativePath).toEqual([...testerExpected].sort());
+      const proxyExpected = source.includes(syntheticVisionProxyControls[0])
+        ? [...testerExpected, ...syntheticVisionProxyControls]
+        : testerExpected;
+      expect(flags.sort(), relativePath).toEqual([...proxyExpected].sort());
     }
 
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");

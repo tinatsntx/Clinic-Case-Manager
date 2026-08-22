@@ -2,7 +2,7 @@
 
 ## Status
 
-The repository contains a dormant, fixture-only CaseProof tester host candidate. It is not deployed or admitted. The committed Blueprint contains only backend and web services, keeps both ingress surfaces deny-all, disables automatic deployment, creates no database, and leaves provider OIDC plus the vision bearer token as protected inputs.
+The repository contains a dormant, fixture-only CaseProof tester host candidate. It is not deployed or admitted. The committed Blueprint contains backend, web, and a dedicated private vision-proxy service. The two public ingress surfaces remain deny-all; the proxy has no public URL, automatic deployment is disabled, no database exists, extraction and provider evaluation are off, and provider OIDC plus dedicated vision credentials remain protected inputs.
 
 ## Immutable Host Boundary
 
@@ -34,7 +34,7 @@ Run:
 node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-dormant
 ```
 
-The V2 preflight parses YAML with duplicate-key rejection and verifies the normalized Blueprint hash, exactly two named services, exact service and environment-key sets, deny-all ingress, no automatic deployment, no database/worker/root-resource drift, exact inactive runtime values, protected inputs, one fixed OIDC audience, exact claim bindings, an exact dormant `connect-src` limited to self and the isolated backend, and the isolated web-host settings. CI runs the same proof.
+The V2 preflight parses YAML with duplicate-key rejection and verifies the normalized Blueprint hash, exactly three named services, exact service and environment-key sets, a private `pserv` proxy wired through Render `hostport`, deny-all public ingress, no shared proxy origin or extraction credential, no automatic deployment, no database/worker/root-resource drift, exact inactive runtime values, protected inputs, one fixed OIDC audience, exact claim bindings, an exact dormant `connect-src` limited to self and the isolated backend, and the isolated web-host settings. CI runs the same proof.
 
 After the health-only runtime proof below has a protected exact-SHA receipt, a future reviewed activation must pass the separate admitted contract:
 
@@ -61,7 +61,7 @@ Before a tester receives a URL, separately review and record:
 1. A dedicated provider OIDC application with exact subject, email, scalar tester-role, MFA, redirect, issuer, audience, and same-origin JWKS bindings.
 2. The canonical HTTPS OIDC provider origin recorded in admission evidence and included exactly once in the web `connect-src`.
 3. Supported IPv4 restricted ingress for both web and backend, plus the redacted provider capability record required by Contract V2.
-4. A dedicated non-reused vision token and pinned proxy origin.
+4. Dedicated non-reused vision and provider credentials on the private proxy, with the backend still resolving only the Blueprint-bound private `hostport`.
 5. Exact-SHA deployment with activation flags off, followed by live health-only and route-absence smoke proof; only then record that predecessor SHA and runtime-review receipt in the protected workflow environment.
 6. A reviewed change that enables both backend activation flags and the web vision flag together.
 7. Responsive sign-in, four-packet review, complete multi-action readout, reset, sign-out, direct-origin denial, safe logs, and rollback.

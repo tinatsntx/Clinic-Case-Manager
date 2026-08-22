@@ -159,13 +159,17 @@ describe("app config", () => {
       ...productionOidc,
       DATABASE_URL: undefined,
       OIDC_AUDIENCE: "ccm-caseproof-synthetic-tester-api",
-      CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true"
+      CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true",
+      AI_PROXY_URL: "caseproof-synthetic-tester-vision-proxy:8787"
     };
     expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
     expect(loadConfig({
       ...testerHostOidc,
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true"
-    }).caseProofSyntheticTesterEnabled).toBe(true);
+    })).toMatchObject({
+      caseProofSyntheticTesterEnabled: true,
+      aiProxyUrl: "http://caseproof-synthetic-tester-vision-proxy:8787"
+    });
     expect(() => loadConfig({ CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true" }))
       .toThrow(/requires CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED=true/i);
     expect(loadConfig({
@@ -223,6 +227,19 @@ describe("app config", () => {
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
       CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "too-short"
     })).toThrow(/at least 32 characters/i);
+    for (const aiProxyUrl of [
+      "https://clinic-case-manager-ai-proxy.onrender.com",
+      "https://caseproof-synthetic-tester-vision-proxy.onrender.com",
+      "caseproof-synthetic-tester-vision-proxy-ab12:8787",
+      "caseproof-synthetic-tester-vision-proxy-ab12:8788",
+      "other-private-service-ab12:8787"
+    ]) {
+      expect(() => loadConfig({
+        ...testerHostOidc,
+        CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+        AI_PROXY_URL: aiProxyUrl
+      })).toThrow(/dedicated Render private proxy/i);
+    }
   });
 
   it("permits only the fixed internal proxy in exact-local synthetic staging", () => {

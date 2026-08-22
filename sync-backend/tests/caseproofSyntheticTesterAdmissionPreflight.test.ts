@@ -49,7 +49,7 @@ function healthOnlyBlueprint() {
 
 function admittedBlueprint() {
   return healthOnlyBlueprint()
-    .replace(
+    .replaceAll(
       "      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"false\"",
       "      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED\n        value: \"true\""
     )
@@ -126,6 +126,40 @@ describe("isolated CaseProof synthetic tester admission", () => {
         evidence: evidence()
       })
     ).toEqual({ ok: true, mode: "dormant", failures: [] });
+  });
+
+  it("pins a dedicated private vision proxy and excludes every extraction credential", () => {
+    const blueprint = source();
+    expect(blueprint).toContain("  - type: pserv\n    name: caseproof-synthetic-tester-vision-proxy");
+    expect(blueprint).toContain("          property: hostport");
+    expect(blueprint).toContain("      - key: AI_IMPORT_FALLBACK_ENABLED\n        value: \"false\"");
+    expect(blueprint).not.toContain("clinic-case-manager-ai-proxy.onrender.com");
+    expect(blueprint).not.toContain("      - key: AI_PROXY_BEARER_TOKEN\n");
+  });
+
+  it.each([
+    ["shared public proxy", (value: string) => value.replace(
+      "      - key: AI_PROXY_URL\n        fromService:\n          type: pserv\n          name: caseproof-synthetic-tester-vision-proxy\n          property: hostport",
+      "      - key: AI_PROXY_URL\n        value: https://clinic-case-manager-ai-proxy.onrender.com"
+    )],
+    ["public proxy service", (value: string) => value.replace(
+      "  - type: pserv\n    name: caseproof-synthetic-tester-vision-proxy",
+      "  - type: web\n    name: caseproof-synthetic-tester-vision-proxy"
+    )],
+    ["enabled extraction fallback", (value: string) => value.replace(
+      "      - key: AI_IMPORT_FALLBACK_ENABLED\n        value: \"false\"",
+      "      - key: AI_IMPORT_FALLBACK_ENABLED\n        value: \"true\""
+    )],
+    ["extraction bearer", (value: string) => value.replace(
+      "      - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN\n        sync: false\n      - key: OPENAI_API_KEY",
+      "      - key: AI_PROXY_BEARER_TOKEN\n        sync: false\n      - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN\n        sync: false\n      - key: OPENAI_API_KEY"
+    )]
+  ])("rejects %s in the isolated proxy topology", (_label, mutate) => {
+    const blueprintSource = mutate(source());
+    expect(validateDormantSyntheticTesterAdmission({
+      blueprintSource,
+      evidence: reboundEvidence(blueprintSource)
+    }).failures).toContain("BLUEPRINT_RESOURCES");
   });
 
   it.each([

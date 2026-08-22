@@ -1,6 +1,7 @@
 # Dormant Blueprint for the isolated CaseProof fixture-only tester host.
 # No deployment is performed by this file. Ingress remains deny-all until separately reviewed.
 # This stack contains no clinic data, seed, migrations, uploads, sync, exchange, or persistence.
+# Its fixture-only vision proxy is a private service and is never shared with clinical extraction.
 
 services:
   - type: web
@@ -54,7 +55,10 @@ services:
       - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED
         value: "false"
       - key: AI_PROXY_URL
-        value: https://clinic-case-manager-ai-proxy.onrender.com
+        fromService:
+          type: pserv
+          name: caseproof-synthetic-tester-vision-proxy
+          property: hostport
       - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN
         sync: false
       - key: IPHONE_BACKUP_IMPORT_ENABLED
@@ -119,6 +123,51 @@ services:
         value: "60"
       - key: RATE_LIMIT_WINDOW
         value: 1 minute
+
+  - type: pserv
+    name: caseproof-synthetic-tester-vision-proxy
+    runtime: node
+    rootDir: ai-proxy
+    plan: starter
+    region: oregon
+    autoDeploy: false
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "20"
+      - key: PORT
+        value: "8787"
+      - key: AI_IMPORT_FALLBACK_ENABLED
+        value: "false"
+      - key: OPENAI_MODEL
+        value: gpt-5.6-sol
+      - key: OPENAI_MODEL_FALLBACKS
+        value: gpt-5.6-terra,gpt-5.5
+      - key: OPENAI_REASONING_EFFORT
+        value: low
+      - key: REQUEST_TIMEOUT_MS
+        value: "90000"
+      - key: MAX_RETRIES
+        value: "2"
+      - key: MAX_IMAGE_BYTES
+        value: "8388608"
+      - key: MAX_BODY_BYTES
+        value: "16777216"
+      - key: CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED
+        value: "false"
+      - key: CASEPROOF_PROVIDER_EVALUATION_ENABLED
+        value: "false"
+      - key: CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS
+        value: "90000"
+      - key: LOG_LEVEL
+        value: warn
+      - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
 
   - type: web
     name: caseproof-synthetic-tester-web

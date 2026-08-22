@@ -480,7 +480,11 @@ export async function main(argv = process.argv.slice(2), baseEnv = process.env, 
   }
 
   const runOptions = {
-    env: { ...baseEnv, CASEPROOF_SYNTHETIC_STAGING_LABEL: SYNTHETIC_STAGING_LABEL },
+    env: {
+      ...baseEnv,
+      CASEPROOF_SYNTHETIC_STAGING_LABEL: SYNTHETIC_STAGING_LABEL,
+      OPENAI_API_KEY: baseEnv.OPENAI_API_KEY?.trim() || "synthetic-provider-disabled"
+    },
     timeoutMs: LIFECYCLE_COMMAND_TIMEOUT_MS
   };
   const cleanupFailedStart = async () => {

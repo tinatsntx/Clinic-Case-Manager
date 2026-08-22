@@ -85,6 +85,7 @@ function successfulMigrationExecutor(contract: {
       return {
         code: 0,
         stdout: [
+          "caseproof-synthetic-staging-ai-proxy",
           "caseproof-synthetic-staging-backend",
           "caseproof-synthetic-staging-postgres",
           "caseproof-synthetic-staging-web"
@@ -488,6 +489,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
         return {
           code: 0,
           stdout: [
+            "caseproof-synthetic-staging-ai-proxy",
             "caseproof-synthetic-staging-backend",
             "caseproof-synthetic-staging-postgres",
             "caseproof-synthetic-staging-web"

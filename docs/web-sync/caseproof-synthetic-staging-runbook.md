@@ -1,6 +1,6 @@
 # CaseProof Synthetic Staging Runbook
 
-Updated: 2026-07-23
+Updated: 2026-08-22
 
 Status: repeatable local and GitHub Actions staging for synthetic data only. This is not hosted staging, PHI readiness, production approval, or real lab exchange.
 
@@ -10,6 +10,8 @@ The durable synthetic evaluation receipt is published at `446888eb6103db845d1695
 
 The current hosted observer-assisted trial candidate adds a separate protected workflow mission for a disposable fixed-egress interactive staging workstation. The code is locally testable but remains dormant: the approved-target registry is empty, ingress is deny-all, provider and operator facts are unverified, and `CASEPROOF_HOSTED_HUMAN_TRIAL_ENABLED` is committed false. No hosted run or provider action has occurred.
 
+The current local-runtime candidate makes the active Dental Evidence Intelligence workflow part of this one-command stack. It adds an internal-only authenticated AI proxy, applies migration `038`, exposes the exact four allowlisted packets and 20 committed PNG sources to an authenticated admin, and enables the fixture-only vision UI. It does not enable any production or real-case capability.
+
 ## What This Runs
 
 `docker-compose.web-sync.synthetic-staging.yml` starts one isolated stack named `ccm-caseproof-synthetic-staging`:
@@ -17,11 +19,12 @@ The current hosted observer-assisted trial candidate adds a separate protected w
 - Postgres with the exact `caseproof_synthetic_staging` service/user/database identity and a dedicated synthetic-only volume;
 - the compiled sync backend on loopback-only `http://localhost:8789`;
 - the production web build on loopback-only `http://localhost:5174`;
+- an internal-only authenticated AI proxy with no published host port;
 - the built-in synthetic OIDC provider with PKCE and exact `amr=mfa` enforcement;
-- CaseProof accounts, the synthetic trial-workspace runtime, one actor-scoped synthetic manual-review lab entry per workspace, and the three-packet manual-handoff rehearsal;
+- CaseProof accounts, the synthetic trial-workspace runtime, one actor-scoped synthetic manual-review lab entry per workspace, the three-packet manual-handoff rehearsal, and the admin-only four-case Dental Evidence Intelligence workflow;
 - migrations and synthetic seed data.
 
-The backend refuses the master flag if its database, OIDC, audience, client, redirect, JWKS, or web origin differs from this exact local stack identity. The stack explicitly disables iPhone imports/sync, lab work-log imports/sync, synced patient/task/asset surfaces, backend export, external CaseProof exchange, AI extraction, and production behavior.
+The backend refuses the master flag if its database, OIDC, audience, client, redirect, JWKS, or web origin differs from this exact local stack identity. The stack explicitly disables iPhone imports/sync, lab work-log imports/sync, synced patient/task/asset surfaces, backend export, external CaseProof exchange, generic AI extraction, and production behavior. The proxy receives the OpenAI credential only through a Docker runtime secret; Compose configuration must not print it.
 
 Lifecycle subprocesses are bounded to ten minutes, their combined forwarded output is capped at 512 KiB, and each post-start health request plus body read is bounded to five seconds. A failed or unhealthy `up`/`reset` attempts the exact scoped `down --volumes --remove-orphans` cleanup before returning, and CI still retains its always-on teardown.
 
@@ -31,6 +34,7 @@ Lifecycle subprocesses are bounded to ten minutes, their combined forwarded outp
 - Docker Desktop or another Docker engine with Compose v2.
 - A local Docker named-pipe or Unix-socket context. The local-trial launcher rejects TCP, SSH, and other remote daemon endpoints before Compose can transmit a build context.
 - Ports `5174` and `8789` available.
+- A real `OPENAI_API_KEY` in the launcher environment. The human launcher fails closed when it is absent; there is no deterministic fixture-answer fallback. CI may use the deliberately unusable `synthetic-provider-disabled` placeholder only for startup, authentication, registry, and image-delivery proof and must not submit a provider review.
 - Locked web dependencies and the managed Playwright Chromium binary installed once:
 
 ```powershell

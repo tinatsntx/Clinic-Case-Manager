@@ -16,6 +16,7 @@ const COMPOSE_FILE = resolve(REPO_ROOT, COMPOSE_FILE_NAME);
 export const SYNTHETIC_STAGING_POSTGRES_SERVICE = "caseproof-synthetic-staging-postgres";
 export const SYNTHETIC_STAGING_BACKEND_SERVICE = "caseproof-synthetic-staging-backend";
 export const SYNTHETIC_STAGING_WEB_SERVICE = "caseproof-synthetic-staging-web";
+export const SYNTHETIC_STAGING_AI_PROXY_SERVICE = "caseproof-synthetic-staging-ai-proxy";
 export const SYNTHETIC_STAGING_DATABASE_NAME = "caseproof_synthetic_staging";
 export const SYNTHETIC_STAGING_DATABASE_USER = "caseproof_synthetic_staging";
 export const SYNTHETIC_STAGING_BACKUP_PATH = "/tmp/ccm-caseproof-synthetic-staging-rollback.dump";
@@ -25,6 +26,7 @@ const SYNTHETIC_STAGING_CANDIDATE_BACKUP_PATH =
 const EXPECTED_VOLUME_NAME =
   "ccm-caseproof-synthetic-staging_ccm-caseproof-synthetic-staging-postgres-data";
 const REQUIRED_SERVICES = [
+  SYNTHETIC_STAGING_AI_PROXY_SERVICE,
   SYNTHETIC_STAGING_POSTGRES_SERVICE,
   SYNTHETIC_STAGING_BACKEND_SERVICE,
   SYNTHETIC_STAGING_WEB_SERVICE
@@ -512,7 +514,7 @@ function parseSnapshot(stdout) {
     snapshot.caseProofHandoffRehearsalEventRows !== EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT ||
     snapshot.caseProofValidHandoffRehearsalEventRows !== EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT
   ) {
-    throw new Error("Database snapshot did not retain exact metadata-only handoff transition events after reset.");
+    throw new Error("Database snapshot did not retain the exact valid metadata-only handoff transition event budget after reset.");
   }
   if (
     snapshot.caseProofActiveSyntheticLabDirectoryEntries !== 0 ||

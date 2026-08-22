@@ -50,6 +50,9 @@ services:
       CASEPROOF_SYNTHETIC_TRIAL_MISSING_INFORMATION_RESOLUTION_ENABLED: "true"
       CASEPROOF_SYNTHETIC_TRIAL_PRODUCTION_HOLD_CHOICE_ENABLED: "true"
       CASEPROOF_SYNTHETIC_TRIAL_HANDOFF_REHEARSAL_ENABLED: "true"
+      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"
+      AI_PROXY_URL: http://caseproof-synthetic-staging-ai-proxy:8787
+      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: caseproof-local-fixture-proxy-v1
       RUN_MIGRATIONS_ON_START: "true"
       SEED_SYNTHETIC_DATA: "true"
       IMPROVEMENT_SYSTEM_ENABLED: "false"
@@ -79,6 +82,29 @@ services:
     depends_on:
       caseproof-synthetic-staging-postgres:
         condition: service_healthy
+      caseproof-synthetic-staging-ai-proxy:
+        condition: service_healthy
+
+  caseproof-synthetic-staging-ai-proxy:
+    container_name: ccm-caseproof-synthetic-staging-ai-proxy
+    build:
+      context: ./ai-proxy
+      dockerfile: Dockerfile.synthetic-runtime
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      OPENAI_API_KEY_FILE: /run/secrets/caseproof_synthetic_openai_api_key
+      AI_IMPORT_FALLBACK_ENABLED: "false"
+      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"
+      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: caseproof-local-fixture-proxy-v1
+      LOG_LEVEL: warn
+    secrets:
+      - caseproof_synthetic_openai_api_key
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   caseproof-synthetic-staging-web:
     container_name: ccm-caseproof-synthetic-staging-web
@@ -93,6 +119,7 @@ services:
         VITE_OIDC_REDIRECT_URI: http://localhost:5174/auth/callback
         VITE_OIDC_SCOPE: openid profile email
         VITE_OIDC_AUDIENCE: ccm-caseproof-synthetic-staging-api
+        VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"
         VITE_BUILD_COMMIT: ccm-caseproof-synthetic-staging
         CSP_CONNECT_SRC: http://localhost:8789
     ports:
@@ -102,3 +129,7 @@ services:
 
 volumes:
   ccm-caseproof-synthetic-staging-postgres-data:
+
+secrets:
+  caseproof_synthetic_openai_api_key:
+    environment: OPENAI_API_KEY

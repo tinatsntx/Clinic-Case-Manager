@@ -225,6 +225,26 @@ describe("app config", () => {
     })).toThrow(/at least 32 characters/i);
   });
 
+  it("permits only the fixed internal proxy in exact-local synthetic staging", () => {
+    const exactLocalVision = syntheticStagingEnv({
+      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true",
+      AI_PROXY_URL: "http://caseproof-synthetic-staging-ai-proxy:8787",
+      CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "synthetic-vision-local-only-token"
+    });
+
+    expect(loadConfig(exactLocalVision).aiProxyUrl).toBe(
+      "http://caseproof-synthetic-staging-ai-proxy:8787"
+    );
+    for (const override of [
+      { AI_PROXY_URL: "http://caseproof-synthetic-staging-ai-proxy:8788" },
+      { AI_PROXY_URL: "http://caseproof-synthetic-staging-proxy:8787" },
+      { AI_PROXY_URL: "http://caseproof-synthetic-staging-ai-proxy:8787/review" },
+      { CASEPROOF_SYNTHETIC_STAGING_PROFILE: "hosted_synthetic" }
+    ]) {
+      expect(() => loadConfig({ ...exactLocalVision, ...override })).toThrow(/AI_PROXY_URL/i);
+    }
+  });
+
   it("permits the synthetic trial-workspace runtime only with its non-production dependencies", () => {
     const enabled = loadConfig({
       NODE_ENV: "development",

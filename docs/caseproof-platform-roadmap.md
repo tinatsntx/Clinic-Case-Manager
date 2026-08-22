@@ -2,6 +2,8 @@
 
 ## Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
+Current runtime rung: make Dental Evidence Intelligence runnable in the isolated product stack before asking for human evidence. The one-command local demo now includes the four-case crown/partial/implant/complete-denture vision workbench, internal authenticated proxy, migration 038, and 20 server-allowlisted sources. A real provider key is mandatory for a human run; CI proves only startup and source delivery with an unusable placeholder. The trusted hosted synthetic Blueprint remains unchanged, AI-disabled, dormant, and deny-all. Next evidence is Tina's exact asset acceptance followed by narration-free unfamiliar dental-user completion; neither may be inferred from automation.
+
 The published one-crown proof is not enough. The active Phase 2 ladder is now: neutral four-case queue -> blinded case/source/arch classification -> visible evidence inspection -> cross-source checks -> fixed human review -> human-derived packet status and action plan. See `docs/caseproof-synthetic-vision-demo.md`.
 
 The fixtures are a crown with a quality concern and missing return date, a removable partial with pencil design and a deliberate Rx/model arch conflict, an implant crown with unclear platform/component evidence, and complete upper/lower dentures with impressions and models but missing jaw-relation evidence. Every finding cites a neutral source and normalized region. Impression/model color, source order, and filenames must not reveal the answer. A non-unknown case-family inference needs non-Rx evidence.

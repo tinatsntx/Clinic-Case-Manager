@@ -41,6 +41,10 @@ describe("web sync CI synthetic staging log privacy gate", () => {
     expect(workflow).toContain("working-directory: web\n        run: npm run smoke:caseproof-synthetic-staging");
     expect(workflow).toContain("run: node scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs");
     expect(workflow).toContain("CASEPROOF_SYNTHETIC_STAGING_LABEL: ccm-caseproof-synthetic-staging");
+    expect(workflow).toContain("OPENAI_API_KEY: synthetic-provider-disabled");
+    expect(workflow).toContain(
+      "OPENAI_API_KEY=synthetic-provider-disabled docker compose -f docker-compose.web-sync.synthetic-staging.yml config"
+    );
     expect(workflow).toContain('"deploy/**"');
     expect(workflow).toContain("- name: Capture initial synthetic staging logs\n        if: always()");
     expect(workflow).toContain("- name: Capture exercised synthetic staging logs\n        if: always()");

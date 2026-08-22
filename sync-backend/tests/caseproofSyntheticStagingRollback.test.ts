@@ -142,6 +142,7 @@ function createFakeDirectSpawnRunner(options: {
   let snapshotIndex = 0;
   const composeFile = resolve(process.cwd(), "..", "docker-compose.web-sync.synthetic-staging.yml");
   const serviceNames = [
+    "caseproof-synthetic-staging-ai-proxy",
     "caseproof-synthetic-staging-postgres",
     "caseproof-synthetic-staging-backend",
     "caseproof-synthetic-staging-web"
@@ -494,6 +495,34 @@ describe("CaseProof synthetic staging rollback", () => {
     );
     expect(kinds).not.toContain("dump");
     expect(kinds).not.toContain("drop");
+  });
+
+  it("rejects any retained handoff transition count outside the exact event budget", async () => {
+    const { runSyntheticStagingRollback } = await loadRollback();
+    for (const snapshot of [
+      { ...sourceSnapshot, caseProofHandoffRehearsalEventRows: 78 },
+      { ...sourceSnapshot, caseProofValidHandoffRehearsalEventRows: 66 },
+      {
+        ...sourceSnapshot,
+        caseProofHandoffRehearsalEventRows: 0,
+        caseProofValidHandoffRehearsalEventRows: 0
+      }
+    ]) {
+      const fake = createFakeDirectSpawnRunner({ snapshots: [snapshot] });
+      const result = await runSyntheticStagingRollback(
+        safeEnv(),
+        fake.run,
+        readyFetch,
+        async (fetchImpl) => {
+          await fetchImpl("http://localhost:8789/health");
+        }
+      );
+
+      expect(result.ok).toBe(false);
+      expect(result.failures).toContain(
+        "Database snapshot did not retain the exact valid metadata-only handoff transition event budget after reset."
+      );
+    }
   });
 
   it("requires report-back, evaluation receipt, and active invitation state to be empty after reset", async () => {

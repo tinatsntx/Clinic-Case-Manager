@@ -2,6 +2,8 @@
 
 ## Current Handoff Capsule (2026-08-22)
 
+The isolated one-command CaseProof demo now runs the active four-case Dental Evidence Intelligence surface instead of only the legacy workspace workflow. The current candidate adds an internal-only authenticated AI proxy container, enables vision for the admin web/backend, applies migration 038 only in the dedicated synthetic database, requires a real provider key for human startup, and proves the exact four-by-five source registry through the API smoke. The trusted hosted synthetic Blueprint remains unchanged, AI-disabled, deny-all, and dormant. No production deployment/migration or human-validation claim has occurred.
+
 M1 is reopened because the published one-crown Trial does not yet behave like a capable dental-lab intake assistant. The active implementation is `docs/caseproof-synthetic-vision-demo.md`: Start AI packet review -> Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status. Preserve untracked `tmp/`. No PRs. Work on `main`, use multiple scoped helpers, run local tests before push, and keep the master goal active.
 
 Four opaque synthetic packets cover a crown, removable partial, implant crown, and complete upper/lower dentures. The proxy is not told those answers. It must infer case family, source type, arch, bounded Rx fields, quality concerns, missing requirements, and conflicts from visible evidence and cite normalized regions. A non-unknown case-family inference requires non-Rx support. Impression/model color is never a classifier.

@@ -44,16 +44,17 @@ function nextSteps() {
     "CaseProof demo is running.",
     "",
     `  1. Open ${SYNTHETIC_STAGING_WEB_URL}`,
-    '  2. Click "Sign in", then "Sign in as operator"',
-    "  3. Clinic view:  open CDL Cases -> any case -> Packet Readiness",
-    '  4. Internal test: open CaseProof -> "Run Internal Synthetic Test" -> "Prepare test"',
+    '  2. Click "Sign in", then "Sign in as admin"',
+    "  3. Open CaseProof, then start the four-packet AI evidence review",
+    '  4. For a human trial, choose "Begin facilitated four-packet test"',
+    "  5. Review all 20 synthetic images before recording asset acceptance",
     "",
     "  Stop it with: npm run caseproof:demo:stop  (from sync-backend/)",
     ""
   ].join("\n");
 }
 
-export async function main(argv = process.argv.slice(2), spawnImpl = spawn) {
+export async function main(argv = process.argv.slice(2), spawnImpl = spawn, baseEnv = process.env) {
   const requested = (argv[0] ?? "start").toLowerCase();
   if (argv.length > 1 || !COMMANDS.has(requested)) {
     process.stderr.write(`${usage()}\n`);
@@ -61,10 +62,20 @@ export async function main(argv = process.argv.slice(2), spawnImpl = spawn) {
   }
 
   const command = COMMANDS.get(requested);
+  const providerKey = baseEnv.OPENAI_API_KEY?.trim();
+  if (
+    ["up", "reset"].includes(command) &&
+    (!providerKey || providerKey === "synthetic-provider-disabled")
+  ) {
+    process.stderr.write(
+      "OPENAI_API_KEY is required to start the real four-case synthetic vision demo. No deterministic AI fallback is available.\n"
+    );
+    return 2;
+  }
   const code = await new Promise((resolveExit) => {
     const child = spawnImpl(process.execPath, [LIFECYCLE_RUNNER, command], {
       stdio: "inherit",
-      env: { ...process.env, CASEPROOF_SYNTHETIC_STAGING_LABEL: SYNTHETIC_STAGING_LABEL }
+      env: { ...baseEnv, CASEPROOF_SYNTHETIC_STAGING_LABEL: SYNTHETIC_STAGING_LABEL }
     });
     child.on("error", () => resolveExit(1));
     child.on("close", (exitCode) => resolveExit(exitCode ?? 1));

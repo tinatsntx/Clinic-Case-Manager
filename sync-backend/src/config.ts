@@ -125,7 +125,8 @@ function requireProductionHttpsUrl(name: string, value: string | undefined): voi
 
 function requireCaseProofSyntheticVisionProxyUrl(
   nodeEnv: string,
-  value: string | undefined
+  value: string | undefined,
+  allowExactLocalSyntheticService: boolean
 ): void {
   try {
     const url = new URL(value ?? "");
@@ -133,8 +134,14 @@ function requireCaseProofSyntheticVisionProxyUrl(
       (nodeEnv === "development" || nodeEnv === "test") &&
       url.protocol === "http:" &&
       (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+    const isExactLocalSyntheticService =
+      nodeEnv === "staging" &&
+      allowExactLocalSyntheticService &&
+      url.protocol === "http:" &&
+      url.hostname === "caseproof-synthetic-staging-ai-proxy" &&
+      url.port === "8787";
     const valid =
-      (url.protocol === "https:" || isExactDevelopmentLoopback) &&
+      (url.protocol === "https:" || isExactDevelopmentLoopback || isExactLocalSyntheticService) &&
       url.username === "" &&
       url.password === "" &&
       url.pathname === "/" &&
@@ -143,7 +150,7 @@ function requireCaseProofSyntheticVisionProxyUrl(
     if (!valid) throw new Error();
   } catch {
     throw new Error(
-      "AI_PROXY_URL must be an HTTPS origin without credentials, query, or fragment; development and test may use exact localhost or 127.0.0.1 HTTP."
+      "AI_PROXY_URL must be an HTTPS origin without credentials, query, or fragment; development and test may use exact loopback HTTP, and exact-local synthetic staging may use only its fixed internal proxy service."
     );
   }
 }
@@ -507,7 +514,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
   if (caseProofSyntheticVisionDemoEnabled) {
-    requireCaseProofSyntheticVisionProxyUrl(nodeEnv, aiProxyUrl);
+    requireCaseProofSyntheticVisionProxyUrl(
+      nodeEnv,
+      aiProxyUrl,
+      caseProofSyntheticStagingEnabled && caseProofSyntheticStagingProfile === "exact_local"
+    );
     if (nodeEnv === "production" && (devAuthEnabled || authMode !== "oidc")) {
       throw new Error(
         "CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED in production requires DEV_AUTH_ENABLED=false and AUTH_MODE=oidc."

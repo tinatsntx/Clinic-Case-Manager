@@ -2,6 +2,8 @@
 
 ## Current Handoff Capsule
 
+The current continuation makes the four-case Dental Evidence Intelligence milestone runnable through the actual one-command isolated demo. It adds an internal-only authenticated proxy, admin-only vision UI, migration 038, and all 20 backend-served sources to the synthetic stack and requires a real `OPENAI_API_KEY` for human startup. The trusted hosted synthetic Blueprint remains unchanged, AI-disabled, deny-all, and dormant. CI proves startup and source delivery with an unusable placeholder and does not invoke or fake provider output. Production, PHI, real-case AI, uploads, sending, exchange, public links, and automatic approval remain closed. Human acceptance is still not fabricated.
+
 Migration 037 is implemented and rehearsed. It fails closed on existing ambiguous active memberships and enforces one active role per CaseProof account/user at the database layer while preserving history and cross-account membership. Sequential, reactivation, and concurrent conflicts are proven in synthetic Postgres; do not auto-select a role or run the migration in production.
 
 M1 is reopened. The active milestone is the four-case Dental Evidence Intelligence Trial in `docs/caseproof-synthetic-vision-demo.md`. The published one-crown proof is insufficient. Build one neutral queue through Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status. Work on `main`, no PRs, use scoped helpers, preserve `tmp/`, and keep the master goal active.

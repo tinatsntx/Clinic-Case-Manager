@@ -25,6 +25,19 @@ export const ONBOARDING_STEPS = [
 ];
 export const REVIEW_CHECKPOINTS = ["intake", "evidence", "missing", "route", "review"];
 export const SYNTHETIC_STAGING_API_HANDOFF_TRANSITION_EVENT_COUNT = 18;
+export const SYNTHETIC_VISION_SCHEMA_VERSION = "caseproof.syntheticDentalEvidenceReview.v2";
+export const SYNTHETIC_VISION_FIXTURE_IDS = Object.freeze([
+  "synthetic-evidence-case-01-v2",
+  "synthetic-evidence-case-02-v2",
+  "synthetic-evidence-case-03-v2",
+  "synthetic-evidence-case-04-v2"
+]);
+export const SYNTHETIC_VISION_SOURCE_IDS = Object.freeze(
+  Array.from({ length: 5 }, (_, index) => `source-${String(index + 1).padStart(2, "0")}`)
+);
+
+const PNG_SIGNATURE = Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MINIMUM_SYNTHETIC_SOURCE_BYTES = 1024;
 
 const PRODUCTION_LIKE = /(?:\bprod(?:uction)?\b|render\.com|onrender\.com|cliniccasemanager\.app)/iu;
 const WORKSPACE_PATH = "/v1/caseproof/synthetic-trial-workspace";
@@ -279,6 +292,7 @@ export function buildSyntheticStagingSmokePlan(
       "OIDC PKCE viewer/operator/admin",
       "OIDC PKCE same-actor viewer identity override",
       "OIDC PKCE synthetic lab participant identity override",
+      "fixture-only dental vision sources",
       "synthetic-only OIDC MFA runtime posture",
       "synthetic-only seeded cases",
       "viewer/operator/admin role matrix and metadata-only audit",
@@ -350,6 +364,11 @@ async function readResponse(response) {
 
 async function request(fetchImpl, url, init = {}) {
   return readResponse(await fetchImpl(url, init));
+}
+
+async function binaryRequest(fetchImpl, url, init = {}) {
+  const response = await fetchImpl(url, init);
+  return { response, bytes: new Uint8Array(await response.arrayBuffer()) };
 }
 
 function expectStatus(result, expected, label) {
@@ -440,6 +459,47 @@ async function authenticatedRequest(fetchImpl, plan, token, path, init = {}) {
       ...(init.headers ?? {})
     })
   });
+}
+
+async function authenticatedBinaryRequest(fetchImpl, plan, token, path, init = {}) {
+  return binaryRequest(fetchImpl, new URL(path, plan.backendUrl), {
+    ...init,
+    headers: headers(token, init.headers ?? {})
+  });
+}
+
+export function requireExactSyntheticVisionFixtureRegistry(payload) {
+  requireCondition(
+    payload?.schemaVersion === SYNTHETIC_VISION_SCHEMA_VERSION && Array.isArray(payload.fixtures),
+    "CaseProof dental vision fixture registry schema was not exact."
+  );
+  requireCondition(
+    JSON.stringify(payload.fixtures.map((fixture) => fixture?.fixtureId)) ===
+      JSON.stringify(SYNTHETIC_VISION_FIXTURE_IDS),
+    "CaseProof dental vision fixture IDs were not the exact allowlisted set."
+  );
+  for (const fixture of payload.fixtures) {
+    requireCondition(
+      Array.isArray(fixture.evidenceAssets) &&
+        JSON.stringify(fixture.evidenceAssets.map((asset) => asset?.sourceId)) ===
+          JSON.stringify(SYNTHETIC_VISION_SOURCE_IDS),
+      "CaseProof dental vision source IDs were not the exact allowlisted set."
+    );
+  }
+  return payload.fixtures;
+}
+
+export function requireSyntheticVisionPngSource(result) {
+  expectStatus(result, 200, "CaseProof dental vision source image");
+  requireCondition(
+    String(result.response.headers.get("content-type") ?? "").startsWith("image/png"),
+    "CaseProof dental vision source did not return PNG content."
+  );
+  requireCondition(
+    result.bytes.length >= MINIMUM_SYNTHETIC_SOURCE_BYTES &&
+      PNG_SIGNATURE.every((byte, index) => result.bytes[index] === byte),
+    "CaseProof dental vision source did not return a complete PNG payload."
+  );
 }
 
 async function saveParticipantPacketReview(
@@ -995,6 +1055,30 @@ export async function runSyntheticStagingSmoke(
       );
     });
   }
+
+  await check("fixture-only dental vision sources", async () => {
+    requireCondition(Boolean(tokens.admin), "Admin token was unavailable.");
+    const fixtures = await authenticatedRequest(
+      fetchImpl,
+      plan,
+      tokens.admin,
+      "/v1/internal/caseproof/synthetic-vision/fixtures"
+    );
+    expectStatus(fixtures, 200, "CaseProof dental vision fixture registry");
+    const exactFixtures = requireExactSyntheticVisionFixtureRegistry(fixtures.json);
+    for (const fixture of exactFixtures) {
+      for (const asset of fixture.evidenceAssets) {
+        const source = await authenticatedBinaryRequest(
+          fetchImpl,
+          plan,
+          tokens.admin,
+          `/v1/internal/caseproof/synthetic-vision/fixtures/${encodeURIComponent(fixture.fixtureId)}/assets/${encodeURIComponent(asset.sourceId)}`,
+          { headers: { Accept: "image/png" } }
+        );
+        requireSyntheticVisionPngSource(source);
+      }
+    }
+  });
 
   await check("synthetic-only OIDC MFA runtime posture", async () => {
     requireCondition(Boolean(tokens.viewer), "Viewer token was unavailable.");

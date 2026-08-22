@@ -21,6 +21,9 @@ import {
   syntheticVisionFailureCode
 } from "./openai-client.js";
 import { providerEvaluationAudience } from "./github-actions-oidc.js";
+import { providerEvaluationTiming } from "./provider-evaluation-timing.js";
+
+export { providerEvaluationTiming } from "./provider-evaluation-timing.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ASSET_DIRECTORY = resolve(REPO_ROOT, "sync-backend", "assets", "caseproof-synthetic-vision");
@@ -35,15 +38,6 @@ const PROVIDER_EVALUATION_PROXY_PATH = "/v1/caseproof/provider-evaluation";
 const PROVIDER_EVALUATION_PROXY_HOST = "clinic-case-manager-ai-proxy.onrender.com";
 const PROVIDER_EVALUATION_RESPONSE_LIMIT = 256 * 1024;
 const PROVIDER_EVALUATION_REQUEST_TIMEOUT_MS = 30 * 1000;
-export const providerEvaluationTiming = Object.freeze({
-  maxReviewCount: 12,
-  maxReviewDeadlineMs: 90 * 1000,
-  serverDeadlineMs: 20 * 60 * 1000,
-  clientTotalTimeoutMs: 21 * 60 * 1000,
-  receiptRetentionSeconds: 30 * 60,
-  workflowStepTimeoutMinutes: 25,
-  workflowJobTimeoutMinutes: 45
-});
 const PROVIDER_EVALUATION_TOTAL_TIMEOUT_MS = providerEvaluationTiming.clientTotalTimeoutMs;
 
 const FIXTURE_FILES = Object.freeze({

@@ -376,6 +376,25 @@ function smokeFetch(input: RequestInfo | URL, init: RequestInit = {}) {
       actions: { workspaceResetAvailable: true, sendingAvailable: false, uploadsAvailable: false, aiAvailable: false }
     }));
   }
+  if (url.pathname === "/v1/internal/caseproof/synthetic-vision/fixtures") {
+    return Promise.resolve(json({
+      schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
+      fixtures: Array.from({ length: 4 }, (_, fixtureIndex) => ({
+        fixtureId: `synthetic-evidence-case-${String(fixtureIndex + 1).padStart(2, "0")}-v2`,
+              evidenceAssets: Array.from({ length: 5 }, (_, assetIndex) => ({
+                sourceId: `source-${String(assetIndex + 1).padStart(2, "0")}`
+              }))
+      }))
+    }));
+  }
+  if (/^\/v1\/internal\/caseproof\/synthetic-vision\/fixtures\/synthetic-evidence-case-\d{2}-v2\/assets\/source-\d{2}$/u.test(url.pathname)) {
+    const bytes = new Uint8Array(1024);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    return Promise.resolve(new Response(bytes, {
+      status: 200,
+      headers: { "Content-Type": "image/png" }
+    }));
+  }
   if (url.pathname === "/v1/cdl-cases" && init.method === "POST") {
     if (role === "viewer") return Promise.resolve(json({ error: "insufficient_role" }, { status: 403 }));
     return Promise.resolve(json(JSON.parse(String(init.body)), { status: 201 }));
@@ -1273,12 +1292,70 @@ describe("CaseProof synthetic staging runners", () => {
     );
   });
 
-  it("binds the isolated web and API ports to host loopback only", () => {
+  it("binds the isolated web and API ports to host loopback and keeps the proxy internal", () => {
     const compose = readFileSync(resolve(process.cwd(), "..", "docker-compose.web-sync.synthetic-staging.yml"), "utf8");
 
     expect(compose).toContain('"127.0.0.1:8789:8789"');
     expect(compose).toContain('"127.0.0.1:5174:80"');
     expect(compose).not.toMatch(/^\s*-\s*"(?:8789:8789|5174:80)"\s*$/mu);
+    expect(compose).toContain("caseproof-synthetic-staging-ai-proxy:");
+    expect(compose).toContain("dockerfile: Dockerfile.synthetic-runtime");
+    expect(compose).not.toMatch(/127\.0\.0\.1:8787:8787|"8787:8787"/u);
+    expect(compose).toContain('CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"');
+    expect(compose).toContain('VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "true"');
+    expect(compose.match(/CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: caseproof-local-fixture-proxy-v1/gu)).toHaveLength(2);
+    expect(readFileSync(resolve(process.cwd(), "..", "ai-proxy/.dockerignore"), "utf8")).toMatch(
+      /^\.env\r?$/mu
+    );
+    expect(
+      readFileSync(
+        resolve(process.cwd(), "..", "ai-proxy/Dockerfile.synthetic-runtime"),
+        "utf8"
+      )
+    ).toContain("CASEPROOF_PROVIDER_EVALUATION_ENABLED=false");
+  });
+
+  it("rejects fixture inventory drift and incomplete PNG payloads", async () => {
+    const {
+      requireExactSyntheticVisionFixtureRegistry,
+      requireSyntheticVisionPngSource,
+      SYNTHETIC_VISION_FIXTURE_IDS,
+      SYNTHETIC_VISION_SCHEMA_VERSION,
+      SYNTHETIC_VISION_SOURCE_IDS
+    } = await loadSmoke();
+    const exactRegistry = {
+      schemaVersion: SYNTHETIC_VISION_SCHEMA_VERSION,
+      fixtures: SYNTHETIC_VISION_FIXTURE_IDS.map((fixtureId) => ({
+        fixtureId,
+        evidenceAssets: SYNTHETIC_VISION_SOURCE_IDS.map((sourceId) => ({ sourceId }))
+      }))
+    };
+
+    expect(() => requireExactSyntheticVisionFixtureRegistry(exactRegistry)).not.toThrow();
+    expect(() => requireExactSyntheticVisionFixtureRegistry({
+      ...exactRegistry,
+      fixtures: exactRegistry.fixtures.slice(0, 3)
+    })).toThrow("fixture IDs were not the exact allowlisted set");
+    expect(() => requireExactSyntheticVisionFixtureRegistry({
+      ...exactRegistry,
+      fixtures: exactRegistry.fixtures.map((fixture, index) => index === 0
+        ? { ...fixture, evidenceAssets: fixture.evidenceAssets.slice(0, 4) }
+        : fixture)
+    })).toThrow("source IDs were not the exact allowlisted set");
+
+    const bytes = new Uint8Array(1024);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(() => requireSyntheticVisionPngSource({
+      response: new Response(bytes, { status: 200, headers: { "Content-Type": "image/png" } }),
+      bytes
+    })).not.toThrow();
+    expect(() => requireSyntheticVisionPngSource({
+      response: new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+        status: 200,
+        headers: { "Content-Type": "image/png" }
+      }),
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+    })).toThrow("complete PNG payload");
   });
 
   it("keeps the real-browser rehearsal exact-stack, minimized, and synthetic-only", () => {
@@ -1400,6 +1477,12 @@ describe("CaseProof synthetic staging runners", () => {
     )
       .toBe(EXPECTED_PRE_ROLLBACK_HANDOFF_TRANSITION_EVENT_COUNT);
     expect(rollbackRunner).toContain("EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT = 72");
+    expect(rollbackRunner).toContain(
+      "caseProofHandoffRehearsalEventRows !== EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT"
+    );
+    expect(rollbackRunner).toContain(
+      "caseProofValidHandoffRehearsalEventRows !== EXPECTED_RETAINED_HANDOFF_TRANSITION_EVENT_COUNT"
+    );
     expect(runner).toContain('"Continue with Trial readout"');
     expect(runner).toContain("Primary saved-recovery continuation");
     expect(runner).toContain("expectedTrialHomeActionLabel");

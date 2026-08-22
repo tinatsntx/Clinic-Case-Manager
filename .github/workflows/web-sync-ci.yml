@@ -113,6 +113,7 @@ jobs:
     timeout-minutes: 30
     env:
       CASEPROOF_SYNTHETIC_STAGING_LABEL: ccm-caseproof-synthetic-staging
+      OPENAI_API_KEY: synthetic-provider-disabled
     steps:
       - uses: actions/checkout@v4
 
@@ -269,7 +270,7 @@ jobs:
       - name: Validate Web Sync Compose configuration
         run: |
           docker compose -f docker-compose.web-sync.yml config
-          docker compose -f docker-compose.web-sync.synthetic-staging.yml config
+          OPENAI_API_KEY=synthetic-provider-disabled docker compose -f docker-compose.web-sync.synthetic-staging.yml config
 
       - name: Scan web sync files for obvious secrets
         run: |

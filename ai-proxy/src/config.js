@@ -1,7 +1,28 @@
+import { readFileSync } from "node:fs";
+
 import {
   MAX_BODY_BYTES_DEFAULT,
   MAX_IMAGE_BYTES_DEFAULT
 } from "./constants.js";
+
+const DISABLED_PROVIDER_SECRET = "synthetic-provider-disabled";
+
+function normalizeRuntimeSecret(value) {
+  const secret = String(value ?? "").trim();
+  return secret === DISABLED_PROVIDER_SECRET ? "" : secret;
+}
+
+function readRuntimeSecret(value, filePath) {
+  const direct = normalizeRuntimeSecret(value);
+  if (direct) return direct;
+  const path = String(filePath ?? "").trim();
+  if (!path) return "";
+  try {
+    return normalizeRuntimeSecret(readFileSync(path, "utf8"));
+  } catch {
+    return "";
+  }
+}
 
 function parseBoolean(input, fallback) {
   if (typeof input !== "string") {
@@ -62,7 +83,7 @@ export function getConfig() {
       false
     ),
     renderGitCommit: (process.env.RENDER_GIT_COMMIT ?? "").trim().toLowerCase(),
-    openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
+    openAIApiKey: readRuntimeSecret(process.env.OPENAI_API_KEY, process.env.OPENAI_API_KEY_FILE),
     openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.6-sol").trim(),
     openAIModelFallbacks: parseModelList(process.env.OPENAI_MODEL_FALLBACKS ?? "gpt-5.6-terra,gpt-5.5"),
     openAIReasoningEffort: parseReasoningEffort(process.env.OPENAI_REASONING_EFFORT),

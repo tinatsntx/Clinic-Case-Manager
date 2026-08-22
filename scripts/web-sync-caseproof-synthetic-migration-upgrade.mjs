@@ -21,6 +21,7 @@ const REQUIRED_CASEPROOF_MIGRATION_NUMBERS = Object.freeze([
   18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 36, 37, 38
 ]);
 const REQUIRED_SERVICES = Object.freeze([
+  "caseproof-synthetic-staging-ai-proxy",
   "caseproof-synthetic-staging-backend",
   "caseproof-synthetic-staging-postgres",
   "caseproof-synthetic-staging-web"

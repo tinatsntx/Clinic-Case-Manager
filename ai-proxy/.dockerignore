@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.key
+*.log
+*.pem
+.tmp
+coverage
+node_modules
+tmp

@@ -12,11 +12,8 @@ import {
   validateSyntheticVisionReviewRequest
 } from "./caseproof-synthetic-vision.js";
 import { CASEPROOF_SYNTHETIC_VISION_FIXTURES } from "./caseproof-synthetic-vision-fixtures.js";
-import {
-  providerEvaluationTiming,
-  runCaseProofProviderEvaluation
-} from "./caseproof-synthetic-vision-provider-evaluation.js";
 import { verifyProviderEvaluationOidcToken } from "./github-actions-oidc.js";
+import { providerEvaluationTiming } from "./provider-evaluation-timing.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
 
 const CASEPROOF_PROVIDER_EVALUATION_PATH = "/v1/caseproof/provider-evaluation";
@@ -24,6 +21,13 @@ const PROVIDER_EVALUATION_DEADLINE_MS = providerEvaluationTiming.serverDeadlineM
 const PROVIDER_EVALUATION_RETENTION_SECONDS = providerEvaluationTiming.receiptRetentionSeconds;
 const PROVIDER_EVALUATION_POLL_LEASE_MS = 60 * 1000;
 const PROVIDER_EVALUATION_BODY_TIMEOUT_MS = 5 * 1000;
+
+async function runProviderEvaluationOnDemand(options) {
+  const { runCaseProofProviderEvaluation } = await import(
+    "./caseproof-synthetic-vision-provider-evaluation.js"
+  );
+  return runCaseProofProviderEvaluation(options);
+}
 
 function writeJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
@@ -445,7 +449,7 @@ export function createServer({
   config = getConfig(),
   logger = createLogger(config.logLevel),
   providerEvaluationVerifier = verifyProviderEvaluationOidcToken,
-  providerEvaluationRunner = runCaseProofProviderEvaluation,
+  providerEvaluationRunner = runProviderEvaluationOnDemand,
   providerEvaluationPollLeaseMs = PROVIDER_EVALUATION_POLL_LEASE_MS,
   providerEvaluationBodyTimeoutMs = PROVIDER_EVALUATION_BODY_TIMEOUT_MS
 } = {}) {

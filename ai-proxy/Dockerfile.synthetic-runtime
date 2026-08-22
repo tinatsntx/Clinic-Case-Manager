@@ -1,0 +1,12 @@
+FROM node:20-alpine
+
+WORKDIR /app
+ENV NODE_ENV=production
+ENV CASEPROOF_PROVIDER_EVALUATION_ENABLED=false
+
+COPY package.json ./
+COPY src ./src
+
+USER node
+EXPOSE 8787
+CMD ["node", "src/server.js"]

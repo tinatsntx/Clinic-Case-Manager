@@ -6,6 +6,8 @@ Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
 
+The isolated synthetic demo must run the actual four-case crown, partial, implant, and complete-denture evidence workflow, not merely the older workspace/checklist shell. The current candidate adds the authenticated fixture-only proxy and all 20 server-allowlisted images to the one-command local path, requires real provider authentication, and keeps migration 038 inside its dedicated synthetic database. Hosted synthetic configuration remains dormant and deny-all until provider OIDC and restricted ingress are factual. Production, PHI, real-case AI, uploads, sending, exchange, and automatic approval remain closed.
+
 ### Current Milestone: Dental Evidence Intelligence Trial (M1 Reopened)
 
 The published one-crown Capture-to-Vision baseline is real but insufficiently powerful. M1 now requires a four-case workbench in which the model is not told the answer and must infer the likely case family from the Rx and physical evidence: `single_crown`, `partial_denture`, `implant_crown`, `complete_denture`, or `unknown`. It must classify each source and arch from visible anatomy, extract bounded Rx fields, inspect visible quality, cross-check the sources, identify missing/conflicting/unclear requirements, and ground every finding in a source image and normalized region. See `docs/caseproof-synthetic-vision-demo.md`.

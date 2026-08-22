@@ -14,6 +14,7 @@ const origin = `http://127.0.0.1:${port}`;
 const screenshotDir = process.env.CASEPROOF_UI_SMOKE_SCREENSHOT_DIR
   ? path.resolve(process.env.CASEPROOF_UI_SMOKE_SCREENSHOT_DIR)
   : null;
+const observationReceiptId = "00000000-0000-4000-8000-000000000036";
 
 const fixtureDefinitions = [
   {
@@ -138,7 +139,7 @@ async function waitForServer() {
   throw new Error("Vite did not start for the CaseProof browser proof");
 }
 
-async function installApiRoutes(page, apiRequests, observationWrites = [], apiEvents = []) {
+async function installApiRoutes(page, apiRequests, observationWrites = [], apiEvents = [], observationState = { receipt: null }) {
   await page.route("http://localhost:8788/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -147,12 +148,57 @@ async function installApiRoutes(page, apiRequests, observationWrites = [], apiEv
     if (
       url.pathname.startsWith("/v1/internal/caseproof/synthetic-vision/facilitated-observation") &&
       request.method() !== "GET"
-    ) observationWrites.push({ method: request.method(), path: url.pathname });
+    ) observationWrites.push({
+      method: request.method(),
+      path: url.pathname,
+      body: request.postDataJSON(),
+      ifMatch: request.headers()["if-match"] ?? null
+    });
     if (
       url.pathname === "/v1/internal/caseproof/synthetic-vision/facilitated-observation" &&
       request.method() === "GET"
     ) {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ receipt: null }) });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ receipt: observationState.receipt }) });
+      return;
+    }
+    if (
+      url.pathname === "/v1/internal/caseproof/synthetic-vision/facilitated-observation" &&
+      request.method() === "PUT"
+    ) {
+      const input = request.postDataJSON();
+      observationState.receipt = {
+        receiptId: observationReceiptId,
+        schemaVersion: 1,
+        fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+        fixtureCount: 4,
+        assetCount: 20,
+        assetAssessmentCounts: input.assetAssessmentCounts,
+        comprehensionAssessmentCounts: input.comprehensionAssessmentCounts,
+        sessionContext: input.sessionContext,
+        sessionConditions: input.sessionConditions,
+        status: "recorded",
+        revision: 1,
+        recordedAt: "2026-08-22T12:00:00.000Z",
+        closedAt: null,
+        observationScope: "facilitated_internal_synthetic",
+        independentHumanIdentity: "not_proven",
+        outsideLabValidation: "not_claimed",
+        approval: "not_granted",
+        production: "closed",
+        phi: "excluded",
+        evidenceBasis: "owner_attested_aggregate_only",
+        workflowCompletionProof: "not_server_verified"
+      };
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ receipt: observationState.receipt }) });
+      return;
+    }
+    if (
+      url.pathname === `/v1/internal/caseproof/synthetic-vision/facilitated-observation/${observationReceiptId}/closeout` &&
+      request.method() === "PUT" &&
+      observationState.receipt?.status === "recorded"
+    ) {
+      observationState.receipt = { ...observationState.receipt, status: "closed_synthetic_only", revision: 2, closedAt: "2026-08-22T12:05:00.000Z" };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ receipt: observationState.receipt }) });
       return;
     }
     if (url.pathname === "/v1/internal/caseproof/synthetic-vision/fixtures") {
@@ -336,6 +382,16 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
   await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
   const preflight = page.getByRole("group", { name: "Visual asset preflight" });
   await preflight.waitFor();
+  const startButton = page.getByRole("button", { name: "Start facilitated session" });
+  await page.getByText("20 images remain. Assess every image before starting.").waitFor();
+  if (await startButton.isEnabled()) throw new Error("Facilitated session started before visual preflight completion");
+  if ((await startButton.getAttribute("aria-describedby")) !== "caseproof-facilitated-start-status") {
+    throw new Error("Facilitated start action is not linked to its gate explanation");
+  }
+  const storageBefore = await page.evaluate(() => ({
+    local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).map((key) => [key, localStorage.getItem(key)])),
+    session: Object.fromEntries(Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index)).filter(Boolean).map((key) => [key, sessionStorage.getItem(key)]))
+  }));
 
   const firstImage = preflight.getByRole("img", { name: "Packet 1, source 1, synthetic image under acceptance review" });
   await firstImage.waitFor();
@@ -368,9 +424,12 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
     const choice = index === 0 ? "Needs revision" : index === 1 ? "Not assessed" : "Acceptable";
     const assessment = preflight.getByRole("group", { name: `${sourceName} image assessment` });
     await assessment.getByRole("button", { name: choice }).click();
+    if (index === 18) await page.getByText("1 image remains. Assess every image before starting.").waitFor();
     if (index < 19) await preflight.getByText(`Image ${index + 2} of 20`).waitFor();
   }
   await preflight.getByText("20 of 20 assessed").waitFor();
+  await page.getByText("All 20 images are assessed. Check the owner attestation to continue.").waitFor();
+  if (await startButton.isEnabled()) throw new Error("Facilitated session started without owner attestation");
   await preflight.getByRole("button", { name: "Previous image" }).click();
   await preflight.getByText("Image 19 of 20").waitFor();
   const revisitedDecision = preflight.getByRole("group", { name: "Packet 4, source 4 image assessment" }).getByRole("button", { name: "Acceptable" });
@@ -384,6 +443,13 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
   }
   const preflightApiWrites = apiEvents.filter((event) => event.method !== "GET");
   if (preflightApiWrites.length) throw new Error(`Facilitated visual preflight issued an API write: ${JSON.stringify(preflightApiWrites)}`);
+  const storageAfter = await page.evaluate(() => ({
+    local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).map((key) => [key, localStorage.getItem(key)])),
+    session: Object.fromEntries(Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index)).filter(Boolean).map((key) => [key, sessionStorage.getItem(key)]))
+  }));
+  if (JSON.stringify(storageAfter) !== JSON.stringify(storageBefore)) {
+    throw new Error("Facilitated visual preflight changed browser storage");
+  }
   const layout = await page.evaluate(() => ({
     viewportWidth: window.innerWidth,
     documentScrollWidth: document.documentElement.scrollWidth,
@@ -406,14 +472,88 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
   if (screenshotDir) {
     await page.screenshot({ path: path.join(screenshotDir, `caseproof-facilitated-preflight-${viewport.width}.png`), fullPage: true });
   }
+  return { viewport: viewport.width, firstImage: firstMetrics, assessed: 20, persistedWrites: observationWrites.length };
+}
+
+async function completeFacilitatedSession(page, viewport, observationWrites) {
+  const attestation = page.getByRole("checkbox", { name: /I attest that this fixed context/u });
+  await attestation.check();
+  await page.getByText("All 20 images are assessed and the owner attestation is confirmed. Ready to start.").waitFor();
+  const startButton = page.getByRole("button", { name: "Start facilitated session" });
+  if (!(await startButton.isEnabled())) throw new Error("Completed preflight did not unlock the facilitated session");
+  await startButton.click();
+
+  const packetResults = [];
+  for (let packetIndex = 0; packetIndex < fixtureDefinitions.length; packetIndex += 1) {
+    packetResults.push(await completeReview(page, packetIndex, null, true, packetIndex > 0));
+    if (packetIndex < fixtureDefinitions.length - 1) await page.getByRole("button", { name: "Review next packet" }).click();
+  }
+
+  const readout = page.getByRole("region", { name: "Four-packet trial readout" });
+  await readout.getByRole("heading", { name: "Facilitated session review" }).waitFor();
+  const checklist = readout.getByRole("region", { name: "Facilitated session checklist" });
+  await checklist.getByText("20 of 20 assessed").waitFor();
+  const firstAssessment = checklist.getByRole("group", { name: "Packet 1, source 1 image assessment" });
+  if ((await firstAssessment.getByRole("button", { name: "Needs revision" }).getAttribute("aria-pressed")) !== "true") {
+    throw new Error("Facilitated preflight image judgments did not survive the four-packet review");
+  }
+  const comprehensionAssessments = checklist.getByRole("combobox");
+  if (await comprehensionAssessments.count() !== 6) throw new Error("Facilitated readout did not expose six fixed comprehension checks");
+  for (let index = 0; index < 6; index += 1) {
+    await comprehensionAssessments.nth(index).selectOption(index === 0 ? "needs_review" : index === 1 ? "not_assessed" : "demonstrated");
+  }
+  await checklist.getByRole("button", { name: "Record facilitated outcome" }).click();
+  const summary = readout.getByRole("region", { name: "Facilitated session summary" });
+  await summary.getByText("Owner-attested synthetic observation recorded").waitFor();
+  await summary.getByText("Workflow completion was not server-verified").waitFor();
+  await summary.getByText("Tester identity is not verified or recorded").waitFor();
+  await summary.getByText("Outside-lab validation is not claimed").waitFor();
+
+  const recordWrites = observationWrites.filter((write) => write.path === "/v1/internal/caseproof/synthetic-vision/facilitated-observation");
+  const recordWrite = recordWrites[0];
+  if (recordWrites.length !== 1 || recordWrite.method !== "PUT") throw new Error("Facilitated aggregate receipt was not written exactly once");
+  const expectedRecordKeys = ["assetAssessmentCounts", "comprehensionAssessmentCounts", "fixtureSetVersion", "schemaVersion", "sessionConditions", "sessionContext"];
+  if (JSON.stringify(Object.keys(recordWrite.body).sort()) !== JSON.stringify(expectedRecordKeys)) {
+    throw new Error(`Facilitated aggregate write exposed unexpected fields: ${JSON.stringify(Object.keys(recordWrite.body).sort())}`);
+  }
+  if (JSON.stringify(recordWrite.body.assetAssessmentCounts) !== JSON.stringify({ acceptable: 18, needsRevision: 1, notAssessed: 1 })) {
+    throw new Error("Facilitated aggregate receipt did not preserve the preflight counts");
+  }
+  if (await page.locator('input[type="file"], input[type="text"], input[type="email"], textarea, [contenteditable="true"]').count()) {
+    throw new Error("Facilitated readout exposed an upload, identity, or free-text control");
+  }
+  const layout = await page.evaluate(() => ({
+    viewportWidth: window.innerWidth,
+    documentScrollWidth: document.documentElement.scrollWidth,
+    bodyScrollWidth: document.body.scrollWidth,
+    demoScrollWidth: document.querySelector(".caseproof-vision-demo")?.scrollWidth ?? 0,
+    demoClientWidth: document.querySelector(".caseproof-vision-demo")?.clientWidth ?? 0
+  }));
+  if (layout.documentScrollWidth > layout.viewportWidth + 1 || layout.bodyScrollWidth > layout.viewportWidth + 1 || layout.demoScrollWidth > layout.demoClientWidth + 1) {
+    throw new Error(`Facilitated final readout overflows at ${viewport.width}px: ${JSON.stringify(layout)}`);
+  }
+
+  await page.getByRole("button", { name: "Close synthetic review" }).click();
+  await summary.getByText("Closed synthetic-only").waitFor();
+  const closeWrites = observationWrites.filter((write) => write.path.endsWith("/closeout"));
+  if (closeWrites.length !== 1 || closeWrites[0].method !== "PUT") throw new Error("Facilitated observation was not closed exactly once");
+  if (JSON.stringify(closeWrites[0].body) !== JSON.stringify({ schemaVersion: 1, closeoutChoice: "closed_synthetic_only" })) {
+    throw new Error(`Facilitated closeout body drifted: ${JSON.stringify(closeWrites[0].body)}`);
+  }
+  if (closeWrites[0].ifMatch !== `"${observationReceiptId}:1"`) {
+    throw new Error(`Facilitated closeout omitted the exact receipt revision: ${String(closeWrites[0].ifMatch)}`);
+  }
+  await page.getByRole("button", { name: "End and clear facilitated session" }).click();
   await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("region", { name: "Latest facilitated observation receipt" }).getByText("Closed synthetic-only").waitFor();
   await page.getByRole("button", { name: "Begin facilitated four-packet test" }).click();
   const freshPreflight = page.getByRole("group", { name: "Visual asset preflight" });
   await freshPreflight.getByText("Image 1 of 20").waitFor();
   await freshPreflight.getByText("0 of 20 assessed").waitFor();
-  const clearedChoice = freshPreflight.getByRole("group", { name: "Packet 1, source 1 image assessment" }).getByRole("button", { name: "Needs revision" });
-  if ((await clearedChoice.getAttribute("aria-pressed")) !== "false") throw new Error("Facilitated image choices survived a browser refresh");
-  return { viewport: viewport.width, firstImage: firstMetrics, assessed: 20, persistedWrites: observationWrites.length, refreshCleared: true };
+  if ((await freshPreflight.getByRole("group", { name: "Packet 1, source 1 image assessment" }).getByRole("button", { name: "Needs revision" }).getAttribute("aria-pressed")) !== "false") {
+    throw new Error("Facilitated image choices survived session clear and browser refresh");
+  }
+  return { viewport: viewport.width, packets: packetResults.length, aggregateWrites: recordWrites.length, closeoutWrites: closeWrites.length, refreshCleared: true };
 }
 
 const vite = spawn(process.execPath, [path.join(webRoot, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
@@ -443,9 +583,11 @@ try {
     const adminApiRequests = [];
     const observationWrites = [];
     const adminApiEvents = [];
-    await installApiRoutes(adminPage, adminApiRequests, observationWrites, adminApiEvents);
+    const observationState = { receipt: null };
+    await installApiRoutes(adminPage, adminApiRequests, observationWrites, adminApiEvents, observationState);
     await adminPage.goto(`${origin}/caseproof/internal-test`, { waitUntil: "networkidle" });
     results.push({ facilitatedPreflight: await verifyFacilitatedAssetPreflight(adminPage, viewport, observationWrites, adminApiEvents) });
+    results.push({ facilitatedSession: await completeFacilitatedSession(adminPage, viewport, observationWrites) });
     await adminContext.close();
 
     const context = await browser.newContext({ viewport });

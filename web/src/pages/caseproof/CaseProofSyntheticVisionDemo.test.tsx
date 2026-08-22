@@ -124,7 +124,16 @@ async function confirmEverySource(user: ReturnType<typeof userEvent.setup>) {
   }
 }
 
+async function inspectEverySourceAndBlocker(user: ReturnType<typeof userEvent.setup>) {
+  const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
+  const sourceButtons = within(sourceQueue).getAllByRole("button");
+  for (const sourceButton of sourceButtons) await user.click(sourceButton);
+  const evidenceLinks = document.querySelectorAll<HTMLButtonElement>(".caseproof-vision-step .caseproof-vision-evidence-link");
+  for (const evidenceLink of evidenceLinks) await user.click(evidenceLink);
+}
+
 async function completeCurrentHumanReview(user: ReturnType<typeof userEvent.setup>) {
+  await inspectEverySourceAndBlocker(user);
   await selectEveryHumanDecision(user);
   await user.click(screen.getByRole("button", { name: "Continue to packet status" }));
 }
@@ -324,11 +333,43 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(client.reviewFixture).not.toHaveBeenCalled();
     const preflight = within(handoff).getByRole("group", { name: "Visual asset preflight" });
     const firstPreflightImage = await within(preflight).findByRole("img", { name: "Packet 1, source 1, synthetic image under acceptance review" });
+    const startFacilitated = within(handoff).getByRole("button", { name: "Start facilitated session" });
+    expect(startFacilitated).toBeDisabled();
+    expect(within(preflight).getByText("Image 1 of 20")).toBeInTheDocument();
+    expect(within(preflight).getByText("0 of 20 assessed")).toBeInTheDocument();
+    expect(within(handoff).getByText("20 images remain. Assess every image before starting.")).toBeInTheDocument();
+    expect(startFacilitated).toHaveAttribute("aria-describedby", "caseproof-facilitated-start-status");
+    const firstAssessment = within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" });
+    expect(within(firstAssessment).getByRole("button", { name: "Acceptable" })).toBeDisabled();
     fireEvent.load(firstPreflightImage);
     expect(within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" })).toBeInTheDocument();
 
     await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
-    await user.click(within(handoff).getByRole("button", { name: "Start facilitated session" }));
+    expect(startFacilitated).toBeDisabled();
+    await user.click(within(firstAssessment).getByRole("button", { name: "Needs revision" }));
+    expect(within(preflight).getByText("Image 2 of 20")).toBeInTheDocument();
+    expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();
+    expect(within(handoff).getByText("19 images remain. Assess every image before starting.")).toBeInTheDocument();
+    expect(startFacilitated).toBeDisabled();
+
+    for (let index = 1; index < 20; index += 1) {
+      const packetNumber = Math.floor(index / 5) + 1;
+      const sourceNumber = (index % 5) + 1;
+      const sourceName = `Packet ${packetNumber}, source ${sourceNumber}`;
+      const image = await within(preflight).findByRole("img", { name: `${sourceName}, synthetic image under acceptance review` });
+      fireEvent.load(image);
+      const assessment = within(preflight).getByRole("group", { name: `${sourceName} image assessment` });
+      const choice = index === 1 ? "Not assessed" : "Acceptable";
+      await user.click(within(assessment).getByRole("button", { name: choice }));
+    }
+    expect(within(preflight).getByText("Image 20 of 20")).toBeInTheDocument();
+    expect(within(preflight).getByText("20 of 20 assessed")).toBeInTheDocument();
+    expect(within(handoff).getByText("All 20 images are assessed and the owner attestation is confirmed. Ready to start.")).toBeInTheDocument();
+    expect(startFacilitated).toBeEnabled();
+    expect(client.loadAsset).toHaveBeenCalledTimes(20);
+    expect(storageWrite).not.toHaveBeenCalled();
+    expect(improvementEvent).not.toHaveBeenCalled();
+    await user.click(startFacilitated);
     expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Packet 1 of 4");
     expect(screen.getByRole("region", { name: "Facilitated usability session status" })).toHaveTextContent("Tester details are not collected");
 
@@ -413,6 +454,16 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await waitFor(() => expect(client.prepareFacilitatedObservationScope).toHaveBeenCalledOnce());
     await waitFor(() => expect(within(handoff).queryByRole("button", { name: "Prepare synthetic trial workspace" })).not.toBeInTheDocument());
     await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
+    const preflight = within(handoff).getByRole("group", { name: "Visual asset preflight" });
+    for (let index = 0; index < 20; index += 1) {
+      const packetNumber = Math.floor(index / 5) + 1;
+      const sourceNumber = (index % 5) + 1;
+      const sourceName = `Packet ${packetNumber}, source ${sourceNumber}`;
+      const image = await within(preflight).findByRole("img", { name: `${sourceName}, synthetic image under acceptance review` });
+      fireEvent.load(image);
+      const assessment = within(preflight).getByRole("group", { name: `${sourceName} image assessment` });
+      await user.click(within(assessment).getByRole("button", { name: "Acceptable" }));
+    }
     await waitFor(() => expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeEnabled());
     expect(client.getFacilitatedObservation).toHaveBeenCalledTimes(2);
   });
@@ -572,6 +623,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const { user } = await startAndReview();
     await continueToHumanReview(user);
     expect(screen.getByRole("button", { name: "Continue to packet status" })).toBeDisabled();
+    await inspectEverySourceAndBlocker(user);
     await confirmEverySource(user);
     await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));
     await user.click(within(screen.getByRole("article", { name: /Laboratory Rx/i })).getByRole("button", { name: "Confirm" }));
@@ -689,6 +741,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const conflictReview = reviewFor(fixtures[0], { crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Rx and model arch", state: "conflict", confidenceBand: "high", reasonCode: "conflict", evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: [{ evidenceId: "evidence:source-01", region: { x: 40, y: 30, width: 180, height: 90 } }, { evidenceId: "evidence:source-02", region: { x: 210, y: 180, width: 260, height: 220 } }], required: true, regions: [] }] });
     const { user } = await startAndReview(makeClient({ reviewFixture: vi.fn().mockResolvedValue(conflictReview) }));
     await continueToHumanReview(user);
+    await inspectEverySourceAndBlocker(user);
     await confirmEverySource(user);
     await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));
     await user.click(within(screen.getByRole("article", { name: /Laboratory Rx/i })).getByRole("button", { name: "Confirm" }));
@@ -713,6 +766,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const { user } = await startAndReview(makeClient({ reviewFixture: vi.fn().mockResolvedValue(review) }));
     await continueToHumanReview(user);
     expect(within(screen.getByRole("article", { name: "Source 02 classification" })).getByRole("button", { name: "Confirm source" })).toBeDisabled();
+    await inspectEverySourceAndBlocker(user);
     await confirmEverySource(user);
     await user.click(within(screen.getByRole("article", { name: "Source 02 classification" })).getByRole("button", { name: "Unclear" }));
     await user.click(within(screen.getByRole("article", { name: /Shade/i })).getByRole("button", { name: "Confirm value" }));

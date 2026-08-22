@@ -1001,7 +1001,7 @@ export function CaseProofSyntheticVisionDemo({
         inspectedEvidence[`${selectedFixture.fixtureId}:classification:${evidenceId}`]
       )
     : false;
-  const testerEvidenceReady = sessionMode !== "tester_controlled" || (allSourcesInspected && allRequiredEvidenceInspected);
+  const humanEvidenceReady = allSourcesInspected && allRequiredEvidenceInspected;
   const readiness = useMemo(() => readinessFrom(review, decisions), [review, decisions]);
   const actionPlan = useMemo(() => actionPlanFrom(review, decisions), [review, decisions]);
   const reviewedPacketCount = Object.keys(reviewedPackets).length;
@@ -1023,15 +1023,30 @@ export function CaseProofSyntheticVisionDemo({
   const facilitatedSessionActive = facilitatedSessionState === "in_progress" || facilitatedSessionState === "checklist_complete";
   const facilitatedObservationAvailable = observationAccess === "ready";
   const facilitatedAssetKeys = fixtures.flatMap((fixture) => fixture.assets.map((asset) => assetAssessmentKey(fixture.fixtureId, asset.assetId)));
+  const facilitatedAssessedAssetCount = facilitatedAssetKeys.filter((key) => Boolean(assetAssessments[key])).length;
+  const facilitatedPreflightReady = facilitatedAssetKeys.length === 20 && facilitatedAssessedAssetCount === facilitatedAssetKeys.length;
   const facilitatedChecklistReady =
-    facilitatedAssetKeys.length === 20 &&
-    facilitatedAssetKeys.every((key) => Boolean(assetAssessments[key])) &&
+    facilitatedPreflightReady &&
     comprehensionChecks.every(({ key }) => Boolean(comprehensionAssessments[key]));
+  const facilitatedStartStatus = loadingFixtures || fixtures.length !== 4
+    ? "Loading the fixed four-packet synthetic test materials."
+    : !facilitatedPreflightReady
+      ? `${20 - facilitatedAssessedAssetCount} ${20 - facilitatedAssessedAssetCount === 1 ? "image remains" : "images remain"}. Assess every image before starting.`
+      : !ownerAttestedObservedSession
+        ? "All 20 images are assessed. Check the owner attestation to continue."
+        : observationAccess === "loading"
+          ? "All 20 images are assessed. Checking access to the private synthetic workspace."
+          : observationAccess === "missing"
+            ? "All 20 images are assessed. Prepare the private synthetic workspace to continue."
+            : observationAccess === "unavailable"
+              ? "The private synthetic workspace is unavailable or ambiguous. The test cannot start."
+              : observationReceipt?.status === "recorded"
+                ? "An open synthetic observation exists. Close it before starting another test."
+                : "All 20 images are assessed and the owner attestation is confirmed. Ready to start.";
 
   const beginFixture = (fixture: SyntheticVisionFixture) => {
     requestEpoch.current += 1;
     if (facilitatedSessionState === "in_progress" || facilitatedSessionState === "checklist_complete") {
-      setAssetAssessments({});
       setComprehensionAssessments({});
       setFacilitatedSessionState("in_progress");
     }
@@ -1074,6 +1089,12 @@ export function CaseProofSyntheticVisionDemo({
       setFixtureError("The synthetic fixture set changed. Start a new facilitated session.");
       return;
     }
+    if (
+      !facilitatedPreflightReady ||
+      !ownerAttestedObservedSession ||
+      !facilitatedObservationAvailable ||
+      observationReceipt?.status === "recorded"
+    ) return;
     setReviewedPackets({});
     setFacilitatedSessionState("in_progress");
     beginFixture(firstFixture);
@@ -1133,7 +1154,6 @@ export function CaseProofSyntheticVisionDemo({
 
   const invalidateFacilitatedChecklist = () => {
     if (facilitatedSessionState !== "in_progress" && facilitatedSessionState !== "checklist_complete") return;
-    setAssetAssessments({});
     setComprehensionAssessments({});
     setFacilitatedSessionState("in_progress");
   };
@@ -1152,7 +1172,6 @@ export function CaseProofSyntheticVisionDemo({
     setDecodedAssetIds((items) => Object.fromEntries(Object.entries(items).filter(([id]) => id !== assetId)));
     setAssetLoadError(`${sourceLabel} could not be displayed. Other available sources remain visible.`);
     if (facilitatedSessionState === "in_progress" || facilitatedSessionState === "checklist_complete") {
-      setAssetAssessments({});
       setComprehensionAssessments({});
       setFacilitatedSessionState("in_progress");
     }
@@ -1180,11 +1199,16 @@ export function CaseProofSyntheticVisionDemo({
   const selectAsset = (assetId: string) => {
     setSelectedAssetId(assetId);
     setFocusedEvidenceRegions([]);
+    if (selectedFixture && decodedAssetIds[assetId]) {
+      setInspectedAssets((current) => ({
+        ...current,
+        [`${selectedFixture.fixtureId}:${assetId}`]: true
+      }));
+    }
   };
   const recordSelectedAssetInspection = (assetId: string, requestKey?: string) => {
     if (
       (requestKey && currentAssetRequestKey.current !== requestKey) ||
-      sessionMode !== "tester_controlled" ||
       !selectedFixture
     ) return;
     setInspectedAssets((current) => ({
@@ -1207,7 +1231,7 @@ export function CaseProofSyntheticVisionDemo({
     requestAnimationFrame(() => evidenceBoardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
   };
   const completePacketReview = () => {
-    if (!selectedFixture || !review || !allHumanItemsDecided || !testerEvidenceReady) return;
+    if (!selectedFixture || !review || !allHumanItemsDecided || !humanEvidenceReady) return;
     setReviewedPackets((current) => ({
       ...current,
       [selectedFixture.fixtureId]: {
@@ -1237,11 +1261,12 @@ export function CaseProofSyntheticVisionDemo({
       {sessionMode === "admin_facilitated" && facilitatedSessionState === "handoff" ? <section className="caseproof-vision-handoff" aria-label="Facilitated usability session preparation">
         <div><ClipboardCheck size={28} aria-hidden="true" /><span className="eyebrow-label">Owner-facilitated session</span><h2>Synthetic usability test</h2><p>Tina keeps control of this admin browser while the tester directs each action without coaching.</p></div>
         <ul><li>Four fixed synthetic dental packets and 20 images</li><li>Existing in-app guidance only</li><li>Fixed image and comprehension checks stay in browser memory</li><li>Only aggregate counts and safety boundaries are saved; no tester identity, notes, free text, per-item answers, images, or AI output</li></ul>
-        <fieldset><legend>Visual asset preflight</legend><p>Inspect the actual synthetic images now. You can revise these fixed choices again at the final readout.</p><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={observationSaving} onAssessment={recordAssetAssessment} /></fieldset>
+        <fieldset><legend>Visual asset preflight</legend><p>Inspect and assess all 20 actual synthetic images before starting. These fixed choices remain in this browser and can be revised at the final readout.</p><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={observationSaving} onAssessment={recordAssetAssessment} /></fieldset>
         <fieldset><legend>Owner-selected session context</legend><label><input type="radio" name="facilitated-session-context" value="unfamiliar_dental_tester_observed" checked={facilitatedSessionContext === "unfamiliar_dental_tester_observed"} onChange={() => setFacilitatedSessionContext("unfamiliar_dental_tester_observed")} /> Unfamiliar dental tester observed</label><label><input type="radio" name="facilitated-session-context" value="assisted_rehearsal" checked={facilitatedSessionContext === "assisted_rehearsal"} onChange={() => setFacilitatedSessionContext("assisted_rehearsal")} /> Assisted rehearsal</label></fieldset>
         <label><input type="checkbox" checked={ownerAttestedObservedSession} onChange={(event) => setOwnerAttestedObservedSession(event.target.checked)} /> I attest that this fixed context describes the synthetic session I will observe. This is not server verification or external validation.</label>
         {observationAccess === "missing" ? <div className="caseproof-vision-scope-preparation"><div><ShieldCheck size={18} aria-hidden="true" /><span><strong>Prepare this synthetic test</strong><small>Uses exactly one private demo workspace for your authenticated account, creating it only when none exists. No patient data, uploads, or production case access.</small></span></div><button type="button" className="caseproof-vision-quiet-button" onClick={() => void prepareFacilitatedObservationScope()} disabled={observationSaving}><Plus size={16} aria-hidden="true" />{observationSaving ? "Preparing" : "Prepare synthetic trial workspace"}</button></div> : observationAccess === "unavailable" ? <div className="caseproof-vision-scope-preparation"><p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Durable observation access is unavailable or ambiguous. This test stays closed.</p><button type="button" className="caseproof-vision-quiet-button" onClick={() => void refreshFacilitatedObservation()} disabled={observationSaving}><RefreshCw size={16} aria-hidden="true" />{observationSaving ? "Checking access" : "Refresh observation access"}</button></div> : !facilitatedObservationAvailable ? <p role="status" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Checking durable observation access.</p> : observationReceipt?.status === "recorded" ? <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />Close the existing synthetic observation before starting another.</p> : null}
-        <div className="caseproof-vision-actions"><button type="button" onClick={beginFacilitatedSession} disabled={loadingFixtures || fixtures.length !== 4 || !facilitatedObservationAvailable || observationReceipt?.status === "recorded" || !ownerAttestedObservedSession}><ChevronRight size={17} aria-hidden="true" /> Start facilitated session</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setFacilitatedSessionState("idle")}>Cancel</button></div>
+        <p id="caseproof-facilitated-start-status" role="status" aria-live="polite">{facilitatedStartStatus}</p>
+        <div className="caseproof-vision-actions"><button type="button" aria-describedby="caseproof-facilitated-start-status" onClick={beginFacilitatedSession} disabled={loadingFixtures || fixtures.length !== 4 || !facilitatedPreflightReady || !facilitatedObservationAvailable || observationReceipt?.status === "recorded" || !ownerAttestedObservedSession}><ChevronRight size={17} aria-hidden="true" /> Start facilitated session</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setFacilitatedSessionState("idle")}>Cancel</button></div>
       </section> : <>
         <div><Sparkles size={28} aria-hidden="true" /><h2>{reviewedPacketCount === fixtures.length && fixtures.length ? "Four-packet trial complete" : sessionMode === "tester_controlled" ? "Review four synthetic dental packets" : "Choose a synthetic packet"}</h2><p>{reviewedPacketCount} of {fixtures.length} packets reviewed in this session. Case type stays hidden until the model reviews the evidence.</p></div>
         {sessionMode === "tester_controlled" && reviewedPacketCount === 0 ? <section className="caseproof-vision-test-briefing" aria-label="How this test works">
@@ -1258,7 +1283,7 @@ export function CaseProofSyntheticVisionDemo({
     {stage === "classify" && selectedFixture && review ? <section className="caseproof-vision-step"><div className="caseproof-vision-step-heading"><div><span>2. Classify</span><h2>Model classification needs human confirmation</h2><p>The requirement template remains closed until the cited source is inspected and this classification is confirmed.</p></div><span className="caseproof-vision-badge caseproof-vision-badge--human">Template gated</span></div><EvidenceBoard fixture={selectedFixture} review={review} assetUrls={assetUrls} assetRequestKey={assetRequestKey} selectedAssetId={selectedAssetId} focusedEvidenceRegions={focusedEvidenceRegions} onSelectedAsset={selectAsset} onSelectedAssetLoad={recordSelectedAssetInspection} boardRef={evidenceBoardRef} /><article className="caseproof-vision-classification"><span>Suggested case type</span><strong>{caseTypeLabels[review.classification.caseType]}</strong><small>Evidence: {review.classification.evidenceIds.map(evidenceDisplayLabel).join(", ")} ({confidenceLabel(review.classification.confidenceBand)})</small><EvidenceLinks evidenceIds={review.classification.evidenceIds} evidenceRegions={review.classification.evidenceRegions} onInspectEvidence={inspectEvidence} /><DecisionControls label="Case type human decision" decisionKey="classification" decisions={decisions} onDecision={recordDecision} confirmLabel="Confirm case type" allowConfirm={review.classification.caseType !== "unknown" && classificationEvidenceInspected} /></article><div className="caseproof-vision-actions"><button type="button" onClick={() => setStage("inspect")} disabled={decisions.classification !== "confirm"}><ChevronRight size={17} aria-hidden="true" /> Continue to inspect</button><button type="button" className="caseproof-vision-quiet-button" onClick={reset}><RotateCcw size={16} aria-hidden="true" /> Reset</button></div></section> : null}
     {stage === "inspect" && selectedFixture && review ? <section className="caseproof-vision-step"><div className="caseproof-vision-step-heading"><div><span>3. Inspect</span><h2>Inspect evidence and quality findings</h2><p>Source type and arch are model suggestions. Image colors are not classification rules.</p></div><span className="caseproof-vision-badge caseproof-vision-badge--reviewed">Evidence linked</span></div><CaseTypeContext review={review} decision={decisions.classification} onInspectEvidence={inspectEvidence} onChange={() => setStage("classify")} /><EvidenceBoard fixture={selectedFixture} review={review} assetUrls={assetUrls} assetRequestKey={assetRequestKey} selectedAssetId={selectedAssetId} focusedEvidenceRegions={focusedEvidenceRegions} onSelectedAsset={selectAsset} onSelectedAssetLoad={recordSelectedAssetInspection} boardRef={evidenceBoardRef} /><FieldSuggestionList fields={review.fieldSuggestions} onInspectEvidence={inspectEvidence} /><ReviewItemList title="Quality findings" items={review.qualityFindings} prefix="quality" onInspectEvidence={inspectEvidence} /><div className="caseproof-vision-actions"><button type="button" onClick={() => setStage("cross_check")}><ChevronRight size={17} aria-hidden="true" /> Continue to cross-check</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("classify")}>Back to classify</button></div></section> : null}
     {stage === "cross_check" && selectedFixture && review ? <section className="caseproof-vision-step"><div className="caseproof-vision-step-heading"><div><span>4. Cross-check</span><h2>Compare Rx and physical evidence</h2><p>Conflicts are surfaced for review. The model cannot resolve or approve them.</p></div><span className="caseproof-vision-badge caseproof-vision-badge--human">Review required</span></div><CaseTypeContext review={review} decision={decisions.classification} onInspectEvidence={inspectEvidence} onChange={() => setStage("classify")} /><EvidenceBoard fixture={selectedFixture} review={review} assetUrls={assetUrls} assetRequestKey={assetRequestKey} selectedAssetId={selectedAssetId} focusedEvidenceRegions={focusedEvidenceRegions} onSelectedAsset={selectAsset} onSelectedAssetLoad={recordSelectedAssetInspection} boardRef={evidenceBoardRef} /><ReviewItemList title="Cross-source checks" items={review.crossChecks} prefix="cross_check" onInspectEvidence={inspectEvidence} /><ReviewItemList title="Packet requirements" items={review.requirements} prefix="requirement" onInspectEvidence={inspectEvidence} /><div className="caseproof-vision-actions"><button type="button" onClick={() => setStage("human_review")}><ChevronRight size={17} aria-hidden="true" /> Continue to human review</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("inspect")}>Back to inspect</button></div></section> : null}
-    {stage === "human_review" && selectedFixture && review ? <section className="caseproof-vision-step"><div className="caseproof-vision-step-heading"><div><span>5. Human Review</span><h2>Set the packet record</h2><p>Only these fixed decisions control the final packet status and action plan.</p></div><span className="caseproof-vision-badge caseproof-vision-badge--human">Human decision required</span></div><CaseTypeContext review={review} decision={decisions.classification} onInspectEvidence={inspectEvidence} onChange={() => setStage("classify")} />{sessionMode === "tester_controlled" ? <section className="caseproof-vision-inspection-progress" aria-label="Evidence inspection progress"><div><strong>{inspectedAssetCount} of {selectedFixture.assets.length} sources inspected</strong><span>{allSourcesInspected ? "Every packet source has been viewed." : "Open each source in the large evidence view."}</span></div><div><strong>{inspectedEvidenceCount} of {testerEvidenceIds.length} cited blockers inspected</strong><span>{allRequiredEvidenceInspected ? "Every cited blocker has been opened." : "Use the Inspect Source buttons on missing, unclear, conflicting, or observed findings."}</span></div></section> : null}<section className="caseproof-vision-review-progress" aria-label="Human review progress"><div><strong>{reviewedDecisionCount} of {decisionKeys.length} reviewed</strong><span>{allHumanItemsDecided ? "All decisions are selected for this session." : `${decisionKeys.length - reviewedDecisionCount} decisions remain.`}</span></div><progress aria-label="Human review completion" value={reviewedDecisionCount} max={decisionKeys.length}>{reviewedDecisionCount} of {decisionKeys.length}</progress></section>{sessionMode === "tester_controlled" ? <section className="caseproof-vision-decision-guide" aria-label="Fixed decision guide"><h3>Choose what the evidence supports</h3><dl><div><dt>Confirm</dt><dd>The displayed evidence supports the suggestion.</dd></div><div><dt>Missing</dt><dd>A required item is absent from the packet.</dd></div><div><dt>Unclear</dt><dd>The evidence cannot support a reliable decision.</dd></div><div><dt>Not applicable</dt><dd>The item is not required for the confirmed case type.</dd></div></dl></section> : null}<EvidenceBoard fixture={selectedFixture} review={review} assetUrls={assetUrls} selectedAssetId={selectedAssetId} focusedEvidenceRegions={focusedEvidenceRegions} onSelectedAsset={selectAsset} onSelectedAssetLoad={recordSelectedAssetInspection} boardRef={evidenceBoardRef} /><SourceClassificationList review={review} decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><FieldSuggestionList fields={review.fieldSuggestions} decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><ReviewItemList title="Requirements" items={review.requirements} prefix="requirement" decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><ReviewItemList title="Quality findings" items={review.qualityFindings} prefix="quality" decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><ReviewItemList title="Cross-source checks" items={review.crossChecks} prefix="cross_check" decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><div className="caseproof-vision-actions"><button type="button" onClick={completePacketReview} disabled={!allHumanItemsDecided || !testerEvidenceReady}><ChevronRight size={17} aria-hidden="true" /> Continue to packet status</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("cross_check")}>Back to cross-check</button></div></section> : null}
+    {stage === "human_review" && selectedFixture && review ? <section className="caseproof-vision-step"><div className="caseproof-vision-step-heading"><div><span>5. Human Review</span><h2>Set the packet record</h2><p>Only these fixed decisions control the final packet status and action plan.</p></div><span className="caseproof-vision-badge caseproof-vision-badge--human">Human decision required</span></div><CaseTypeContext review={review} decision={decisions.classification} onInspectEvidence={inspectEvidence} onChange={() => setStage("classify")} /><section className="caseproof-vision-inspection-progress" aria-label="Evidence inspection progress"><div><strong>{inspectedAssetCount} of {selectedFixture.assets.length} sources inspected</strong><span>{allSourcesInspected ? "Every packet source has been viewed." : "Open each source in the large evidence view."}</span></div><div><strong>{inspectedEvidenceCount} of {testerEvidenceIds.length} cited blockers inspected</strong><span>{allRequiredEvidenceInspected ? "Every cited blocker has been opened." : "Use the Inspect Source buttons on missing, unclear, conflicting, or observed findings."}</span></div></section><section className="caseproof-vision-review-progress" aria-label="Human review progress"><div><strong>{reviewedDecisionCount} of {decisionKeys.length} reviewed</strong><span>{allHumanItemsDecided ? "All decisions are selected for this session." : `${decisionKeys.length - reviewedDecisionCount} decisions remain.`}</span></div><progress aria-label="Human review completion" value={reviewedDecisionCount} max={decisionKeys.length}>{reviewedDecisionCount} of {decisionKeys.length}</progress></section>{sessionMode === "tester_controlled" ? <section className="caseproof-vision-decision-guide" aria-label="Fixed decision guide"><h3>Choose what the evidence supports</h3><dl><div><dt>Confirm</dt><dd>The displayed evidence supports the suggestion.</dd></div><div><dt>Missing</dt><dd>A required item is absent from the packet.</dd></div><div><dt>Unclear</dt><dd>The evidence cannot support a reliable decision.</dd></div><div><dt>Not applicable</dt><dd>The item is not required for the confirmed case type.</dd></div></dl></section> : null}<EvidenceBoard fixture={selectedFixture} review={review} assetUrls={assetUrls} selectedAssetId={selectedAssetId} focusedEvidenceRegions={focusedEvidenceRegions} onSelectedAsset={selectAsset} onSelectedAssetLoad={recordSelectedAssetInspection} boardRef={evidenceBoardRef} /><SourceClassificationList review={review} decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><FieldSuggestionList fields={review.fieldSuggestions} decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><ReviewItemList title="Requirements" items={review.requirements} prefix="requirement" decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><ReviewItemList title="Quality findings" items={review.qualityFindings} prefix="quality" decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><ReviewItemList title="Cross-source checks" items={review.crossChecks} prefix="cross_check" decisions={decisions} onDecision={recordDecision} onInspectEvidence={inspectEvidence} /><div className="caseproof-vision-actions"><button type="button" onClick={completePacketReview} disabled={!allHumanItemsDecided || !humanEvidenceReady}><ChevronRight size={17} aria-hidden="true" /> Continue to packet status</button><button type="button" className="caseproof-vision-quiet-button" onClick={() => setStage("cross_check")}>Back to cross-check</button></div></section> : null}
     {stage === "packet_status" && selectedFixture && review ? <section className="caseproof-vision-step">
       <div className="caseproof-vision-step-heading"><div><span>6. Packet Status</span><h2>{readiness === "ready" ? "Packet ready for human handoff" : "Packet remains blocked"}</h2><p>{readiness === "ready" ? "Human decisions confirmed every required item." : "Missing, unclear, or unconfirmed evidence keeps the packet blocked."}</p></div><span className={`caseproof-vision-badge caseproof-vision-badge--${readiness}`}>{readiness}</span></div>
       <CaseTypeContext review={review} decision={decisions.classification} onInspectEvidence={inspectEvidence} onChange={() => setStage("classify")} />

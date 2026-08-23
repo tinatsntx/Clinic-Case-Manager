@@ -184,6 +184,24 @@ test("binds every registry hash to an exact PNG file and rejects directory drift
   }
 });
 
+test("accepts a versioned replacement only when filename, metadata, and bytes agree", () => {
+  const value = corpus();
+  const asset = value.registry.fixtures[0].assets[0];
+  const replacementName = "holdout-01-source-01-v2.png";
+  const bytes = assetBytes(1);
+  writeFileSync(join(assetsDirectory, replacementName), bytes);
+  rmSync(join(assetsDirectory, asset.fileName));
+  asset.fileName = replacementName;
+  asset.assetVersion = "asset-01.v2";
+  asset.sha256 = sha256(bytes);
+
+  try {
+    assert.doesNotThrow(() => admitCaseProofSyntheticVisionHoldoutCorpus(value));
+  } finally {
+    rmSync(join(assetsDirectory, replacementName), { force: true });
+  }
+});
+
 test("rejects incomplete, unbalanced, or answer-leaking registries", () => {
   const incomplete = corpus();
   incomplete.registry.fixtures.pop();
@@ -208,6 +226,22 @@ test("rejects incomplete, unbalanced, or answer-leaking registries", () => {
   const leaked = corpus();
   leaked.registry.fixtures[0].assets[0].fileName = "holdout-crown-source-01-v1.png";
   assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(leaked), /asset binding/u);
+
+  const fileVersionDrift = corpus();
+  fileVersionDrift.registry.fixtures[0].assets[0].fileName = "holdout-01-source-01-v2.png";
+  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(fileVersionDrift), /asset binding/u);
+
+  const declaredVersionDrift = corpus();
+  declaredVersionDrift.registry.fixtures[0].assets[0].assetVersion = "asset-01.v2";
+  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(declaredVersionDrift), /asset binding/u);
+
+  const sourceOrdinalDrift = corpus();
+  sourceOrdinalDrift.registry.fixtures[0].assets[0].fileName = "holdout-01-source-02-v1.png";
+  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(sourceOrdinalDrift), /asset binding/u);
+
+  const fixtureVersionDrift = corpus();
+  fixtureVersionDrift.registry.fixtures[0].fixtureVersion = "holdout-01.v2";
+  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(fixtureVersionDrift), /fixture binding/u);
 });
 
 test("requires unknown and near-neighbor fixtures to use the abstention profile", () => {

@@ -55,11 +55,11 @@ const CALIBRATION_ASSET_HASHES = new Set(Object.values(CASEPROOF_SYNTHETIC_VISIO
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const HASH = /^[0-9a-f]{64}$/u;
-const FIXTURE_ID = /^holdout-(0[1-9]|1[0-6])-v[1-9][0-9]*$/u;
-const FIXTURE_VERSION = /^holdout-(0[1-9]|1[0-6])\.v[1-9][0-9]*$/u;
+const FIXTURE_ID = /^holdout-(0[1-9]|1[0-6])-v([1-9][0-9]*)$/u;
+const FIXTURE_VERSION = /^holdout-(0[1-9]|1[0-6])\.v([1-9][0-9]*)$/u;
 const ASSET_ID = /^asset-0[1-5]$/u;
 const ASSET_VERSION = /^asset-0[1-5]\.v[1-9][0-9]*$/u;
-const FILE_NAME = /^holdout-(0[1-9]|1[0-6])-source-0[1-5]-v[1-9][0-9]*\.png$/u;
+const FILE_NAME = /^holdout-(0[1-9]|1[0-6])-source-(0[1-5])-v([1-9][0-9]*)\.png$/u;
 const EVIDENCE_ID = /^evidence:source-0[1-5]$/u;
 const CODE = /^[a-z][a-z0-9_]{0,63}$/u;
 const ANSWER_LEAK = /(crown|implant|partial|denture|upper|lower|bite|impression|model|rx|defect|conflict)/iu;
@@ -201,23 +201,29 @@ function validateRegistry(registry) {
   const seenHashes = new Set();
   const fixtures = value.fixtures.map((entry, fixtureIndex) => {
     const fixture = exactKeys(entry, ["fixtureId", "fixtureVersion", "assets"], `holdout fixture ${fixtureIndex + 1}`);
-    if (!FIXTURE_ID.test(fixture.fixtureId) || !FIXTURE_VERSION.test(fixture.fixtureVersion) ||
-        fixture.fixtureId.replace(/-v[1-9][0-9]*$/u, "") !== fixture.fixtureVersion.replace(/\.v[1-9][0-9]*$/u, "") ||
+    const fixtureIdMatch = FIXTURE_ID.exec(fixture.fixtureId);
+    const fixtureVersionMatch = FIXTURE_VERSION.exec(fixture.fixtureVersion);
+    if (!fixtureIdMatch || !fixtureVersionMatch ||
+        fixtureIdMatch[1] !== fixtureVersionMatch[1] || fixtureIdMatch[2] !== fixtureVersionMatch[2] ||
         ANSWER_LEAK.test(fixture.fixtureId) || ANSWER_LEAK.test(fixture.fixtureVersion) ||
         seenFixtureIds.has(fixture.fixtureId) || CALIBRATION_FIXTURE_IDS.has(fixture.fixtureId) ||
         !Array.isArray(fixture.assets) || fixture.assets.length !== 5) {
       throw new Error("Holdout fixture binding is invalid.");
     }
     seenFixtureIds.add(fixture.fixtureId);
-    const fixtureOrdinal = fixture.fixtureId.match(/^holdout-(\d{2})-/u)?.[1];
+    const fixtureOrdinal = fixtureIdMatch[1];
     const assets = fixture.assets.map((entryAsset, assetIndex) => {
       const asset = exactKeys(entryAsset, [
         "assetId", "assetVersion", "fileName", "mediaType", "sha256"
       ], `holdout asset ${fixtureIndex + 1}:${assetIndex + 1}`);
       const assetOrdinal = String(assetIndex + 1).padStart(2, "0");
-      if (asset.assetId !== `asset-${assetOrdinal}` || asset.assetVersion !== `asset-${assetOrdinal}.v1` ||
+      const fileNameMatch = FILE_NAME.exec(asset.fileName);
+      const expectedAssetVersion = fileNameMatch
+        ? `asset-${assetOrdinal}.v${fileNameMatch[3]}`
+        : null;
+      if (asset.assetId !== `asset-${assetOrdinal}` || asset.assetVersion !== expectedAssetVersion ||
           !ASSET_ID.test(asset.assetId) || !ASSET_VERSION.test(asset.assetVersion) ||
-          !FILE_NAME.test(asset.fileName) || !asset.fileName.startsWith(`holdout-${fixtureOrdinal}-source-${assetOrdinal}-`) ||
+          fileNameMatch?.[1] !== fixtureOrdinal || fileNameMatch?.[2] !== assetOrdinal ||
           asset.mediaType !== "image/png" || !HASH.test(asset.sha256) ||
           ANSWER_LEAK.test(asset.fileName) || seenHashes.has(asset.sha256) || CALIBRATION_ASSET_HASHES.has(asset.sha256)) {
         throw new Error("Holdout asset binding is invalid.");

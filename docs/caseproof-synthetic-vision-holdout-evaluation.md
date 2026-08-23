@@ -70,10 +70,14 @@ provider credentials. Only the `tinatsntx` GitHub actor may dispatch the
 first-attempt job. Before any provider call, GitHub atomically creates a tag
 bound to the acceptance-receipt digest; reuse fails, and a rerun requires a new
 explicitly accepted receipt. Checkout and Node setup actions are pinned to full
-reviewed SHAs. The protected environment must have Tina as its required reviewer
-before the workflow is enabled. No accepted receipt is committed and no provider
-run has occurred. The evaluator retains no image bytes or raw model output and
-reports only bounded receipts.
+reviewed SHAs. The private repository's current GitHub plan does not support an
+environment required-reviewer rule. The supported environment is therefore
+restricted to `main`, while the job itself requires Tina's GitHub actor, first
+attempt, exact acknowledgement, exact accepted receipt, independent digest, and
+one-use tag before provider execution. No accepted receipt is committed, no
+evaluation secrets are configured, and no provider run has occurred. The
+evaluator retains no image bytes or raw model output and reports only bounded
+receipts.
 
 The protected environment carries the exact canonical receipt bytes as the
 `CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_BASE64` secret and the independently

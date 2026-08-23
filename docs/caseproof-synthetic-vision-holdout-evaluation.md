@@ -1,6 +1,6 @@
 # CaseProof Synthetic Vision Holdout Evaluation
 
-Status: admission contract implemented; holdout images, truth, provider execution, and results are not yet created or claimed.
+Status: admission contract implemented and the first ten candidate images are generated under `evaluation-only/`; Tina acceptance, the remaining 70 images, frozen registry/truth, provider execution, and results are not yet complete or claimed.
 
 ## Purpose
 
@@ -40,6 +40,15 @@ Before any generalization claim:
 6. Publish only bounded aggregate receipts and keep the exact calibration-versus-holdout distinction visible.
 
 Until those steps pass, the honest claim is limited to repeatable performance on the four exact live synthetic packets.
+
+## Candidate Progress
+
+`candidate-batch-01.md` binds two five-source single-crown packet candidates to
+exact hashes and records an independent visual-coherence pass. Both packets remain
+`pending_tina_review`; they are not admitted fixtures and have never been used for
+provider scoring. The generated material colors are incidental. Future candidates
+must vary palettes across families and blocker types so color cannot function as a
+source, arch, family, or expected-finding label.
 
 ## Closed Boundaries
 

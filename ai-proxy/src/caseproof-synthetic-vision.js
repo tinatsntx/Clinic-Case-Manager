@@ -85,6 +85,24 @@ const REQUIRED_FIELD_KEYS = Object.freeze({
   unknown: []
 });
 
+export const CASEPROOF_SYNTHETIC_VISION_CONTRACT = Object.freeze({
+  caseTypes: Object.freeze([...CASE_TYPES]),
+  sourceTypes: Object.freeze([...SOURCE_TYPES]),
+  arches: Object.freeze([...ARCHES]),
+  requirementKeys: Object.freeze([...REQUIREMENT_KEYS]),
+  qualityKeys: Object.freeze([...QUALITY_CODES]),
+  consistencyKeys: Object.freeze([...CROSS_CHECK_KEYS]),
+  presenceStates: Object.freeze([...PRESENCE]),
+  qualityStates: Object.freeze([...QUALITY_STATES]),
+  consistencyStates: Object.freeze([...CROSS_CHECK_STATES]),
+  fieldValues: Object.freeze(Object.fromEntries(
+    Object.entries(FIELD_VALUES).map(([key, values]) => [key, Object.freeze([...values])])
+  )),
+  requiredFieldKeys: Object.freeze(Object.fromEntries(
+    Object.entries(REQUIRED_FIELD_KEYS).map(([key, values]) => [key, Object.freeze([...values])])
+  ))
+});
+
 function object(value, label, statusCode = 400) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new HttpError(statusCode, `${label} must be an object.`);

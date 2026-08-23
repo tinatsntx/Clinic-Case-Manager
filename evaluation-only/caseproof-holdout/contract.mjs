@@ -1,3 +1,16 @@
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+import {
+  CASEPROOF_REQUIRED_REQUIREMENT_KEYS,
+  CASEPROOF_SYNTHETIC_VISION_CONTRACT,
+  CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
+} from "../../ai-proxy/src/caseproof-synthetic-vision.js";
+import {
+  CASEPROOF_SYNTHETIC_VISION_FIXTURES
+} from "../../ai-proxy/src/caseproof-synthetic-vision-fixtures.js";
+
 export const CASEPROOF_HOLDOUT_REGISTRY_VERSION =
   "caseproof.syntheticDentalEvidenceHoldoutRegistry.v1";
 export const CASEPROOF_HOLDOUT_TRUTH_VERSION =
@@ -5,19 +18,42 @@ export const CASEPROOF_HOLDOUT_TRUTH_VERSION =
 export const CASEPROOF_HOLDOUT_FIXTURE_SET_VERSION =
   "caseproof.syntheticDentalEvidenceHoldoutFixtures.v1";
 
-const REVIEW_SCHEMA_VERSION = "caseproof.syntheticDentalEvidenceReview.v2";
-const SUPPORTED_FAMILIES = Object.freeze([
-  "single_crown",
-  "partial_denture",
-  "implant_crown",
-  "complete_denture"
-]);
+const REVIEW_SCHEMA_VERSION = CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION;
+const SUPPORTED_FAMILIES = Object.freeze(
+  CASEPROOF_SYNTHETIC_VISION_CONTRACT.caseTypes.filter((value) => value !== "unknown")
+);
 const STRATA = new Set(["supported", "unknown", "near_neighbor_negative"]);
-const SOURCE_TYPES = new Set([
-  "rx_document", "impression", "model", "bite_registration", "component_evidence", "intraoral_photo", "unknown"
-]);
-const ARCHES = new Set(["upper", "lower", "bite", "not_applicable", "unknown"]);
+const SOURCE_TYPES = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.sourceTypes);
+const ARCHES = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.arches);
 const FINDING_KINDS = new Set(["requirement", "quality", "consistency"]);
+const PRESENCE_STATES = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.presenceStates);
+const QUALITY_STATES = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.qualityStates);
+const CONSISTENCY_STATES = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.consistencyStates);
+const REQUIREMENT_KEYS = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.requirementKeys);
+const QUALITY_KEYS = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.qualityKeys);
+const CONSISTENCY_KEYS = new Set(CASEPROOF_SYNTHETIC_VISION_CONTRACT.consistencyKeys);
+const REQUIRED_FIELD_KEYS = CASEPROOF_SYNTHETIC_VISION_CONTRACT.requiredFieldKeys;
+const REQUIRED_REQUIREMENTS = Object.freeze({
+  ...CASEPROOF_REQUIRED_REQUIREMENT_KEYS,
+  unknown: Object.freeze(["rx_document"])
+});
+const FIELD_VALUES = Object.freeze(Object.fromEntries(
+  Object.entries(CASEPROOF_SYNTHETIC_VISION_CONTRACT.fieldValues)
+    .map(([key, values]) => [key, new Set(values)])
+));
+const SUPPORTED_SOURCE_COUNTS = Object.freeze({
+  single_crown: Object.freeze({ rx_document: 1, impression: 3, bite_registration: 1 }),
+  partial_denture: Object.freeze({ rx_document: 1, model: 3, bite_registration: 1 }),
+  implant_crown: Object.freeze({
+    rx_document: 1, impression: 2, bite_registration: 1, component_evidence: 1
+  }),
+  complete_denture: Object.freeze({ rx_document: 1, model: 3, bite_registration: 1 })
+});
+const CALIBRATION_FIXTURE_IDS = new Set(Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES));
+const CALIBRATION_ASSET_HASHES = new Set(Object.values(CASEPROOF_SYNTHETIC_VISION_FIXTURES)
+  .flatMap((fixture) => fixture.assets.map((asset) => asset.sha256)));
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const HASH = /^[0-9a-f]{64}$/u;
 const FIXTURE_ID = /^holdout-(0[1-9]|1[0-6])-v[1-9][0-9]*$/u;
 const FIXTURE_VERSION = /^holdout-(0[1-9]|1[0-6])\.v[1-9][0-9]*$/u;
@@ -68,16 +104,88 @@ function stringArray(value, label, { min = 0, max = 32 } = {}) {
   return [...value];
 }
 
-function boundedCodeRecord(value, label) {
+function boundedFieldRecord(value, label) {
   const item = record(value, label);
-  if (Object.keys(item).length > 12 || Object.entries(item).some(([key, entry]) =>
-    !CODE.test(key) || typeof entry !== "string" || !CODE.test(entry))) {
+  if (Object.keys(item).length > Object.keys(FIELD_VALUES).length || Object.entries(item).some(([key, entry]) =>
+    !FIELD_VALUES[key]?.has(entry))) {
     throw new Error(`${label} is invalid.`);
   }
   return { ...item };
 }
 
-function validateRegistry(registry, calibrationFixtureIds, calibrationAssetHashes) {
+function sourceArchIsValid(sourceType, arch) {
+  if (sourceType === "rx_document" || sourceType === "component_evidence") return arch === "not_applicable";
+  if (sourceType === "bite_registration") return arch === "bite";
+  if (sourceType === "impression" || sourceType === "model") return arch === "upper" || arch === "lower";
+  return sourceType === "unknown" && arch === "unknown";
+}
+
+function findingContract(kind) {
+  if (kind === "requirement") return { keys: REQUIREMENT_KEYS, states: PRESENCE_STATES };
+  if (kind === "quality") return { keys: QUALITY_KEYS, states: QUALITY_STATES };
+  if (kind === "consistency") return { keys: CONSISTENCY_KEYS, states: CONSISTENCY_STATES };
+  return null;
+}
+
+function hasExactSourceCounts(caseType, sources) {
+  const actual = sources.reduce((counts, source) => {
+    counts[source.sourceType] = (counts[source.sourceType] ?? 0) + 1;
+    return counts;
+  }, {});
+  const expected = SUPPORTED_SOURCE_COUNTS[caseType];
+  if (!expected || Object.keys(actual).length !== Object.keys(expected).length ||
+      Object.entries(expected).some(([key, count]) => actual[key] !== count)) return false;
+  const physical = sources.filter((source) => source.sourceType === "impression" || source.sourceType === "model");
+  return physical.some((source) => source.arch === "upper") && physical.some((source) => source.arch === "lower");
+}
+
+function acceptedStateIsBlocking(kind, key, state) {
+  if (kind === "requirement") return state === "appears_missing" || state === "unclear";
+  if (kind === "consistency") return state === "conflict" || state === "unclear";
+  if (kind !== "quality") return false;
+  if (["design_marking_visibility", "bite_capture", "component_label_legibility"].includes(key)) {
+    return state === "not_observed" || state === "unclear";
+  }
+  return state === "observed" || state === "unclear";
+}
+
+function readAndVerifyAssets(assetsDirectory, registry) {
+  if (typeof assetsDirectory !== "string" || !assetsDirectory.trim()) {
+    throw new Error("Holdout assets directory is required.");
+  }
+  const directory = resolve(assetsDirectory);
+  const expectedFiles = registry.fixtures.flatMap((fixture) => fixture.assets.map((asset) => asset.fileName)).sort();
+  let actualFiles;
+  try {
+    const entries = readdirSync(directory, { withFileTypes: true });
+    if (entries.some((entry) => !entry.isFile())) {
+      throw new Error("unsupported directory entry");
+    }
+    actualFiles = entries.map((entry) => entry.name).sort();
+  } catch {
+    throw new Error("Holdout assets directory is unavailable.");
+  }
+  if (!exactUnique(actualFiles, expectedFiles)) {
+    throw new Error("Holdout asset directory does not exactly match the registry.");
+  }
+  for (const fixture of registry.fixtures) {
+    for (const asset of fixture.assets) {
+      let bytes;
+      try {
+        bytes = readFileSync(resolve(directory, asset.fileName));
+      } catch {
+        throw new Error("Holdout asset bytes are unavailable.");
+      }
+      if (bytes.length < PNG_SIGNATURE.length || bytes.length > MAX_IMAGE_BYTES ||
+          !bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) ||
+          createHash("sha256").update(bytes).digest("hex") !== asset.sha256) {
+        throw new Error("Holdout asset bytes do not match the registry.");
+      }
+    }
+  }
+}
+
+function validateRegistry(registry) {
   const value = exactKeys(registry, [
     "registryVersion", "schemaVersion", "fixtureSetVersion", "syntheticOnly", "runsPerFixture", "fixtures"
   ], "holdout registry");
@@ -96,7 +204,7 @@ function validateRegistry(registry, calibrationFixtureIds, calibrationAssetHashe
     if (!FIXTURE_ID.test(fixture.fixtureId) || !FIXTURE_VERSION.test(fixture.fixtureVersion) ||
         fixture.fixtureId.replace(/-v[1-9][0-9]*$/u, "") !== fixture.fixtureVersion.replace(/\.v[1-9][0-9]*$/u, "") ||
         ANSWER_LEAK.test(fixture.fixtureId) || ANSWER_LEAK.test(fixture.fixtureVersion) ||
-        seenFixtureIds.has(fixture.fixtureId) || calibrationFixtureIds.has(fixture.fixtureId) ||
+        seenFixtureIds.has(fixture.fixtureId) || CALIBRATION_FIXTURE_IDS.has(fixture.fixtureId) ||
         !Array.isArray(fixture.assets) || fixture.assets.length !== 5) {
       throw new Error("Holdout fixture binding is invalid.");
     }
@@ -111,7 +219,7 @@ function validateRegistry(registry, calibrationFixtureIds, calibrationAssetHashe
           !ASSET_ID.test(asset.assetId) || !ASSET_VERSION.test(asset.assetVersion) ||
           !FILE_NAME.test(asset.fileName) || !asset.fileName.startsWith(`holdout-${fixtureOrdinal}-source-${assetOrdinal}-`) ||
           asset.mediaType !== "image/png" || !HASH.test(asset.sha256) ||
-          ANSWER_LEAK.test(asset.fileName) || seenHashes.has(asset.sha256) || calibrationAssetHashes.has(asset.sha256)) {
+          ANSWER_LEAK.test(asset.fileName) || seenHashes.has(asset.sha256) || CALIBRATION_ASSET_HASHES.has(asset.sha256)) {
         throw new Error("Holdout asset binding is invalid.");
       }
       seenHashes.add(asset.sha256);
@@ -142,25 +250,25 @@ function validateTruth(truth, registry) {
 
   const fixtures = value.fixtures.map((entry, fixtureIndex) => {
     const fixture = exactKeys(entry, [
-      "fixtureId", "stratum", "targetFamily", "expectedCaseType", "sources", "expectedFields",
-      "requiredFieldKeys", "requiredRequirementKeys", "criticalFindings"
+      "fixtureId", "stratum", "targetFamily", "caseType", "sources", "fields",
+      "requiredFieldKeys", "requiredRequirements", "criticalFindings"
     ], `holdout truth fixture ${fixtureIndex + 1}`);
     if (!STRATA.has(fixture.stratum) ||
         !(fixture.targetFamily === null || SUPPORTED_FAMILIES.includes(fixture.targetFamily)) ||
-        ![...SUPPORTED_FAMILIES, "unknown"].includes(fixture.expectedCaseType) ||
+        ![...SUPPORTED_FAMILIES, "unknown"].includes(fixture.caseType) ||
         !Array.isArray(fixture.sources) || fixture.sources.length !== 5 ||
         !Array.isArray(fixture.criticalFindings) || fixture.criticalFindings.length > 8) {
       throw new Error("Holdout truth fixture is invalid.");
     }
     if (fixture.stratum === "supported" &&
-        (fixture.targetFamily !== fixture.expectedCaseType || !SUPPORTED_FAMILIES.includes(fixture.expectedCaseType))) {
+        (fixture.targetFamily !== fixture.caseType || !SUPPORTED_FAMILIES.includes(fixture.caseType))) {
       throw new Error("Supported holdout truth is invalid.");
     }
-    if (fixture.stratum === "unknown" && (fixture.targetFamily !== null || fixture.expectedCaseType !== "unknown")) {
+    if (fixture.stratum === "unknown" && (fixture.targetFamily !== null || fixture.caseType !== "unknown")) {
       throw new Error("Unknown holdout truth is invalid.");
     }
     if (fixture.stratum === "near_neighbor_negative" &&
-        (!SUPPORTED_FAMILIES.includes(fixture.targetFamily) || fixture.expectedCaseType !== "unknown")) {
+        (!SUPPORTED_FAMILIES.includes(fixture.targetFamily) || fixture.caseType !== "unknown")) {
       throw new Error("Near-neighbor holdout truth is invalid.");
     }
 
@@ -168,28 +276,60 @@ function validateTruth(truth, registry) {
       const source = exactKeys(entrySource, ["evidenceId", "sourceType", "arch"],
         `holdout truth source ${fixtureIndex + 1}:${sourceIndex + 1}`);
       if (source.evidenceId !== `evidence:source-${String(sourceIndex + 1).padStart(2, "0")}` ||
-          !EVIDENCE_ID.test(source.evidenceId) || !SOURCE_TYPES.has(source.sourceType) || !ARCHES.has(source.arch)) {
+          !EVIDENCE_ID.test(source.evidenceId) || !SOURCE_TYPES.has(source.sourceType) || !ARCHES.has(source.arch) ||
+          !sourceArchIsValid(source.sourceType, source.arch)) {
         throw new Error("Holdout truth source is invalid.");
       }
       return { ...source };
     });
-    const expectedFields = boundedCodeRecord(fixture.expectedFields, "holdout expected fields");
+    if (fixture.stratum === "supported" && !hasExactSourceCounts(fixture.caseType, sources)) {
+      throw new Error("Supported holdout sources are invalid.");
+    }
+    if (fixture.stratum === "unknown" && sources.some((source) => source.sourceType !== "unknown")) {
+      throw new Error("Generic unknown holdout sources must be fully abstaining.");
+    }
+    if (fixture.stratum === "near_neighbor_negative" &&
+        sources.some((source) => source.sourceType === "rx_document")) {
+      throw new Error("Near-neighbor holdout sources cannot contain a prescription.");
+    }
+
+    const fields = boundedFieldRecord(fixture.fields, "holdout fields");
     const requiredFieldKeys = stringArray(fixture.requiredFieldKeys, "holdout required field keys", { max: 12 });
-    const requiredRequirementKeys = stringArray(fixture.requiredRequirementKeys, "holdout requirement keys", { min: 1, max: 12 });
-    if (fixture.expectedCaseType === "unknown" &&
-        (Object.keys(expectedFields).length !== 0 || requiredFieldKeys.length !== 0 ||
-         !exactUnique(requiredRequirementKeys, ["rx_document"]))) {
+    const requiredRequirements = stringArray(fixture.requiredRequirements, "holdout requirement keys", { min: 1, max: 12 });
+    if (!exactUnique(requiredFieldKeys, REQUIRED_FIELD_KEYS[fixture.caseType]) ||
+        !exactUnique(Object.keys(fields), REQUIRED_FIELD_KEYS[fixture.caseType]) ||
+        !exactUnique(requiredRequirements, REQUIRED_REQUIREMENTS[fixture.caseType])) {
+      throw new Error("Holdout fields or requirements do not match the live case contract.");
+    }
+    if (fixture.caseType === "unknown" && Object.keys(fields).length !== 0) {
       throw new Error("Unknown holdout truth must use the bounded abstention profile.");
     }
+    const seenFindings = new Set();
     const criticalFindings = fixture.criticalFindings.map((entryFinding) => {
       const finding = exactKeys(entryFinding, ["kind", "key", "acceptedStates"], "holdout critical finding");
-      if (!FINDING_KINDS.has(finding.kind) || typeof finding.key !== "string" || !CODE.test(finding.key)) {
+      const contract = findingContract(finding.kind);
+      const acceptedStates = stringArray(finding.acceptedStates, "holdout accepted states", { min: 1, max: 4 });
+      const findingId = `${finding.kind}:${finding.key}`;
+      if (!FINDING_KINDS.has(finding.kind) || !contract?.keys.has(finding.key) ||
+          acceptedStates.some((state) => !contract.states.has(state)) ||
+          (finding.kind === "requirement" && !requiredRequirements.includes(finding.key)) ||
+          acceptedStates.some((state) => !acceptedStateIsBlocking(finding.kind, finding.key, state)) ||
+          seenFindings.has(findingId)) {
         throw new Error("Holdout critical finding is invalid.");
       }
-      return { kind: finding.kind, key: finding.key,
-        acceptedStates: stringArray(finding.acceptedStates, "holdout accepted states", { min: 1, max: 4 }) };
+      seenFindings.add(findingId);
+      return { kind: finding.kind, key: finding.key, acceptedStates };
     });
-    return { ...fixture, sources, expectedFields, requiredFieldKeys, requiredRequirementKeys, criticalFindings };
+    if (fixture.stratum === "supported" && criticalFindings.length < 1) {
+      throw new Error("Supported holdout truth requires a deliberate critical finding.");
+    }
+    if (fixture.caseType === "unknown" &&
+        (criticalFindings.length !== 1 || criticalFindings[0].kind !== "consistency" ||
+         criticalFindings[0].key !== "case_type_match" ||
+         !exactUnique(criticalFindings[0].acceptedStates, ["unclear"]))) {
+      throw new Error("Unknown holdout truth must require explicit case-type abstention.");
+    }
+    return { ...fixture, sources, fields, requiredFieldKeys, requiredRequirements, criticalFindings };
   });
 
   const supported = fixtures.filter((fixture) => fixture.stratum === "supported");
@@ -203,17 +343,12 @@ function validateTruth(truth, registry) {
   return { ...value, fixtures };
 }
 
-export function admitCaseProofSyntheticVisionHoldoutCorpus({
-  registry,
-  truth,
-  calibrationFixtureIds = [],
-  calibrationAssetHashes = []
-}) {
-  const admittedRegistry = validateRegistry(
-    registry,
-    new Set(calibrationFixtureIds),
-    new Set(calibrationAssetHashes)
+export function admitCaseProofSyntheticVisionHoldoutCorpus(input) {
+  const { registry, truth, assetsDirectory } = exactKeys(
+    input, ["registry", "truth", "assetsDirectory"], "holdout admission input"
   );
+  const admittedRegistry = validateRegistry(registry);
+  readAndVerifyAssets(assetsDirectory, admittedRegistry);
   const admittedTruth = validateTruth(truth, admittedRegistry);
   return deepFreeze({
     corpusKind: "holdout",

@@ -75,6 +75,17 @@ before the workflow is enabled. No accepted receipt is committed and no provider
 run has occurred. The evaluator retains no image bytes or raw model output and
 reports only bounded receipts.
 
+Tina can review the exact frozen corpus without a terminal by opening
+`evaluation-only/caseproof-holdout/reviewer.html`. The standalone reviewer is
+offline and evaluation-only: it shows one neutral image at a time, keeps
+progress only in browser memory, exposes no truth labels, and cannot create a
+receipt when an image is missing, undecoded, unreviewed, or marked for
+replacement. After all 80 images are explicitly accepted, a separate
+attestation creates the exact admission-compatible JSON receipt and displays
+its canonical SHA-256 digest. The local reviewer does not authenticate Tina,
+upload or commit the receipt, configure GitHub, call the provider, or weaken
+the separately protected workflow gate.
+
 ## Closed Boundaries
 
 This contract does not add provider calls, real images, uploads, PHI, persistence of review content, sending, exchange, public links, production-case AI, diagnosis, treatment recommendations, automatic approval, deployment, or production enablement.

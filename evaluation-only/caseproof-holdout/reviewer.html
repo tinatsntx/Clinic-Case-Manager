@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CaseProof Holdout Image Review</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="reviewer.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">CASEPROOF EVALUATION ONLY</p>
+        <h1>Holdout image review</h1>
+      </div>
+      <span class="boundary">Synthetic only</span>
+    </header>
+
+    <main>
+      <section class="summary" aria-label="Review progress">
+        <div><span>Progress</span><strong id="progress-count">0 / 80</strong></div>
+        <div><span>Accepted</span><strong id="accepted-count">0</strong></div>
+        <div><span>Replace</span><strong id="replacement-count">0</strong></div>
+        <div><span>Remaining</span><strong id="remaining-count">80</strong></div>
+      </section>
+
+      <section id="review-panel" class="review-tool" aria-labelledby="image-heading">
+        <div class="review-heading">
+          <div>
+            <p id="packet-position" class="eyebrow">PACKET 1 OF 16</p>
+            <h2 id="image-heading">Image 1 of 5</h2>
+          </div>
+          <span id="decision-badge" class="decision-badge">Not reviewed</span>
+        </div>
+
+        <div class="image-stage">
+          <img id="review-image" alt="Synthetic holdout image">
+          <p id="image-state" class="image-state" role="status" aria-live="polite">Loading image...</p>
+        </div>
+
+        <div class="decision-bar" aria-label="Image decision">
+          <button id="back-button" class="secondary" type="button">Previous</button>
+          <button id="replace-button" class="danger" type="button" disabled>Needs replacement</button>
+          <button id="accept-button" class="primary" type="button" disabled>Accept image</button>
+        </div>
+      </section>
+
+      <section id="completion-panel" class="completion" aria-labelledby="completion-heading" hidden>
+        <p class="eyebrow">REVIEW COMPLETE</p>
+        <h2 id="completion-heading">Acceptance gate</h2>
+        <p id="completion-message"></p>
+        <label id="attestation-row" class="attestation" hidden>
+          <input id="attestation" type="checkbox">
+          <span>I reviewed all 80 synthetic images and accept only this exact evaluation corpus.</span>
+        </label>
+        <div class="completion-actions">
+          <button id="return-button" class="secondary" type="button">Review images</button>
+          <button id="receipt-button" class="primary" type="button" disabled>Create acceptance receipt</button>
+        </div>
+        <div id="receipt-result" class="receipt-result" hidden>
+          <label for="receipt-digest">Receipt SHA-256</label>
+          <input id="receipt-digest" type="text" readonly>
+          <button id="copy-button" class="secondary" type="button">Copy digest</button>
+          <p id="copy-status" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <aside class="limits" aria-label="Review boundaries">
+        <strong>Boundaries</strong>
+        <span>No PHI</span>
+        <span>No clinical validation</span>
+        <span>No outside-lab validation</span>
+        <span>No production approval</span>
+      </aside>
+    </main>
+
+    <script src="reviewer-registry.v1.js"></script>
+    <script src="reviewer-core.js"></script>
+    <script src="reviewer.js"></script>
+  </body>
+</html>

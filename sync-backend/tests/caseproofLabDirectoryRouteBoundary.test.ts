@@ -25,7 +25,10 @@ function repoFile(relativePath: string): string {
 }
 
 function trackedFiles(): string[] {
-  return execFileSync("git", ["ls-files"], { cwd: repoRoot, encoding: "utf8" })
+  return execFileSync("git", ["grep", "-Il", "-e", ".", "--", "."], {
+    cwd: repoRoot,
+    encoding: "utf8"
+  })
     .split(/\r?\n/u)
     .filter(Boolean)
     .map((entry) => entry.replace(/\\/gu, "/"));

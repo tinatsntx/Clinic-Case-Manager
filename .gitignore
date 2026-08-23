@@ -29,3 +29,5 @@ __pycache__/
 *.pyc
 web/vite.config.js
 web/vite.config.d.ts
+# Local CaseProof holdout acceptance evidence is protected workflow input, never source.
+evaluation-only/caseproof-holdout/receipts/tina-acceptance.v1.json

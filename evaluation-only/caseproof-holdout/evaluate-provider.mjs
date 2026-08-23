@@ -1,16 +1,13 @@
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { getConfig } from "../../ai-proxy/src/config.js";
 import { runCaseProofHoldoutProviderEvaluation } from "./evaluator.mjs";
 import { inspectTinaAcceptanceReceipt } from "./intake-receipt.mjs";
-
-const baseDirectory = dirname(fileURLToPath(import.meta.url));
-const receiptPath = resolve(baseDirectory, "receipts", "tina-acceptance.v1.json");
+import { validateCaseProofHoldoutWorkflowContext } from "./workflow-gate.mjs";
+import { caseProofHoldoutWorkflowReceiptPath } from "./workflow-receipt.mjs";
 
 try {
+  validateCaseProofHoldoutWorkflowContext();
   const inspected = await inspectTinaAcceptanceReceipt({
-    sourcePath: receiptPath,
+    sourcePath: caseProofHoldoutWorkflowReceiptPath(),
     expectedReceiptSha256: process.env.CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256
   });
   const report = await runCaseProofHoldoutProviderEvaluation({

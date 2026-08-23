@@ -95,14 +95,19 @@ function parseReceipt(bytes) {
   }
 }
 
-export async function inspectTinaAcceptanceReceipt({ sourcePath, expectedReceiptSha256, now = new Date() }) {
-  if (typeof sourcePath !== "string" || !sourcePath.trim() || !isAbsolute(sourcePath)) {
-    throw new Error("An explicit absolute Tina acceptance receipt path is required.");
+export function inspectTinaAcceptanceReceiptBytes({
+  receiptBytes,
+  expectedReceiptSha256,
+  now = new Date()
+}) {
+  if (!(receiptBytes instanceof Uint8Array) || receiptBytes.byteLength <= 0 ||
+      receiptBytes.byteLength > MAX_RECEIPT_BYTES) {
+    throw new Error("The Tina acceptance receipt must be bounded bytes.");
   }
   if (!HASH.test(String(expectedReceiptSha256 ?? ""))) {
     throw new Error("An independently supplied protected receipt digest is required.");
   }
-  const receipt = parseReceipt(await regularFileBytes(resolve(sourcePath), "The Tina acceptance receipt"));
+  const receipt = parseReceipt(receiptBytes);
   const receiptSha256 = caseProofHoldoutAcceptanceReceiptSha256(receipt);
   admitTinaAcceptedCaseProofHoldoutCorpus({
     receipt,
@@ -113,6 +118,17 @@ export async function inspectTinaAcceptanceReceipt({ sourcePath, expectedReceipt
     receipt,
     receiptSha256,
     normalizedJson: `${JSON.stringify(receipt, null, 2)}\n`
+  });
+}
+
+export async function inspectTinaAcceptanceReceipt({ sourcePath, expectedReceiptSha256, now = new Date() }) {
+  if (typeof sourcePath !== "string" || !sourcePath.trim() || !isAbsolute(sourcePath)) {
+    throw new Error("An explicit absolute Tina acceptance receipt path is required.");
+  }
+  return inspectTinaAcceptanceReceiptBytes({
+    receiptBytes: await regularFileBytes(resolve(sourcePath), "The Tina acceptance receipt"),
+    expectedReceiptSha256,
+    now
   });
 }
 
@@ -147,13 +163,12 @@ async function syncDirectory(directoryPath) {
   }
 }
 
-export async function installTinaAcceptanceReceipt({
-  sourcePath,
+async function installInspectedTinaAcceptanceReceipt({
+  inspected,
   expectedReceiptSha256,
   targetPath = CASEPROOF_HOLDOUT_RECEIPT_PATH,
   now = new Date()
 }) {
-  const inspected = await inspectTinaAcceptanceReceipt({ sourcePath, expectedReceiptSha256, now });
   const resolvedTarget = resolve(targetPath);
   const existingStatus = await existingTargetStatus(
     resolvedTarget,
@@ -214,6 +229,34 @@ export async function installTinaAcceptanceReceipt({
     status: "installed",
     receiptSha256: inspected.receiptSha256,
     syntheticOnly: true
+  });
+}
+
+export async function installTinaAcceptanceReceipt({
+  sourcePath,
+  expectedReceiptSha256,
+  targetPath = CASEPROOF_HOLDOUT_RECEIPT_PATH,
+  now = new Date()
+}) {
+  return installInspectedTinaAcceptanceReceipt({
+    inspected: await inspectTinaAcceptanceReceipt({ sourcePath, expectedReceiptSha256, now }),
+    expectedReceiptSha256,
+    targetPath,
+    now
+  });
+}
+
+export async function installTinaAcceptanceReceiptBytes({
+  receiptBytes,
+  expectedReceiptSha256,
+  targetPath = CASEPROOF_HOLDOUT_RECEIPT_PATH,
+  now = new Date()
+}) {
+  return installInspectedTinaAcceptanceReceipt({
+    inspected: inspectTinaAcceptanceReceiptBytes({ receiptBytes, expectedReceiptSha256, now }),
+    expectedReceiptSha256,
+    targetPath,
+    now
   });
 }
 

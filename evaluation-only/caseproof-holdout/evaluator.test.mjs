@@ -248,12 +248,22 @@ test("keeps provider evaluation manual, main-only, protected, and artifact-free"
   assert.match(workflow, /github\.run_attempt == 1/u);
   assert.match(workflow, /environment: caseproof-holdout-provider-evaluation/u);
   assert.match(workflow, /CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256/u);
+  assert.match(workflow, /CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_BASE64/u);
+  assert.match(workflow, /workflow-receipt\.mjs/u);
+  assert.match(workflow, /workflow-receipt\.mjs --cleanup/u);
+  assert.match(workflow, /if: always\(\)/u);
   assert.match(workflow, /git rev-parse HEAD/u);
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/u);
   assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/u);
   assert.match(workflow, /refs\/tags\/caseproof-holdout-evaluation/u);
   assert.match(workflow, /gh api --method POST/u);
   assert.doesNotMatch(workflow, /upload-artifact|pull_request_target/u);
+  const evaluatorEntry = readFileSync(
+    new URL("./evaluate-provider.mjs", import.meta.url),
+    "utf8"
+  );
+  assert.match(evaluatorEntry, /validateCaseProofHoldoutWorkflowContext\(\)/u);
+  assert.match(evaluatorEntry, /caseProofHoldoutWorkflowReceiptPath\(\)/u);
 });
 
 test("authorizes only Tina's first-attempt manual main workflow context", () => {

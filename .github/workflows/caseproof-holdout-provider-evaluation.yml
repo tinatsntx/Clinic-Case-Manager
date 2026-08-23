@@ -48,6 +48,13 @@ jobs:
       - name: Verify frozen corpus and admission gates
         run: node --test evaluation-only/caseproof-holdout/*.test.mjs
 
+      - name: Materialize protected Tina acceptance receipt
+        env:
+          CASEPROOF_HOLDOUT_EVALUATION_ACK: ${{ inputs.acknowledgement }}
+          CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_BASE64: ${{ secrets.CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_BASE64 }}
+          CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256: ${{ secrets.CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256 }}
+        run: node evaluation-only/caseproof-holdout/workflow-receipt.mjs
+
       - name: Verify Tina-bound one-run preflight
         env:
           CASEPROOF_HOLDOUT_EVALUATION_ACK: ${{ inputs.acknowledgement }}
@@ -78,3 +85,9 @@ jobs:
           OPENAI_BASE_URL: https://api.openai.com/v1
           OPENAI_MODEL: ${{ vars.CASEPROOF_HOLDOUT_OPENAI_MODEL || 'gpt-5.6-sol' }}
         run: node evaluation-only/caseproof-holdout/evaluate-provider.mjs
+
+      - name: Remove protected Tina acceptance receipt
+        if: always()
+        env:
+          CASEPROOF_HOLDOUT_EVALUATION_ACK: ${{ inputs.acknowledgement }}
+        run: node evaluation-only/caseproof-holdout/workflow-receipt.mjs --cleanup

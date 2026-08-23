@@ -75,6 +75,16 @@ before the workflow is enabled. No accepted receipt is committed and no provider
 run has occurred. The evaluator retains no image bytes or raw model output and
 reports only bounded receipts.
 
+The protected environment carries the exact canonical receipt bytes as the
+`CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_BASE64` secret and the independently
+copied digest as `CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256`. The manual
+workflow decodes and revalidates those bytes only after its actor, branch,
+attempt, acknowledgement, corpus, and environment gates pass. It materializes
+the receipt at one fixed path under `RUNNER_TEMP`, never in the checkout, and an
+`always()` step removes it. Missing, malformed, noncanonical, stale,
+digest-mismatched, pre-existing, or unauthorized input fails before the
+one-run tag or any provider call. The exact local receipt path is gitignored.
+
 Tina can review the exact frozen corpus without a terminal by opening
 `evaluation-only/caseproof-holdout/reviewer.html`. The standalone reviewer is
 offline and evaluation-only: it shows one neutral image at a time, keeps
@@ -99,6 +109,11 @@ malformed input, stale receipts, corpus drift, ambiguous command arguments, and
 any attempt to replace a different installed receipt. The command cannot create
 an acceptance decision and does not set GitHub secrets, dispatch evaluation, or
 call a provider.
+
+After validation, Codex may copy the exact receipt bytes and digest into the
+already protected GitHub environment. That configuration step still does not
+dispatch the paid evaluation. The workflow remains a separate Tina-only manual
+action with the exact acknowledgement and required environment review.
 
 ## Closed Boundaries
 

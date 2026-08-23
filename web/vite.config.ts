@@ -18,6 +18,9 @@ function readGitValue(command: string): string | null {
 const buildId = Date.now().toString(36);
 const buildCommit = process.env.VITE_BUILD_COMMIT || readGitValue("git rev-parse --short=8 HEAD") || "local";
 const buildTimestamp = new Date().toISOString();
+const caseProofTesterHostEnabled = process.env.VITE_CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED === "true";
+const caseProofSyntheticVisionDemoEnabled =
+  process.env.VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED === "true";
 
 function versionFilePlugin(): Plugin {
   return {
@@ -27,7 +30,13 @@ function versionFilePlugin(): Plugin {
       this.emitFile({
         type: "asset",
         fileName: "version.json",
-        source: JSON.stringify({ buildId, buildCommit, buildTimestamp })
+        source: JSON.stringify({
+          buildId,
+          buildCommit,
+          buildTimestamp,
+          caseProofTesterHostEnabled,
+          caseProofSyntheticVisionDemoEnabled
+        })
       });
     }
   };

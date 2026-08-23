@@ -72,6 +72,14 @@ describe("web deployment security headers", () => {
     }
   });
 
+  it("publishes tester-host activation posture in the metadata-only build receipt", () => {
+    const viteConfig = readProjectFile("vite.config.ts");
+    expect(viteConfig).toContain("caseProofTesterHostEnabled");
+    expect(viteConfig).toContain("caseProofSyntheticVisionDemoEnabled");
+    expect(viteConfig).toContain("VITE_CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED");
+    expect(viteConfig).toContain("VITE_CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED");
+  });
+
   it("permits private object URLs in every CaseProof-capable Render web CSP", () => {
     const renderBlueprints = [
       readProjectFile("../deploy/render/web-sync-render.yaml"),

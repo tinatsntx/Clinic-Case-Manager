@@ -8,6 +8,7 @@ import { loadConfig, testConfig } from "../src/config";
 import {
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS,
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
+  caseProofSyntheticVisionAssetManifestSha256,
   listCaseProofSyntheticVisionFixtures
 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
 import type {
@@ -324,6 +325,9 @@ function enabledConfig() {
     caseProofSyntheticVisionDemoEnabled: true,
     caseProofSyntheticTesterHostEnabled: true,
     caseProofSyntheticTesterEnabled: true,
+    caseProofSyntheticTesterAssetAcceptanceManifestSha256:
+      caseProofSyntheticVisionAssetManifestSha256(),
+    caseProofSyntheticTesterAssetAcceptanceReceiptSha256: "4".repeat(64),
     aiProxyUrl: "https://ai.example.invalid",
     caseProofSyntheticVisionProxyBearerToken: "vision-token"
   });
@@ -618,6 +622,29 @@ describe("CaseProof synthetic dental evidence routes", () => {
       expect(response.statusCode).toBe(404);
     }
     await app.close();
+  });
+
+  it("keeps the tester vision surface hidden without exact asset-acceptance evidence", async () => {
+    for (const override of [
+      {
+        caseProofSyntheticTesterAssetAcceptanceManifestSha256: undefined,
+        caseProofSyntheticTesterAssetAcceptanceReceiptSha256: undefined
+      },
+      { caseProofSyntheticTesterAssetAcceptanceManifestSha256: "a".repeat(64) },
+      { caseProofSyntheticTesterAssetAcceptanceReceiptSha256: "invalid" }
+    ]) {
+      const app = buildApp({ config: testConfig({
+        ...enabledConfig(),
+        ...override
+      }) });
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/internal/caseproof/synthetic-vision/fixtures",
+        headers: testerHeaders
+      });
+      expect(response.statusCode).toBe(404);
+      await app.close();
+    }
   });
 
   it("lists four neutral equal-size fixtures without filenames or expected answers", async () => {

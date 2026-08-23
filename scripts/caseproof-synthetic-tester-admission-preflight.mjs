@@ -29,6 +29,9 @@ const EXPECTED = Object.freeze({
   backendOrigin: "https://caseproof-synthetic-tester-backend.onrender.com",
   privateProxyServiceName: "caseproof-synthetic-tester-vision-proxy"
 });
+const ACCEPTED_FIXTURE_SET_VERSION = "caseproof.syntheticDentalEvidenceFixtures.v2.4";
+const ACCEPTED_ASSET_MANIFEST_SHA256 =
+  "719f1d4ff262dc5c765fede44ee5bd1e1b614d89710dbc1d9baa3041c46084d0";
 
 const REQUIRED_PAIRS = Object.freeze({
   NODE_ENV: "production",
@@ -137,7 +140,9 @@ const EXPECTED_WEB_HEADERS = Object.freeze({
 const BACKEND_PROTECTED_KEYS = Object.freeze([
   "OIDC_ISSUER",
   "OIDC_JWKS_URL",
-  "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN"
+  "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256",
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256"
 ]);
 const WEB_PROTECTED_KEYS = Object.freeze(["VITE_OIDC_AUTHORITY", "VITE_OIDC_CLIENT_ID"]);
 const PROXY_PROTECTED_KEYS = Object.freeze([
@@ -368,6 +373,7 @@ function exactEvidence(evidence, blueprintSource) {
       Object.keys(evidence).sort().join(",") ===
         [
           "auth",
+          "assetAcceptance",
           "backendOrigin",
           "blueprintSha256",
           "contractVersion",
@@ -380,7 +386,7 @@ function exactEvidence(evidence, blueprintSource) {
           "status",
           "webOrigin"
         ].sort().join(",") &&
-      evidence.contractVersion === 2 &&
+      evidence.contractVersion === 3 &&
       evidence.status === "dormant" &&
       evidence.dataBoundary === "synthetic_fixture_only" &&
       evidence.environmentLabel === EXPECTED.environmentLabel &&
@@ -413,8 +419,44 @@ function exactEvidence(evidence, blueprintSource) {
           providerOrigin: null,
           providerConfiguration: null,
           providerConfigurationSha256: null
-        })
+        }) &&
+      exactAssetAcceptanceEvidence(evidence.assetAcceptance, "dormant")
   );
+}
+
+function exactAssetAcceptanceEvidence(assetAcceptance, mode) {
+  if (!exactObjectKeys(assetAcceptance, [
+    "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256"
+  ])) return false;
+  if (mode === "admitted") {
+    const receipt = assetAcceptance.receipt;
+    return assetAcceptance.status === "accepted" &&
+      assetAcceptance.fixtureSetVersion === ACCEPTED_FIXTURE_SET_VERSION &&
+      assetAcceptance.assetManifestSha256 === ACCEPTED_ASSET_MANIFEST_SHA256 &&
+      exactObjectKeys(receipt, [
+        "receiptId", "recordedAt", "fixtureSetVersion", "assetManifestSha256",
+        "assetCount", "acceptableCount", "outcome", "ownerAttested", "scope"
+      ]) &&
+      typeof receipt.receiptId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(receipt.receiptId) &&
+      typeof receipt.recordedAt === "string" &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(receipt.recordedAt) &&
+      !Number.isNaN(Date.parse(receipt.recordedAt)) &&
+      receipt.fixtureSetVersion === ACCEPTED_FIXTURE_SET_VERSION &&
+      receipt.assetManifestSha256 === ACCEPTED_ASSET_MANIFEST_SHA256 &&
+      receipt.assetCount === 20 &&
+      receipt.acceptableCount === 20 &&
+      receipt.outcome === "accepted" &&
+      receipt.ownerAttested === true &&
+      receipt.scope === "synthetic_assets_only" &&
+      typeof assetAcceptance.receiptSha256 === "string" &&
+      assetAcceptance.receiptSha256 === canonicalHash(receipt);
+  }
+  return assetAcceptance.status === "not_recorded" &&
+    assetAcceptance.fixtureSetVersion === ACCEPTED_FIXTURE_SET_VERSION &&
+    assetAcceptance.assetManifestSha256 === null &&
+    assetAcceptance.receipt === null &&
+    assetAcceptance.receiptSha256 === null;
 }
 
 function validRestrictedCidr(value) {
@@ -488,6 +530,7 @@ function exactReviewedEvidence(evidence, blueprintSource, status) {
       Object.keys(evidence).sort().join(",") ===
         [
           "auth",
+          "assetAcceptance",
           "backendOrigin",
           "blueprintSha256",
           "contractVersion",
@@ -500,7 +543,7 @@ function exactReviewedEvidence(evidence, blueprintSource, status) {
           "status",
           "webOrigin"
         ].sort().join(",") &&
-      evidence.contractVersion === 2 &&
+      evidence.contractVersion === 3 &&
       evidence.status === status &&
       evidence.dataBoundary === "synthetic_fixture_only" &&
       evidence.environmentLabel === EXPECTED.environmentLabel &&
@@ -546,7 +589,11 @@ function exactReviewedEvidence(evidence, blueprintSource, status) {
           providerOrigin,
           providerConfiguration,
           providerConfigurationSha256: providerHash
-        })
+        }) &&
+      exactAssetAcceptanceEvidence(
+        evidence.assetAcceptance,
+        status === "admitted" ? "admitted" : "health_only"
+      )
   );
 }
 

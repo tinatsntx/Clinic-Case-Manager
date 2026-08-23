@@ -24,7 +24,7 @@ After a separately reviewed activation sets both `CASEPROOF_SYNTHETIC_TESTER_ENA
 
 Only an exact scalar `ccm_role=caseproof_tester` provider claim is accepted. Viewer, operator, admin, mixed, and array role claims fail authentication on this host. The exact provider bindings are `sub`, `email`, `ccm_role`, and `amr=mfa`; issuer and JWKS must use the same reviewed HTTPS origin.
 
-Startup requires production provider OIDC, dev auth off, the synthetic IdP off, no `DATABASE_URL`, seed and migrations off, every non-vision runtime flag off, and a dedicated synthetic-vision bearer token of at least 32 characters. The web build contains only the CaseProof sign-in, guided four-packet workbench, sign-out, and policy links.
+Startup requires production provider OIDC, dev auth off, the synthetic IdP off, no `DATABASE_URL`, seed and migrations off, every non-vision runtime flag off, and a dedicated synthetic-vision bearer token of at least 32 characters. Activation also requires the exact current asset-manifest SHA-256 and the SHA-256 fingerprint of Tina's manifest-bound accepted receipt. Missing, stale, malformed, or mismatched acceptance evidence keeps every vision route at `404`. The web build contains only the CaseProof sign-in, guided four-packet workbench, sign-out, and policy links.
 
 ## Dormant Proof
 
@@ -34,7 +34,7 @@ Run:
 node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-dormant
 ```
 
-The V2 preflight parses YAML with duplicate-key rejection and verifies the normalized Blueprint hash, exactly three named services, exact service and environment-key sets, a private `pserv` proxy wired through Render `hostport`, deny-all public ingress, no shared proxy origin or extraction credential, no automatic deployment, no database/worker/root-resource drift, exact inactive runtime values, protected inputs, one fixed OIDC audience, exact claim bindings, an exact dormant `connect-src` limited to self and the isolated backend, and the isolated web-host settings. CI runs the same proof.
+The V3 preflight parses YAML with duplicate-key rejection and verifies the normalized Blueprint hash, exactly three named services, exact service and environment-key sets, a private `pserv` proxy wired through Render `hostport`, deny-all public ingress, no shared proxy origin or extraction credential, no automatic deployment, no database/worker/root-resource drift, exact inactive runtime values, protected inputs, one fixed OIDC audience, exact claim bindings, an exact dormant `connect-src` limited to self and the isolated backend, and the isolated web-host settings. CI runs the same proof.
 
 After the health-only runtime proof below has a protected exact-SHA receipt, a future reviewed activation must pass the separate admitted contract:
 
@@ -42,7 +42,7 @@ After the health-only runtime proof below has a protected exact-SHA receipt, a f
 node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-admitted
 ```
 
-That mode requires hash-bound admitted evidence, a bounded provider configuration whose hash is recomputed locally, a bounded Render capability record whose hash is recomputed locally, the provider's canonical HTTPS origin, a UTC review timestamp, non-empty IPv4 restricted CIDRs applied identically to backend and web, both backend activation flags and the web vision flag on, and every dormant boundary still intact. The allowlist is limited to eight CIDRs and at most 32 total IPv4 addresses, so multiple broad ranges cannot recreate public access. The provider configuration binds issuer, JWKS, authority, client, redirect, audience, email, exact scalar tester role, and MFA inputs. The capability record requires supported restricted ingress plus applied web/backend rules on a supported Render workspace tier. A 64-character assertion without the matching bounded object fails. The admitted web CSP must add the exact provider origin once to `connect-src`; missing, HTTP, wildcard, path-bearing, duplicate, or mismatched sources fail closed. It intentionally fails against the currently committed dormant files.
+That mode requires hash-bound admitted evidence, the exact accepted fixture-set version and asset-manifest digest, a valid acceptance-receipt fingerprint, a bounded provider configuration whose hash is recomputed locally, a bounded Render capability record whose hash is recomputed locally, the provider's canonical HTTPS origin, a UTC review timestamp, non-empty IPv4 restricted CIDRs applied identically to backend and web, both backend activation flags and the web vision flag on, and every dormant boundary still intact. The allowlist is limited to eight CIDRs and at most 32 total IPv4 addresses, so multiple broad ranges cannot recreate public access. The provider configuration binds issuer, JWKS, authority, client, redirect, audience, email, exact scalar tester role, and MFA inputs. The capability record requires supported restricted ingress plus applied web/backend rules on a supported Render workspace tier. A 64-character assertion without the matching bounded object fails. The admitted web CSP must add the exact provider origin once to `connect-src`; missing, HTTP, wildcard, path-bearing, duplicate, or mismatched sources fail closed. It intentionally fails against the currently committed dormant files.
 
 Before activation, a reviewed restricted health-only deployment must pass:
 
@@ -50,7 +50,15 @@ Before activation, a reviewed restricted health-only deployment must pass:
 node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-health-only
 ```
 
-Health-only uses the same hash-bound provider configuration, Render capability record, review timestamp, and identical non-empty IPv4 allowlists as admitted mode. It keeps both backend activation flags and the web vision flag false, keeps the provider origin out of browser `connect-src`, registers only `/health`, and requires the dedicated `ccm-caseproof-synthetic-tester-api` backend audience. This state makes release provenance, health, headers, and exact route absence provable before any tester sign-in or vision request is possible. The repository preflight validates only the static Blueprint and evidence pair; live health and route-absence checks remain separate deployment evidence.
+Health-only uses the same hash-bound provider configuration, Render capability record, review timestamp, and identical non-empty IPv4 allowlists as admitted mode. It keeps both backend activation flags and the web vision flag false, keeps the provider origin out of browser `connect-src`, registers only `/health`, and requires the dedicated `ccm-caseproof-synthetic-tester-api` backend audience. This state makes release provenance, health, headers, and exact route absence provable before any tester sign-in or vision request is possible. The repository preflight validates only the static Blueprint and evidence pair.
+
+After the reviewed health-only deployment, run the read-only, origin-pinned runtime proof from the exact commit:
+
+```powershell
+npm --prefix sync-backend run caseproof:tester-health-only-smoke -- --expected-commit <40-character-sha>
+```
+
+It verifies the metadata-only web build posture, CSP, exact tester backend health identity, and twelve closed CCM/CaseProof/import/sync/IdP reads. It sends no credential or write and emits only commit, decision, check counts, and bounded reason codes.
 
 The manual `CaseProof Isolated Tester Admission` GitHub workflow validates either reviewed health-only or admitted committed artifacts on `main` under the `caseproof-isolated-tester-admission` environment. Admitted mode also requires protected environment variables naming an earlier exact 40-character health-only commit SHA and a `health-and-route-absence-reviewed:<same-sha>` runtime-review receipt. The workflow proves that SHA is an ancestor, reloads its Blueprint and evidence from Git history, and reruns the health-only preflight before checking the current admitted pair. It requires the fixed environment approval value and emits metadata-only output. It has read-only repository permission, receives no secret, and contains no deploy, provider, Render, ingress, or environment mutation command.
 
@@ -60,10 +68,11 @@ Before a tester receives a URL, separately review and record:
 
 1. A dedicated provider OIDC application with exact subject, email, scalar tester-role, MFA, redirect, issuer, audience, and same-origin JWKS bindings.
 2. The canonical HTTPS OIDC provider origin recorded in admission evidence and included exactly once in the web `connect-src`.
-3. Supported IPv4 restricted ingress for both web and backend, plus the redacted provider capability record required by Contract V2.
+3. Supported IPv4 restricted ingress for both web and backend, plus the redacted provider capability record required by Contract V3.
 4. Dedicated non-reused vision and provider credentials on the private proxy, with the backend still resolving only the Blueprint-bound private `hostport`.
 5. Exact-SHA deployment with activation flags off, followed by live health-only and route-absence smoke proof; only then record that predecessor SHA and runtime-review receipt in the protected workflow environment.
-6. A reviewed change that enables both backend activation flags and the web vision flag together.
-7. Responsive sign-in, four-packet review, complete multi-action readout, reset, sign-out, direct-origin denial, safe logs, and rollback.
+6. Tina's live accepted receipt for the exact fixture manifest, with its bounded fingerprint copied into the reviewed admission evidence and protected backend configuration.
+7. A reviewed change that enables both backend activation flags and the web vision flag together.
+8. Responsive sign-in, four-packet review, complete multi-action readout, reset, sign-out, direct-origin denial, safe logs, and rollback.
 
-No provider setting, CIDR, deployment, DNS, secret, or paid resource is changed by this repository slice. It proves neither Tina's asset acceptance nor unfamiliar-human comprehension. No PHI, real photos, uploads, persistence, sending, exchange, public link, clinical AI, diagnosis, or automatic approval is permitted.
+No provider setting, CIDR, deployment, DNS, secret, or paid resource is changed by this repository slice. It requires but does not fabricate Tina's performed asset acceptance or unfamiliar-human comprehension. No PHI, real photos, uploads, persistence, sending, exchange, public link, clinical AI, diagnosis, or automatic approval is permitted.

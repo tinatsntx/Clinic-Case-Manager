@@ -106,6 +106,15 @@ export function listCaseProofSyntheticVisionFixtures(): CaseProofSyntheticVision
   return fixtures.map(cloneFixture);
 }
 
+export function caseProofSyntheticVisionAssetManifestSha256(): string {
+  const manifest = fixtures
+    .flatMap((fixture) => fixture.assets.map((asset) =>
+      [fixture.fixtureId, fixture.fixtureVersion, asset.assetId, asset.assetVersion, asset.sha256].join(":")))
+    .sort()
+    .join("\n");
+  return createHash("sha256").update(manifest, "utf8").digest("hex");
+}
+
 export function getCaseProofSyntheticVisionFixture(
   fixtureId: string
 ): CaseProofSyntheticVisionFixture | null {
@@ -119,3 +128,4 @@ function cloneFixture(fixture: CaseProofSyntheticVisionFixture): CaseProofSynthe
     assets: fixture.assets.map((asset) => ({ ...asset }))
   };
 }
+import { createHash } from "node:crypto";

@@ -32,7 +32,8 @@
     "caseproof:local-trial": "node ../scripts/web-sync-caseproof-local-human-trial.mjs",
     "caseproof:hosted-trial": "node ../scripts/web-sync-caseproof-hosted-human-trial.mjs",
     "caseproof:controlled-pilot-rehearsal": "node ../scripts/web-sync-caseproof-controlled-pilot-rehearsal.mjs",
-    "caseproof:runtime-monitor": "node ../scripts/web-sync-caseproof-runtime-monitor.mjs"
+    "caseproof:runtime-monitor": "node ../scripts/web-sync-caseproof-runtime-monitor.mjs",
+    "caseproof:tester-health-only-smoke": "node ../scripts/caseproof-synthetic-tester-health-only-runtime-smoke.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.1",

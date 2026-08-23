@@ -54,6 +54,10 @@ services:
         value: "false"
       - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED
         value: "false"
+      - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256
+        sync: false
+      - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256
+        sync: false
       - key: AI_PROXY_URL
         fromService:
           type: pserv

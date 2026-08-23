@@ -20,6 +20,7 @@ const evidencePath = resolve(
   "deploy/caseproof-synthetic-tester-admission-evidence.json"
 );
 const admittedProviderOrigin = "https://login.identity.example";
+const acceptedAssetManifestSha256 = "719f1d4ff262dc5c765fede44ee5bd1e1b614d89710dbc1d9baa3041c46084d0";
 
 function source() {
   return readFileSync(blueprintPath, "utf8");
@@ -95,6 +96,17 @@ function admittedEvidence(blueprintSource: string) {
     webRulesApplied: true,
     verifiedAt: "2026-08-22T12:00:00.000Z"
   };
+  const assetAcceptanceReceipt = {
+    receiptId: "33333333-3333-4333-8333-333333333333",
+    recordedAt: "2026-08-22T11:00:00.000Z",
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetManifestSha256: acceptedAssetManifestSha256,
+    assetCount: 20,
+    acceptableCount: 20,
+    outcome: "accepted",
+    ownerAttested: true,
+    scope: "synthetic_assets_only"
+  };
   return {
     ...evidence(),
     status: "admitted",
@@ -113,6 +125,13 @@ function admittedEvidence(blueprintSource: string) {
       providerOrigin: admittedProviderOrigin,
       providerConfiguration,
       providerConfigurationSha256: sha256(JSON.stringify(providerConfiguration))
+    },
+    assetAcceptance: {
+      status: "accepted",
+      fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+      assetManifestSha256: acceptedAssetManifestSha256,
+      receipt: assetAcceptanceReceipt,
+      receiptSha256: sha256(JSON.stringify(assetAcceptanceReceipt))
     }
   };
 }
@@ -120,7 +139,8 @@ function admittedEvidence(blueprintSource: string) {
 function healthOnlyEvidence(blueprintSource: string) {
   return {
     ...admittedEvidence(blueprintSource),
-    status: "health_only"
+    status: "health_only",
+    assetAcceptance: evidence().assetAcceptance
   };
 }
 
@@ -274,6 +294,24 @@ describe("isolated CaseProof synthetic tester admission", () => {
       blueprintSource,
       evidence: admittedEvidence(blueprintSource)
     }).ok).toBe(false);
+  });
+
+  it("requires admitted tester access to be bound to the exact accepted asset manifest receipt", () => {
+    const blueprintSource = admittedBlueprint();
+    const record = admittedEvidence(blueprintSource);
+    for (const assetAcceptance of [
+      evidence().assetAcceptance,
+      { ...record.assetAcceptance, assetManifestSha256: "a".repeat(64) },
+      { ...record.assetAcceptance, receiptSha256: null },
+      { ...record.assetAcceptance, receiptSha256: "4".repeat(64) },
+      { ...record.assetAcceptance, receipt: { ...record.assetAcceptance.receipt, acceptableCount: 19 } },
+      { ...record.assetAcceptance, status: "needs_revision" }
+    ]) {
+      expect(validateAdmittedSyntheticTesterAdmission({
+        blueprintSource,
+        evidence: { ...record, assetAcceptance }
+      }).failures).toContain("ADMISSION_EVIDENCE");
+    }
   });
 
   it("validates a reviewed restricted health-only transition before activation", () => {

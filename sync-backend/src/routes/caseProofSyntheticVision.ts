@@ -16,6 +16,7 @@ import {
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS,
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
+  caseProofSyntheticVisionAssetManifestSha256,
   getCaseProofSyntheticVisionFixture,
   listCaseProofSyntheticVisionFixtures,
   type CaseProofSyntheticVisionFixture,
@@ -397,15 +398,6 @@ function sendAssetAcceptanceWriteResult(
   if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
   if (result.kind === "unavailable") return reply.code(503).send({ error: "asset_acceptance_unavailable" });
   return reply.code(409).send({ error: result.kind === "stale" ? "asset_acceptance_already_recorded" : "ambiguous_scope" });
-}
-
-function syntheticAssetManifestSha256(): string {
-  const manifest = listCaseProofSyntheticVisionFixtures()
-    .flatMap((fixture) => fixture.assets.map((asset) =>
-      [fixture.fixtureId, fixture.fixtureVersion, asset.assetId, asset.assetVersion, asset.sha256].join(":")))
-    .sort()
-    .join("\n");
-  return createHash("sha256").update(manifest, "utf8").digest("hex");
 }
 
 function randomizedAssetOrder(
@@ -811,8 +803,17 @@ export function registerCaseProofSyntheticVisionRoutes(
   const assetOrderFn = options.assetOrderFn ?? randomizedAssetOrder;
   const startedReviewTimes = new Map<string, number[]>();
   let reviewInFlight = false;
+  const testerAssetAcceptanceReady =
+    !config.caseProofSyntheticTesterEnabled ||
+    (config.caseProofSyntheticTesterAssetAcceptanceManifestSha256 ===
+      caseProofSyntheticVisionAssetManifestSha256() &&
+      /^[a-f0-9]{64}$/u.test(
+        config.caseProofSyntheticTesterAssetAcceptanceReceiptSha256 ?? ""
+      ));
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!config.caseProofSyntheticVisionDemoEnabled) return disabled(request, reply);
+    if (!config.caseProofSyntheticVisionDemoEnabled || !testerAssetAcceptanceReady) {
+      return disabled(request, reply);
+    }
   };
   const requireSyntheticVisionRole = requireAnyRole(
     config,
@@ -891,7 +892,7 @@ export function registerCaseProofSyntheticVisionRoutes(
             reply,
             await options.observationStore!.recordAssetAcceptanceForActor!(request.actor!.id, {
               ...parsed.data,
-              assetManifestSha256: syntheticAssetManifestSha256()
+              assetManifestSha256: caseProofSyntheticVisionAssetManifestSha256()
             })
           );
         }

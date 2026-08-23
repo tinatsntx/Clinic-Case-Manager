@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig, testConfig } from "../src/config";
+import { caseProofSyntheticVisionAssetManifestSha256 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
 
 function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return {
@@ -160,6 +161,9 @@ describe("app config", () => {
       DATABASE_URL: undefined,
       OIDC_AUDIENCE: "ccm-caseproof-synthetic-tester-api",
       CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256:
+        caseProofSyntheticVisionAssetManifestSha256(),
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: "4".repeat(64),
       AI_PROXY_URL: "caseproof-synthetic-tester-vision-proxy:8787"
     };
     expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
@@ -174,7 +178,9 @@ describe("app config", () => {
       .toThrow(/requires CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED=true/i);
     expect(loadConfig({
       ...testerHostOidc,
-      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false"
+      CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false",
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: undefined,
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: undefined
     }).caseProofSyntheticTesterHostEnabled).toBe(true);
     expect(() => loadConfig({
       ...testerHostOidc
@@ -227,6 +233,18 @@ describe("app config", () => {
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
       CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "too-short"
     })).toThrow(/at least 32 characters/i);
+    for (const override of [
+      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: undefined },
+      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: "not-a-sha" },
+      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: undefined },
+      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: "not-a-sha" }
+    ]) {
+      expect(() => loadConfig({
+        ...testerHostOidc,
+        CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+        ...override
+      })).toThrow(/accepted synthetic asset manifest.*asset-acceptance receipt/i);
+    }
     for (const aiProxyUrl of [
       "https://clinic-case-manager-ai-proxy.onrender.com",
       "https://caseproof-synthetic-tester-vision-proxy.onrender.com",

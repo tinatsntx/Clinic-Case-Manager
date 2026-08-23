@@ -73,6 +73,8 @@ export interface AppConfig {
   caseProofSyntheticVisionDemoEnabled: boolean;
   caseProofSyntheticTesterHostEnabled: boolean;
   caseProofSyntheticTesterEnabled: boolean;
+  caseProofSyntheticTesterAssetAcceptanceManifestSha256?: string;
+  caseProofSyntheticTesterAssetAcceptanceReceiptSha256?: string;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -527,6 +529,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_TESTER_ENABLED,
     false
   );
+  const caseProofSyntheticTesterAssetAcceptanceManifestSha256 =
+    env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256?.trim() || undefined;
+  const caseProofSyntheticTesterAssetAcceptanceReceiptSha256 =
+    env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256?.trim() || undefined;
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = caseProofSyntheticVisionProxyUrl(
     env.AI_PROXY_URL,
@@ -658,6 +664,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires a dedicated synthetic-vision proxy bearer token with at least 32 characters."
       );
     }
+    if (
+      !/^[a-f0-9]{64}$/u.test(
+        caseProofSyntheticTesterAssetAcceptanceManifestSha256 ?? ""
+      ) ||
+      !/^[a-f0-9]{64}$/u.test(
+        caseProofSyntheticTesterAssetAcceptanceReceiptSha256 ?? ""
+      )
+    ) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires the exact accepted synthetic asset manifest and a manifest-bound asset-acceptance receipt SHA-256."
+      );
+    }
+  } else if (
+    caseProofSyntheticTesterAssetAcceptanceManifestSha256 ||
+    caseProofSyntheticTesterAssetAcceptanceReceiptSha256
+  ) {
+    throw new Error(
+      "Synthetic tester asset-acceptance evidence must remain unset while CASEPROOF_SYNTHETIC_TESTER_ENABLED=false."
+    );
   }
 
   if (caseProofSyntheticStagingEnabled && nodeEnv === "production") {
@@ -1065,6 +1090,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticVisionDemoEnabled,
     caseProofSyntheticTesterHostEnabled,
     caseProofSyntheticTesterEnabled,
+    caseProofSyntheticTesterAssetAcceptanceManifestSha256,
+    caseProofSyntheticTesterAssetAcceptanceReceiptSha256,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken,
@@ -1133,6 +1160,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticVisionDemoEnabled: false,
     caseProofSyntheticTesterHostEnabled: false,
     caseProofSyntheticTesterEnabled: false,
+    caseProofSyntheticTesterAssetAcceptanceManifestSha256: undefined,
+    caseProofSyntheticTesterAssetAcceptanceReceiptSha256: undefined,
     aiExtractEnabled: false,
     ...overrides
   };

@@ -74,6 +74,11 @@ const syntheticTesterControls = [
   "CASEPROOF_SYNTHETIC_TESTER_ENABLED"
 ];
 
+const syntheticTesterAcceptanceControls = [
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256",
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256"
+];
+
 const syntheticVisionProxyControls = [
   "CASEPROOF_PROVIDER_EVALUATION_ENABLED",
   "CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS"
@@ -743,9 +748,12 @@ describe("CaseProof runtime gate planning docs", () => {
       const testerExpected = source.includes(syntheticTesterControls[0])
         ? [...expected, ...syntheticTesterControls]
         : expected;
-      const proxyExpected = source.includes(syntheticVisionProxyControls[0])
-        ? [...testerExpected, ...syntheticVisionProxyControls]
+      const testerAcceptanceExpected = source.includes(syntheticTesterAcceptanceControls[0])
+        ? [...testerExpected, ...syntheticTesterAcceptanceControls]
         : testerExpected;
+      const proxyExpected = source.includes(syntheticVisionProxyControls[0])
+        ? [...testerAcceptanceExpected, ...syntheticVisionProxyControls]
+        : testerAcceptanceExpected;
       expect(flags.sort(), relativePath).toEqual([...proxyExpected].sort());
     }
 

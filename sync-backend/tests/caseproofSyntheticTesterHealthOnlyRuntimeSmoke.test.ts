@@ -1,0 +1,147 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  buildHealthOnlyRuntimePlan,
+  formatHealthOnlyRuntimeResult,
+  main,
+  runHealthOnlyRuntimeSmoke
+} from "../../scripts/caseproof-synthetic-tester-health-only-runtime-smoke.mjs";
+
+const repoRoot = resolve(process.cwd(), "..");
+const expectedCommit = "1".repeat(40);
+const webOrigin = "https://caseproof-synthetic-tester-web.onrender.com";
+const backendOrigin = "https://caseproof-synthetic-tester-backend.onrender.com";
+const providerOrigin = "https://login.identity.example";
+
+function runtimePlan() {
+  return {
+    ok: true,
+    mode: "hosted_synthetic",
+    failures: [],
+    expectedCommit,
+    webUrl: new URL(webOrigin),
+    backendUrl: new URL(backendOrigin),
+    providerOrigin,
+    closedRoutes: [
+      "/v1/me",
+      "/v1/internal/caseproof/synthetic-vision/fixtures",
+      "/v1/cdl-cases"
+    ]
+  };
+}
+
+function healthyFetch(overrides: Record<string, Response> = {}) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fetchImpl = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init });
+    if (overrides[url]) return overrides[url];
+    if (url === `${webOrigin}/`) {
+      return new Response("<!doctype html><div id=\"root\"></div>", {
+        status: 200,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": `default-src 'self'; connect-src 'self' ${backendOrigin}; frame-src 'none'`
+        }
+      });
+    }
+    if (url === `${webOrigin}/version.json`) {
+      return Response.json({
+        buildId: "synthetic-build",
+        buildCommit: expectedCommit.slice(0, 8),
+        buildTimestamp: "2026-08-22T12:00:00.000Z",
+        caseProofTesterHostEnabled: true,
+        caseProofSyntheticVisionDemoEnabled: false
+      });
+    }
+    if (url === `${backendOrigin}/health`) {
+      return Response.json({
+        ok: true,
+        service: "caseproof-synthetic-tester-backend",
+        time: "2026-08-22T12:00:00.000Z"
+      });
+    }
+    return Response.json({ error: "not_found" }, { status: 404 });
+  });
+  return { calls, fetchImpl };
+}
+
+describe("isolated CaseProof health-only runtime smoke", () => {
+  it("refuses the committed dormant evidence before any network request", () => {
+    const blueprintSource = readFileSync(
+      resolve(repoRoot, "deploy/render/web-sync-caseproof-synthetic-tester.yaml"),
+      "utf8"
+    );
+    const evidence = JSON.parse(readFileSync(
+      resolve(repoRoot, "deploy/caseproof-synthetic-tester-admission-evidence.json"),
+      "utf8"
+    ));
+    const plan = buildHealthOnlyRuntimePlan({ blueprintSource, evidence, expectedCommit });
+    expect(plan.ok).toBe(false);
+    expect(plan.failures).toContain("ADMISSION_EVIDENCE");
+  });
+
+  it("proves exact web posture, backend health, and closed route surface with GET only", async () => {
+    const { calls, fetchImpl } = healthyFetch();
+    const result = await runHealthOnlyRuntimeSmoke(runtimePlan(), fetchImpl);
+    expect(result).toEqual({
+      ok: true,
+      decision: "PASS",
+      checks: [
+        { name: "web_root_closed", status: "PASS" },
+        { name: "web_activation_closed", status: "PASS" },
+        { name: "backend_health_only", status: "PASS" },
+        { name: "closed_route_01", status: "PASS" },
+        { name: "closed_route_02", status: "PASS" },
+        { name: "closed_route_03", status: "PASS" }
+      ],
+      failures: []
+    });
+    expect(calls.every(({ init }) => init?.method === "GET" && init.redirect === "manual")).toBe(true);
+    expect(calls.every(({ init }) => !init?.body && !new Headers(init?.headers).has("authorization"))).toBe(true);
+    expect(formatHealthOnlyRuntimeResult(result, expectedCommit)).not.toMatch(
+      /https?:\/\/|login\.identity|not_found|synthetic-build/iu
+    );
+  });
+
+  it.each([
+    ["redirect", `${webOrigin}/`, new Response(null, { status: 302, headers: { location: "https://other.invalid" } })],
+    ["open route", `${backendOrigin}/v1/me`, Response.json({ role: "viewer" }, { status: 200 })],
+    ["wrong health", `${backendOrigin}/health`, Response.json({ ok: true, service: "clinic-case-manager-sync-backend", time: "2026-08-22T12:00:00.000Z" })],
+    ["active web", `${webOrigin}/version.json`, Response.json({
+      buildId: "synthetic-build",
+      buildCommit: expectedCommit.slice(0, 8),
+      buildTimestamp: "2026-08-22T12:00:00.000Z",
+      caseProofTesterHostEnabled: true,
+      caseProofSyntheticVisionDemoEnabled: true
+    })],
+    ["provider CSP", `${webOrigin}/`, new Response("<!doctype html>", {
+      status: 200,
+      headers: {
+        "content-type": "text/html",
+        "content-security-policy": `connect-src 'self' ${backendOrigin} ${providerOrigin};`
+      }
+    })]
+  ])("blocks %s drift", async (_label, url, response) => {
+    const { fetchImpl } = healthyFetch({ [url]: response });
+    const result = await runHealthOnlyRuntimeSmoke(runtimePlan(), fetchImpl);
+    expect(result.ok).toBe(false);
+    expect(result.decision).toBe("BLOCKED");
+  });
+
+  it("emits metadata-only blocked output when the committed contract is still dormant", async () => {
+    const output: string[] = [];
+    const fetchImpl = vi.fn();
+    const code = await main(["--expected-commit", expectedCommit], {
+      blueprintPath: resolve(repoRoot, "deploy/render/web-sync-caseproof-synthetic-tester.yaml"),
+      evidencePath: resolve(repoRoot, "deploy/caseproof-synthetic-tester-admission-evidence.json"),
+      fetchImpl,
+      write: (line: string) => output.push(line)
+    });
+    expect(code).toBe(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(output.join("\n")).toContain("DECISION=BLOCKED");
+    expect(output.join("\n")).not.toMatch(/onrender|identity|blueprint|origin/iu);
+  });
+});

@@ -302,6 +302,21 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled());
   });
 
+  it("blocks human completion and retries a source image that fails during human review", async () => {
+    const { user } = await startAndReview();
+    await continueToHumanReview(user);
+
+    fireEvent.error(screen.getByRole("img", { name: "Source image 2, synthetic evidence source" }));
+    expect(screen.getByRole("button", { name: "Continue to packet status" })).toBeDisabled();
+    const retry = screen.getByRole("button", { name: "Retry source images" });
+    expect(retry).toBeEnabled();
+
+    await user.click(retry);
+    await screen.findByRole("img", { name: "Source image 2, synthetic evidence source" });
+    document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry source images" })).not.toBeInTheDocument());
+  });
+
   it("ignores stale image events from an earlier source-loading attempt", async () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
@@ -405,7 +420,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(startFacilitated).toBeDisabled();
     expect(within(preflight).getByText("Image 1 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("0 of 20 assessed")).toBeInTheDocument();
-    expect(within(handoff).getByText("20 images remain. Review and record the synthetic asset set before starting.")).toBeInTheDocument();
+    expect(within(handoff).getByText("Step 2 of 4: 20 images remain. Review and record the synthetic asset set.")).toBeInTheDocument();
     expect(startFacilitated).toHaveAttribute("aria-describedby", "caseproof-facilitated-start-status");
     const firstAssessment = within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" });
     expect(within(firstAssessment).getByRole("button", { name: "Acceptable" })).toBeDisabled();
@@ -417,7 +432,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await user.click(within(firstAssessment).getByRole("button", { name: "Acceptable" }));
     expect(within(preflight).getByText("Image 2 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();
-    expect(within(handoff).getByText("19 images remain. Review and record the synthetic asset set before starting.")).toBeInTheDocument();
+    expect(within(handoff).getByText("Step 2 of 4: 19 images remain. Review and record the synthetic asset set.")).toBeInTheDocument();
     expect(startFacilitated).toBeDisabled();
 
     for (let index = 1; index < 20; index += 1) {
@@ -431,7 +446,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     }
     expect(within(preflight).getByText("Image 20 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("20 of 20 assessed")).toBeInTheDocument();
-    expect(within(handoff).getByText("0 images remain. Review and record the synthetic asset set before starting.")).toBeInTheDocument();
+    expect(within(handoff).getByText("Step 2 of 4: 0 images remain. Review and record the synthetic asset set.")).toBeInTheDocument();
     const assetAcceptance = within(handoff).getByRole("region", { name: "Synthetic asset-set acceptance" });
     await user.click(within(assetAcceptance).getByRole("checkbox", { name: /I attest that these fixed choices/u }));
     await user.click(within(assetAcceptance).getByRole("button", { name: "Record synthetic asset assessment" }));
@@ -551,7 +566,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(within(acceptance).getByText("Held for revision")).toBeInTheDocument();
     expect(acceptance).toHaveTextContent("unfamiliar-user and outside-lab validation not claimed");
     expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeDisabled();
-    expect(within(handoff).getByText("The current synthetic asset set is held for revision and cannot begin unfamiliar-user testing.")).toBeInTheDocument();
+    expect(within(handoff).getByText("Step 2 of 4 is held for asset revision and unfamiliar-user testing cannot begin.")).toBeInTheDocument();
   });
 
   it("keeps preflight truthful and usable when an authenticated synthetic image fails", async () => {

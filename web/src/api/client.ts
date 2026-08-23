@@ -56,6 +56,7 @@ import type {
   SyntheticVisionFixture,
   SyntheticVisionAssetAcceptanceInput,
   SyntheticVisionAssetAcceptanceReceipt,
+  SyntheticVisionTesterAssetAcceptanceEvidence,
   SyntheticVisionObservationAccess,
   SyntheticVisionObservationInput,
   SyntheticVisionObservationReceipt,
@@ -238,6 +239,7 @@ export interface ApiClient {
   getCaseProofSyntheticVisionFacilitatedObservation?(): Promise<SyntheticVisionObservationAccess>;
   prepareCaseProofSyntheticVisionFacilitatedObservationScope?(): Promise<SyntheticVisionObservationScopePreparation>;
   getCaseProofSyntheticVisionAssetAcceptance?(): Promise<SyntheticVisionAssetAcceptanceReceipt | null>;
+  getCaseProofSyntheticVisionTesterAdmissionAssetEvidence?(): Promise<SyntheticVisionTesterAssetAcceptanceEvidence>;
   recordCaseProofSyntheticVisionAssetAcceptance?(
     input: SyntheticVisionAssetAcceptanceInput
   ): Promise<SyntheticVisionAssetAcceptanceReceipt>;
@@ -516,6 +518,35 @@ function parseCaseProofSyntheticVisionAssetAcceptanceReceipt(
     (source.outcome === "incomplete" && notAssessed === 0)
   ) throw new Error("Malformed CaseProof synthetic asset acceptance receipt");
   return source as unknown as SyntheticVisionAssetAcceptanceReceipt;
+}
+
+function parseCaseProofSyntheticVisionTesterAdmissionAssetEvidence(
+  value: unknown
+): SyntheticVisionTesterAssetAcceptanceEvidence {
+  const envelope = objectRecord(value);
+  const source = objectRecord(envelope?.assetAcceptance);
+  const receipt = objectRecord(source?.receipt);
+  if (
+    !envelope || !hasExactKeys(envelope, ["assetAcceptance"]) ||
+    !source || !hasExactKeys(source, [
+      "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256"
+    ]) ||
+    !receipt || !hasExactKeys(receipt, [
+      "receiptId", "recordedAt", "fixtureSetVersion", "assetManifestSha256",
+      "assetCount", "acceptableCount", "outcome", "ownerAttested", "scope"
+    ]) ||
+    source.status !== "accepted" ||
+    source.fixtureSetVersion !== "caseproof.syntheticDentalEvidenceFixtures.v2.4" ||
+    typeof source.assetManifestSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.assetManifestSha256) ||
+    typeof source.receiptSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.receiptSha256) ||
+    !isUuid(receipt.receiptId) || !isIsoDateTime(receipt.recordedAt) ||
+    receipt.fixtureSetVersion !== source.fixtureSetVersion ||
+    receipt.assetManifestSha256 !== source.assetManifestSha256 ||
+    receipt.assetCount !== 20 || receipt.acceptableCount !== 20 ||
+    receipt.outcome !== "accepted" || receipt.ownerAttested !== true ||
+    receipt.scope !== "synthetic_assets_only"
+  ) throw new Error("Malformed CaseProof synthetic tester admission asset evidence");
+  return source as unknown as SyntheticVisionTesterAssetAcceptanceEvidence;
 }
 
 function parseCaseProofSyntheticVisionObservationScopePreparation(
@@ -2440,6 +2471,12 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         throw error;
       }
     },
+    getCaseProofSyntheticVisionTesterAdmissionAssetEvidence: async () =>
+      parseCaseProofSyntheticVisionTesterAdmissionAssetEvidence(
+        await request<unknown>(
+          "/v1/internal/caseproof/synthetic-vision/asset-acceptance/admission-evidence"
+        )
+      ),
     recordCaseProofSyntheticVisionAssetAcceptance: async (input) =>
       parseCaseProofSyntheticVisionAssetAcceptanceReceipt(
         await request<unknown>("/v1/internal/caseproof/synthetic-vision/asset-acceptance", {

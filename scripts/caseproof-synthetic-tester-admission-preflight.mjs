@@ -122,7 +122,7 @@ const BACKEND_FROM_SERVICE = Object.freeze({
     property: "hostport"
   })
 });
-const EXPECTED_WEB_BUILD_COMMAND = "npm ci && VITE_BUILD_COMMIT=$(git rev-parse --short=8 HEAD 2>/dev/null || echo local) npm run build";
+const EXPECTED_WEB_BUILD_COMMAND = "npm ci && VITE_BUILD_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo local) npm run build";
 const EXPECTED_PROXY_BUILD_COMMAND = "npm ci --omit=dev";
 const EXPECTED_PROXY_START_COMMAND = "npm start";
 const EXPECTED_WEB_HEADERS = Object.freeze({
@@ -134,6 +134,7 @@ const EXPECTED_WEB_HEADERS = Object.freeze({
   "/*|Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "/|Cache-Control": "no-store",
   "/index.html|Cache-Control": "no-store",
+  "/version.json|Cache-Control": "no-store",
   "/auth/*|Cache-Control": "no-store",
   "/assets/*|Cache-Control": "public, max-age=31536000, immutable"
 });
@@ -142,7 +143,8 @@ const BACKEND_PROTECTED_KEYS = Object.freeze([
   "OIDC_JWKS_URL",
   "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
   "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256",
-  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256"
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256",
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON"
 ]);
 const WEB_PROTECTED_KEYS = Object.freeze(["VITE_OIDC_AUTHORITY", "VITE_OIDC_CLIENT_ID"]);
 const PROXY_PROTECTED_KEYS = Object.freeze([
@@ -450,7 +452,17 @@ function exactAssetAcceptanceEvidence(assetAcceptance, mode) {
       receipt.ownerAttested === true &&
       receipt.scope === "synthetic_assets_only" &&
       typeof assetAcceptance.receiptSha256 === "string" &&
-      assetAcceptance.receiptSha256 === canonicalHash(receipt);
+      assetAcceptance.receiptSha256 === canonicalHash({
+        receiptId: receipt.receiptId,
+        recordedAt: receipt.recordedAt,
+        fixtureSetVersion: receipt.fixtureSetVersion,
+        assetManifestSha256: receipt.assetManifestSha256,
+        assetCount: receipt.assetCount,
+        acceptableCount: receipt.acceptableCount,
+        outcome: receipt.outcome,
+        ownerAttested: receipt.ownerAttested,
+        scope: receipt.scope
+      });
   }
   return assetAcceptance.status === "not_recorded" &&
     assetAcceptance.fixtureSetVersion === ACCEPTED_FIXTURE_SET_VERSION &&

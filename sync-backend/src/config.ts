@@ -7,6 +7,7 @@ const caseProofSyntheticTesterAudience = "ccm-caseproof-synthetic-tester-api";
 
 export interface AppConfig {
   nodeEnv: string;
+  buildCommit?: string;
   port: number;
   databaseUrl?: string;
   devAuthEnabled: boolean;
@@ -75,6 +76,7 @@ export interface AppConfig {
   caseProofSyntheticTesterEnabled: boolean;
   caseProofSyntheticTesterAssetAcceptanceManifestSha256?: string;
   caseProofSyntheticTesterAssetAcceptanceReceiptSha256?: string;
+  caseProofSyntheticTesterAssetAcceptanceEvidenceJson?: string;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -427,6 +429,10 @@ function requireHostedSyntheticStagingIdentity(input: {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = (env.NODE_ENV || "development").trim().toLowerCase();
+  const buildCommit = (env.RENDER_GIT_COMMIT || env.BUILD_COMMIT)?.trim() || undefined;
+  if (buildCommit && !/^[0-9a-f]{40}$/u.test(buildCommit)) {
+    throw new Error("RENDER_GIT_COMMIT or BUILD_COMMIT must be an exact lowercase 40-character Git SHA.");
+  }
   const devAuthEnabled = boolEnv(env.DEV_AUTH_ENABLED, false);
   const authMode = authModeEnv(env.AUTH_MODE);
   const databaseUrl = env.DATABASE_URL;
@@ -533,6 +539,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256?.trim() || undefined;
   const caseProofSyntheticTesterAssetAcceptanceReceiptSha256 =
     env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256?.trim() || undefined;
+  const caseProofSyntheticTesterAssetAcceptanceEvidenceJson =
+    env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON?.trim() || undefined;
+  if (caseProofSyntheticTesterAssetAcceptanceEvidenceJson) {
+    let evidence: unknown;
+    try {
+      evidence = JSON.parse(caseProofSyntheticTesterAssetAcceptanceEvidenceJson);
+    } catch {
+      throw new Error("CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON must contain valid JSON.");
+    }
+    if (
+      caseProofSyntheticTesterAssetAcceptanceEvidenceJson.length > 4096 ||
+      !evidence ||
+      typeof evidence !== "object" ||
+      Array.isArray(evidence)
+    ) {
+      throw new Error("CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON must contain one bounded JSON object.");
+    }
+  }
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = caseProofSyntheticVisionProxyUrl(
     env.AI_PROXY_URL,
@@ -670,15 +694,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       ) ||
       !/^[a-f0-9]{64}$/u.test(
         caseProofSyntheticTesterAssetAcceptanceReceiptSha256 ?? ""
-      )
+      ) ||
+      !caseProofSyntheticTesterAssetAcceptanceEvidenceJson
     ) {
       throw new Error(
-        "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires the exact accepted synthetic asset manifest and a manifest-bound asset-acceptance receipt SHA-256."
+        "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires the exact accepted synthetic asset manifest, receipt SHA-256, and bounded receipt evidence JSON."
       );
     }
   } else if (
     caseProofSyntheticTesterAssetAcceptanceManifestSha256 ||
-    caseProofSyntheticTesterAssetAcceptanceReceiptSha256
+    caseProofSyntheticTesterAssetAcceptanceReceiptSha256 ||
+    caseProofSyntheticTesterAssetAcceptanceEvidenceJson
   ) {
     throw new Error(
       "Synthetic tester asset-acceptance evidence must remain unset while CASEPROOF_SYNTHETIC_TESTER_ENABLED=false."
@@ -1020,10 +1046,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!corsOrigin || corsOrigin === "*") {
       throw new Error("CORS_ORIGIN must be a specific production origin.");
     }
+    if (caseProofSyntheticTesterHostEnabled && !buildCommit) {
+      throw new Error("A full build commit is required for the production CaseProof synthetic tester host.");
+    }
   }
 
   return {
     nodeEnv,
+    buildCommit,
     port: intEnv(env.PORT, 8788),
     databaseUrl,
     devAuthEnabled,
@@ -1092,6 +1122,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticTesterEnabled,
     caseProofSyntheticTesterAssetAcceptanceManifestSha256,
     caseProofSyntheticTesterAssetAcceptanceReceiptSha256,
+    caseProofSyntheticTesterAssetAcceptanceEvidenceJson,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken,
@@ -1102,6 +1133,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     nodeEnv: "test",
+    buildCommit: "0000000000000000000000000000000000000000",
     port: 0,
     devAuthEnabled: true,
     authMode: "token",
@@ -1162,6 +1194,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticTesterEnabled: false,
     caseProofSyntheticTesterAssetAcceptanceManifestSha256: undefined,
     caseProofSyntheticTesterAssetAcceptanceReceiptSha256: undefined,
+    caseProofSyntheticTesterAssetAcceptanceEvidenceJson: undefined,
     aiExtractEnabled: false,
     ...overrides
   };

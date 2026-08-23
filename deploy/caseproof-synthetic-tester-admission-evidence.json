@@ -5,7 +5,7 @@
   "environmentLabel": "caseproof-synthetic-tester",
   "webOrigin": "https://caseproof-synthetic-tester-web.onrender.com",
   "backendOrigin": "https://caseproof-synthetic-tester-backend.onrender.com",
-  "blueprintSha256": "a7dd6646bc5bd48ff87a1fef71a7afa110fcf243c18752c931b26b857af4db26",
+  "blueprintSha256": "61aa98ce757711ec6278867f25af0fe769f791099674957cb4e602f187576e1e",
   "provider": "render",
   "providerReady": false,
   "assetAcceptance": {

@@ -31,6 +31,19 @@ function runtimePlan() {
   };
 }
 
+function webHeaders(contentType: string) {
+  return {
+    "content-type": contentType,
+    "content-security-policy": `default-src 'self'; connect-src 'self' ${backendOrigin}; frame-src 'none'`,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()",
+    "x-frame-options": "DENY",
+    "strict-transport-security": "max-age=31536000; includeSubDomains",
+    "cache-control": "no-store"
+  };
+}
+
 function healthyFetch(overrides: Record<string, Response> = {}) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const fetchImpl = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
@@ -40,27 +53,31 @@ function healthyFetch(overrides: Record<string, Response> = {}) {
     if (url === `${webOrigin}/`) {
       return new Response("<!doctype html><div id=\"root\"></div>", {
         status: 200,
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "content-security-policy": `default-src 'self'; connect-src 'self' ${backendOrigin}; frame-src 'none'`
-        }
+        headers: webHeaders("text/html; charset=utf-8")
+      });
+    }
+    if (url === `${webOrigin}/auth/callback`) {
+      return new Response("<!doctype html><div id=\"root\"></div>", {
+        status: 200,
+        headers: webHeaders("text/html; charset=utf-8")
       });
     }
     if (url === `${webOrigin}/version.json`) {
       return Response.json({
         buildId: "synthetic-build",
-        buildCommit: expectedCommit.slice(0, 8),
+        buildCommit: expectedCommit,
         buildTimestamp: "2026-08-22T12:00:00.000Z",
         caseProofTesterHostEnabled: true,
         caseProofSyntheticVisionDemoEnabled: false
-      });
+      }, { headers: webHeaders("application/json") });
     }
     if (url === `${backendOrigin}/health`) {
       return Response.json({
         ok: true,
         service: "caseproof-synthetic-tester-backend",
-        time: "2026-08-22T12:00:00.000Z"
-      });
+        buildCommit: expectedCommit,
+        time: new Date().toISOString()
+      }, { headers: { "cache-control": "no-store" } });
     }
     return Response.json({ error: "not_found" }, { status: 404 });
   });
@@ -91,6 +108,7 @@ describe("isolated CaseProof health-only runtime smoke", () => {
       checks: [
         { name: "web_root_closed", status: "PASS" },
         { name: "web_activation_closed", status: "PASS" },
+        { name: "web_auth_closed", status: "PASS" },
         { name: "backend_health_only", status: "PASS" },
         { name: "closed_route_01", status: "PASS" },
         { name: "closed_route_02", status: "PASS" },
@@ -111,7 +129,7 @@ describe("isolated CaseProof health-only runtime smoke", () => {
     ["wrong health", `${backendOrigin}/health`, Response.json({ ok: true, service: "clinic-case-manager-sync-backend", time: "2026-08-22T12:00:00.000Z" })],
     ["active web", `${webOrigin}/version.json`, Response.json({
       buildId: "synthetic-build",
-      buildCommit: expectedCommit.slice(0, 8),
+      buildCommit: expectedCommit,
       buildTimestamp: "2026-08-22T12:00:00.000Z",
       caseProofTesterHostEnabled: true,
       caseProofSyntheticVisionDemoEnabled: true
@@ -121,6 +139,32 @@ describe("isolated CaseProof health-only runtime smoke", () => {
       headers: {
         "content-type": "text/html",
         "content-security-policy": `connect-src 'self' ${backendOrigin} ${providerOrigin};`
+      }
+    })],
+    ["short commit collision", `${webOrigin}/version.json`, Response.json({
+      buildId: "synthetic-build",
+      buildCommit: `${expectedCommit.slice(0, 8)}${"2".repeat(32)}`,
+      buildTimestamp: "2026-08-22T12:00:00.000Z",
+      caseProofTesterHostEnabled: true,
+      caseProofSyntheticVisionDemoEnabled: false
+    }, { headers: webHeaders("application/json") })],
+    ["stale health", `${backendOrigin}/health`, Response.json({
+      ok: true,
+      service: "caseproof-synthetic-tester-backend",
+      buildCommit: expectedCommit,
+      time: "2026-08-21T12:00:00.000Z"
+    }, { headers: { "cache-control": "no-store" } })],
+    ["cacheable health", `${backendOrigin}/health`, Response.json({
+      ok: true,
+      service: "caseproof-synthetic-tester-backend",
+      buildCommit: expectedCommit,
+      time: new Date().toISOString()
+    })],
+    ["missing frame protection", `${webOrigin}/auth/callback`, new Response("<!doctype html>", {
+      status: 200,
+      headers: {
+        ...webHeaders("text/html"),
+        "x-frame-options": "SAMEORIGIN"
       }
     })]
   ])("blocks %s drift", async (_label, url, response) => {

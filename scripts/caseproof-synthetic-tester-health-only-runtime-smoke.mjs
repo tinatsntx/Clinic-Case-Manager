@@ -82,14 +82,17 @@ function requireStatus(response, status) {
   }
 }
 
-function requireExactHealth(body) {
+function requireExactHealth(body, expectedCommit, now = Date.now()) {
+  const parsedTime = typeof body?.time === "string" ? Date.parse(body.time) : Number.NaN;
   if (
-    !exactKeys(body, ["ok", "service", "time"]) ||
+    !exactKeys(body, ["ok", "service", "buildCommit", "time"]) ||
     body.ok !== true ||
     body.service !== "caseproof-synthetic-tester-backend" ||
+    body.buildCommit !== expectedCommit ||
     typeof body.time !== "string" ||
-    Number.isNaN(Date.parse(body.time)) ||
-    new Date(body.time).toISOString() !== body.time
+    Number.isNaN(parsedTime) ||
+    new Date(parsedTime).toISOString() !== body.time ||
+    Math.abs(now - parsedTime) > 5 * 60 * 1000
   ) throw new Error("health_posture_drift");
 }
 
@@ -102,7 +105,7 @@ function requireExactWebPosture(body, expectedCommit) {
       "caseProofTesterHostEnabled",
       "caseProofSyntheticVisionDemoEnabled"
     ]) ||
-    body.buildCommit !== expectedCommit.slice(0, 8) ||
+    body.buildCommit !== expectedCommit ||
     typeof body.buildId !== "string" ||
     !body.buildId ||
     typeof body.buildTimestamp !== "string" ||
@@ -110,6 +113,20 @@ function requireExactWebPosture(body, expectedCommit) {
     body.caseProofTesterHostEnabled !== true ||
     body.caseProofSyntheticVisionDemoEnabled !== false
   ) throw new Error("web_posture_drift");
+}
+
+function requireExactWebSecurityHeaders(response, cacheControl) {
+  const expected = {
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()",
+    "x-frame-options": "DENY",
+    "strict-transport-security": "max-age=31536000; includeSubDomains",
+    "cache-control": cacheControl
+  };
+  for (const [name, value] of Object.entries(expected)) {
+    if (response.headers.get(name) !== value) throw new Error("web_security_header_drift");
+  }
 }
 
 function requireHealthOnlyCsp(response, backendOrigin, providerOrigin) {
@@ -176,19 +193,31 @@ export async function runHealthOnlyRuntimeSmoke(plan, fetchImpl = globalThis.fet
       throw new Error("web_content_type");
     }
     requireHealthOnlyCsp(response, plan.backendUrl.origin, plan.providerOrigin);
+    requireExactWebSecurityHeaders(response, "no-store");
     await readBoundedText(response);
   });
 
   await check("web_activation_closed", async () => {
     const response = await fetchImpl(endpoint(plan.webUrl, "/version.json"), requestInit("application/json"));
     requireStatus(response, 200);
+    requireExactWebSecurityHeaders(response, "no-store");
+    requireHealthOnlyCsp(response, plan.backendUrl.origin, plan.providerOrigin);
     requireExactWebPosture(await readBoundedJson(response), plan.expectedCommit);
+  });
+
+  await check("web_auth_closed", async () => {
+    const response = await fetchImpl(endpoint(plan.webUrl, "/auth/callback"), requestInit("text/html"));
+    requireStatus(response, 200);
+    requireExactWebSecurityHeaders(response, "no-store");
+    requireHealthOnlyCsp(response, plan.backendUrl.origin, plan.providerOrigin);
+    await readBoundedText(response);
   });
 
   await check("backend_health_only", async () => {
     const response = await fetchImpl(endpoint(plan.backendUrl, "/health"), requestInit("application/json"));
     requireStatus(response, 200);
-    requireExactHealth(await readBoundedJson(response));
+    if (response.headers.get("cache-control") !== "no-store") throw new Error("health_cache_drift");
+    requireExactHealth(await readBoundedJson(response), plan.expectedCommit);
   });
 
   for (const [index, path] of plan.closedRoutes.entries()) {

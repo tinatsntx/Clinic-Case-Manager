@@ -58,6 +58,8 @@ Review state is browser-session-only. Refresh, reset, actor change, fixture chan
 
 Production backend admission additionally requires OIDC with development authentication disabled. The proxy's generic extraction route rejects every request when its dedicated bearer is absent. The review limiter prunes expired actor/fixture keys; the current hosted deployment is single-instance, and a shared limiter is required before proxy or backend scale-out.
 
+An accepted owner asset receipt exposes one read-only copy action for minimized tester-admission evidence. The server, not the browser, selects the canonical receipt subset and computes its SHA-256. Isolated tester activation requires that bounded evidence JSON to parse as the current 20-of-20 accepted manifest, recompute to the same receipt hash, and match both configured fingerprints. The JSON contains no actor, tester, patient, case, note, image, OCR, prompt, or model content. Copying it does not enable the tester host; provider and ingress review remain separate.
+
 OpenAI calls use `store:false`. One review may run at a time. Logs contain only safe operational metadata such as status, duration bucket, byte count, and allowlisted model label.
 
 ## Evidence Board

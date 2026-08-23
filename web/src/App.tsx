@@ -448,6 +448,12 @@ function ClinicAppContent({
               apiClient.recordCaseProofSyntheticVisionAssetAcceptance!(input)
           }
         : {}),
+      ...(apiClient.getCaseProofSyntheticVisionTesterAdmissionAssetEvidence
+        ? {
+            getTesterAdmissionAssetEvidence: () =>
+              apiClient.getCaseProofSyntheticVisionTesterAdmissionAssetEvidence!()
+          }
+        : {}),
       ...(apiClient.getCaseProofSyntheticVisionFacilitatedObservation &&
       apiClient.prepareCaseProofSyntheticVisionFacilitatedObservationScope &&
       apiClient.recordCaseProofSyntheticVisionFacilitatedObservation &&

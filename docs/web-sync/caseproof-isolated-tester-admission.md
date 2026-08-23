@@ -24,7 +24,7 @@ After a separately reviewed activation sets both `CASEPROOF_SYNTHETIC_TESTER_ENA
 
 Only an exact scalar `ccm_role=caseproof_tester` provider claim is accepted. Viewer, operator, admin, mixed, and array role claims fail authentication on this host. The exact provider bindings are `sub`, `email`, `ccm_role`, and `amr=mfa`; issuer and JWKS must use the same reviewed HTTPS origin.
 
-Startup requires production provider OIDC, dev auth off, the synthetic IdP off, no `DATABASE_URL`, seed and migrations off, every non-vision runtime flag off, and a dedicated synthetic-vision bearer token of at least 32 characters. Activation also requires the exact current asset-manifest SHA-256 and the SHA-256 fingerprint of Tina's manifest-bound accepted receipt. Missing, stale, malformed, or mismatched acceptance evidence keeps every vision route at `404`. The web build contains only the CaseProof sign-in, guided four-packet workbench, sign-out, and policy links.
+Startup requires production provider OIDC, dev auth off, the synthetic IdP off, no `DATABASE_URL`, seed and migrations off, every non-vision runtime flag off, a full 40-character build commit, and a dedicated synthetic-vision bearer token of at least 32 characters. Activation also requires the exact current asset-manifest SHA-256, the SHA-256 fingerprint of Tina's manifest-bound accepted receipt, and the bounded evidence JSON copied from the accepted owner UI. The backend reparses that object, reconstructs the canonical minimized receipt, recomputes its hash, and requires exact equality with both configured fingerprints. Missing, stale, malformed, expanded, contradictory, or hash-only acceptance evidence keeps every vision route at `404`. The web build contains only the CaseProof sign-in, guided four-packet workbench, sign-out, and policy links.
 
 ## Dormant Proof
 
@@ -58,7 +58,7 @@ After the reviewed health-only deployment, run the read-only, origin-pinned runt
 npm --prefix sync-backend run caseproof:tester-health-only-smoke -- --expected-commit <40-character-sha>
 ```
 
-It verifies the metadata-only web build posture, CSP, exact tester backend health identity, and twelve closed CCM/CaseProof/import/sync/IdP reads. It sends no credential or write and emits only commit, decision, check counts, and bounded reason codes.
+It verifies matching full 40-character web and backend commits, fresh no-store backend health, no-store web entry/version/auth surfaces, exact security headers, provider-closed CSP, exact tester backend identity, and twelve closed CCM/CaseProof/import/sync/IdP reads. It sends no credential or write and emits only commit, decision, check counts, and bounded reason codes.
 
 The manual `CaseProof Isolated Tester Admission` GitHub workflow validates either reviewed health-only or admitted committed artifacts on `main` under the `caseproof-isolated-tester-admission` environment. Admitted mode also requires protected environment variables naming an earlier exact 40-character health-only commit SHA and a `health-and-route-absence-reviewed:<same-sha>` runtime-review receipt. The workflow proves that SHA is an ancestor, reloads its Blueprint and evidence from Git history, and reruns the health-only preflight before checking the current admitted pair. It requires the fixed environment approval value and emits metadata-only output. It has read-only repository permission, receives no secret, and contains no deploy, provider, Render, ingress, or environment mutation command.
 
@@ -71,7 +71,7 @@ Before a tester receives a URL, separately review and record:
 3. Supported IPv4 restricted ingress for both web and backend, plus the redacted provider capability record required by Contract V3.
 4. Dedicated non-reused vision and provider credentials on the private proxy, with the backend still resolving only the Blueprint-bound private `hostport`.
 5. Exact-SHA deployment with activation flags off, followed by live health-only and route-absence smoke proof; only then record that predecessor SHA and runtime-review receipt in the protected workflow environment.
-6. Tina's live accepted receipt for the exact fixture manifest, with its bounded fingerprint copied into the reviewed admission evidence and protected backend configuration.
+6. Tina's live accepted receipt for the exact fixture manifest, then copy the server-generated minimized evidence JSON into the reviewed admission evidence and all three exact evidence values into protected backend configuration.
 7. A reviewed change that enables both backend activation flags and the web vision flag together.
 8. Responsive sign-in, four-packet review, complete multi-action readout, reset, sign-out, direct-origin denial, safe logs, and rollback.
 

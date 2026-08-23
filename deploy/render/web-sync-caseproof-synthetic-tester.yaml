@@ -58,6 +58,8 @@ services:
         sync: false
       - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256
         sync: false
+      - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON
+        sync: false
       - key: AI_PROXY_URL
         fromService:
           type: pserv
@@ -181,7 +183,7 @@ services:
     region: oregon
     autoDeploy: false
     ipAllowList: []
-    buildCommand: npm ci && VITE_BUILD_COMMIT=$(git rev-parse --short=8 HEAD 2>/dev/null || echo local) npm run build
+    buildCommand: npm ci && VITE_BUILD_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo local) npm run build
     staticPublishPath: dist
     headers:
       - path: /*
@@ -207,6 +209,9 @@ services:
         name: Cache-Control
         value: no-store
       - path: /index.html
+        name: Cache-Control
+        value: no-store
+      - path: /version.json
         name: Cache-Control
         value: no-store
       - path: /auth/*

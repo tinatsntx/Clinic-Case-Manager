@@ -181,6 +181,24 @@ export interface SyntheticVisionAssetAcceptanceReceipt
   phi: "excluded";
 }
 
+export interface SyntheticVisionTesterAssetAcceptanceEvidence {
+  status: "accepted";
+  fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4";
+  assetManifestSha256: string;
+  receipt: {
+    receiptId: string;
+    recordedAt: string;
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4";
+    assetManifestSha256: string;
+    assetCount: 20;
+    acceptableCount: 20;
+    outcome: "accepted";
+    ownerAttested: true;
+    scope: "synthetic_assets_only";
+  };
+  receiptSha256: string;
+}
+
 export interface CaseProofSyntheticVisionDemoClient {
   checkReadiness: () => Promise<SyntheticVisionRuntimeReadiness>;
   listFixtures: () => Promise<{ fixtures: SyntheticVisionFixture[] }>;
@@ -189,6 +207,7 @@ export interface CaseProofSyntheticVisionDemoClient {
   getFacilitatedObservation?: () => Promise<SyntheticVisionObservationAccess>;
   prepareFacilitatedObservationScope?: () => Promise<SyntheticVisionObservationScopePreparation>;
   getAssetAcceptance?: () => Promise<SyntheticVisionAssetAcceptanceReceipt | null>;
+  getTesterAdmissionAssetEvidence?: () => Promise<SyntheticVisionTesterAssetAcceptanceEvidence>;
   recordAssetAcceptance?: (
     input: SyntheticVisionAssetAcceptanceInput
   ) => Promise<SyntheticVisionAssetAcceptanceReceipt>;

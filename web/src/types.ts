@@ -519,6 +519,7 @@ export interface ConflictResponse extends ConflictMetadata {
 export interface HealthResponse {
   ok: boolean;
   service: string;
+  buildCommit?: string;
   time: string;
 }
 

@@ -1,5 +1,9 @@
 # Vision Goal Loop Status
 
+## Current Admission Handoff (2026-08-22)
+
+The owner Trial now produces the exact minimized tester-admission evidence from a current 20-of-20 accepted synthetic asset receipt, with no terminal reconstruction. Backend startup and route registration require that bounded JSON to parse, recompute to its canonical SHA-256, match the current fixture manifest, and equal both configured fingerprints. Arbitrary hashes, stale or expanded evidence, and contradictory counts fail closed. The health-only proof now compares full 40-character web/backend commits and requires fresh no-store health, exact security headers, provider-closed CSP, and route absence. The isolated target remains dormant; Tina acceptance, provider OIDC, restricted ingress, deployment, and unfamiliar-human usability remain open factual gates.
+
 ## Current Handoff
 
 Current local-runtime candidate: the one-command isolated CaseProof demo includes the authenticated internal AI proxy, admin four-case vision UI, migration 038, and exact 20-image source delivery. Human startup fails closed without a real provider key; CI uses a nonfunctional placeholder solely for stack/API/browser proof and cannot return deterministic fixture answers. The dormant hosted tester Blueprint now has a dedicated private fixture-vision proxy and no dependency on the shared clinical extraction proxy; activation remains off and public ingress remains deny-all. This is not Tina asset acceptance, unfamiliar-user completion, deployment, or production enablement.

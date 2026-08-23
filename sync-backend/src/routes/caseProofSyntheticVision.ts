@@ -28,6 +28,10 @@ import {
   type CaseProofSyntheticVisionObservationStore,
   type CaseProofSyntheticVisionObservationWriteResult
 } from "../platform/caseProofSyntheticVisionObservationStore";
+import {
+  buildCaseProofSyntheticTesterAssetAcceptanceEvidence,
+  parseCaseProofSyntheticTesterAssetAcceptanceEvidence
+} from "../platform/caseProofSyntheticTesterAssetAcceptanceEvidence";
 import type { CaseProofTemplateKey } from "../platform/caseRequirementTemplates";
 import type { FetchFn } from "./aiExtract";
 
@@ -803,13 +807,17 @@ export function registerCaseProofSyntheticVisionRoutes(
   const assetOrderFn = options.assetOrderFn ?? randomizedAssetOrder;
   const startedReviewTimes = new Map<string, number[]>();
   let reviewInFlight = false;
-  const testerAssetAcceptanceReady =
-    !config.caseProofSyntheticTesterEnabled ||
-    (config.caseProofSyntheticTesterAssetAcceptanceManifestSha256 ===
-      caseProofSyntheticVisionAssetManifestSha256() &&
-      /^[a-f0-9]{64}$/u.test(
-        config.caseProofSyntheticTesterAssetAcceptanceReceiptSha256 ?? ""
-      ));
+  const configuredTesterAssetAcceptance =
+    parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
+      config.caseProofSyntheticTesterAssetAcceptanceEvidenceJson
+    );
+  const testerAssetAcceptanceReady = !config.caseProofSyntheticTesterEnabled || Boolean(
+    configuredTesterAssetAcceptance &&
+    config.caseProofSyntheticTesterAssetAcceptanceManifestSha256 ===
+      configuredTesterAssetAcceptance.assetManifestSha256 &&
+    config.caseProofSyntheticTesterAssetAcceptanceReceiptSha256 ===
+      configuredTesterAssetAcceptance.receiptSha256
+  );
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {
     if (!config.caseProofSyntheticVisionDemoEnabled || !testerAssetAcceptanceReady) {
       return disabled(request, reply);
@@ -875,6 +883,25 @@ export function registerCaseProofSyntheticVisionRoutes(
           if (result.kind === "ready") {
             reply.header("Cache-Control", "no-store, private");
             return reply.send({ receipt: result.receipt });
+          }
+          if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
+          if (result.kind === "unavailable") return reply.code(503).send({ error: "asset_acceptance_unavailable" });
+          return reply.code(409).send({ error: "ambiguous_scope" });
+        }
+      );
+
+      app.get(
+        "/v1/internal/caseproof/synthetic-vision/asset-acceptance/admission-evidence",
+        { onRequest: gate, preHandler: requireObservationOwner },
+        async (request, reply) => {
+          const result = await options.observationStore!.getAssetAcceptanceForActor!(request.actor!.id);
+          if (result.kind === "ready") {
+            const evidence = result.receipt
+              ? buildCaseProofSyntheticTesterAssetAcceptanceEvidence(result.receipt)
+              : null;
+            if (!evidence) return reply.code(409).send({ error: "asset_acceptance_not_accepted" });
+            reply.header("Cache-Control", "no-store, private");
+            return reply.send({ assetAcceptance: evidence });
           }
           if (result.kind === "not_found") return reply.code(404).send({ error: "not_found" });
           if (result.kind === "unavailable") return reply.code(503).send({ error: "asset_acceptance_unavailable" });

@@ -108,6 +108,26 @@ function assetAcceptanceReceipt(
   };
 }
 
+function testerAdmissionEvidence() {
+  return {
+    status: "accepted" as const,
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4" as const,
+    assetManifestSha256: "a".repeat(64),
+    receipt: {
+      receiptId: "33333333-3333-4333-8333-333333333333",
+      recordedAt: "2026-08-22T11:00:00.000Z",
+      fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4" as const,
+      assetManifestSha256: "a".repeat(64),
+      assetCount: 20 as const,
+      acceptableCount: 20 as const,
+      outcome: "accepted" as const,
+      ownerAttested: true as const,
+      scope: "synthetic_assets_only" as const
+    },
+    receiptSha256: "b".repeat(64)
+  };
+}
+
 function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {}): CaseProofSyntheticVisionDemoClient {
   return {
     checkReadiness: vi.fn().mockResolvedValue({
@@ -120,6 +140,7 @@ function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {})
     reviewFixture: vi.fn((fixtureId: string) => Promise.resolve(reviewFor(fixtures.find((fixture) => fixture.fixtureId === fixtureId)))),
     loadAsset: vi.fn((_fixtureId, assetId) => Promise.resolve(`data:image/png;base64,${assetId}`)),
     getAssetAcceptance: vi.fn().mockResolvedValue(assetAcceptanceReceipt()),
+    getTesterAdmissionAssetEvidence: vi.fn().mockResolvedValue(testerAdmissionEvidence()),
     recordAssetAcceptance: vi.fn().mockResolvedValue(assetAcceptanceReceipt()),
     getFacilitatedObservation: vi.fn().mockResolvedValue({ scopeStatus: "ready", receipt: null }),
     prepareFacilitatedObservationScope: vi.fn().mockResolvedValue({
@@ -566,7 +587,40 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(within(acceptance).getByText("Held for revision")).toBeInTheDocument();
     expect(acceptance).toHaveTextContent("unfamiliar-user and outside-lab validation not claimed");
     expect(within(handoff).getByRole("button", { name: "Start facilitated session" })).toBeDisabled();
+    expect(within(acceptance).queryByRole("button", { name: "Copy tester admission evidence" })).not.toBeInTheDocument();
     expect(within(handoff).getByText("Step 2 of 4 is held for asset revision and unfamiliar-user testing cannot begin.")).toBeInTheDocument();
+  });
+
+  it("copies only minimized admission evidence while keeping provider and ingress review closed", async () => {
+    const client = makeClient();
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    await user.click(await screen.findByRole("button", { name: "Run facilitated tester session" }));
+    const acceptance = screen.getByRole("region", { name: "Synthetic asset-set acceptance" });
+    await user.click(within(acceptance).getByRole("button", { name: "Copy tester admission evidence" }));
+    await waitFor(() => expect(client.getTesterAdmissionAssetEvidence).toHaveBeenCalledOnce());
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(testerAdmissionEvidence()));
+    expect(await within(acceptance).findByText(
+      "Admission evidence copied. Tester access remains disabled until the separate provider and ingress review passes."
+    )).toBeInTheDocument();
+    expect(String(writeText.mock.calls[0]?.[0])).not.toMatch(/patient|actor|email|notes|freeText|image|ocr/iu);
+  });
+
+  it("reports unavailable admission evidence without opening tester access", async () => {
+    const client = makeClient({
+      getTesterAdmissionAssetEvidence: vi.fn().mockRejectedValue(new Error("evidence unavailable"))
+    });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    await user.click(await screen.findByRole("button", { name: "Run facilitated tester session" }));
+    const acceptance = screen.getByRole("region", { name: "Synthetic asset-set acceptance" });
+    await user.click(within(acceptance).getByRole("button", { name: "Copy tester admission evidence" }));
+    expect(await within(acceptance).findByText(
+      "Admission evidence could not be copied. The tester host remains disabled."
+    )).toBeInTheDocument();
   });
 
   it("keeps preflight truthful and usable when an authenticated synthetic image fails", async () => {

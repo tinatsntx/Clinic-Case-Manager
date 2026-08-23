@@ -27,6 +27,7 @@ import type {
   SyntheticVisionFixture,
   SyntheticVisionHumanDecision,
   SyntheticVisionAssetAcceptanceReceipt,
+  SyntheticVisionTesterAssetAcceptanceEvidence,
   SyntheticVisionObservationReceipt,
   SyntheticVisionObservationSessionContext,
   SyntheticVisionRegion,
@@ -868,6 +869,7 @@ export function CaseProofSyntheticVisionDemo({
   const [assetAcceptanceStatus, setAssetAcceptanceStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [assetAcceptanceSaving, setAssetAcceptanceSaving] = useState(false);
   const [assetAcceptanceError, setAssetAcceptanceError] = useState<string | null>(null);
+  const [admissionEvidenceStatus, setAdmissionEvidenceStatus] = useState<"idle" | "copying" | "copied" | "unavailable">("idle");
   const [observationReceipt, setObservationReceipt] = useState<SyntheticVisionObservationReceipt | null>(null);
   const [observationAccess, setObservationAccess] = useState<"loading" | "ready" | "missing" | "unavailable">("loading");
   const [observationSaving, setObservationSaving] = useState(false);
@@ -896,6 +898,7 @@ export function CaseProofSyntheticVisionDemo({
     setAssetAssessments({});
     setComprehensionAssessments({});
     setOwnerAttestedAssetAssessment(false);
+    setAdmissionEvidenceStatus("idle");
     setInspectedAssets({});
     setInspectedEvidence({});
   };
@@ -1230,6 +1233,22 @@ export function CaseProofSyntheticVisionDemo({
     });
   };
 
+  const copyTesterAdmissionAssetEvidence = async () => {
+    if (!client.getTesterAdmissionAssetEvidence || !navigator.clipboard?.writeText) {
+      setAdmissionEvidenceStatus("unavailable");
+      return;
+    }
+    setAdmissionEvidenceStatus("copying");
+    try {
+      const evidence: SyntheticVisionTesterAssetAcceptanceEvidence =
+        await client.getTesterAdmissionAssetEvidence();
+      await navigator.clipboard.writeText(JSON.stringify(evidence));
+      setAdmissionEvidenceStatus("copied");
+    } catch {
+      setAdmissionEvidenceStatus("unavailable");
+    }
+  };
+
   const completeFacilitatedChecklist = async () => {
     if (facilitatedSessionState !== "in_progress" || !facilitatedChecklistReady || !ownerAttestedObservedSession || !client.recordFacilitatedObservation || !assetAcceptanceReceipt) return;
     const comprehensionValues = Object.values(comprehensionAssessments);
@@ -1386,7 +1405,7 @@ export function CaseProofSyntheticVisionDemo({
         <ul><li>Four fixed synthetic dental packets and 20 images</li><li>Existing in-app guidance only</li><li>Fixed image and comprehension checks stay in browser memory</li><li>Only aggregate counts and safety boundaries are saved; no tester identity, notes, free text, per-item answers, images, or AI output</li></ul>
         {facilitatedObservationAvailable ? <section className="caseproof-vision-asset-acceptance" aria-label="Synthetic asset-set acceptance">
           <div><strong>Synthetic asset acceptance</strong><span>Tina reviews the exact 20-image synthetic set. This is separate from unfamiliar-user comprehension.</span></div>
-          {assetAcceptanceReceipt ? <div role="status" className={`caseproof-vision-asset-acceptance-result caseproof-vision-asset-acceptance-result--${assetAcceptanceReceipt.outcome}`}><ShieldCheck size={18} aria-hidden="true" /><span><strong>{assetAcceptanceReceipt.outcome === "accepted" ? "Accepted for synthetic usability testing" : assetAcceptanceReceipt.outcome === "needs_revision" ? "Held for revision" : "Acceptance incomplete"}</strong><small>{assetAcceptanceReceipt.assetAssessmentCounts.acceptable} acceptable · {assetAcceptanceReceipt.assetAssessmentCounts.needsRevision} needing revision · {assetAcceptanceReceipt.assetAssessmentCounts.notAssessed} not assessed</small><small>Manifest {assetAcceptanceReceipt.assetManifestSha256.slice(0, 12)} · unfamiliar-user and outside-lab validation not claimed</small></span></div> : <>
+          {assetAcceptanceReceipt ? <><div role="status" className={`caseproof-vision-asset-acceptance-result caseproof-vision-asset-acceptance-result--${assetAcceptanceReceipt.outcome}`}><ShieldCheck size={18} aria-hidden="true" /><span><strong>{assetAcceptanceReceipt.outcome === "accepted" ? "Accepted for synthetic usability testing" : assetAcceptanceReceipt.outcome === "needs_revision" ? "Held for revision" : "Acceptance incomplete"}</strong><small>{assetAcceptanceReceipt.assetAssessmentCounts.acceptable} acceptable · {assetAcceptanceReceipt.assetAssessmentCounts.needsRevision} needing revision · {assetAcceptanceReceipt.assetAssessmentCounts.notAssessed} not assessed</small><small>Manifest {assetAcceptanceReceipt.assetManifestSha256.slice(0, 12)} · unfamiliar-user and outside-lab validation not claimed</small></span></div>{assetAcceptanceReceipt.outcome === "accepted" && client.getTesterAdmissionAssetEvidence ? <div className="caseproof-vision-actions"><button type="button" className="caseproof-vision-quiet-button" onClick={() => void copyTesterAdmissionAssetEvidence()} disabled={admissionEvidenceStatus === "copying"}><ClipboardCheck size={16} aria-hidden="true" />{admissionEvidenceStatus === "copying" ? "Preparing evidence" : "Copy tester admission evidence"}</button><span role="status" aria-live="polite">{admissionEvidenceStatus === "copied" ? "Admission evidence copied. Tester access remains disabled until the separate provider and ingress review passes." : admissionEvidenceStatus === "unavailable" ? "Admission evidence could not be copied. The tester host remains disabled." : ""}</span></div> : null}</> : <>
             <fieldset><legend>Visual asset preflight</legend><p>Review all 20 generated images. Mark Acceptable only when the displayed image is visually usable for this synthetic trial.</p><FacilitatedAssetReviewer client={client} fixtures={fixtures} assessments={assetAssessments} saving={assetAcceptanceSaving} onAssessment={recordAssetAssessment} /></fieldset>
             <label className="caseproof-vision-asset-attestation"><input type="checkbox" checked={ownerAttestedAssetAssessment} disabled={!facilitatedPreflightReady || assetAcceptanceSaving} onChange={(event) => setOwnerAttestedAssetAssessment(event.target.checked)} /><span><strong>I attest that these fixed choices describe my review of this exact synthetic asset set.</strong><small>This records asset quality only. It does not validate tester comprehension, outside-lab use, production, or real cases.</small></span></label>
             {assetAcceptanceError ? <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />{assetAcceptanceError}</p> : null}

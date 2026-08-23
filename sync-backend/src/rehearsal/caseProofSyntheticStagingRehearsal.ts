@@ -937,9 +937,10 @@ export async function runCaseProofSyntheticStagingRehearsal(
     if (
       typeof health !== "object" ||
       health === null ||
-      !jsonEqual(Object.keys(health).sort(), ["ok", "service", "time"]) ||
+      !jsonEqual(Object.keys(health).sort(), ["buildCommit", "ok", "service", "time"]) ||
       (health as { ok?: unknown }).ok !== true ||
       (health as { service?: unknown }).service !== "clinic-case-manager-sync-backend" ||
+      (health as { buildCommit?: unknown }).buildCommit !== "0".repeat(40) ||
       typeof (health as { time?: unknown }).time !== "string" ||
       Number.isNaN(Date.parse((health as { time: string }).time))
     ) {

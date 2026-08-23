@@ -11,6 +11,10 @@ import {
   caseProofSyntheticVisionAssetManifestSha256,
   listCaseProofSyntheticVisionFixtures
 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
+import {
+  buildCaseProofSyntheticTesterAssetAcceptanceEvidence,
+  parseCaseProofSyntheticTesterAssetAcceptanceEvidence
+} from "../src/platform/caseProofSyntheticTesterAssetAcceptanceEvidence";
 import type {
   CaseProofSyntheticVisionObservationInput,
   CaseProofSyntheticVisionObservationReceipt,
@@ -179,6 +183,63 @@ describe("facilitated synthetic vision observation receipt", () => {
     await app.close();
   });
 
+  it("returns only exact accepted admission evidence to an admin owner", async () => {
+    const manifest = caseProofSyntheticVisionAssetManifestSha256();
+    const accepted = assetAcceptanceReceipt({
+      ...assetAcceptanceInput(),
+      assetManifestSha256: manifest
+    });
+    const store = {
+      ...observationStore(),
+      getAssetAcceptanceForActor: async () => ({ kind: "ready" as const, receipt: accepted })
+    };
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: store } });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance/admission-evidence",
+      headers: adminHeaders
+    });
+    const viewer = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance/admission-evidence",
+      headers: viewerHeaders
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("no-store, private");
+    expect(response.json()).toEqual({
+      assetAcceptance: buildCaseProofSyntheticTesterAssetAcceptanceEvidence(accepted)
+    });
+    expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
+      JSON.stringify(response.json().assetAcceptance)
+    )).not.toBeNull();
+    expect(response.body).not.toMatch(/email|actor|patient|caseId|notes/iu);
+    expect(viewer.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("holds admission evidence closed when the current asset receipt is not accepted", async () => {
+    const store = {
+      ...observationStore(),
+      getAssetAcceptanceForActor: async () => ({
+        kind: "ready" as const,
+        receipt: assetAcceptanceReceipt({
+          ...assetAcceptanceInput(),
+          assetManifestSha256: caseProofSyntheticVisionAssetManifestSha256(),
+          assetAssessmentCounts: { acceptable: 19, needsRevision: 1, notAssessed: 0 }
+        })
+      })
+    };
+    const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: store } });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance/admission-evidence",
+      headers: adminHeaders
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: "asset_acceptance_not_accepted" });
+    await app.close();
+  });
+
   it("rejects malformed or client-expanded synthetic asset assessment bodies", async () => {
     const app = buildApp({ config: observationConfig(), caseProofSyntheticVision: { observationStore: observationStore() } });
     const unknown = await app.inject({
@@ -312,6 +373,12 @@ describe("facilitated synthetic vision observation receipt", () => {
       headers: testerHeaders
     });
     expect(assetAcceptance.statusCode).toBe(404);
+    const admissionEvidence = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/synthetic-vision/asset-acceptance/admission-evidence",
+      headers: testerHeaders
+    });
+    expect(admissionEvidence.statusCode).toBe(404);
     await app.close();
   });
 });
@@ -321,13 +388,20 @@ function reviewBody(fixtureId = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0]) {
 }
 
 function enabledConfig() {
+  const acceptedReceipt = assetAcceptanceReceipt({
+    ...assetAcceptanceInput(),
+    assetManifestSha256: caseProofSyntheticVisionAssetManifestSha256()
+  });
+  const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt);
+  if (!evidence) throw new Error("Expected valid synthetic tester asset evidence.");
   return testConfig({
     caseProofSyntheticVisionDemoEnabled: true,
     caseProofSyntheticTesterHostEnabled: true,
     caseProofSyntheticTesterEnabled: true,
     caseProofSyntheticTesterAssetAcceptanceManifestSha256:
       caseProofSyntheticVisionAssetManifestSha256(),
-    caseProofSyntheticTesterAssetAcceptanceReceiptSha256: "4".repeat(64),
+    caseProofSyntheticTesterAssetAcceptanceReceiptSha256: evidence.receiptSha256,
+    caseProofSyntheticTesterAssetAcceptanceEvidenceJson: JSON.stringify(evidence),
     aiProxyUrl: "https://ai.example.invalid",
     caseProofSyntheticVisionProxyBearerToken: "vision-token"
   });
@@ -628,10 +702,14 @@ describe("CaseProof synthetic dental evidence routes", () => {
     for (const override of [
       {
         caseProofSyntheticTesterAssetAcceptanceManifestSha256: undefined,
-        caseProofSyntheticTesterAssetAcceptanceReceiptSha256: undefined
+        caseProofSyntheticTesterAssetAcceptanceReceiptSha256: undefined,
+        caseProofSyntheticTesterAssetAcceptanceEvidenceJson: undefined
       },
       { caseProofSyntheticTesterAssetAcceptanceManifestSha256: "a".repeat(64) },
-      { caseProofSyntheticTesterAssetAcceptanceReceiptSha256: "invalid" }
+      { caseProofSyntheticTesterAssetAcceptanceReceiptSha256: "invalid" },
+      { caseProofSyntheticTesterAssetAcceptanceEvidenceJson: undefined },
+      { caseProofSyntheticTesterAssetAcceptanceEvidenceJson: "{}" },
+      { caseProofSyntheticTesterAssetAcceptanceReceiptSha256: "4".repeat(64) }
     ]) {
       const app = buildApp({ config: testConfig({
         ...enabledConfig(),

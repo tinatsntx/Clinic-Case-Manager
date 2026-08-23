@@ -85,6 +85,29 @@ function assetAcceptanceResponse() {
   } };
 }
 
+function testerAdmissionEvidenceResponse() {
+  const receipt = {
+    receiptId: "33333333-3333-4333-8333-333333333333",
+    recordedAt: "2026-08-22T11:00:00.000Z",
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetManifestSha256: "a".repeat(64),
+    assetCount: 20,
+    acceptableCount: 20,
+    outcome: "accepted",
+    ownerAttested: true,
+    scope: "synthetic_assets_only"
+  };
+  return {
+    assetAcceptance: {
+      status: "accepted",
+      fixtureSetVersion: receipt.fixtureSetVersion,
+      assetManifestSha256: receipt.assetManifestSha256,
+      receipt,
+      receiptSha256: "b".repeat(64)
+    }
+  };
+}
+
 function client() {
   return createApiClient({ baseUrl: "http://test.local", getSession: () => ({ userId: "synthetic-admin", role: "admin", authMode: "dev" }), devAuthEnabled: true, authMode: "token" });
 }
@@ -247,6 +270,27 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
     }));
     await expect(client().getCaseProofSyntheticVisionAssetAcceptance?.())
       .rejects.toThrow("Malformed CaseProof synthetic asset acceptance receipt");
+  });
+
+  it("loads only the exact minimized tester admission evidence contract", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, testerAdmissionEvidenceResponse()));
+    await expect(client().getCaseProofSyntheticVisionTesterAdmissionAssetEvidence?.())
+      .resolves.toEqual(testerAdmissionEvidenceResponse().assetAcceptance);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://test.local/v1/internal/caseproof/synthetic-vision/asset-acceptance/admission-evidence"
+    );
+
+    fetchMock.mockResolvedValue(jsonResponse(200, {
+      assetAcceptance: {
+        ...testerAdmissionEvidenceResponse().assetAcceptance,
+        receipt: {
+          ...testerAdmissionEvidenceResponse().assetAcceptance.receipt,
+          acceptableCount: 19
+        }
+      }
+    }));
+    await expect(client().getCaseProofSyntheticVisionTesterAdmissionAssetEvidence?.())
+      .rejects.toThrow("Malformed CaseProof synthetic tester admission asset evidence");
   });
 
   it("sends the exact receipt revision for one-way closeout and rejects malformed boundaries", async () => {

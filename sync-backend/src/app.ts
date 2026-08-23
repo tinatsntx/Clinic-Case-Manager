@@ -436,13 +436,17 @@ export function buildApp({
     timeWindow: config.rateLimitWindow
   });
 
-  app.get("/health", async () => ({
-    ok: true,
-    service: config.caseProofSyntheticTesterHostEnabled
-      ? "caseproof-synthetic-tester-backend"
-      : "clinic-case-manager-sync-backend",
-    time: new Date().toISOString()
-  }));
+  app.get("/health", async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return {
+      ok: true,
+      service: config.caseProofSyntheticTesterHostEnabled
+        ? "caseproof-synthetic-tester-backend"
+        : "clinic-case-manager-sync-backend",
+      ...(config.buildCommit ? { buildCommit: config.buildCommit } : {}),
+      time: new Date().toISOString()
+    };
+  });
 
   if (config.caseProofSyntheticTesterHostEnabled) {
     if (config.caseProofSyntheticTesterEnabled && config.caseProofSyntheticVisionDemoEnabled) {

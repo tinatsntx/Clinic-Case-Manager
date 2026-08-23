@@ -178,6 +178,10 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
   },
   {
+    modulePath: "../platform/caseProofSyntheticTesterAssetAcceptanceEvidence",
+    relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
+  },
+  {
     modulePath: "../platform/caseProofSyntheticVisionObservationStore",
     relativePath: "sync-backend/src/routes/caseProofSyntheticVision.ts"
   },

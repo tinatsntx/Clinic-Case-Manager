@@ -99,6 +99,8 @@ describe("sync backend API", () => {
     const response = await app.inject({ method: "GET", url: "/health" });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ ok: true, service: "clinic-case-manager-sync-backend" });
+    expect(response.json().buildCommit).toBe("0".repeat(40));
+    expect(response.headers["cache-control"]).toBe("no-store");
     await app.close();
   });
 
@@ -286,6 +288,8 @@ describe("sync backend API", () => {
     const health = await app.inject({ method: "GET", url: "/health" });
     expect(health.statusCode).toBe(200);
     expect(health.json().service).toBe("caseproof-synthetic-tester-backend");
+    expect(health.json().buildCommit).toBe("0".repeat(40));
+    expect(health.headers["cache-control"]).toBe("no-store");
 
     for (const url of [
       "/v1/me",

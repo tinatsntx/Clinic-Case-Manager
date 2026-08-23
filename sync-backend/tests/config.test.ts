@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { loadConfig, testConfig } from "../src/config";
 import { caseProofSyntheticVisionAssetManifestSha256 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
@@ -62,6 +63,33 @@ function hostedSyntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
     CASEPROOF_SYNTHETIC_STAGING_DATABASE_ISOLATION_CONFIRMED: "true",
     ...overrides
   });
+}
+
+function testerAssetAcceptanceEvidence() {
+  const assetManifestSha256 = caseProofSyntheticVisionAssetManifestSha256();
+  const receipt = {
+    receiptId: "33333333-3333-4333-8333-333333333333",
+    recordedAt: "2026-08-22T11:00:00.000Z",
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetManifestSha256,
+    assetCount: 20,
+    acceptableCount: 20,
+    outcome: "accepted",
+    ownerAttested: true,
+    scope: "synthetic_assets_only"
+  };
+  const receiptSha256 = createHash("sha256").update(JSON.stringify(receipt), "utf8").digest("hex");
+  return {
+    assetManifestSha256,
+    receiptSha256,
+    evidenceJson: JSON.stringify({
+      status: "accepted",
+      fixtureSetVersion: receipt.fixtureSetVersion,
+      assetManifestSha256,
+      receipt,
+      receiptSha256
+    })
+  };
 }
 
 describe("app config", () => {
@@ -140,6 +168,7 @@ describe("app config", () => {
   });
 
   it("permits the synthetic vision demo in production only behind OIDC", () => {
+    const assetAcceptance = testerAssetAcceptanceEvidence();
     const productionOidc = {
       NODE_ENV: "production",
       DATABASE_URL: "postgres://production-placeholder",
@@ -159,11 +188,12 @@ describe("app config", () => {
     const testerHostOidc = {
       ...productionOidc,
       DATABASE_URL: undefined,
+      RENDER_GIT_COMMIT: "1".repeat(40),
       OIDC_AUDIENCE: "ccm-caseproof-synthetic-tester-api",
       CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true",
-      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256:
-        caseProofSyntheticVisionAssetManifestSha256(),
-      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: "4".repeat(64),
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: assetAcceptance.assetManifestSha256,
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: assetAcceptance.receiptSha256,
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON: assetAcceptance.evidenceJson,
       AI_PROXY_URL: "caseproof-synthetic-tester-vision-proxy:8787"
     };
     expect(loadConfig(productionOidc).caseProofSyntheticVisionDemoEnabled).toBe(true);
@@ -180,7 +210,8 @@ describe("app config", () => {
       ...testerHostOidc,
       CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false",
       CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: undefined,
-      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: undefined
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: undefined,
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON: undefined
     }).caseProofSyntheticTesterHostEnabled).toBe(true);
     expect(() => loadConfig({
       ...testerHostOidc
@@ -237,14 +268,21 @@ describe("app config", () => {
       { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: undefined },
       { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: "not-a-sha" },
       { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: undefined },
-      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: "not-a-sha" }
+      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: "not-a-sha" },
+      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON: undefined },
+      { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON: "not-json" }
     ]) {
       expect(() => loadConfig({
         ...testerHostOidc,
         CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
         ...override
-      })).toThrow(/accepted synthetic asset manifest.*asset-acceptance receipt/i);
+      })).toThrow(/accepted synthetic asset manifest.*receipt.*evidence|EVIDENCE_JSON must contain valid JSON/i);
     }
+    expect(() => loadConfig({
+      ...testerHostOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+      RENDER_GIT_COMMIT: undefined
+    })).toThrow(/full build commit.*production CaseProof synthetic tester host/i);
     for (const aiProxyUrl of [
       "https://clinic-case-manager-ai-proxy.onrender.com",
       "https://caseproof-synthetic-tester-vision-proxy.onrender.com",

@@ -141,7 +141,26 @@ function providerResult(payload, mutate = (value) => value) {
     region: { ...region, x }
   }];
   const physicalEvidenceId = truth.sources.find((source) => source.sourceType !== "rx_document")?.evidenceId;
+  const rxEvidenceId = truth.sources.find((source) => source.sourceType === "rx_document")?.evidenceId;
   assert.ok(physicalEvidenceId);
+  assert.ok(rxEvidenceId);
+  const crossCheckEvidence = (checkKey) => {
+    if (checkKey !== "arch_match") {
+      return [...evidence(rxEvidenceId), ...evidence(physicalEvidenceId, 400)];
+    }
+    const upper = truth.sources.find((source) =>
+      (source.sourceType === "impression" || source.sourceType === "model") && source.arch === "upper"
+    );
+    const lower = truth.sources.find((source) =>
+      (source.sourceType === "impression" || source.sourceType === "model") && source.arch === "lower"
+    );
+    const physical = truth.caseType === "complete_denture" ? [upper, lower] : [upper ?? lower];
+    assert.ok(physical.every(Boolean));
+    return [
+      ...evidence(rxEvidenceId),
+      ...physical.flatMap((source, index) => evidence(source.evidenceId, 350 + (index * 250)))
+    ];
+  };
   const result = {
     schemaVersion: truthDocument.schemaVersion,
     caseClassification: {
@@ -195,10 +214,7 @@ function providerResult(payload, mutate = (value) => value) {
       status: finding.state,
       confidenceBand: "high",
       reasonCode: finding.critical ? "sources_conflict" : "sources_consistent",
-      evidence: [
-        ...evidence(truth.sources[0].evidenceId),
-        ...evidence(physicalEvidenceId, 400)
-      ]
+      evidence: crossCheckEvidence(finding.key)
     }))
   };
   return mutate(result);

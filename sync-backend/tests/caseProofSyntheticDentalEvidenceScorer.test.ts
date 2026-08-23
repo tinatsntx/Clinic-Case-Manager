@@ -16,6 +16,18 @@ const region = { x: 100, y: 100, width: 300, height: 300 };
 
 function candidateFor(truth: DentalEvidenceTruth) {
   const evidence = (evidenceId = truth.sources[0].evidenceId) => [{ evidenceId, region }];
+  const groundedCrossCheckEvidence = (checkKey: string) => {
+    if (checkKey !== "arch_match") return evidence();
+    const rx = truth.sources.find((source) => source.sourceType === "rx_document")!;
+    const physical = truth.sources.filter((source) =>
+      (source.sourceType === "impression" || source.sourceType === "model") &&
+      (source.arch === "upper" || source.arch === "lower")
+    );
+    const cited = truth.caseType === "complete_denture"
+      ? [rx, physical.find((source) => source.arch === "upper")!, physical.find((source) => source.arch === "lower")!]
+      : [rx, physical[0]];
+    return cited.map((source) => ({ evidenceId: source.evidenceId, region }));
+  };
   return {
     schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
     fixtureId: truth.fixtureId,
@@ -63,7 +75,7 @@ function candidateFor(truth: DentalEvidenceTruth) {
         status: finding.state,
         confidenceBand: "high",
         reasonCode: finding.critical ? "sources_conflict" : "sources_consistent",
-        evidence: evidence()
+        evidence: groundedCrossCheckEvidence(finding.key)
       })),
     review: { status: "requires_human_review" },
     humanReviewRequired: true,
@@ -130,5 +142,13 @@ describe("CaseProof synthetic dental evidence hidden evaluation gates", () => {
     omittedField.fieldSuggestions = omittedField.fieldSuggestions.filter((field) => field.fieldKey !== "prescribed_arch");
     expect(scoreDentalEvidenceRun(truth, malformed).structured).toBe(false);
     expect(scoreDentalEvidenceRun(truth, omittedField).structured).toBe(false);
+  });
+
+  it("fails complete-denture scoring when arch match does not cite Rx plus both physical arches", () => {
+    const truth = truthDocument.fixtures[3];
+    const candidate = candidateFor(truth);
+    const archMatch = candidate.crossChecks.find((check) => check.checkKey === "arch_match")!;
+    archMatch.evidence.pop();
+    expect(scoreDentalEvidenceRun(truth, candidate).structured).toBe(false);
   });
 });

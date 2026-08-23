@@ -33,7 +33,7 @@ function reviewResponse(caseType = "single_crown") {
     crossChecks: [{ itemKey: "cross_check:arch", requirementKey: "arch_match", label: "Arch match", state: "consistent", confidenceBand: "high", reasonCode: "consistent", evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: evidenceRegions("evidence:source-01", "evidence:source-02"), required: true, regions: [] }],
     review: { status: "requires_human_review", requirements: [{ itemKey: "requirement:rx", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], evidenceRegions: evidenceRegions("evidence:source-01"), required: true, regions: [] }], issues: [] },
     telemetry: { providerLabel: "openai", modelLabel: "vision-model-v2", durationMs: 1250 },
-    evaluationBaseline: { schemaVersion, fixtureVersion: "synthetic-evidence-assets-01-v2", promptVersion: "caseproof.syntheticDentalEvidencePrompt.v6", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
+    evaluationBaseline: { schemaVersion, fixtureVersion: "synthetic-evidence-assets-01-v2", promptVersion: "caseproof.syntheticDentalEvidencePrompt.v7", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
     humanReviewRequired: true, autonomousApprovalAllowed: false
   };
 }

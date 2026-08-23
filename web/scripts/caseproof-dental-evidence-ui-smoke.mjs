@@ -81,16 +81,70 @@ function makeReview(definition) {
     };
   });
   const deliberateState = definition.caseType === "partial_denture" ? "conflict" : "consistent";
-  const requirements = [
-    { itemKey: "requirement:rx_document", requirementKey: "rx_document", label: "Laboratory Rx", state: "present", confidenceBand: "high", reasonCode: "present", evidenceIds: ["evidence:source-01"], evidenceRegions: evidenceRegions(["evidence:source-01"]), required: true, regions: [] },
-    { itemKey: "requirement:bite_registration", requirementKey: "bite", label: "Bite registration", state: completeDenture ? "missing" : "present", confidenceBand: "high", reasonCode: completeDenture ? "required_evidence_absent" : "present", evidenceIds: completeDenture ? ["evidence:source-02", "evidence:source-03"] : ["evidence:source-04"], evidenceRegions: evidenceRegions(completeDenture ? ["evidence:source-02", "evidence:source-03"] : ["evidence:source-04"]), required: true, regions: [] }
-  ];
+  const requirementDefinitions = {
+    single_crown: [
+      ["rx_document", "Laboratory Rx", "present", ["evidence:source-01"]],
+      ["requested_return_date", "Requested return date", "missing", ["evidence:source-01"]],
+      ["scan_or_impression", "Preparation impression", "present", ["evidence:source-02"]],
+      ["opposing", "Opposing impression", "present", ["evidence:source-03"]],
+      ["bite", "Bite registration", "present", ["evidence:source-04"]],
+      ["impression_quality", "Impression quality", "unclear", ["evidence:source-02"]]
+    ],
+    partial_denture: [
+      ["rx_document", "Laboratory Rx", "present", ["evidence:source-01"]],
+      ["requested_return_date", "Requested return date", "present", ["evidence:source-01"]],
+      ["working_model_or_impression", "Working model or impression", "present", ["evidence:source-02"]],
+      ["opposing", "Opposing model or impression", "present", ["evidence:source-03"]],
+      ["bite", "Bite registration", "present", ["evidence:source-04"]],
+      ["partial_design", "Partial design", "present", ["evidence:source-05"]],
+      ["rx_consistency", "Rx and model consistency", "unclear", ["evidence:source-01", "evidence:source-02"]]
+    ],
+    implant_crown: [
+      ["rx_document", "Laboratory Rx", "present", ["evidence:source-01"]],
+      ["requested_return_date", "Requested return date", "present", ["evidence:source-01"]],
+      ["scan_or_impression", "Implant impression", "present", ["evidence:source-02"]],
+      ["opposing", "Opposing impression", "present", ["evidence:source-03"]],
+      ["bite", "Bite registration", "present", ["evidence:source-04"]],
+      ["implant_parts_confirmed", "Implant components confirmed", "unclear", ["evidence:source-05"]],
+      ["impression_quality", "Impression quality", "present", ["evidence:source-02"]]
+    ],
+    complete_denture: [
+      ["rx_document", "Laboratory Rx", "present", ["evidence:source-01"]],
+      ["requested_return_date", "Requested return date", "present", ["evidence:source-01"]],
+      ["working_model_or_impression", "Working arch evidence", "present", ["evidence:source-02"]],
+      ["opposing", "Opposing arch evidence", "present", ["evidence:source-03"]],
+      ["bite", "Bite or jaw relation record", "missing", ["evidence:source-02", "evidence:source-03"]],
+      ["complete_design", "Complete denture design", "present", ["evidence:source-04", "evidence:source-05"]],
+      ["rx_consistency", "Rx and arch consistency", "present", ["evidence:source-01", "evidence:source-02", "evidence:source-03"]]
+    ]
+  };
+  const requirements = requirementDefinitions[definition.caseType].map(([requirementKey, label, state, citedEvidence]) => ({
+    itemKey: `requirement:${requirementKey}`,
+    requirementKey,
+    label,
+    state,
+    confidenceBand: state === "unclear" ? "medium" : "high",
+    reasonCode: state === "missing" ? "required_evidence_absent" : state === "unclear" ? "insufficient_evidence" : "visible_geometry",
+    evidenceIds: citedEvidence,
+    evidenceRegions: evidenceRegions(citedEvidence),
+    required: true,
+    regions: []
+  }));
   const qualityFindings = [
     { itemKey: "quality:working_evidence", requirementKey: "working_evidence_quality", label: "Working evidence quality", state: definition.caseType === "single_crown" ? "observed" : "not_observed", confidenceBand: "high", reasonCode: definition.caseType === "single_crown" ? "visible_void" : "not_observed", evidenceIds: ["evidence:source-02"], evidenceRegions: evidenceRegions(["evidence:source-02"], { x: 360, y: 310, width: 180, height: 170 }), required: true, regions: [{ x: 360, y: 310, width: 180, height: 170 }] }
   ];
+  const crossCheckEvidence = completeDenture
+    ? ["evidence:source-01", "evidence:source-02", "evidence:source-03"]
+    : ["evidence:source-01", "evidence:source-02"];
   const crossChecks = [
-    { itemKey: "cross_check:rx_physical", requirementKey: "rx_physical_consistency", label: "Rx and physical evidence", state: deliberateState, confidenceBand: "high", reasonCode: deliberateState, evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: evidenceRegions(["evidence:source-01", "evidence:source-02"]), required: true, regions: [] }
+    { itemKey: "cross_check:rx_arch", requirementKey: definition.caseType === "partial_denture" || completeDenture ? "arch_match" : "case_type_match", label: definition.caseType === "partial_denture" || completeDenture ? "Rx and physical arches" : "Rx and physical evidence", state: deliberateState, confidenceBand: "high", reasonCode: deliberateState === "conflict" ? "sources_conflict" : "sources_consistent", evidenceIds: crossCheckEvidence, evidenceRegions: evidenceRegions(crossCheckEvidence), required: true, regions: [] }
   ];
+  const fieldDefinitions = {
+    single_crown: [["tooth_or_site", "Tooth or site", "30"], ["shade", "Shade", "A2"], ["return_date_status", "Return date", "Not provided"], ["material_or_design", "Material or design", "Monolithic zirconia"]],
+    partial_denture: [["prescribed_arch", "Prescribed arch", "Upper"], ["return_date_status", "Return date", "Provided"], ["material_or_design", "Material or design", "Visible pencil design"]],
+    implant_crown: [["tooth_or_site", "Tooth or site", "19"], ["shade", "Shade", "A3"], ["prescribed_arch", "Prescribed arch", "Lower"], ["retention_mode", "Retention", "Screw retained"], ["return_date_status", "Return date", "Provided"], ["material_or_design", "Material or design", "Monolithic zirconia"]],
+    complete_denture: [["prescribed_arch", "Prescribed arch", "Upper and lower"], ["return_date_status", "Return date", "Provided"], ["material_or_design", "Material or design", "Complete denture setup"]]
+  };
   return {
     schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
     fixtureId: definition.fixtureId,
@@ -104,10 +158,16 @@ function makeReview(definition) {
       reasonCode: "evidence_classified"
     },
     sourceClassifications,
-    fieldSuggestions: [
-      { fieldKey: "tooth_or_arch", label: "Tooth or arch", value: definition.caseType === "complete_denture" ? "Upper and lower arches" : definition.caseType === "partial_denture" ? "Upper arch" : definition.caseType === "single_crown" ? "30" : "19", evidenceIds: ["evidence:source-01"], evidenceRegions: evidenceRegions(["evidence:source-01"], { x: 110, y: 180, width: 390, height: 100 }), confidenceBand: "high", required: true, regions: [{ x: 110, y: 180, width: 390, height: 100 }] },
-      { fieldKey: "restoration", label: "Restoration", value: definition.caseType.replaceAll("_", " "), evidenceIds: ["evidence:source-01", "evidence:source-02"], evidenceRegions: evidenceRegions(["evidence:source-01", "evidence:source-02"], { x: 100, y: 300, width: 430, height: 110 }), confidenceBand: "high", required: true, regions: [{ x: 100, y: 300, width: 430, height: 110 }] }
-    ],
+    fieldSuggestions: fieldDefinitions[definition.caseType].map(([fieldKey, label, value]) => ({
+      fieldKey,
+      label,
+      value,
+      evidenceIds: ["evidence:source-01"],
+      evidenceRegions: evidenceRegions(["evidence:source-01"], { x: 110, y: 180, width: 390, height: 100 }),
+      confidenceBand: "high",
+      required: true,
+      regions: [{ x: 110, y: 180, width: 390, height: 100 }]
+    })),
     qualityFindings,
     crossChecks,
     review: { status: "requires_human_review", requirements, issues: [] },
@@ -115,7 +175,7 @@ function makeReview(definition) {
     evaluationBaseline: {
       schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
       fixtureVersion: definition.assetVersion,
-      promptVersion: "caseproof.syntheticDentalEvidencePrompt.v6",
+      promptVersion: "caseproof.syntheticDentalEvidencePrompt.v7",
       modelLabel: "bounded-browser-proof",
       modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2",
       evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2",
@@ -159,6 +219,19 @@ async function installApiRoutes(
       request.method() === "GET"
     ) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ receipt: assetAcceptanceState.receipt }) });
+      return;
+    }
+    if (url.pathname === "/v1/internal/caseproof/synthetic-vision/readiness") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+          status: "ready",
+          syntheticOnly: true,
+          providerCallMade: false
+        })
+      });
       return;
     }
     if (

@@ -136,11 +136,15 @@ function output(payload, caseType = "single_crown") {
       evidence: [cite(ids[1])]
     }],
     crossChecks: [{
-      checkKey: "case_type_match",
+      checkKey: caseType === "partial_denture" || caseType === "complete_denture"
+        ? "arch_match"
+        : "case_type_match",
       status: "consistent",
       confidenceBand: "high",
       reasonCode: "sources_consistent",
-      evidence: [cite(ids[0]), cite(ids[1], 350)]
+      evidence: caseType === "complete_denture"
+        ? [cite(ids[0]), cite(ids[1], 350), cite(ids[2], 600)]
+        : [cite(ids[0]), cite(ids[1], 350)]
     }]
   };
 }
@@ -335,6 +339,28 @@ test("enforces the exact requirement contract for every known case family", asyn
       /incomplete case requirement set/i
     );
   }
+});
+
+test("requires grounded Rx-to-arch consistency for partial and complete dentures", async () => {
+  const payload = validateSyntheticVisionReviewRequest(await input());
+  for (const caseType of ["partial_denture", "complete_denture"]) {
+    const missing = output(payload, caseType);
+    missing.crossChecks[0].checkKey = "case_type_match";
+    assert.throws(
+      () => validateSyntheticVisionReviewOutput(missing, payload),
+      /arch (?:match|cross-check)/i
+    );
+  }
+
+  const oneArchOnly = output(payload, "complete_denture");
+  oneArchOnly.crossChecks[0].evidence = [
+    cite(payload.images[0].evidenceId),
+    cite(payload.images[1].evidenceId, 350)
+  ];
+  assert.throws(
+    () => validateSyntheticVisionReviewOutput(oneArchOnly, payload),
+    /upper and lower/i
+  );
 });
 
 test("strict response schema is request-scoped and uses bounded arrays", async () => {

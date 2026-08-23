@@ -261,7 +261,24 @@ function validCandidateShape(candidate, truth, knownEvidence) {
     checks.every((item) =>
       hasExactKeys(item, ["checkKey", "status", "confidenceBand", "reasonCode", "evidence"]) &&
       validEvidenceRefs(item.evidence, knownEvidence)
-    );
+    ) && validGroundedArchMatch(truth, checks);
+}
+
+function validGroundedArchMatch(truth, checks) {
+  if (truth.caseType !== "partial_denture" && truth.caseType !== "complete_denture") return true;
+  const archMatch = checks.find((check) => check.checkKey === "arch_match");
+  if (!archMatch || !Array.isArray(archMatch.evidence)) return false;
+  const citedIds = new Set(archMatch.evidence.filter(isRecord).map((ref) => String(ref.evidenceId)));
+  const citedSources = truth.sources.filter((source) => citedIds.has(source.evidenceId));
+  const hasRx = citedSources.some((source) => source.sourceType === "rx_document");
+  const physicalArches = new Set(
+    citedSources
+      .filter((source) => source.sourceType === "impression" || source.sourceType === "model")
+      .map((source) => source.arch)
+  );
+  return hasRx && (truth.caseType === "complete_denture"
+    ? physicalArches.has("upper") && physicalArches.has("lower")
+    : physicalArches.has("upper") || physicalArches.has("lower"));
 }
 
 export function scoreDentalEvidenceRun(truth, candidate) {

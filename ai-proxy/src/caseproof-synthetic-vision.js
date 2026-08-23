@@ -9,7 +9,7 @@ import { HttpError } from "./validate.js";
 export const CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION =
   "caseproof.syntheticDentalEvidenceReview.v2";
 export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION =
-  "caseproof.syntheticDentalEvidencePrompt.v6";
+  "caseproof.syntheticDentalEvidencePrompt.v7";
 export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION =
   "caseproof.syntheticDentalEvidenceModelPolicy.v2";
 
@@ -192,6 +192,34 @@ function validateFindingArray(value, label, { min, max, keyOf, validateItem }) {
     seen.add(key);
     return validated;
   });
+}
+
+function requireGroundedArchMatch(caseType, crossChecks, sourceByEvidence) {
+  if (caseType !== "partial_denture" && caseType !== "complete_denture") return;
+  const archMatch = crossChecks.find((check) => check.checkKey === "arch_match");
+  if (!archMatch) {
+    throw new HttpError(502, "AI provider omitted the required arch cross-check.");
+  }
+  const citedSources = [...new Set(archMatch.evidence.map((ref) => ref.evidenceId))]
+    .map((evidenceId) => sourceByEvidence.get(evidenceId))
+    .filter(Boolean);
+  const hasRx = citedSources.some((source) => source.sourceType === "rx_document");
+  const physicalArches = new Set(
+    citedSources
+      .filter((source) => source.sourceType === "impression" || source.sourceType === "model")
+      .map((source) => source.arch)
+  );
+  const physicalEvidenceIsComplete = caseType === "complete_denture"
+    ? physicalArches.has("upper") && physicalArches.has("lower")
+    : physicalArches.has("upper") || physicalArches.has("lower");
+  if (!hasRx || !physicalEvidenceIsComplete) {
+    throw new HttpError(
+      502,
+      caseType === "complete_denture"
+        ? "Complete-denture arch cross-check requires prescription plus upper and lower physical arch evidence."
+        : "Arch cross-check requires prescription and physical arch evidence."
+    );
+  }
 }
 
 export function validateSyntheticVisionReviewRequest(body) {
@@ -440,6 +468,7 @@ export function validateSyntheticVisionReviewOutput(value, payload) {
       };
     }
   });
+  requireGroundedArchMatch(caseClassification.caseType, crossChecks, sourceByEvidence);
 
   return {
     schemaVersion: output.schemaVersion,

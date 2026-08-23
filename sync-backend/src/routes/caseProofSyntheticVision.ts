@@ -36,7 +36,7 @@ export {
   CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION
 };
 export const CASEPROOF_SYNTHETIC_VISION_FIXTURE_ID = CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[0];
-export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticDentalEvidencePrompt.v6";
+export const CASEPROOF_SYNTHETIC_VISION_PROMPT_VERSION = "caseproof.syntheticDentalEvidencePrompt.v7";
 export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.syntheticDentalEvidenceModelPolicy.v2";
 export const CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION = "caseproof.packetCompletenessEvaluator.v2";
 export const CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION = "caseproof.syntheticDentalEvidenceTrial.v2";
@@ -656,6 +656,30 @@ function normalizedFields(fields: Upstream["fieldSuggestions"]) {
   );
 }
 
+function hasGroundedArchMatch(
+  upstream: Upstream,
+  caseType: z.infer<typeof caseTypeSchema>
+): boolean {
+  if (caseType !== "partial_denture" && caseType !== "complete_denture") return true;
+  const archMatch = upstream.crossChecks.find((check) => check.checkKey === "arch_match");
+  if (!archMatch) return false;
+  const sourceByEvidence = new Map(
+    upstream.sourceClassifications.map((source) => [source.evidenceId, source])
+  );
+  const citedSources = [...new Set(archMatch.evidence.map((ref) => ref.evidenceId))]
+    .map((evidenceId) => sourceByEvidence.get(evidenceId))
+    .filter((source): source is Upstream["sourceClassifications"][number] => Boolean(source));
+  const hasRx = citedSources.some((source) => source.sourceType === "rx_document");
+  const physicalArches = new Set(
+    citedSources
+      .filter((source) => source.sourceType === "impression" || source.sourceType === "model")
+      .map((source) => source.arch)
+  );
+  return hasRx && (caseType === "complete_denture"
+    ? physicalArches.has("upper") && physicalArches.has("lower")
+    : physicalArches.has("upper") || physicalArches.has("lower"));
+}
+
 const fieldLabels: Record<z.infer<typeof fieldKeySchema>, string> = {
   tooth_or_site: "Tooth or implant site",
   shade: "Shade",
@@ -1041,6 +1065,9 @@ export function registerCaseProofSyntheticVisionRoutes(
         const inferredCaseType = upstream.caseClassification.confidenceBand === "low"
           ? "unknown"
           : upstream.caseClassification.caseType;
+        if (!hasGroundedArchMatch(upstream, inferredCaseType)) {
+          return reply.code(502).send({ error: "vision_review_unavailable" });
+        }
         const templateKey: CaseProofTemplateKey | null = inferredCaseType === "unknown" ? null : inferredCaseType;
         const result = templateKey
           ? evaluateAiCaseReviewObservations(

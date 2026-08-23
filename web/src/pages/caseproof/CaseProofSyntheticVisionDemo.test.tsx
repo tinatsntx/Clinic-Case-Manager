@@ -47,7 +47,7 @@ function reviewFor(fixture = fixtures[0], overrides: Partial<SyntheticVisionRevi
     providerLabel: "OpenAI",
     modelLabel: "vision-model-v2",
     durationMs: 245,
-    evaluationBaseline: { schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2", fixtureVersion: fixture.assetVersion, promptVersion: "caseproof.syntheticDentalEvidencePrompt.v6", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
+    evaluationBaseline: { schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2", fixtureVersion: fixture.assetVersion, promptVersion: "caseproof.syntheticDentalEvidencePrompt.v7", modelLabel: "vision-model-v2", modelPolicyVersion: "caseproof.syntheticVisionModelPolicy.v2", evaluatorVersion: "caseproof.packetCompletenessEvaluator.v2", configurationVersion: "caseproof.syntheticVisionDemo.v2" },
     humanReviewRequired: true,
     autonomousApprovalAllowed: false,
     ...overrides
@@ -699,6 +699,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
   it("requires case classification confirmation before exposing the requirement-template review", async () => {
     const { user } = await startAndReview();
+    expect(screen.getByText("The suggestion is limited to the cited evidence shown here.")).toBeInTheDocument();
     expect(screen.getByText(/Evidence: Source 2/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Inspect Source 2" })).toBeInTheDocument();
     expect(screen.queryByText(/evidence:source-02/i)).not.toBeInTheDocument();
@@ -819,6 +820,13 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(readout).toHaveTextContent("Rx and model arch");
     expect(readout).toHaveTextContent("Cited Source 2");
     expect(within(readout).getAllByRole("button", { name: "Open reviewed packet" })).toHaveLength(4);
+    const citedEvidenceActions = within(readout).getAllByRole("button", { name: "Inspect cited evidence" });
+    expect(citedEvidenceActions.length).toBeGreaterThan(0);
+    const citedSource = citedEvidenceActions[0].parentElement?.textContent?.match(/Cited Source (\d+)/u)?.[1];
+    expect(citedSource).toBeDefined();
+    await user.click(citedEvidenceActions[0]);
+    expect(screen.getByRole("heading", { name: "Packet remains blocked" })).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: new RegExp(`Source image ${citedSource}, synthetic evidence source`, "i") })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Return to packet queue" }));
     expect(screen.getByRole("heading", { name: "Four-packet trial complete" })).toBeInTheDocument();

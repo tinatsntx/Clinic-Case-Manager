@@ -93,7 +93,8 @@
       "requiredFieldKeys": ["prescribed_arch", "return_date_status", "material_or_design"],
       "requiredRequirements": ["rx_document", "requested_return_date", "working_model_or_impression", "opposing", "bite", "complete_design", "rx_consistency"],
       "criticalFindings": [
-        { "kind": "requirement", "key": "bite", "acceptedStates": ["appears_missing", "unclear"] }
+        { "kind": "requirement", "key": "bite", "acceptedStates": ["appears_missing", "unclear"] },
+        { "kind": "consistency", "key": "arch_match", "acceptedStates": ["consistent"] }
       ]
     }
   ]

@@ -468,14 +468,22 @@ function proxyResponse(request: ProxyRequest) {
     ],
     crossChecks: [
       {
-        checkKey: "case_type_match",
+        checkKey: caseType === "partial_denture" || caseType === "complete_denture"
+          ? "arch_match"
+          : "case_type_match",
         status: "consistent",
         confidenceBand: "high",
         reasonCode: "sources_consistent",
-        evidence: [
-          { evidenceId: imageAt(0).evidenceId, region },
-          { evidenceId: imageAt(1).evidenceId, region }
-        ]
+        evidence: caseType === "complete_denture"
+          ? [
+              { evidenceId: imageAt(0).evidenceId, region },
+              { evidenceId: imageAt(1).evidenceId, region },
+              { evidenceId: imageAt(2).evidenceId, region }
+            ]
+          : [
+              { evidenceId: imageAt(0).evidenceId, region },
+              { evidenceId: imageAt(1).evidenceId, region }
+            ]
       }
     ]
   };
@@ -892,6 +900,32 @@ describe("CaseProof synthetic dental evidence routes", () => {
     expect(response.json().review.requirements[0].state).toBe("unclear");
     expect(response.json().fieldSuggestions[0].value).toBeNull();
     expect(response.json().autonomousApprovalAllowed).toBe(false);
+  });
+
+  it("fails closed when denture arch consistency is absent or lacks both complete-denture arches", async () => {
+    const mutations = [
+      (value: ReturnType<typeof proxyResponse>) => { value.crossChecks[0].checkKey = "case_type_match"; },
+      (value: ReturnType<typeof proxyResponse>) => { value.crossChecks[0].evidence.pop(); }
+    ];
+    for (const mutate of mutations) {
+      const app = buildApp({
+        config: enabledConfig(),
+        fetchFn: async (_url, init) => {
+          const request = JSON.parse(String(init.body)) as ProxyRequest;
+          const value = proxyResponse(request);
+          mutate(value);
+          return { status: 200, json: async () => value };
+        }
+      });
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/internal/caseproof/synthetic-vision/reviews",
+        headers: adminHeaders,
+        payload: reviewBody(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS[3])
+      });
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toEqual({ error: "vision_review_unavailable" });
+    }
   });
 
   it("permits one review globally and rate-limits independently per actor and fixture", async () => {

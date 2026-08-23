@@ -40,14 +40,14 @@ const fixtureFiles = {
     "fixture-02-source-01-v2.png",
     "fixture-02-source-02-v2.png",
     "fixture-02-source-03-v2.png",
-    "fixture-02-source-04-v2.png",
+    "fixture-02-source-04-v3.png",
     "fixture-02-source-05-v2.png"
   ],
   "synthetic-evidence-case-03-v2": [
     "fixture-03-source-01-v2.png",
     "fixture-03-source-02-v2.png",
     "fixture-03-source-03-v2.png",
-    "fixture-03-source-04-v2.png",
+    "fixture-03-source-04-v3.png",
     "fixture-03-source-05-v2.png"
   ],
   "synthetic-evidence-case-04-v2": [

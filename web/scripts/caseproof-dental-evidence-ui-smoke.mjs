@@ -30,14 +30,14 @@ const fixtureDefinitions = [
     packetLabel: "Synthetic packet 2",
     assetVersion: "synthetic-evidence-assets-02-v2",
     caseType: "partial_denture",
-    files: ["fixture-02-source-01-v2.png", "fixture-02-source-02-v2.png", "fixture-02-source-03-v2.png", "fixture-02-source-04-v2.png", "fixture-02-source-05-v2.png"]
+    files: ["fixture-02-source-01-v2.png", "fixture-02-source-02-v2.png", "fixture-02-source-03-v2.png", "fixture-02-source-04-v3.png", "fixture-02-source-05-v2.png"]
   },
   {
     fixtureId: "synthetic-evidence-case-03-v2",
     packetLabel: "Synthetic packet 3",
     assetVersion: "synthetic-evidence-assets-03-v2",
     caseType: "implant_crown",
-    files: ["fixture-03-source-01-v2.png", "fixture-03-source-02-v2.png", "fixture-03-source-03-v2.png", "fixture-03-source-04-v2.png", "fixture-03-source-05-v2.png"]
+    files: ["fixture-03-source-01-v2.png", "fixture-03-source-02-v2.png", "fixture-03-source-03-v2.png", "fixture-03-source-04-v3.png", "fixture-03-source-05-v2.png"]
   },
   {
     fixtureId: "synthetic-evidence-case-04-v2",

@@ -20,7 +20,7 @@ const evidencePath = resolve(
   "deploy/caseproof-synthetic-tester-admission-evidence.json"
 );
 const admittedProviderOrigin = "https://login.identity.example";
-const acceptedAssetManifestSha256 = "719f1d4ff262dc5c765fede44ee5bd1e1b614d89710dbc1d9baa3041c46084d0";
+const acceptedAssetManifestSha256 = "6eb767851c2ece52206d7cac28acc12c0af2b27fd109e3730058b8a5ed55cdd1";
 const admissionNow = Date.parse("2026-08-22T13:00:00.000Z");
 const acceptanceSigningKey = "synthetic-admission-signing-key-at-least-32-characters";
 const expectedSubjectSha256 = "1".repeat(64);

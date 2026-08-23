@@ -680,7 +680,11 @@ describe("CaseProof synthetic dental evidence registry", () => {
       }
     }
     expect(fixtures.flatMap((fixture) => fixture.assets).filter((asset) => asset.assetVersion.endsWith(".v4")))
-      .toMatchObject([{ fileName: "fixture-03-source-01-v2.png", assetVersion: "asset-01.v4" }]);
+      .toMatchObject([
+        { fileName: "fixture-02-source-04-v3.png", assetVersion: "asset-04.v4" },
+        { fileName: "fixture-03-source-01-v2.png", assetVersion: "asset-01.v4" },
+        { fileName: "fixture-03-source-04-v3.png", assetVersion: "asset-04.v4" }
+      ]);
   });
 });
 
@@ -755,8 +759,8 @@ describe("CaseProof synthetic dental evidence routes", () => {
     ])).toEqual([["Packet 1", 5], ["Packet 2", 5], ["Packet 3", 5], ["Packet 4", 5]]);
     expect(response.json().fixtures.map((fixture: { assetVersion: string }) => fixture.assetVersion)).toEqual([
       "synthetic-evidence-case-01.v2.3",
-      "synthetic-evidence-case-02.v2.3",
-      "synthetic-evidence-case-03.v2.4",
+      "synthetic-evidence-case-02.v2.4",
+      "synthetic-evidence-case-03.v2.5",
       "synthetic-evidence-case-04.v2.3"
     ]);
     expect(response.body).not.toMatch(/\.png|single_crown|partial_denture|implant_crown|expected|truth/iu);
@@ -841,9 +845,11 @@ describe("CaseProof synthetic dental evidence routes", () => {
     });
     expect(response.statusCode, response.body).toBe(200);
     expect(captured?.fixtureSetVersion).toBe(CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION);
-    const expectedFixtureVersion = fixtureId === "synthetic-evidence-case-03-v2"
-      ? "synthetic-evidence-case-03.v2.4"
-      : fixtureId.replace(/-v2$/u, ".v2.3");
+    const expectedFixtureVersion = fixtureId === "synthetic-evidence-case-02-v2"
+      ? "synthetic-evidence-case-02.v2.4"
+      : fixtureId === "synthetic-evidence-case-03-v2"
+        ? "synthetic-evidence-case-03.v2.5"
+        : fixtureId.replace(/-v2$/u, ".v2.3");
     expect(captured?.fixtureVersion).toBe(expectedFixtureVersion);
     expect(captured?.images.length).toBe(5);
     expect(captured?.images.map((image) => image.sourceId)).toEqual([
@@ -853,7 +859,11 @@ describe("CaseProof synthetic dental evidence routes", () => {
       "evidence:source-01", "evidence:source-02", "evidence:source-03", "evidence:source-04", "evidence:source-05"
     ]);
     expect(captured?.images.map((image) => image.assetVersion)).toEqual([
-      "asset-05.v3", "asset-04.v3", "asset-03.v3", "asset-02.v3",
+      "asset-05.v3",
+      fixtureId === "synthetic-evidence-case-02-v2" || fixtureId === "synthetic-evidence-case-03-v2"
+        ? "asset-04.v4"
+        : "asset-04.v3",
+      "asset-03.v3", "asset-02.v3",
       fixtureId === "synthetic-evidence-case-03-v2" ? "asset-01.v4" : "asset-01.v3"
     ]);
     expect(capturedHeaders).toMatchObject({ Authorization: "Bearer vision-token" });

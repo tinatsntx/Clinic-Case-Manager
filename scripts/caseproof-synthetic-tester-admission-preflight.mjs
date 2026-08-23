@@ -33,7 +33,7 @@ const EXPECTED = Object.freeze({
 });
 const ACCEPTED_FIXTURE_SET_VERSION = "caseproof.syntheticDentalEvidenceFixtures.v2.4";
 const ACCEPTED_ASSET_MANIFEST_SHA256 =
-  "719f1d4ff262dc5c765fede44ee5bd1e1b614d89710dbc1d9baa3041c46084d0";
+  "6eb767851c2ece52206d7cac28acc12c0af2b27fd109e3730058b8a5ed55cdd1";
 
 const REQUIRED_PAIRS = Object.freeze({
   NODE_ENV: "production",

@@ -489,6 +489,21 @@ function successfulFetch(capture?: (request: ProxyRequest, init: RequestInit) =>
   };
 }
 
+function successfulReadinessFetch(capture?: (url: string, init: RequestInit) => void): FetchFn {
+  return async (url, init) => {
+    capture?.(url, init);
+    return {
+      status: 200,
+      json: async () => ({
+        schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+        status: "ready",
+        syntheticOnly: true,
+        providerCallMade: false
+      })
+    };
+  };
+}
+
 describe("CaseProof synthetic dental evidence configuration", () => {
   it("defaults closed and requires its dedicated authenticated proxy token", () => {
     expect(loadConfig({}).caseProofSyntheticVisionDemoEnabled).toBe(false);
@@ -501,6 +516,63 @@ describe("CaseProof synthetic dental evidence configuration", () => {
 });
 
 describe("CaseProof synthetic dental evidence registry", () => {
+  it("checks the authenticated proxy readiness path without loading or sending fixture images", async () => {
+    let capturedUrl = "";
+    let capturedInit: RequestInit | undefined;
+    const app = buildApp({
+      config: enabledConfig(),
+      fetchFn: successfulReadinessFetch((url, init) => {
+        capturedUrl = url;
+        capturedInit = init;
+      })
+    });
+    for (const headers of [{}, viewerHeaders, operatorHeaders]) {
+      const denied = await app.inject({
+        method: "GET",
+        url: "/v1/internal/caseproof/synthetic-vision/readiness",
+        headers
+      });
+      expect(denied.statusCode).toBe(403);
+    }
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/internal/caseproof/synthetic-vision/readiness",
+      headers: testerHeaders
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers["cache-control"]).toContain("no-store");
+    expect(response.json()).toEqual({
+      schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+      status: "ready",
+      syntheticOnly: true,
+      providerCallMade: false
+    });
+    expect(capturedUrl).toBe("https://ai.example.invalid/v1/caseproof/synthetic-vision-readiness");
+    expect(capturedInit).toMatchObject({ method: "GET", redirect: "error" });
+    expect(new Headers(capturedInit?.headers).get("authorization")).toBe("Bearer vision-token");
+    expect(capturedInit?.body).toBeUndefined();
+    await app.close();
+  });
+
+  it("fails closed on unavailable or malformed proxy readiness", async () => {
+    for (const fetchFn of [
+      (async () => ({ status: 503, json: async () => ({ secret: "must-not-forward" }) })) as FetchFn,
+      (async () => ({ status: 200, json: async () => ({ schemaVersion: "wrong", status: "ready" }) })) as FetchFn,
+      (async () => { throw new Error("private upstream failure"); }) as FetchFn
+    ]) {
+      const app = buildApp({ config: enabledConfig(), fetchFn });
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/internal/caseproof/synthetic-vision/readiness",
+        headers: adminHeaders
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ error: "vision_runtime_unavailable" });
+      expect(response.body).not.toMatch(/secret|private|upstream/iu);
+      await app.close();
+    }
+  });
+
   it("binds all 20 committed PNG assets to exact SHA-256 allowlists", () => {
     const fixtures = listCaseProofSyntheticVisionFixtures();
     expect(fixtures.map((fixture) => fixture.assets.length)).toEqual([5, 5, 5, 5]);
@@ -523,6 +595,12 @@ describe("CaseProof synthetic dental evidence routes", () => {
   it("returns 404 before authentication while disabled", async () => {
     const app = buildApp({ config: testConfig() });
     for (const headers of [{}, testerHeaders, viewerHeaders, adminHeaders]) {
+      const readiness = await app.inject({
+        method: "GET",
+        url: "/v1/internal/caseproof/synthetic-vision/readiness",
+        headers
+      });
+      expect(readiness.statusCode).toBe(404);
       const response = await app.inject({
         method: "POST",
         url: "/v1/internal/caseproof/synthetic-vision/reviews",
@@ -531,6 +609,7 @@ describe("CaseProof synthetic dental evidence routes", () => {
       });
       expect(response.statusCode).toBe(404);
     }
+    await app.close();
   });
 
   it("lists four neutral equal-size fixtures without filenames or expected answers", async () => {

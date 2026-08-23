@@ -179,6 +179,7 @@ async function startServer(config = proxyConfig(), options = {}) {
   return {
     server,
     endpoint: `${origin}/v1/caseproof/synthetic-vision-review`,
+    readinessEndpoint: `${origin}/v1/caseproof/synthetic-vision-readiness`,
     evaluationEndpoint: `${origin}/v1/caseproof/provider-evaluation`
   };
 }
@@ -421,6 +422,36 @@ test("endpoint is hidden while disabled and fails closed without its bearer", as
   t.after(async () => closeServer(protectedServer.server));
   const wrongBearerResponse = await post(protectedServer.endpoint, {}, "wrong-token");
   assert.equal(wrongBearerResponse.status, 401);
+});
+
+test("synthetic vision readiness is authenticated, minimized, and makes no provider call", async (t) => {
+  const disabled = await startServer(proxyConfig({ caseProofSyntheticVisionDemoEnabled: false }));
+  t.after(async () => closeServer(disabled.server));
+  assert.equal((await get(disabled.readinessEndpoint, "vision-token")).status, 404);
+
+  const missingToken = await startServer(proxyConfig({ caseProofSyntheticVisionProxyBearerToken: "" }));
+  t.after(async () => closeServer(missingToken.server));
+  assert.equal((await get(missingToken.readinessEndpoint, "vision-token")).status, 503);
+
+  const missingKey = await startServer(proxyConfig({ openAIApiKey: "" }));
+  t.after(async () => closeServer(missingKey.server));
+  assert.equal((await get(missingKey.readinessEndpoint, "wrong-token")).status, 401);
+  assert.equal((await get(missingKey.readinessEndpoint, "vision-token")).status, 503);
+
+  const ready = await startServer();
+  t.after(async () => closeServer(ready.server));
+  assert.equal((await get(ready.readinessEndpoint, "wrong-token")).status, 401);
+  const response = await get(ready.readinessEndpoint, "vision-token");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const body = await response.json();
+  assert.deepEqual(body, {
+    schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+    status: "ready",
+    syntheticOnly: true,
+    providerCallMade: false
+  });
+  assert.doesNotMatch(JSON.stringify(body), /key|token|model|url|providerLabel/iu);
 });
 
 test("provider evaluation route is independently gated and requires exact GitHub OIDC", async (t) => {

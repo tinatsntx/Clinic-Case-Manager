@@ -94,6 +94,23 @@ describe("ApiClient CaseProof synthetic dental evidence", () => {
   beforeEach(() => { vi.stubGlobal("fetch", fetchMock); fetchMock.mockReset(); });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+  it("accepts only the exact minimized synthetic vision readiness response", async () => {
+    const ready = {
+      schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+      status: "ready",
+      syntheticOnly: true,
+      providerCallMade: false
+    };
+    fetchMock.mockResolvedValue(jsonResponse(200, ready));
+    await expect(client().getCaseProofSyntheticVisionReadiness?.()).resolves.toEqual(ready);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://test.local/v1/internal/caseproof/synthetic-vision/readiness");
+
+    fetchMock.mockResolvedValue(jsonResponse(200, { ...ready, model: "must-not-be-accepted" }));
+    await expect(client().getCaseProofSyntheticVisionReadiness?.()).rejects.toThrow(
+      "Malformed CaseProof synthetic vision readiness response"
+    );
+  });
+
   it("accepts only a neutral four-fixture v2 registry with equal blinded asset counts", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, fixtureResponse()));
     const result = await client().listCaseProofSyntheticVisionFixtures?.();

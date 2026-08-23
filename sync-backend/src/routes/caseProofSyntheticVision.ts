@@ -41,6 +41,7 @@ export const CASEPROOF_SYNTHETIC_VISION_MODEL_POLICY_VERSION = "caseproof.synthe
 export const CASEPROOF_SYNTHETIC_VISION_EVALUATOR_VERSION = "caseproof.packetCompletenessEvaluator.v2";
 export const CASEPROOF_SYNTHETIC_VISION_CONFIGURATION_VERSION = "caseproof.syntheticDentalEvidenceTrial.v2";
 export const CASEPROOF_SYNTHETIC_VISION_TIMEOUT_MS = 45_000;
+export const CASEPROOF_SYNTHETIC_VISION_READINESS_TIMEOUT_MS = 5_000;
 export const CASEPROOF_SYNTHETIC_VISION_RATE_LIMIT = 3;
 export const CASEPROOF_SYNTHETIC_VISION_RATE_WINDOW_MS = 15 * 60 * 1000;
 
@@ -114,6 +115,14 @@ const citationSchema = z
   .object({ evidenceId: evidenceIdSchema, region: regionSchema })
   .strict();
 const citationsSchema = z.array(citationSchema).min(1).max(8);
+const runtimeReadinessSchema = z
+  .object({
+    schemaVersion: z.literal("caseproof.syntheticVisionRuntimeReadiness.v1"),
+    status: z.literal("ready"),
+    syntheticOnly: z.literal(true),
+    providerCallMade: z.literal(false)
+  })
+  .strict();
 
 const reviewBodySchema = z
   .object({
@@ -793,6 +802,38 @@ export function registerCaseProofSyntheticVisionRoutes(
     async (_request, reply) => {
       reply.header("Cache-Control", "no-store, private");
       return reply.send(fixtureMetadata());
+    }
+  );
+
+  app.get(
+    "/v1/internal/caseproof/synthetic-vision/readiness",
+    { onRequest: gate, preHandler: requireSyntheticVisionRole },
+    async (_request, reply) => {
+      reply.header("Cache-Control", "no-store, private");
+      try {
+        const upstreamResponse = await fetchFn(
+          new URL("/v1/caseproof/synthetic-vision-readiness", config.aiProxyUrl).toString(),
+          {
+            method: "GET",
+            headers: {
+              Accept: "application/json",
+              Authorization: `Bearer ${config.caseProofSyntheticVisionProxyBearerToken}`
+            },
+            redirect: "error",
+            signal: AbortSignal.timeout(CASEPROOF_SYNTHETIC_VISION_READINESS_TIMEOUT_MS)
+          }
+        );
+        if (upstreamResponse.status !== 200) {
+          return reply.code(503).send({ error: "vision_runtime_unavailable" });
+        }
+        const parsed = runtimeReadinessSchema.safeParse(await upstreamResponse.json());
+        if (!parsed.success) {
+          return reply.code(503).send({ error: "vision_runtime_unavailable" });
+        }
+        return reply.send(parsed.data);
+      } catch {
+        return reply.code(503).send({ error: "vision_runtime_unavailable" });
+      }
     }
   );
 

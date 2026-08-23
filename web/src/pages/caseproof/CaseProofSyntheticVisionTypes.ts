@@ -33,6 +33,13 @@ export interface SyntheticVisionFixture {
   assets: SyntheticVisionFixtureAsset[];
 }
 
+export interface SyntheticVisionRuntimeReadiness {
+  schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1";
+  status: "ready";
+  syntheticOnly: true;
+  providerCallMade: false;
+}
+
 export interface SyntheticVisionCaseClassification {
   caseType: SyntheticVisionCaseType;
   confidenceBand: SyntheticVisionConfidenceBand;
@@ -175,6 +182,7 @@ export interface SyntheticVisionAssetAcceptanceReceipt
 }
 
 export interface CaseProofSyntheticVisionDemoClient {
+  checkReadiness: () => Promise<SyntheticVisionRuntimeReadiness>;
   listFixtures: () => Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewFixture: (fixtureId: string) => Promise<SyntheticVisionReview>;
   loadAsset: (fixtureId: string, assetId: string) => Promise<string>;

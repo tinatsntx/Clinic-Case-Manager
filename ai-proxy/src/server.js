@@ -17,6 +17,7 @@ import { providerEvaluationTiming } from "./provider-evaluation-timing.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
 
 const CASEPROOF_PROVIDER_EVALUATION_PATH = "/v1/caseproof/provider-evaluation";
+const CASEPROOF_SYNTHETIC_VISION_READINESS_PATH = "/v1/caseproof/synthetic-vision-readiness";
 const PROVIDER_EVALUATION_DEADLINE_MS = providerEvaluationTiming.serverDeadlineMs;
 const PROVIDER_EVALUATION_RETENTION_SECONDS = providerEvaluationTiming.receiptRetentionSeconds;
 const PROVIDER_EVALUATION_POLL_LEASE_MS = 60 * 1000;
@@ -270,6 +271,32 @@ async function handleSyntheticVisionReview(req, res, requestId, config, logger, 
   }
 }
 
+function handleSyntheticVisionReadiness(req, res, requestId, config, logger) {
+  if (!config.caseProofSyntheticVisionDemoEnabled) {
+    errorResponse(res, 404, "Not found.", requestId);
+    return;
+  }
+  if (!config.caseProofSyntheticVisionProxyBearerToken) {
+    errorResponse(res, 503, "Synthetic vision runtime is unavailable.", requestId);
+    return;
+  }
+  if (!constantTimeEqual(readBearerToken(req), config.caseProofSyntheticVisionProxyBearerToken)) {
+    logger.warn("synthetic_vision_readiness.unauthorized", { requestId });
+    unauthorizedResponse(res, requestId);
+    return;
+  }
+  if (!config.openAIApiKey) {
+    errorResponse(res, 503, "Synthetic vision runtime is unavailable.", requestId);
+    return;
+  }
+  writeJson(res, 200, {
+    schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+    status: "ready",
+    syntheticOnly: true,
+    providerCallMade: false
+  });
+}
+
 async function handleProviderEvaluation(
   req,
   res,
@@ -487,6 +514,11 @@ export function createServer({
         logger,
         syntheticVisionReviewState
       );
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === CASEPROOF_SYNTHETIC_VISION_READINESS_PATH) {
+      handleSyntheticVisionReadiness(req, res, requestId, config, logger);
       return;
     }
 

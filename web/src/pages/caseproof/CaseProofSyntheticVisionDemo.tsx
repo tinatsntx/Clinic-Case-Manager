@@ -820,6 +820,7 @@ export function CaseProofSyntheticVisionDemo({
   const [review, setReview] = useState<SyntheticVisionReview | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [loadingFixtures, setLoadingFixtures] = useState(true);
+  const [runtimeReadiness, setRuntimeReadiness] = useState<"checking" | "ready" | "unavailable">("checking");
   const [reviewing, setReviewing] = useState(false);
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
   const [decodedAssetIds, setDecodedAssetIds] = useState<Record<string, true>>({});
@@ -892,7 +893,22 @@ export function CaseProofSyntheticVisionDemo({
     finally { setLoadingFixtures(false); }
   };
 
-  useEffect(() => { clearSession(); void loadFixtures(); }, [client]);
+  const initializeEntry = async () => {
+    setRuntimeReadiness("checking");
+    setLoadingFixtures(true);
+    setFixtureError(null);
+    setFixtures([]);
+    try {
+      await client.checkReadiness();
+      setRuntimeReadiness("ready");
+      await loadFixtures();
+    } catch {
+      setRuntimeReadiness("unavailable");
+      setLoadingFixtures(false);
+    }
+  };
+
+  useEffect(() => { clearSession(); void initializeEntry(); }, [client]);
 
   useEffect(() => {
     let active = true;
@@ -1306,16 +1322,20 @@ export function CaseProofSyntheticVisionDemo({
     const next = fixtures.find((fixture) => !reviewedPackets[fixture.fixtureId]);
     if (next) beginFixture(next);
   };
-  const reset = () => { clearSession(); };
+  const reset = () => { clearSession(); void initializeEntry(); };
 
   return <section className="caseproof-vision-demo" aria-labelledby="caseproof-vision-heading">
     <header className="caseproof-vision-header"><div><span className="eyebrow-label">Synthetic-only dental evidence intelligence</span><h1 id="caseproof-vision-heading">See AI identify the case and what it needs.</h1><p>The AI classifies each packet from its photos, identifies the evidence, and checks what that case requires. A person decides what counts.</p></div><span className="caseproof-vision-boundary"><ShieldCheck size={17} aria-hidden="true" /> Human review required</span></header>
     {sessionMode === "admin_facilitated" && observationReceipt ? <section className="caseproof-vision-observed-status" aria-label="Latest facilitated observation receipt" aria-live="polite"><div><strong>Latest owner-attested synthetic observation</strong><span>{observationReceipt.status === "recorded" ? "Recorded and awaiting owner closeout" : "Closed synthetic-only"}</span></div><span>Owner-selected context: {observationReceipt.sessionContext === "unfamiliar_dental_tester_observed" ? "unfamiliar tester observed" : "assisted rehearsal"}</span><span>Not server-verified or external validation</span><span>{observationReceipt.assetAssessmentCounts.acceptable} of 20 images acceptable · {observationReceipt.comprehensionAssessmentCounts.demonstrated} of 6 concepts demonstrated</span>{observationReceipt.status === "recorded" ? <button type="button" className="caseproof-vision-quiet-button" onClick={() => void closeFacilitatedObservation()} disabled={observationSaving}><ShieldCheck size={16} aria-hidden="true" />{observationSaving ? "Closing" : "Close synthetic review"}</button> : null}{observationError ? <button type="button" className="caseproof-vision-quiet-button" onClick={() => void refreshFacilitatedObservation()} disabled={observationSaving}><RefreshCw size={16} aria-hidden="true" /> Refresh observation status</button> : null}</section> : null}
     {sessionMode === "admin_facilitated" && (facilitatedSessionState === "in_progress" || facilitatedSessionState === "checklist_complete") && stage !== "start" ? <section className="caseproof-vision-observed-status" aria-label="Facilitated usability session status"><div><strong>Facilitated session in progress</strong><span>Packet {selectedPacketIndex} of 4</span></div><span>Synthetic data only</span><span>Tester details are not collected</span></section> : null}
-    {sessionMode === "tester_controlled" ? <section className="caseproof-vision-observed-status" aria-label="Synthetic evidence test status"><div><strong>Packet {selectedPacketIndex || nextPacketIndex || 1} of {fixtures.length || 4}</strong><span>{currentStageLabel}</span></div><span>{reviewedPacketCount} reviewed</span><span>{testerRemainingWork}</span></section> : null}
+    {sessionMode === "tester_controlled" && runtimeReadiness === "ready" ? <section className="caseproof-vision-observed-status" aria-label="Synthetic evidence test status"><div><strong>Packet {selectedPacketIndex || nextPacketIndex || 1} of {fixtures.length || 4}</strong><span>{currentStageLabel}</span></div><span>{reviewedPacketCount} reviewed</span><span>{testerRemainingWork}</span></section> : null}
     {stage !== "start" ? <><StageTracker stage={stage} /><TesterTaskGuide stage={stage} packetIndex={selectedPacketIndex} packetCount={fixtures.length} remainingWork={testerRemainingWork} /></> : null}
     {stage === "start" ? <section className="caseproof-vision-start">
-      {sessionMode === "admin_facilitated" && facilitatedSessionState === "handoff" ? <section className="caseproof-vision-handoff" aria-label="Facilitated usability session preparation">
+      {runtimeReadiness === "ready" ? <p className="caseproof-vision-entry-note"><ShieldCheck size={16} aria-hidden="true" /> Vision runtime configured for this fixed synthetic review. This check did not send images or call AI.</p> : null}
+      {runtimeReadiness !== "ready" ? <section className="caseproof-vision-handoff" aria-label="Synthetic vision runtime readiness" aria-live="polite">
+        <div>{runtimeReadiness === "checking" ? <LoaderCircle className="caseproof-vision-spin" size={28} aria-hidden="true" /> : <CircleAlert size={28} aria-hidden="true" />}<span className="eyebrow-label">Synthetic-only runtime check</span><h2>{runtimeReadiness === "checking" ? "Checking vision runtime" : "Vision runtime unavailable"}</h2><p>{runtimeReadiness === "checking" ? "Verifying the authenticated backend-to-proxy path before any synthetic images are loaded." : "The fixed synthetic review cannot start right now. No images were sent to AI."}</p></div>
+        <div className="caseproof-vision-actions"><button type="button" onClick={() => void initializeEntry()} disabled={runtimeReadiness === "checking"}>{runtimeReadiness === "checking" ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}{runtimeReadiness === "checking" ? "Checking vision runtime" : "Retry vision runtime"}</button></div>
+      </section> : sessionMode === "admin_facilitated" && facilitatedSessionState === "handoff" ? <section className="caseproof-vision-handoff" aria-label="Facilitated usability session preparation">
         <div><ClipboardCheck size={28} aria-hidden="true" /><span className="eyebrow-label">Owner-facilitated session</span><h2>Synthetic usability test</h2><p>Tina keeps control of this admin browser while the tester directs each action without coaching.</p></div>
         <ul><li>Four fixed synthetic dental packets and 20 images</li><li>Existing in-app guidance only</li><li>Fixed image and comprehension checks stay in browser memory</li><li>Only aggregate counts and safety boundaries are saved; no tester identity, notes, free text, per-item answers, images, or AI output</li></ul>
         <section className="caseproof-vision-asset-acceptance" aria-label="Synthetic asset-set acceptance">

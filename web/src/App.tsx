@@ -428,6 +428,7 @@ function ClinicAppContent({
   }, [apiClient, improvementOutbox, session?.backendVerified]);
   const caseProofSyntheticVisionClient = useMemo<CaseProofSyntheticVisionDemoClient | undefined>(() => {
     if (
+      !apiClient.getCaseProofSyntheticVisionReadiness ||
       !apiClient.listCaseProofSyntheticVisionFixtures ||
       !apiClient.reviewCaseProofSyntheticVisionFixture ||
       !apiClient.loadCaseProofSyntheticVisionAsset
@@ -435,6 +436,7 @@ function ClinicAppContent({
       return undefined;
     }
     return {
+      checkReadiness: () => apiClient.getCaseProofSyntheticVisionReadiness!(),
       listFixtures: () => apiClient.listCaseProofSyntheticVisionFixtures!(),
       reviewFixture: (fixtureId) => apiClient.reviewCaseProofSyntheticVisionFixture!(fixtureId),
       loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId),
@@ -1655,6 +1657,7 @@ function CaseProofTesterContent({
   );
   const visionClient = useMemo<CaseProofSyntheticVisionDemoClient | null>(() => {
     if (
+      !apiClient.getCaseProofSyntheticVisionReadiness ||
       !apiClient.listCaseProofSyntheticVisionFixtures ||
       !apiClient.reviewCaseProofSyntheticVisionFixture ||
       !apiClient.loadCaseProofSyntheticVisionAsset
@@ -1662,6 +1665,7 @@ function CaseProofTesterContent({
       return null;
     }
     return {
+      checkReadiness: () => apiClient.getCaseProofSyntheticVisionReadiness!(),
       listFixtures: () => apiClient.listCaseProofSyntheticVisionFixtures!(),
       reviewFixture: (fixtureId) => apiClient.reviewCaseProofSyntheticVisionFixture!(fixtureId),
       loadAsset: (fixtureId, assetId) => apiClient.loadCaseProofSyntheticVisionAsset!(fixtureId, assetId)

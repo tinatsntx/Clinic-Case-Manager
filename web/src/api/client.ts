@@ -60,7 +60,8 @@ import type {
   SyntheticVisionObservationInput,
   SyntheticVisionObservationReceipt,
   SyntheticVisionObservationScopePreparation,
-  SyntheticVisionReview
+  SyntheticVisionReview,
+  SyntheticVisionRuntimeReadiness
 } from "../pages/caseproof/CaseProofSyntheticVisionTypes";
 import type {
   ImprovementBatchReceipt,
@@ -230,6 +231,7 @@ export interface ApiClient {
    * This avoids wasting an actual image upload just to probe availability.
    */
   aiExtractAvailable(): Promise<boolean>;
+  getCaseProofSyntheticVisionReadiness?(): Promise<SyntheticVisionRuntimeReadiness>;
   listCaseProofSyntheticVisionFixtures?(): Promise<{ fixtures: SyntheticVisionFixture[] }>;
   reviewCaseProofSyntheticVisionFixture?(fixtureId: string): Promise<SyntheticVisionReview>;
   loadCaseProofSyntheticVisionAsset?(fixtureId: string, assetId: string): Promise<string>;
@@ -418,6 +420,21 @@ function parseCaseProofSyntheticVisionFixtures(value: unknown): { fixtures: Synt
       };
     })
   };
+}
+
+function parseCaseProofSyntheticVisionReadiness(value: unknown): SyntheticVisionRuntimeReadiness {
+  const source = objectRecord(value);
+  if (
+    !source ||
+    !hasExactKeys(source, ["schemaVersion", "status", "syntheticOnly", "providerCallMade"]) ||
+    source.schemaVersion !== "caseproof.syntheticVisionRuntimeReadiness.v1" ||
+    source.status !== "ready" ||
+    source.syntheticOnly !== true ||
+    source.providerCallMade !== false
+  ) {
+    throw new Error("Malformed CaseProof synthetic vision readiness response");
+  }
+  return source as unknown as SyntheticVisionRuntimeReadiness;
 }
 
 function parseCaseProofSyntheticVisionObservationReceipt(value: unknown): SyntheticVisionObservationReceipt {
@@ -2380,6 +2397,10 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     },
     getCaseProofRuntimePosture: async () =>
       parseCaseProofRuntimePosture(await request<unknown>("/v1/internal/caseproof/runtime-posture")),
+    getCaseProofSyntheticVisionReadiness: async () =>
+      parseCaseProofSyntheticVisionReadiness(
+        await request<unknown>("/v1/internal/caseproof/synthetic-vision/readiness")
+      ),
     listCaseProofSyntheticVisionFixtures: async () =>
       parseCaseProofSyntheticVisionFixtures(
         await request<unknown>("/v1/internal/caseproof/synthetic-vision/fixtures")

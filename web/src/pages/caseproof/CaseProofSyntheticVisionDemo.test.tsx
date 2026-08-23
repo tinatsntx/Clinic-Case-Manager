@@ -110,6 +110,12 @@ function assetAcceptanceReceipt(
 
 function makeClient(overrides: Partial<CaseProofSyntheticVisionDemoClient> = {}): CaseProofSyntheticVisionDemoClient {
   return {
+    checkReadiness: vi.fn().mockResolvedValue({
+      schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+      status: "ready",
+      syntheticOnly: true,
+      providerCallMade: false
+    }),
     listFixtures: vi.fn().mockResolvedValue({ fixtures }),
     reviewFixture: vi.fn((fixtureId: string) => Promise.resolve(reviewFor(fixtures.find((fixture) => fixture.fixtureId === fixtureId)))),
     loadAsset: vi.fn((_fixtureId, assetId) => Promise.resolve(`data:image/png;base64,${assetId}`)),
@@ -178,6 +184,20 @@ async function selectEveryHumanDecision(user: ReturnType<typeof userEvent.setup>
 }
 
 describe("CaseProofSyntheticVisionDemo", () => {
+  it("fails before fixture or image loading when the vision runtime is unavailable", async () => {
+    const checkReadiness = vi.fn().mockRejectedValue(new Error("private runtime detail"));
+    const client = makeClient({ checkReadiness });
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    expect(await screen.findByRole("heading", { name: "Vision runtime unavailable" })).toBeInTheDocument();
+    expect(screen.getByText("The fixed synthetic review cannot start right now. No images were sent to AI.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry vision runtime" })).toBeInTheDocument();
+    expect(client.listFixtures).not.toHaveBeenCalled();
+    expect(client.loadAsset).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Run facilitated tester session" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start Packet/ })).not.toBeInTheDocument();
+  });
+
   it("shows a neutral four-packet queue and does not expose case labels before AI classification", async () => {
     render(<CaseProofSyntheticVisionDemo client={makeClient()} />);
     await screen.findByRole("button", { name: "Run facilitated tester session" });

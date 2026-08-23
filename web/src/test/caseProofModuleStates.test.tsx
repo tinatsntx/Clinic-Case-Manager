@@ -228,6 +228,12 @@ describe("CaseProof module states", () => {
     "replaces the production-closed workspace shell with the admin synthetic vision workflow at %s",
     async (view) => {
       const syntheticVisionClient = {
+        checkReadiness: vi.fn().mockResolvedValue({
+          schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1" as const,
+          status: "ready" as const,
+          syntheticOnly: true as const,
+          providerCallMade: false as const
+        }),
         listFixtures: vi.fn().mockResolvedValue({
           fixtures: ["01", "02", "03"].map((suffix) => ({
             fixtureId: `synthetic-evidence-case-${suffix}-v2`,

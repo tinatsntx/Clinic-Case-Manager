@@ -1570,6 +1570,7 @@ describe("Clinic Case Manager web app", () => {
       listPatients,
       listDoctorContacts,
       listCaseProofAccountScopes,
+      getCaseProofSyntheticVisionReadiness: vi.fn().mockResolvedValue({ schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1", status: "ready", syntheticOnly: true, providerCallMade: false }),
       listCaseProofSyntheticVisionFixtures: listFixtures,
       reviewCaseProofSyntheticVisionFixture: vi.fn(),
       loadCaseProofSyntheticVisionAsset: vi.fn()
@@ -1628,6 +1629,7 @@ describe("Clinic Case Manager web app", () => {
       phi: "excluded"
     });
     const api = makeApi({
+      getCaseProofSyntheticVisionReadiness: vi.fn().mockResolvedValue({ schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1", status: "ready", syntheticOnly: true, providerCallMade: false }),
       listCaseProofSyntheticVisionFixtures: listFixtures,
       reviewCaseProofSyntheticVisionFixture: vi.fn(),
       loadCaseProofSyntheticVisionAsset: vi.fn(),
@@ -1681,6 +1683,7 @@ describe("Clinic Case Manager web app", () => {
     render(
       <App
         apiClient={makeApi({
+          getCaseProofSyntheticVisionReadiness: vi.fn().mockResolvedValue({ schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1", status: "ready", syntheticOnly: true, providerCallMade: false }),
           listCaseProofSyntheticVisionFixtures: vi.fn().mockResolvedValue({ fixtures: [] }),
           reviewCaseProofSyntheticVisionFixture: vi.fn(),
           loadCaseProofSyntheticVisionAsset: vi.fn()

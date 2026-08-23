@@ -9,6 +9,7 @@ type BrowserSmokeModule = {
     env: Record<string, string>,
     approvedTargets?: { contractVersion: number; targets: Array<Record<string, string>> }
   ) => any;
+  buildSafeBrowserClientFailure: (status: number, invalidBody?: boolean) => string;
   isExpectedBrowserClientResponseStatus: (status: number, url: string) => boolean;
   isExpectedDisabledImprovementResponseBody: (url: string, contentType: string, body: unknown) => boolean;
   runCaseProofBrowserSmoke: (
@@ -63,6 +64,15 @@ function approvedTargets() {
 }
 
 describe("CaseProof hosted synthetic browser plan", () => {
+  it("keeps browser client-failure diagnostics free of route and identifier data", async () => {
+    const { buildSafeBrowserClientFailure } = await loadBrowserSmoke();
+
+    expect(buildSafeBrowserClientFailure(404)).toBe("404 unexpected-response");
+    expect(buildSafeBrowserClientFailure(409, true)).toBe("409 invalid-body");
+    expect(buildSafeBrowserClientFailure(Number.NaN)).toBe("unknown-status unexpected-response");
+    expect(buildSafeBrowserClientFailure(399)).toBe("unknown-status unexpected-response");
+  });
+
   it("accepts only the known fail-closed improvement responses", async () => {
     const { isExpectedBrowserClientResponseStatus, isExpectedDisabledImprovementResponseBody } = await loadBrowserSmoke();
 

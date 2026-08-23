@@ -98,6 +98,20 @@ export const APP_LOG_REDACTION_PATHS = Object.freeze([
   "improvementHashSecret"
 ]);
 
+export type AppOperationalFailureEvent =
+  | "improvement_retention_maintenance_failure"
+  | "unhandled_request_failure";
+
+export function buildSafeOperationalFailureMetadata(
+  event: AppOperationalFailureEvent,
+  error: unknown
+): Readonly<{ event: AppOperationalFailureEvent; failureKind: "error" | "non_error" }> {
+  return Object.freeze({
+    event,
+    failureKind: error instanceof Error ? "error" : "non_error"
+  });
+}
+
 export interface BuildAppOptions {
   config: AppConfig;
   store?: CaseStore;
@@ -491,7 +505,10 @@ export function buildApp({
       resolvedCaseProofSyntheticTrialWorkspaceStore
     );
     resolvedImprovementStore?.startMaintenance?.((error) => {
-      app.log.error({ err: error }, "Bounded improvement retention maintenance failed.");
+      app.log.error(
+        buildSafeOperationalFailureMetadata("improvement_retention_maintenance_failure", error),
+        "Bounded improvement retention maintenance failed."
+      );
     });
     registerImprovementRoutes(app, config, resolvedCaseProofAccountStore, resolvedImprovementStore);
 
@@ -519,7 +536,10 @@ export function buildApp({
     if (statusCode && statusCode < 500) {
       return reply.code(statusCode).send({ error: "request_failed" });
     }
-    request.log.error({ err: error }, "Unhandled request failure");
+    request.log.error(
+      buildSafeOperationalFailureMetadata("unhandled_request_failure", error),
+      "Unhandled request failure"
+    );
     return reply.code(500).send({ error: "internal_server_error" });
   });
 

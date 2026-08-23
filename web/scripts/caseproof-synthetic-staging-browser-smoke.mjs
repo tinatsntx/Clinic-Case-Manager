@@ -607,6 +607,13 @@ export function isExpectedDisabledImprovementResponseBody(url, contentType, body
     Object.keys(body).length === 1 && body.error === "not_found";
 }
 
+export function buildSafeBrowserClientFailure(status, invalidBody = false) {
+  const safeStatus = Number.isInteger(status) && status >= 400 && status <= 599
+    ? String(status)
+    : "unknown-status";
+  return `${safeStatus} ${invalidBody ? "invalid-body" : "unexpected-response"}`;
+}
+
 async function hasExpectedDisabledImprovementBody(response) {
   const { pathname } = new URL(response.url());
   if (pathname !== "/v1/improvement/summary" && pathname !== "/v1/improvement/config") return true;
@@ -4963,14 +4970,12 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
         expectedClientResponseChecks.push(
           hasExpectedDisabledImprovementBody(response).then((valid) => {
             if (!valid) {
-              const { pathname } = new URL(response.url());
-              clientErrors.push(`${response.status()} ${pathname} invalid-body`);
+              clientErrors.push(buildSafeBrowserClientFailure(response.status(), true));
             }
           })
         );
       } else if (response.status() >= 400 && response.status() < 500) {
-        const { pathname } = new URL(response.url());
-        clientErrors.push(`${response.status()} ${pathname}`);
+        clientErrors.push(buildSafeBrowserClientFailure(response.status()));
       }
       if (response.status() >= 500) serverErrors += 1;
     });

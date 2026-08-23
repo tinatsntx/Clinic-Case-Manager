@@ -55,6 +55,7 @@ jobs:
           case "${ADMISSION_MODE}" in
             health_only)
               node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-health-only
+              npm --prefix sync-backend run caseproof:tester-health-only-smoke -- --expected-commit "${GITHUB_SHA}"
               ;;
             admitted)
               [[ "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}" =~ ^[0-9a-f]{40}$ ]]
@@ -69,14 +70,25 @@ jobs:
                 --expect-health-only \
                 --blueprint-path "${receipt_dir}/blueprint.yaml" \
                 --evidence-path "${receipt_dir}/evidence.json"
-              node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-admitted
+              OIDC_ISSUER="${{ secrets.OIDC_ISSUER }}" \
+              OIDC_JWKS_URL="${{ secrets.OIDC_JWKS_URL }}" \
+              VITE_OIDC_AUTHORITY="${{ secrets.VITE_OIDC_AUTHORITY }}" \
+              VITE_OIDC_CLIENT_ID="${{ secrets.VITE_OIDC_CLIENT_ID }}" \
+              CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID="${{ secrets.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID }}" \
+              CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256="${{ secrets.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256 }}" \
+              CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256="${{ secrets.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256 }}" \
+              CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY="${{ secrets.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY }}" \
+              CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256="${{ secrets.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256 }}" \
+              CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256="${{ secrets.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256 }}" \
+              CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON="${{ secrets.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON }}" \
+                node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-admitted
               ;;
             *)
               exit 2
               ;;
           esac
 
-      - name: Record metadata-only contract receipt
+      - name: Record metadata-only admission receipt
         shell: bash
         run: |
           set -euo pipefail

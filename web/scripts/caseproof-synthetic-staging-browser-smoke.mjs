@@ -15,6 +15,7 @@ import {
 
 const currentFile = fileURLToPath(import.meta.url);
 const ACTION_TIMEOUT_MS = 20_000;
+const CROSS_MODULE_CONVERGENCE_TIMEOUT_MS = 40_000;
 export const SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITIONS_PER_REPORT_BACK_ACTOR = 6;
 export const SYNTHETIC_STAGING_BROWSER_REPORT_BACK_ACTOR_COUNT = 3;
 export const SYNTHETIC_STAGING_BROWSER_HANDOFF_TRANSITION_EVENT_COUNT =
@@ -691,8 +692,8 @@ export function buildCaseProofBrowserSmokePlan(
   };
 }
 
-async function waitForVisible(locator) {
-  await locator.waitFor({ state: "visible", timeout: ACTION_TIMEOUT_MS });
+async function waitForVisible(locator, timeout = ACTION_TIMEOUT_MS) {
+  await locator.waitFor({ state: "visible", timeout });
   return locator;
 }
 
@@ -1894,7 +1895,10 @@ async function inspectInternalSyntheticReviewCheckpoint(page, stage, prefix, ste
   const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
   stage.value = `${prefix} inspect review surface ${step.inspectAction}`;
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
-  await waitForVisible(trialEntry.getByRole("heading", { name: step.inspectHeading, exact: true }));
+  await waitForVisible(
+    trialEntry.getByRole("heading", { name: step.inspectHeading, exact: true }),
+    CROSS_MODULE_CONVERGENCE_TIMEOUT_MS
+  );
   await assertSingleTrialHomeAction(trialEntry, step.inspectAction);
   await runNavigationOnlyAction(
     page,
@@ -1905,7 +1909,10 @@ async function inspectInternalSyntheticReviewCheckpoint(page, stage, prefix, ste
   );
   stage.value = `${prefix} return after inspect ${step.inspectAction}`;
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
-  await waitForVisible(trialEntry.getByRole("heading", { name: step.recordHeading, exact: true }));
+  await waitForVisible(
+    trialEntry.getByRole("heading", { name: step.recordHeading, exact: true }),
+    CROSS_MODULE_CONVERGENCE_TIMEOUT_MS
+  );
 }
 
 async function assertSyntheticLabDirectoryProof(page, stage) {

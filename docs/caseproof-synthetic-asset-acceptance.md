@@ -4,7 +4,7 @@ This is an owner-only gate for the fixed four-packet, 20-image synthetic fixture
 
 ## Visible Workflow
 
-From the CaseProof Trial, an authenticated admin opens the primary **Run facilitated tester session** action. Before any unfamiliar-user session can start, Tina reviews each authenticated synthetic image and selects exactly one fixed choice: `acceptable`, `needs_revision`, or `not_assessed`. Acceptable and Needs revision are unavailable until the image decodes successfully. The secondary **Explore one packet** action creates no facilitated-session record and must be reset before a tester session.
+From the CaseProof Trial, an authenticated admin opens the primary **Run facilitated tester session** action. Before any unfamiliar-user session can start, Tina reviews each authenticated synthetic image and selects exactly one fixed choice: `acceptable`, `needs_revision`, or `not_assessed`. Acceptable and Needs revision are unavailable until the image decodes successfully. A later decode failure clears a favorable choice instead of retaining stale acceptance. Thumbnail selection does not count as packet evidence inspection; the large selected image must decode. Retrying failed packet sources clears affected inspection and fixed-decision state and returns the packet to classification. The secondary **Explore one packet** action creates no facilitated-session record and must be reset before a tester session.
 
 After all 20 choices, Tina explicitly attests that the fixed choices describe her review. The app records one immutable account-scoped receipt for the current fixture-set version. A receipt outcome is:
 

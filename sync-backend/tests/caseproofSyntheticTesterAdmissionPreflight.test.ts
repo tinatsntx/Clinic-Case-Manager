@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,10 @@ const evidencePath = resolve(
 );
 const admittedProviderOrigin = "https://login.identity.example";
 const acceptedAssetManifestSha256 = "719f1d4ff262dc5c765fede44ee5bd1e1b614d89710dbc1d9baa3041c46084d0";
+const admissionNow = Date.parse("2026-08-22T13:00:00.000Z");
+const acceptanceSigningKey = "synthetic-admission-signing-key-at-least-32-characters";
+const expectedSubjectSha256 = "1".repeat(64);
+const expectedEmailSha256 = "2".repeat(64);
 
 function source() {
   return readFileSync(blueprintPath, "utf8");
@@ -107,6 +111,13 @@ function admittedEvidence(blueprintSource: string) {
     ownerAttested: true,
     scope: "synthetic_assets_only"
   };
+  const unsignedAssetAcceptance = {
+    status: "accepted",
+    fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
+    assetManifestSha256: acceptedAssetManifestSha256,
+    receipt: assetAcceptanceReceipt,
+    receiptSha256: sha256(JSON.stringify(assetAcceptanceReceipt))
+  };
   return {
     ...evidence(),
     status: "admitted",
@@ -127,12 +138,10 @@ function admittedEvidence(blueprintSource: string) {
       providerConfigurationSha256: sha256(JSON.stringify(providerConfiguration))
     },
     assetAcceptance: {
-      status: "accepted",
-      fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
-      assetManifestSha256: acceptedAssetManifestSha256,
-      receipt: assetAcceptanceReceipt,
-      receiptSha256: sha256(JSON.stringify(assetAcceptanceReceipt)),
-      signatureHmacSha256: "c".repeat(64)
+      ...unsignedAssetAcceptance,
+      signatureHmacSha256: createHmac("sha256", acceptanceSigningKey)
+        .update(JSON.stringify(unsignedAssetAcceptance), "utf8")
+        .digest("hex")
     }
   };
 }
@@ -143,6 +152,38 @@ function healthOnlyEvidence(blueprintSource: string) {
     status: "health_only",
     assetAcceptance: evidence().assetAcceptance
   };
+}
+
+function protectedConfiguration(record: ReturnType<typeof admittedEvidence>) {
+  const provider = record.auth.providerConfiguration;
+  return {
+    OIDC_ISSUER: provider.issuer,
+    OIDC_JWKS_URL: provider.jwksUrl,
+    VITE_OIDC_AUTHORITY: provider.authority,
+    CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID: provider.clientId,
+    VITE_OIDC_CLIENT_ID: provider.clientId,
+    CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256: expectedSubjectSha256,
+    CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256: expectedEmailSha256,
+    CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY: acceptanceSigningKey,
+    CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256:
+      record.assetAcceptance.assetManifestSha256,
+    CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256:
+      record.assetAcceptance.receiptSha256,
+    CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON:
+      JSON.stringify(record.assetAcceptance)
+  };
+}
+
+function admittedValidation(input: { blueprintSource: string; evidence: ReturnType<typeof admittedEvidence> }) {
+  return validateAdmittedSyntheticTesterAdmission({
+    ...input,
+    protectedConfiguration: protectedConfiguration(input.evidence),
+    now: admissionNow
+  });
+}
+
+function healthOnlyValidation(input: { blueprintSource: string; evidence: ReturnType<typeof healthOnlyEvidence> }) {
+  return validateHealthOnlySyntheticTesterAdmission({ ...input, now: admissionNow });
 }
 
 describe("isolated CaseProof synthetic tester admission", () => {
@@ -287,7 +328,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
 
   it("validates an exact reviewed admitted configuration separately from dormant state", () => {
     const blueprintSource = admittedBlueprint();
-    expect(validateAdmittedSyntheticTesterAdmission({
+    expect(admittedValidation({
       blueprintSource,
       evidence: admittedEvidence(blueprintSource)
     })).toEqual({ ok: true, mode: "admitted", failures: [] });
@@ -308,17 +349,71 @@ describe("isolated CaseProof synthetic tester admission", () => {
       { ...record.assetAcceptance, receipt: { ...record.assetAcceptance.receipt, acceptableCount: 19 } },
       { ...record.assetAcceptance, status: "needs_revision" }
     ]) {
-      expect(validateAdmittedSyntheticTesterAdmission({
+      expect(admittedValidation({
         blueprintSource,
         evidence: { ...record, assetAcceptance }
       }).failures).toContain("ADMISSION_EVIDENCE");
     }
   });
 
+  it("requires a real acceptance HMAC and exact protected identity configuration", () => {
+    const blueprintSource = admittedBlueprint();
+    const record = admittedEvidence(blueprintSource);
+    expect(validateAdmittedSyntheticTesterAdmission({
+      blueprintSource,
+      evidence: record,
+      now: admissionNow
+    }).failures).toContain("PROTECTED_CONFIGURATION");
+
+    const forged = {
+      ...record,
+      assetAcceptance: { ...record.assetAcceptance, signatureHmacSha256: "c".repeat(64) }
+    };
+    expect(validateAdmittedSyntheticTesterAdmission({
+      blueprintSource,
+      evidence: forged,
+      protectedConfiguration: protectedConfiguration(forged),
+      now: admissionNow
+    }).failures).toContain("PROTECTED_CONFIGURATION");
+
+    expect(validateAdmittedSyntheticTesterAdmission({
+      blueprintSource,
+      evidence: record,
+      protectedConfiguration: {
+        ...protectedConfiguration(record),
+        CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID: "other-client"
+      },
+      now: admissionNow
+    }).failures).toContain("PROTECTED_CONFIGURATION");
+  });
+
+  it.each([
+    ["future", "2026-08-23T13:06:00.000Z"],
+    ["stale", "2026-08-21T12:59:59.000Z"]
+  ])("rejects %s provider and review evidence", (_label, timestamp) => {
+    const blueprintSource = healthOnlyBlueprint();
+    const record = healthOnlyEvidence(blueprintSource);
+    const providerCapability = { ...record.ingress.providerCapability, verifiedAt: timestamp };
+    const drifted = {
+      ...record,
+      reviewedAt: timestamp,
+      ingress: {
+        ...record.ingress,
+        providerCapability,
+        providerCapabilitySha256: sha256(JSON.stringify(providerCapability))
+      }
+    };
+    expect(validateHealthOnlySyntheticTesterAdmission({
+      blueprintSource,
+      evidence: drifted,
+      now: admissionNow
+    }).failures).toContain("ADMISSION_EVIDENCE");
+  });
+
   it("validates a reviewed restricted health-only transition before activation", () => {
     const blueprintSource = healthOnlyBlueprint();
     const record = healthOnlyEvidence(blueprintSource);
-    expect(validateHealthOnlySyntheticTesterAdmission({
+    expect(healthOnlyValidation({
       blueprintSource,
       evidence: record
     })).toEqual({ ok: true, mode: "health_only", failures: [] });
@@ -342,7 +437,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
       ]
     ] as const) {
       const blueprintSource = healthOnlyBlueprint().replace(before, after);
-      expect(validateHealthOnlySyntheticTesterAdmission({
+      expect(healthOnlyValidation({
         blueprintSource,
         evidence: healthOnlyEvidence(blueprintSource)
       }).failures).toContain("BLUEPRINT_RESOURCES");
@@ -354,7 +449,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
       "connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com;",
       `connect-src 'self' https://caseproof-synthetic-tester-backend.onrender.com ${admittedProviderOrigin};`
     );
-    expect(validateHealthOnlySyntheticTesterAdmission({
+    expect(healthOnlyValidation({
       blueprintSource,
       evidence: healthOnlyEvidence(blueprintSource)
     }).failures).toContain("BLUEPRINT_CSP");
@@ -365,7 +460,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
     const block = "    ipAllowList:\n      - source: 192.0.2.44/32\n        description: Reviewed evaluator\n";
     const lastBlock = exact.lastIndexOf(block);
     const blueprintSource = `${exact.slice(0, lastBlock)}    ipAllowList:\n${exact.slice(lastBlock + block.length)}`;
-    expect(validateAdmittedSyntheticTesterAdmission({
+    expect(admittedValidation({
       blueprintSource,
       evidence: admittedEvidence(blueprintSource)
     }).failures).toContain("BLUEPRINT_RESOURCES");
@@ -374,7 +469,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
   it("rejects IPv6 ingress because the Render adapter supports IPv4 CIDRs only", () => {
     const blueprintSource = admittedBlueprint().replaceAll("192.0.2.44/32", "2001:db8::44/128");
     const record = admittedEvidence(blueprintSource);
-    expect(validateAdmittedSyntheticTesterAdmission({
+    expect(admittedValidation({
       blueprintSource,
       evidence: {
         ...record,
@@ -385,8 +480,8 @@ describe("isolated CaseProof synthetic tester admission", () => {
 
   it.each(["0.0.0.0/0", "192.0.2.44/0"])("rejects unrestricted IPv4 ingress %s in every reviewed state", (cidr) => {
     for (const [blueprintSource, validate, record] of [
-      [admittedBlueprint().replaceAll("192.0.2.44/32", cidr), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
-      [healthOnlyBlueprint().replaceAll("192.0.2.44/32", cidr), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+      [admittedBlueprint().replaceAll("192.0.2.44/32", cidr), admittedValidation, admittedEvidence],
+      [healthOnlyBlueprint().replaceAll("192.0.2.44/32", cidr), healthOnlyValidation, healthOnlyEvidence]
     ] as const) {
       const evidenceRecord = record(blueprintSource);
       const result = validate({
@@ -405,8 +500,8 @@ describe("isolated CaseProof synthetic tester admission", () => {
     ["two ranges covering all IPv4", ["0.0.0.0/1", "128.0.0.0/1"]]
   ])("rejects %s beyond the bounded operator address budget", (_label, cidrs) => {
     for (const [blueprintSource, validate, record] of [
-      [withReviewedCidrs(admittedBlueprint(), cidrs), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
-      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+      [withReviewedCidrs(admittedBlueprint(), cidrs), admittedValidation, admittedEvidence],
+      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), healthOnlyValidation, healthOnlyEvidence]
     ] as const) {
       const evidenceRecord = record(blueprintSource);
       const result = validate({
@@ -423,8 +518,8 @@ describe("isolated CaseProof synthetic tester admission", () => {
   it("accepts exactly eight CIDRs and 32 reviewed addresses", () => {
     const cidrs = Array.from({ length: 8 }, (_value, index) => `192.0.2.${index * 4}/30`);
     for (const [blueprintSource, validate, record] of [
-      [withReviewedCidrs(admittedBlueprint(), cidrs), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
-      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+      [withReviewedCidrs(admittedBlueprint(), cidrs), admittedValidation, admittedEvidence],
+      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), healthOnlyValidation, healthOnlyEvidence]
     ] as const) {
       const evidenceRecord = record(blueprintSource);
       expect(validate({
@@ -442,8 +537,8 @@ describe("isolated CaseProof synthetic tester admission", () => {
     ["nine CIDRs", Array.from({ length: 9 }, (_value, index) => `192.0.2.${index}/32`)]
   ])("rejects the reviewed ingress boundary at %s", (_label, cidrs) => {
     for (const [blueprintSource, validate, record] of [
-      [withReviewedCidrs(admittedBlueprint(), cidrs), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
-      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+      [withReviewedCidrs(admittedBlueprint(), cidrs), admittedValidation, admittedEvidence],
+      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), healthOnlyValidation, healthOnlyEvidence]
     ] as const) {
       const evidenceRecord = record(blueprintSource);
       expect(validate({
@@ -463,7 +558,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
     ["duplicate connect directive", (value: string) => value.replace("; frame-src", "; connect-src 'self'; frame-src")]
   ])("rejects admitted CSP with %s", (_label, mutate) => {
     const blueprintSource = mutate(admittedBlueprint());
-    expect(validateAdmittedSyntheticTesterAdmission({
+    expect(admittedValidation({
       blueprintSource,
       evidence: admittedEvidence(blueprintSource)
     }).failures).toContain("BLUEPRINT_CSP");
@@ -477,7 +572,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
   ])("rejects noncanonical provider origin %s", (providerOrigin) => {
     const blueprintSource = admittedBlueprint();
     const record = admittedEvidence(blueprintSource);
-    expect(validateAdmittedSyntheticTesterAdmission({
+    expect(admittedValidation({
       blueprintSource,
       evidence: { ...record, auth: { ...record.auth, providerOrigin } }
     }).failures).toEqual(expect.arrayContaining(["ADMISSION_EVIDENCE", "BLUEPRINT_CSP"]));
@@ -493,7 +588,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
     ["broad ingress", (record: ReturnType<typeof admittedEvidence>) => ({ ...record, ingress: { ...record.ingress, operatorCidrs: ["0.0.0.0/0"] } })]
   ])("rejects admitted evidence with invalid %s", (_label, mutate) => {
     const blueprintSource = admittedBlueprint();
-    expect(validateAdmittedSyntheticTesterAdmission({
+    expect(admittedValidation({
       blueprintSource,
       evidence: mutate(admittedEvidence(blueprintSource))
     }).ok).toBe(false);
@@ -507,6 +602,8 @@ describe("isolated CaseProof synthetic tester admission", () => {
       blueprintPath: "blueprint",
       evidencePath: "evidence",
       readFile: async (path: string) => path === "blueprint" ? blueprintSource : evidenceSource,
+      env: protectedConfiguration(admittedEvidence(blueprintSource)),
+      now: admissionNow,
       write: (line: string) => output.push(line)
     });
     expect(code).toBe(0);
@@ -525,6 +622,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
       blueprintPath: "blueprint",
       evidencePath: "evidence",
       readFile: async (path: string) => path === "blueprint" ? blueprintSource : evidenceSource,
+      now: admissionNow,
       write: (line: string) => output.push(line)
     });
     expect(code).toBe(0);
@@ -545,6 +643,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
       "--evidence-path", "receipt-evidence"
     ], {
       readFile: async (path: string) => path === "receipt-blueprint" ? blueprintSource : evidenceSource,
+      now: admissionNow,
       write: (line: string) => output.push(line)
     });
     expect(code).toBe(0);
@@ -570,12 +669,28 @@ describe("isolated CaseProof synthetic tester admission", () => {
     expect(workflow).toContain("fixture-only-reviewed");
     expect(workflow).toContain("npm ci --prefix sync-backend --ignore-scripts");
     expect(workflow).toContain("--expect-health-only");
+    expect(workflow).toContain("caseproof:tester-health-only-smoke -- --expected-commit \"${GITHUB_SHA}\"");
     expect(workflow).toContain("--expect-admitted");
+    for (const protectedName of [
+      "OIDC_ISSUER",
+      "OIDC_JWKS_URL",
+      "VITE_OIDC_AUTHORITY",
+      "VITE_OIDC_CLIENT_ID",
+      "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID",
+      "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256",
+      "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256",
+      "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY",
+      "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256",
+      "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256",
+      "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON"
+    ]) {
+      expect(workflow).toContain(`secrets.${protectedName}`);
+    }
     expect(workflow).toContain("persist-credentials: false");
     expect(workflow).toContain("actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5");
     expect(workflow).toContain("actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020");
     expect(workflow).not.toMatch(/^\s*push:/mu);
     expect(workflow).not.toMatch(/render deploy|trigger_deploy|update_environment_variables|curl\s+-X\s+(?:POST|PUT|PATCH|DELETE)/iu);
-    expect(workflow).not.toContain("secrets.");
+    expect(workflow).not.toMatch(/(?:echo|printf)[^\n]*secrets\./iu);
   });
 });

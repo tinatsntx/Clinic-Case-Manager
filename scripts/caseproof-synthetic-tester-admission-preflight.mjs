@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { createRequire } from "node:module";
@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const requireFromBackend = createRequire(new URL("../sync-backend/package.json", import.meta.url));
 const { parseDocument } = requireFromBackend("yaml");
+const REVIEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 function adjacentPath(relativePath) {
   try {
@@ -168,6 +170,19 @@ function canonicalHash(value) {
   return sha256(JSON.stringify(value));
 }
 
+function validSha256(value) {
+  return typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
+}
+
+function validRecentTimestamp(value, now) {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)
+  ) return false;
+  const parsed = Date.parse(value);
+  return !Number.isNaN(parsed) && parsed <= now + CLOCK_SKEW_MS && now - parsed <= REVIEW_MAX_AGE_MS;
+}
+
 function validHttpsUrl(value) {
   if (typeof value !== "string" || value.includes("*") || value.length > 2048) return false;
   try {
@@ -227,14 +242,12 @@ function canonicalProviderCapability(capability) {
   };
 }
 
-function validProviderCapability(capability) {
+function validProviderCapability(capability, now) {
   const canonical = canonicalProviderCapability(capability);
   return Boolean(canonical && canonical.provider === "render" &&
     canonical.workspaceTier === "scale_or_enterprise" &&
     canonical.inboundIpRulesSupported === true && canonical.backendRulesApplied === true &&
-    canonical.webRulesApplied === true && typeof canonical.verifiedAt === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(canonical.verifiedAt) &&
-    !Number.isNaN(Date.parse(canonical.verifiedAt)));
+    canonical.webRulesApplied === true && validRecentTimestamp(canonical.verifiedAt, now));
 }
 
 function parsedBlueprint(blueprintSource) {
@@ -430,7 +443,7 @@ function exactEvidence(evidence, blueprintSource) {
   );
 }
 
-function exactAssetAcceptanceEvidence(assetAcceptance, mode) {
+function exactAssetAcceptanceEvidence(assetAcceptance, mode, now) {
   if (!exactObjectKeys(assetAcceptance, [
     "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256",
     "signatureHmacSha256"
@@ -446,9 +459,7 @@ function exactAssetAcceptanceEvidence(assetAcceptance, mode) {
       ]) &&
       typeof receipt.receiptId === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(receipt.receiptId) &&
-      typeof receipt.recordedAt === "string" &&
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(receipt.recordedAt) &&
-      !Number.isNaN(Date.parse(receipt.recordedAt)) &&
+      validRecentTimestamp(receipt.recordedAt, now) &&
       receipt.fixtureSetVersion === ACCEPTED_FIXTURE_SET_VERSION &&
       receipt.assetManifestSha256 === ACCEPTED_ASSET_MANIFEST_SHA256 &&
       receipt.assetCount === 20 &&
@@ -468,8 +479,7 @@ function exactAssetAcceptanceEvidence(assetAcceptance, mode) {
         ownerAttested: receipt.ownerAttested,
         scope: receipt.scope
       }) &&
-      typeof assetAcceptance.signatureHmacSha256 === "string" &&
-      /^[a-f0-9]{64}$/u.test(assetAcceptance.signatureHmacSha256) &&
+      validSha256(assetAcceptance.signatureHmacSha256) &&
       assetAcceptance.signatureHmacSha256 !== assetAcceptance.receiptSha256;
   }
   return assetAcceptance.status === "not_recorded" &&
@@ -539,7 +549,7 @@ function exactConnectSources(blueprintSource, expected) {
   return actual !== null && JSON.stringify(actual) === JSON.stringify(expected);
 }
 
-function exactReviewedEvidence(evidence, blueprintSource, status) {
+function exactReviewedEvidence(evidence, blueprintSource, status, now) {
   const providerHash = evidence?.auth?.providerConfigurationSha256;
   const providerOrigin = evidence?.auth?.providerOrigin;
   const providerConfiguration = evidence?.auth?.providerConfiguration;
@@ -573,14 +583,13 @@ function exactReviewedEvidence(evidence, blueprintSource, status) {
       evidence.blueprintSha256 === sha256(blueprintSource) &&
       evidence.provider === "render" &&
       evidence.providerReady === true &&
-      typeof evidence.reviewedAt === "string" &&
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(evidence.reviewedAt) &&
-      !Number.isNaN(Date.parse(evidence.reviewedAt)) &&
+      validRecentTimestamp(evidence.reviewedAt, now) &&
       Array.isArray(cidrs) &&
       cidrs.length > 0 &&
       new Set(cidrs).size === cidrs.length &&
       validRestrictedCidrs(cidrs) &&
-      validProviderCapability(providerCapability) &&
+      validProviderCapability(providerCapability, now) &&
+      Date.parse(providerCapability.verifiedAt) <= Date.parse(evidence.reviewedAt) &&
       typeof providerCapabilityHash === "string" &&
       providerCapabilityHash === canonicalHash(canonicalProviderCapability(providerCapability)) &&
       JSON.stringify(evidence.ingress) ===
@@ -613,17 +622,60 @@ function exactReviewedEvidence(evidence, blueprintSource, status) {
         }) &&
       exactAssetAcceptanceEvidence(
         evidence.assetAcceptance,
-        status === "admitted" ? "admitted" : "health_only"
-      )
+        status === "admitted" ? "admitted" : "health_only",
+        now
+      ) &&
+      (status !== "admitted" ||
+        Date.parse(evidence.assetAcceptance.receipt.recordedAt) <= Date.parse(evidence.reviewedAt))
   );
 }
 
-function exactAdmittedEvidence(evidence, blueprintSource) {
-  return exactReviewedEvidence(evidence, blueprintSource, "admitted");
+function protectedAdmissionConfigurationMatches(evidence, env, now) {
+  const assetAcceptance = evidence?.assetAcceptance;
+  const providerConfiguration = evidence?.auth?.providerConfiguration;
+  if (
+    !exactAssetAcceptanceEvidence(assetAcceptance, "admitted", now) ||
+    !providerConfiguration ||
+    typeof env !== "object" ||
+    env === null
+  ) return false;
+  const signingKey = env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY;
+  const subjectSha256 = env.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256;
+  const emailSha256 = env.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256;
+  if (
+    typeof signingKey !== "string" || signingKey.length < 32 ||
+    env.OIDC_ISSUER !== providerConfiguration.issuer ||
+    env.OIDC_JWKS_URL !== providerConfiguration.jwksUrl ||
+    env.VITE_OIDC_AUTHORITY !== providerConfiguration.authority ||
+    env.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID !== providerConfiguration.clientId ||
+    env.VITE_OIDC_CLIENT_ID !== providerConfiguration.clientId ||
+    !validSha256(subjectSha256) || !validSha256(emailSha256) || subjectSha256 === emailSha256 ||
+    env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256 !== assetAcceptance.assetManifestSha256 ||
+    env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256 !== assetAcceptance.receiptSha256 ||
+    env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON !== JSON.stringify(assetAcceptance)
+  ) return false;
+  const unsignedEvidence = {
+    status: assetAcceptance.status,
+    fixtureSetVersion: assetAcceptance.fixtureSetVersion,
+    assetManifestSha256: assetAcceptance.assetManifestSha256,
+    receipt: assetAcceptance.receipt,
+    receiptSha256: assetAcceptance.receiptSha256
+  };
+  const expected = createHmac("sha256", signingKey)
+    .update(JSON.stringify(unsignedEvidence), "utf8")
+    .digest("hex");
+  return timingSafeEqual(
+    Buffer.from(assetAcceptance.signatureHmacSha256, "hex"),
+    Buffer.from(expected, "hex")
+  );
 }
 
-function exactHealthOnlyEvidence(evidence, blueprintSource) {
-  return exactReviewedEvidence(evidence, blueprintSource, "health_only");
+function exactAdmittedEvidence(evidence, blueprintSource, now) {
+  return exactReviewedEvidence(evidence, blueprintSource, "admitted", now);
+}
+
+function exactHealthOnlyEvidence(evidence, blueprintSource, now) {
+  return exactReviewedEvidence(evidence, blueprintSource, "health_only", now);
 }
 
 function serviceAllowlistSources(blueprintSource, serviceName) {
@@ -659,9 +711,9 @@ export function validateDormantSyntheticTesterAdmission({ blueprintSource, evide
   return { ok: unique.length === 0, mode: "dormant", failures: unique };
 }
 
-export function validateHealthOnlySyntheticTesterAdmission({ blueprintSource, evidence }) {
+export function validateHealthOnlySyntheticTesterAdmission({ blueprintSource, evidence, now = Date.now() }) {
   const failures = [];
-  if (!exactHealthOnlyEvidence(evidence, blueprintSource)) failures.push("ADMISSION_EVIDENCE");
+  if (!exactHealthOnlyEvidence(evidence, blueprintSource, now)) failures.push("ADMISSION_EVIDENCE");
   const shape = exactBlueprintShape(blueprintSource, "health_only");
   const cidrs = Array.isArray(evidence?.ingress?.operatorCidrs) ? evidence.ingress.operatorCidrs : [];
   const backendAllowlist = serviceAllowlistSources(
@@ -693,9 +745,17 @@ export function validateHealthOnlySyntheticTesterAdmission({ blueprintSource, ev
   return { ok: unique.length === 0, mode: "health_only", failures: unique };
 }
 
-export function validateAdmittedSyntheticTesterAdmission({ blueprintSource, evidence }) {
+export function validateAdmittedSyntheticTesterAdmission({
+  blueprintSource,
+  evidence,
+  protectedConfiguration,
+  now = Date.now()
+}) {
   const failures = [];
-  if (!exactAdmittedEvidence(evidence, blueprintSource)) failures.push("ADMISSION_EVIDENCE");
+  if (!exactAdmittedEvidence(evidence, blueprintSource, now)) failures.push("ADMISSION_EVIDENCE");
+  if (!protectedAdmissionConfigurationMatches(evidence, protectedConfiguration, now)) {
+    failures.push("PROTECTED_CONFIGURATION");
+  }
   const shape = exactBlueprintShape(blueprintSource, "admitted");
   const cidrs = Array.isArray(evidence?.ingress?.operatorCidrs) ? evidence.ingress.operatorCidrs : [];
   const backendAllowlist = serviceAllowlistSources(
@@ -753,9 +813,18 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     const blueprintSource = await read(blueprintPath, "utf8");
     const evidence = JSON.parse(await read(evidencePath, "utf8"));
     const result = mode === "--expect-admitted"
-      ? validateAdmittedSyntheticTesterAdmission({ blueprintSource, evidence })
+      ? validateAdmittedSyntheticTesterAdmission({
+          blueprintSource,
+          evidence,
+          protectedConfiguration: options.env ?? process.env,
+          now: options.now ?? Date.now()
+        })
       : mode === "--expect-health-only"
-        ? validateHealthOnlySyntheticTesterAdmission({ blueprintSource, evidence })
+        ? validateHealthOnlySyntheticTesterAdmission({
+            blueprintSource,
+            evidence,
+            now: options.now ?? Date.now()
+          })
         : validateDormantSyntheticTesterAdmission({ blueprintSource, evidence });
     write("CASEPROOF_SYNTHETIC_TESTER_ADMISSION");
     write(`MODE=${result.mode.toUpperCase()}`);

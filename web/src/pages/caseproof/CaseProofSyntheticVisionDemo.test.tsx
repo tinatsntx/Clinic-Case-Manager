@@ -185,7 +185,12 @@ async function confirmEverySource(user: ReturnType<typeof userEvent.setup>) {
 async function inspectEverySourceAndBlocker(user: ReturnType<typeof userEvent.setup>) {
   const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
   const sourceButtons = within(sourceQueue).getAllByRole("button");
-  for (const sourceButton of sourceButtons) await user.click(sourceButton);
+  for (const [index, sourceButton] of sourceButtons.entries()) {
+    await user.click(sourceButton);
+    fireEvent.load(screen.getByRole("img", {
+      name: `Source image ${index + 1}, synthetic evidence source`
+    }));
+  }
   const evidenceLinks = document.querySelectorAll<HTMLButtonElement>(".caseproof-vision-step .caseproof-vision-evidence-link");
   for (const evidenceLink of evidenceLinks) await user.click(evidenceLink);
 }
@@ -326,6 +331,9 @@ describe("CaseProofSyntheticVisionDemo", () => {
   it("blocks human completion and retries a source image that fails during human review", async () => {
     const { user } = await startAndReview();
     await continueToHumanReview(user);
+    await inspectEverySourceAndBlocker(user);
+    await selectEveryHumanDecision(user);
+    expect(screen.getByRole("button", { name: "Continue to packet status" })).toBeEnabled();
 
     fireEvent.error(screen.getByRole("img", { name: "Source image 2, synthetic evidence source" }));
     expect(screen.getByRole("button", { name: "Continue to packet status" })).toBeDisabled();
@@ -336,6 +344,8 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await screen.findByRole("img", { name: "Source image 2, synthetic evidence source" });
     document.querySelectorAll(".caseproof-evidence-queue img, .caseproof-evidence-image img").forEach((source) => fireEvent.load(source));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Retry source images" })).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Model classification needs human confirmation" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm case type" })).toBeDisabled();
   });
 
   it("ignores stale image events from an earlier source-loading attempt", async () => {
@@ -397,7 +407,9 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
     for (let index = 2; index <= 5; index += 1) {
       await user.click(within(sourceQueue).getByRole("button", { name: `Source ${index}` }));
+      expect(inspection).toHaveTextContent(`${index - 1} of 5 sources inspected`);
       fireEvent.load(screen.getByRole("img", { name: `Source image ${index}, synthetic evidence source` }));
+      expect(inspection).toHaveTextContent(`${index} of 5 sources inspected`);
     }
     expect(inspection).toHaveTextContent("5 of 5 sources inspected");
     expect(continueButton).toBeDisabled();
@@ -650,6 +662,37 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(within(preflight).getByText("Image 2 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();
     expect(client.reviewFixture).not.toHaveBeenCalled();
+  });
+
+  it("clears a favorable asset assessment when that image later fails to display", async () => {
+    const client = makeClient({ getAssetAcceptance: vi.fn().mockResolvedValue(null) });
+    const user = userEvent.setup();
+    render(<CaseProofSyntheticVisionDemo client={client} />);
+
+    await user.click(await screen.findByRole("button", { name: "Run facilitated tester session" }));
+    const preflight = screen.getByRole("group", { name: "Visual asset preflight" });
+    const image = await within(preflight).findByRole("img", {
+      name: "Packet 1, source 1, synthetic image under acceptance review"
+    });
+    fireEvent.load(image);
+    const assessment = within(preflight).getByRole("group", {
+      name: "Packet 1, source 1 image assessment"
+    });
+    await user.click(within(assessment).getByRole("button", { name: "Acceptable" }));
+    expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();
+
+    await user.click(within(preflight).getByRole("button", {
+      name: "Image 1, packet 1, source 1, acceptable"
+    }));
+    fireEvent.error(await within(preflight).findByRole("img", {
+      name: "Packet 1, source 1, synthetic image under acceptance review"
+    }));
+
+    expect(await within(preflight).findByRole("alert")).toHaveTextContent("Image unavailable");
+    expect(within(preflight).getByText("0 of 20 assessed")).toBeInTheDocument();
+    expect(within(preflight).getByRole("button", {
+      name: "Image 1, packet 1, source 1, not reviewed"
+    })).toHaveAttribute("data-assessment", "pending");
   });
 
   it("recovers in place after a transient scope preparation failure", async () => {

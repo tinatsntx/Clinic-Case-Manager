@@ -1,7 +1,7 @@
 # CaseProof Platform Vision
 
 Generated: 2026-06-18
-Updated: 2026-08-22
+Updated: 2026-08-23
 Supersedes: the 2026-06-08 `VISION.md` after owner approval.
 
 ## Current Graduation State
@@ -16,7 +16,7 @@ The four synthetic packets are a crown, a removable partial with pencil design m
 
 The visible Trial sequence is `Capture -> Classify -> Inspect -> Cross-check -> Human Review -> Packet Status`. A person confirms or rejects the inferred case family and every bounded finding using fixed choices only. The confirmed case family selects the existing CaseProof requirement template, including the partial- and complete-denture templates; readiness and the reviewed action plan derive only from human decisions. AI never approves a packet.
 
-M1 remains open until all four cases meet repeatability gates and Tina plus an unfamiliar dental tester can complete and explain the evidence chain without narration. The bounded improvement runtime and hosted admission remain deferred. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, treatment advice, VA/external sharing, and unrelated production capabilities remain closed.
+Prompt v7 repeatability gates passed on exact deployed SHA `846bfaef904e8fcd24e0c4701ba6b302071227a3` through owner-approved provider run `32611281835`: all four case families passed three blinded orders with complete requirement coverage, valid grounding, 100% source/arch and bounded-field accuracy, and zero unsupported-ready violations. This is fixed-synthetic provider evidence only. M1 remains open until Tina accepts the generated visual assets and Tina plus an unfamiliar dental tester can complete and explain the evidence chain without narration. The bounded improvement runtime and hosted admission remain deferred. Real cases, PHI, uploads, persistence, sending, exchange, public links, automatic approval, diagnosis, treatment advice, VA/external sharing, and unrelated production capabilities remain closed.
 
 Tina's visual-asset gate is now a first-class product step rather than an informal browser check. The admin Trial reviews the exact 20 authenticated images, records one immutable manifest-bound synthetic-only acceptance receipt, and holds unfamiliar-user testing closed unless all 20 are accepted. This owner receipt remains separate from tester comprehension and explicitly claims neither unfamiliar-user nor outside-lab validation. See `docs/caseproof-synthetic-asset-acceptance.md`.
 
